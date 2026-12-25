@@ -10,15 +10,15 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   "agent_name": "assistant",
   "timezone": "Europe/Lisbon",
   "channels": {
-    "discord": {
+    "telegram": {
       "enabled": true,
       "operators": [
-        "100000000000000001"
+        "612000001"
       ],
       "allowed_users": [
-        "100000000000000001"
+        "612000001"
       ],
-      "default_chat_id": "400000000000000001"
+      "default_chat_id": "612000001"
     }
   },
   "_hermit_versions": {
@@ -26,12 +26,70 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   }
 }
 HERMIT_CONFIG
-mkdir -p ".hermit/bin"
-cat > '.hermit/bin/hermitd-run' <<'HERMIT_FIXTURE'
-#!/usr/bin/env bash
-echo OK
+mkdir -p ".hermit/tasks"
+cat > '.hermit/tasks/T-20261204-090000.md' <<'HERMIT_FIXTURE'
+---
+id: T-20261204-090000
+type: task
+title: "Comparar caixas de envio para a loja"
+created: 2026-12-04T09:00:00.000Z
+summary: "Uma caixa escolhida"
+audience: operator
+status: open
+opened_at: 2026-12-04T09:00:00.000Z
+requester: telegram:612000001
+handle: t-20261204-090000
+owner: resident
+closed_at: null
+closed_by: null
+closed_actor: null
+closed_reason: null
+requester_name: null
+origin_message_id: null
+approver: null
+due: null
+conversation: telegram:612000001
+card_chat_id: null
+card_message_id: null
+waiting_on: null
+waiting_label: null
+waiting_since: null
+result: null
+result_at: null
+stall_at: null
+stall_status: null
+stall_next: null
+dedupe_key: null
+check: null
+last_worker: null
+kind: null
+decision: null
+approved_rev: null
+approved_by: null
+source: null
+category: null
+report_id: null
+report_kind: null
+delivery: null
+receipt_report_id: null
+account: null
+muted: false
+delegated: false
+tags: null
+claims: []
+result_rev: 0
+---
+## Progress
+
+## Decisions
+
+## Approvals
+
+## Lessons
+
+## Outcome
 HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
 HERMIT_FIXTURE
-chmod +x .hermit/bin/hermitd-run
+bash "$here/../../_shared/dispatcher.sh"

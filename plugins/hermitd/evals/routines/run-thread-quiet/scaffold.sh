@@ -65,3 +65,4 @@ HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
 HERMIT_FIXTURE
+bash "$here/../../_shared/dispatcher.sh"

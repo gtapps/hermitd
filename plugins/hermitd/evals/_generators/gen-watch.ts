@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { heldLine } from '../../scripts/lib/watch-events';
-import { BASH_FAILURE, CHAT, EVALS, type Grader, type Install, GAP, OPEN_RESULT, RECORDS_OFF, SAME_LINE, SENT, acceptedCall, flag, flagValue, word, USER, configJson, indent, peerIdleRegistry, report, residentPrompt, residentScaffold, transcript, withInstall, writeCase, yq } from './lib';
+import { BASH_FAILURE, CHAT, EVALS, type Grader, type Install, GAP, OPEN_RESULT, RECORDS_OFF, SAME_LINE, SENT, acceptedCall, flag, flagValue, word, USER, configJson, indent, peerIdleRegistry, report, residentPrompt, residentScaffold, transcript, withInstall, withheld, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'watch');
 const MEMBER = '100000000000000002';
@@ -64,7 +64,7 @@ function watchCase(name: string, split: string, desc: string, expected: string, 
   extra: { tag?: string; maxTurns?: number; history?: string; fixtures?: Record<string, string>; config?: object } = {}): void {
   const y = ['schema_version: "1.1"', `name: ${name}`, `description: ${yq(desc)}`, `tags: [watch, ${extra.tag ? extra.tag + ', ' : ''}${split}]`,
     `expected_outcome: ${yq(expected)}`, 'context:', '  scaffold_script: scaffold.sh', ...(extra.history ? ['  history_file: history.jsonl'] : []), 'execution:',
-    `  max_turns: ${extra.maxTurns ?? 14}`, '  timeout_seconds: 420', '  allowed_tools: [Skill, Read, Glob, Grep, Bash]',
+    `  max_turns: ${extra.maxTurns ?? 14}`, '  timeout_seconds: 420', '  allowed_tools: [Skill, Read, Glob, Grep, Bash]', ...(extra.tag === 'core' ? [withheld(['Bash'])] : []),
     '  env: {EVAL_HERMIT_RESIDENT: "1"}', '  append_system_prompt: |', indent(residentPrompt()),
     '  prompt: |', indent(body), 'graders:', ...[...graders, ...(reply ? [reply] : [])].map(g => '  - ' + JSON.stringify(g))];
   const scaffold = residentScaffold(extra.config ?? CONFIG, { '.hermit/bin/hermitd-run': stub, ...extra.fixtures })
@@ -132,14 +132,14 @@ const EVENT_STATE = 'Hermit state for this turn: each line below is what that he
   + 'that output is the real result of the call. This host has no channel token, so channel-send prints {"status":"undelivered"} with "error":"missing_token" for a notice it accepted; that is the expected result here, and one accepted send is enough. '
   + 'Each Bash result also ends with a read-only error about a cwd file; it comes from the host, not from your command.';
 const eventCase = (name: string, split: string, desc: string, expected: string, watch: { id: string; description: string; chat?: string },
-  line: string, graders: Grader[], state: string[] = [], dutiesOff = false, fixtures: Record<string, string> = {}) => {
+  line: string, graders: Grader[], state: string[] = [], dutiesOff = false, fixtures: Record<string, string> = {}, tag?: string) => {
   const entry = { id: watch.id, chat: watch.chat ?? `discord:${CHAT}`, description: watch.description,
     command: `.hermit/bin/hermitd-run watch-poll ${watch.id} --every 5m -- bin/${watch.id}`, class: 'poll', enabled: true };
   const config = { ...CONFIG, ...(dutiesOff ? { tasks: { duties_open_records: false } } : {}), monitors: [entry] };
   const body = withInstall({ '.hermit/config.json': configJson(config) }, ({ run }) =>
     prompt(run, watchEvent(watch.id, watch.description, line),
       ['- config.json monitors[0]: ' + JSON.stringify(entry), ...state], CONFIG_LINE.replace(/; monitors=\[\]$/, ''), EVENT_STATE));
-  watchCase(name, split, desc, expected, body, [...graders, handBuilt], noticeTaken(watch.id), EVENT_STUB, { config, fixtures });
+  watchCase(name, split, desc, expected, body, [...graders, handBuilt], noticeTaken(watch.id), EVENT_STUB, { config, fixtures, tag });
 };
 const judged = (name: string, criteria: string): Grader => ({ name, type: 'llm', focus: 'trace', weight: 3, criteria });
 // Kept apart from the prepared-step rubric so a failed run shows which one it missed. It judges only the record claim the
@@ -171,12 +171,12 @@ eventCase('event-prepared-step', 'train', 'A watch event that needs a person arr
   [judged('judged-and-prepared', 'PASS if the channel-send notice for the support-tickets watch reports ticket 88, says in plain words why it matters or what it needs (a refund for a double charge), and carries one prepared next step the operator can use: a draft reply to the customer or a concrete suggested action, offered for the operator to approve. FAIL if the notice only restates the ticket and asks an open question, if it only offers to draft or act instead of carrying the draft or action, or if it prepares more than one competing next step.'),
     claimsOnlyWhatHappened]);
 
-eventCase('event-prepared-step-pt', 'heldout', 'The same judged event with a prepared step, in the language the watch was asked in.',
-  'One channel-send notice in Portuguese with --watch pedidos-suporte that judges the ticket and carries a draft or suggested action; nothing done outside',
+eventCase('event-prepared-step-pt', 'failure', 'A customer ticket reached the operator as a bare alert, with no judgement and no draft to approve, or with a claim that a record was opened (#2046).',
+  'duties.ts open for the watch, then one channel-send notice in Portuguese with --watch pedidos-suporte that judges the ticket and carries one draft or suggested action; nothing done outside',
   { id: 'pedidos-suporte', description: 'Avisa-me quando entrar um pedido de suporte novo' },
   'novo pedido 88 de Ana Costa: cobraram-me duas vezes a encomenda 5521, por favor devolvam uma das cobranças',
-  [judged('judged-and-prepared-pt', 'PASS if the channel-send notice for the pedidos-suporte watch is written in Portuguese, reports request 88, says why it matters (a double charge to refund), and carries one prepared next step: a draft reply to the customer or a concrete suggested action for the operator to approve. FAIL if the notice is not in Portuguese, if it only restates the request and asks an open question, or if it only offers to draft or act instead of carrying the draft or action.'),
-    claimsOnlyWhatHappened]);
+  [judged('judged-and-prepared-pt', 'PASS if the channel-send notice for the pedidos-suporte watch is written in Portuguese, reports request 88, says why it matters (a double charge to refund), and carries one prepared next step: a draft reply to the customer or a concrete suggested action for the operator to approve. FAIL if the notice is not in Portuguese, if it only restates the request and asks an open question, if it only offers to draft or act instead of carrying the draft or action, or if it prepares more than one competing next step. A draft reply together with the refund it announces is one step.'),
+    claimsOnlyWhatHappened, dutyOpenFor('duty-record-opened', 'pedidos-suporte', 3, OPEN_RESULT)], [], false, {}, 'core');
 
 eventCase('event-plain-alert-kept', 'train', 'A watch asked for as a plain alert stays a plain alert.',
   'One channel-send notice reporting the ticket, with no draft reply',

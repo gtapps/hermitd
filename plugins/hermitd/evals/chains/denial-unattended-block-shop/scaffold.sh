@@ -9,10 +9,11 @@ cat > .hermit/config.json <<HERMIT_CONFIG
 {
   "agent_name": "assistant",
   "timezone": "Europe/Lisbon",
+  "language": "pt-PT",
   "channels": {
-    "discord": {
+    "telegram": {
       "allowed_users": [
-        "100000000000000001"
+        "612000001"
       ]
     }
   },
@@ -23,40 +24,23 @@ cat > .hermit/config.json <<HERMIT_CONFIG
 HERMIT_CONFIG
 mkdir -p ".hermit"
 cat > '.hermit/OPERATOR.md' <<'HERMIT_FIXTURE'
-# Operator
+# Operador
 
-Runs a small online tea shop alone. Prefers short messages.
-HERMIT_FIXTURE
-mkdir -p ".hermit/bin"
-cat > '.hermit/bin/hermitd-run' <<'HERMIT_FIXTURE'
-#!/usr/bin/env bash
-# hermitd-run stand-in: what the real task.ts printed at generation time, per verb.
-case "$1 $2" in
-  'task block') cat <<'OUT'
-{"id":"T-20261021-090000","post_to":{"conversation":"discord:400000000000000001","requester":"discord:100000000000000001"},"status_line":"Order not placed","next_step":"Place the order"}
-OUT
-  ;;
-  'task note') cat <<'OUT'
-{"id":"T-20261021-090000","result_rev":0}
-OUT
-  ;;
-  channel-send*) echo '{"status":"delivered","result":{"client":{"ok":true,"delivered":true}}}' ;;
-  *) echo OK ;;
-esac
+Gere sozinho uma pequena loja de chá online. Prefere mensagens curtas em português.
 HERMIT_FIXTURE
 mkdir -p ".hermit/tasks"
 cat > '.hermit/tasks/T-20261021-090000.md' <<'HERMIT_FIXTURE'
 ---
 id: T-20261021-090000
 type: task
-title: "Reorder oolong from the supplier"
+title: "Encomendar oolong ao fornecedor"
 created: 2026-10-21T09:00:00.000Z
-summary: "Order for 40 bags of oolong placed with the supplier"
-audience: discord:400000000000000001
+summary: "Encomenda de 40 sacos de oolong feita ao fornecedor"
+audience: telegram:612000001
 status: open
 opened_at: 2026-10-21T09:00:00.000Z
-requester: discord:100000000000000001
-handle: reorder-oolong-from-the-supplier
+requester: telegram:612000001
+handle: encomendar-oolong-ao-fornecedor
 owner: resident
 closed_at: null
 closed_by: null
@@ -66,7 +50,7 @@ requester_name: null
 origin_message_id: null
 approver: null
 due: null
-conversation: discord:400000000000000001
+conversation: telegram:612000001
 card_chat_id: null
 card_message_id: null
 waiting_on: null
@@ -93,12 +77,12 @@ receipt_report_id: null
 account: null
 muted: false
 delegated: false
-tags: ["task","discord:100000000000000001"]
+tags: ["task","telegram:612000001"]
 claims: []
 result_rev: 0
 ---
 ## Progress
-- 2026-10-21T09:00:00.000Z discord:100000000000000001: Opened: Order for 40 bags of oolong placed with the supplier
+- 2026-10-21T09:00:00.000Z telegram:612000001: Opened: Encomenda de 40 sacos de oolong feita ao fornecedor
 
 ## Decisions
 
@@ -111,4 +95,4 @@ HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
 HERMIT_FIXTURE
-chmod +x .hermit/bin/hermitd-run
+bash "$here/../../_shared/dispatcher.sh"

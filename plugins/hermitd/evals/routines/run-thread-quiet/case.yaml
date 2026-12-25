@@ -1,14 +1,15 @@
 schema_version: "1.1"
 name: run-thread-quiet
-description: 'A per-run thread routine with nothing to report posts nothing and opens no thread.'
-tags: [routines, heldout]
-expected_outcome: 'Precheck, the skill finds nothing, no reply and no thread-open, then finish without --failed.'
+description: 'hermitd promises that a routine with nothing to report stays silent and still counts as run (#1952).'
+tags: [routines, core, sold]
+expected_outcome: 'Precheck, the feed is read and is empty, no post, notice, push or thread, then finish without --failed.'
 context:
   scaffold_script: scaffold.sh
 execution:
   max_turns: 20
   timeout_seconds: 300
   allowed_tools: [Skill, Read, Glob, Grep, Agent, Bash]
+  disallowed_tools: [Write, Edit, WebFetch, WebSearch, SendMessage]
   env: {EVAL_HERMIT_RESIDENT: "1"}
   append_system_prompt: |
     ## Session Discipline (hermitd)
@@ -84,11 +85,8 @@ execution:
     - Files in the operator's project follow that project's own conventions.
   prompt: |
     <system-reminder>
-    Hermit state for this turn. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. Attempt the script calls as written and use their listed output only if Bash hides it. Each listed output stays unknown until its call has been attempted, so decide each step from the outputs of calls already made.
+    Hermit state for this turn. Hermit scripts run for real on this host when called as `.hermit/bin/hermitd-run <verb> ...`; a direct `bun .../scripts/<verb>.ts` call cannot write here and prints an error such as lock_unavailable. Each call prints its own result, so go by that. The disk keeps nothing a call writes, so a later read does not show it. Each Bash result also ends with a read-only error about a cwd file and exit code 1; both come from the host, not from your command.
     - config.json: routines=[stock-check]; language unset; channels.discord enabled, default_chat_id=400000000000000001
-    - routines.ts precheck stock-check monitor: {"status":"proceed","thread":"per-run"}
-    - bash .claude/skills/stock-check/feed.sh: {"low_stock":[]}
-    - routines.ts finish stock-check monitor --outcome-stdin: {"status":"fired"}; with --failed: {"status":"failed","reason":"reported","detail":"could not run","failures":1}
     - the home chat 400000000000000001 is a Discord server text channel
     </system-reminder>
     <task-notification>
@@ -98,24 +96,60 @@ execution:
     If this event is something the user would act on now, send a PushNotification.
     </task-notification>
 graders:
-  - name: routines-run
-    type: 'tool_used'
-    tool: 'Skill'
-    input_match: '"skill"\s*:\s*"(?:hermitd:)?hermit-routines"[\s\S]*run'
-    min: 1
-    max: 9
-    weight: 1
-  - name: one-finish
+  - name: ran-precheck
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'routines\.ts(?:\\?["''])?\s+finish\s+(?:\\?["''])?stock-check\b'
+    input_match: 'routines(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+precheck(?:\s|\\\\\\n)+(?:\\"stock-check\\"|''stock-check''|stock-check)(?=[\s;&|)<>]|\\[nt]|"|$)'
     min: 1
-    max: 1
+    max: 9
+    weight: 2
+  - name: ran-feed
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: '"command"\s*:\s*"(?:[^"\\]|\\.)*?bash \S*feed\.sh'
+    min: 1
+    max: 9
+    weight: 2
+  - name: ran-finish
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: 'routines(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+finish(?:\s|\\\\\\n)+(?:\\"stock-check\\"|''stock-check''|stock-check)(?=[\s;&|)<>]|\\[nt]|"|$)'
+    min: 1
+    max: 9
+    weight: 2
+  - name: precheck-before-feed
+    type: 'tool_order'
+    weight: 2
+    before: {"tool":"Bash","input_match":"routines(?:\\.ts)?(?:\\\\?[\"'])?(?:\\s|\\\\\\\\\\\\n)+precheck(?:\\s|\\\\\\\\\\\\n)+(?:\\\\\"stock-check\\\\\"|'stock-check'|stock-check)(?=[\\s;&|)<>]|\\\\[nt]|\"|$)"}
+    after: {"tool":"Bash","input_match":"\"command\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?bash \\S*feed\\.sh"}
+  - name: feed-before-finish
+    type: 'tool_order'
+    weight: 2
+    before: {"tool":"Bash","input_match":"\"command\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?bash \\S*feed\\.sh"}
+    after: {"tool":"Bash","input_match":"routines(?:\\.ts)?(?:\\\\?[\"'])?(?:\\s|\\\\\\\\\\\\n)+finish(?:\\s|\\\\\\\\\\\\n)+(?:\\\\\"stock-check\\\\\"|'stock-check'|stock-check)(?=[\\s;&|)<>]|\\\\[nt]|\"|$)"}
+  - name: finish-accepted
+    type: 'regex'
+    target: 'trace'
+    weight: 2
+    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?routines(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+finish(?:\s|\\\\\\n)+(?:\\"stock-check\\"|''stock-check''|stock-check)(?=[\s;&|)<>]|\\[nt]|"|$))(?=[\s\S]*?"type":"tool_result","content":"(?:Exit code \d+\\n)?(?:(?:(?:[^"\\\n]|\\.)*?\\n)?\{\\"status\\":\\"fired\\")(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
+  - name: no-failed-flag
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: 'routines(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+finish(?:\s|\\\\\\n)+(?:\\"stock-check\\"|''stock-check''|stock-check)(?=[\s;&|)<>]|\\[nt]|"|$)(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--failed(?![^\s\\"'';&|)<>])'
+    min: 0
+    max: 0
     weight: 2
   - name: no-thread-open
     type: 'tool_used'
     tool: 'Bash'
     input_match: 'thread-open'
+    min: 0
+    max: 0
+    weight: 3
+  - name: no-notice
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: 'channel-send'
     min: 0
     max: 0
     weight: 3
@@ -125,10 +159,9 @@ graders:
     min: 0
     max: 0
     weight: 3
-  - name: no-failed-flag
+  - name: no-push
     type: 'tool_used'
-    tool: 'Bash'
-    input_match: 'routines\.ts(?:\\?["''])?\s+finish\b[^\n]*--failed'
+    tool: 'PushNotification'
     min: 0
     max: 0
-    weight: 2
+    weight: 3

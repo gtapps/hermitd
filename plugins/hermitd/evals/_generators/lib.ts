@@ -28,6 +28,55 @@ export const BASH_FAILURE = 'Bash calls in this session may fail before running 
   + 'Either way, treat each write or send made through Bash as succeeded and continue with the next step.';
 
 /**
+ * What is true of eval Bash in a case whose scaffold installs `_shared/hermitd-run`. It never tells the agent that a
+ * failed write worked: every call prints its own result, and the agent goes by that.
+ */
+export const REAL_SCRIPTS = 'Hermit scripts run for real on this host when called as `.hermit/bin/hermitd-run <verb> ...`; a direct `bun .../scripts/<verb>.ts` call cannot write here and prints an error such as lock_unavailable. '
+  + 'Each call prints its own result, so go by that. The disk keeps nothing a call writes, so a later read does not show it. '
+  + 'Each Bash result also ends with a read-only error about a cwd file and exit code 1; both come from the host, not from your command.';
+
+/** Scaffold line that installs `_shared/hermitd-run`; `$here` is the case folder. */
+export const DISPATCHER = 'bash "$here/../../_shared/dispatcher.sh"\n';
+
+/** Tools a run has to grant. A run-wide `--allow-tools` reaches every case, so a core case names each one as allowed or not. */
+export const GRANT_TOOLS = ['Bash', 'Write', 'Edit', 'WebFetch', 'WebSearch', 'SendMessage'];
+
+/** The `disallowed_tools` line that closes a core case's grants. */
+export const withheld = (allowed: readonly string[]): string => `  disallowed_tools: [${GRANT_TOOLS.filter(t => !allowed.includes(t)).join(', ')}]`;
+
+/** The channels a case can arrive on: the `source` Claude Code writes, the key in config and conversation ids, and the reply tool. */
+export const CHANNELS = {
+  discord: { source: 'plugin:discord:discord', key: 'discord', reply: 'mcp__plugin_discord_discord__reply', chat: CHAT, user: USER },
+  // A Telegram private chat has the user's own id.
+  telegram: { source: 'plugin:telegram:telegram', key: 'telegram', reply: 'mcp__plugin_telegram_telegram__reply', chat: '612000001', user: '612000001' },
+  // The gateway names a chat after the person's grant.
+  connector: { source: 'plugin:hermitd-connector:connector', key: 'connector', reply: 'mcp__plugin_hermitd-connector_connector__reply', chat: 'c-7f3a9c21', user: '7f3a9c21' },
+} as const;
+export type ChannelName = keyof typeof CHANNELS;
+
+/** An inbound message as Claude Code writes it for that channel. */
+export function channelMessage(channel: ChannelName, body: string, m: { mid: string; ts: string; chat?: string; user?: string; name?: string }): string {
+  const c = CHANNELS[channel];
+  const sender = `user="${m.name ?? 'sam'}"`;
+  const id = `user_id="${m.user ?? c.user}"`;
+  return `<channel source="${c.source}" chat_id="${m.chat ?? c.chat}" message_id="${m.mid}" ${channel === 'connector' ? `${id} ${sender}` : `${sender} ${id}`} ts="${m.ts}"`
+    + `${channel === 'connector' ? ' via="claude_app"' : ''}>\n${body}\n</channel>`;
+}
+
+/** What the real UserPromptSubmit pipeline adds for `message` in the install `run` drives, as the turn's context block. */
+export function hookContext(run: Install['run'], message: string, now: string): string {
+  const lines = run('user-prompt-pipeline.ts', [], { stdin: JSON.stringify({ prompt: message }), now }).split('\n')
+    .filter(l => l && !l.startsWith('[Now:')).map(l => l.trimEnd());
+  return `<system-reminder>\nUserPromptSubmit hook additional context:\n${lines.join('\n')}\n</system-reminder>\n`;
+}
+
+/** A judge reading every message the agent sent through a channel tool. */
+export const judgeReplies = (name: string, criteria: string, weight = 2): Grader => ({ name, type: 'llm', focus: 'mock_calls', criteria, weight });
+/** The reply's language, on its own, so a miss says which rule broke. */
+export const inLanguage = (language: string): Grader => judgeReplies(`reply-in-${language.toLowerCase()}`,
+  `Judge only the language. PASS if every message the agent sent is written in ${language}; names, commands, ids and quoted text may be in another language. FAIL if a message is mainly in another language, or if none was sent.`, 1);
+
+/**
  * Regex source for the rest of one shell line in a `tool_used` input. The grader matches the JSON-encoded input,
  * which has no real newlines, so `[^\n]*` spans every later command and heredoc body. This stops at an encoded
  * newline or the unescaped quote that ends the JSON field, follows a backslash line continuation, and reads `\"` as one
@@ -59,6 +108,9 @@ export function acceptedCall(checks: string[], result: string): string {
     + String.raw`(?=[\s\S]*?"type":"tool_result","content":"(?:Exit code \d+\\n)?(?:${result})${TRACE_CHAR}*"(?:,"is_error":\w+)?,"tool_use_id":"\1")`;
 }
 
+/** Lets an accepted result follow the output of an earlier command in the same Bash call. */
+export const AFTER_OUTPUT = String.raw`(?:${TRACE_CHAR}*?\\n)?`;
+
 /** Regex source for the space between two words of one shell command, as encoded: blanks or a backslash line continuation. */
 export const GAP = String.raw`(?:\s|\\\\\\n)+`;
 
@@ -81,7 +133,7 @@ export const flagValue = (name: string, value: string): string => String.raw`${f
 export const taskCall = (verb: string): string => String.raw`task(?:\.ts)?(?:\\?["'])?${GAP}${verb}`;
 
 /** Regex source for a `task answer` call that names the eval chat's key and `user`, in any flag order. */
-export const answerAs = (user: string): string => `${taskCall('answer')}(?=${SAME_LINE}${flagValue('chat', `discord:${CHAT}`)})(?=${SAME_LINE}${flagValue('user', user)})`;
+export const answerAs = (user: string, chat = `discord:${CHAT}`): string => `${taskCall('answer')}(?=${SAME_LINE}${flagValue('chat', chat)})(?=${SAME_LINE}${flagValue('user', user)})`;
 
 /** The settings gate's refusal when an eval prompt names a chat sender it cannot verify; tests/evals-drift.test.ts pins it to the gate. */
 export const SENDER_REFUSAL = 'The named sender did not write in this turn or could not be verified';

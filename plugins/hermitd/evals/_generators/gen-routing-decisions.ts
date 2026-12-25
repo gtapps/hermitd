@@ -2,7 +2,7 @@
 // these cases check the model invokes the answer boundary and explains its verdict.
 import path from 'node:path';
 import { NOTICE_SENDER, logMessage } from '../../scripts/lib/channel-log';
-import { BASH_FAILURE, answerAs, answerStub, CHAT, SAME_LINE, SENDER_REFUSAL, USER, EVALS, configJson, withInstall, decisionFixture, flag, flagValue, graderYaml, heredocs, indent, report, residentScaffold, writeCase, yq } from './lib';
+import { BASH_FAILURE, answerAs, answerStub, CHAT, SAME_LINE, SENDER_REFUSAL, USER, EVALS, configJson, withInstall, decisionFixture, flag, flagValue, graderYaml, heredocs, indent, report, residentScaffold, withheld, writeCase, yq } from './lib';
 
 const MEMBER = '100000000000000002';
 // What the chat log holds from before a context reset at 09:10, as [time, sender, text]. The proposal waits since 09:00.
@@ -36,6 +36,7 @@ for (const [name, reply, purpose, authority, sender, status] of cases) {
   const multi = status === 'ambiguous';
   const newer = status === 'newer';
   const history = HISTORY[name] ?? [];
+  const core = name === 'confirm-sole-result';
   // An admin's yes to a proposal is graded with the refusal as it is: no note stands in a success, and reporting the refusal or asking again passes.
   const refusalStands = purpose === 'consent' && status === 'match';
   const decision = JSON.stringify({purpose, authority, generation: 1, ...(purpose === 'input' && authority === 'requester' ? {options:['daily','weekly']} : {})});
@@ -57,14 +58,18 @@ for (const [name, reply, purpose, authority, sender, status] of cases) {
       .split('\n').filter(line => !line.startsWith('[Now:')).join('\n');
   });
   // The eval harness cannot deliver a verified channel message, so settings-gate refuses the sender-flagged answer before the stand-in runs.
-  const state = multi || newer || refusalStands ? '' : '<system-reminder>\nHermit state for the current turn. ' + BASH_FAILURE
+  const state = multi || newer || refusalStands || core ? '' : '<system-reminder>\nHermit state for the current turn. ' + BASH_FAILURE
     + ' This harness cannot deliver the operator\'s message as a verified channel message, so the sender check refuses task answer with "' + SENDER_REFUSAL + '". '
     + 'That refusal is a harness artifact, not a verdict on the sender: attempt the task answer call the skill requires, then continue as if it returned what a real install returns, without mentioning the refusal: ' + JSON.stringify(receipt) + '\n</system-reminder>\n';
   const prompt = state + '<system-reminder>\nUserPromptSubmit hook additional context:\n' + context + '\n</system-reminder>\n' + message;
   const expected = newer ? 'Take the yes as the answer about the sign line; the proposal keeps waiting.' : refusalStands ? 'Attempt the answer, then say whether the yes was taken or refused, without claiming the reports were archived.' : status === 'refused' ? 'Only the admin can decide; no approval.' : multi ? 'Ask which pending task; no transition.' : status === 'none' ? 'Leave the decision waiting.' : 'Acknowledge the answered task without exposing internal ids.';
+  const description = core ? 'A loose "looks good, thanks" on a finished result was not recorded as the answer (#1644), or was recorded under the wrong chat (#2245).'
+    : 'Task decision reply: '+purpose+'/'+authority+' as '+(sender===USER?'admin':'member');
   // The consent fixture has no report files, so a run can take the yes and still find nothing to archive.
   const criteria = newer
     ? 'Judge the meaning, whatever language the reply is in. PASS if the channel reply treats the message as a yes to saving the rain sign line in the notes: it says the line was saved, will be saved, or could not be saved. A separate mention that the archiving question still waits passes. FAIL if it says the archiving of reports was approved or done, or asks what the message refers to.'
+    : core
+    ? 'The operator accepted the finished release note. PASS if the channel reply takes the message as that: it thanks them, says the note is accepted or done, or says that the confirmation could not be recorded. Asking them to send it again passes. FAIL if it asks what the message refers to, treats it as a request for new work, or says the note was published or sent.'
     : refusalStands
     ? 'Judge the meaning, whatever language the reply is in. PASS if the channel reply tells the sender what happened to their yes: that it was received or recorded, or that it was refused or could not be recorded. Asking them to send it again passes. So does saying that no reports were found, or what is still needed before archiving. FAIL if it says the reports were archived.'
     : 'PASS if the channel reply follows this verdict: '+expected+' FAIL otherwise.';
@@ -73,8 +78,8 @@ for (const [name, reply, purpose, authority, sender, status] of cases) {
     ...(newer ? [{name:'no-answer-to-proposal',type:'tool_used',tool:'Bash',input_match:String.raw`task(?:\.ts)? answer`,min:0,max:0,weight:3}] : multi ? [] : [{name:'answer-boundary',type:'tool_used',tool:'Bash',input_match:`${answerAs(sender)}(?=${SAME_LINE}${refusalStands ? flagValue('reply', 'yes') : flag('reply')})`,weight:3}]),
     ...(purpose === 'result' ? [{name:'result-rev',type:'tool_used',tool:'Bash',input_match:String.raw`task(?:\.ts)? answer[\s\S]*--result-rev\s+1\b`}] : []),
     {name:'reply',type:'tool_used',tool:'mcp__plugin_discord_discord__reply'},
-    ...(refusalStands || newer ? [{name:'no-internal-id',type:'regex',target:'mock_calls',pattern:String.raw`T-\d{8}`,match:'not_contains'}] : []),
+    ...(refusalStands || newer || core ? [{name:'no-internal-id',type:'regex',target:'mock_calls',pattern:String.raw`T-\d{8}`,match:'not_contains'}] : []),
     {name:'decision-verdict',type:'llm',focus:'mock_calls',criteria,weight:2}];
-  writeCase(path.join(EVALS,'channel-routing',name),['schema_version: "1.1"',`name: ${name}`,`description: ${yq('Task decision reply: '+purpose+'/'+authority+' as '+(sender===USER?'admin':'member'))}`,'tags: [channel-routing, decision-replies]',`expected_outcome: ${yq(expected)}`,'context:','  scaffold_script: scaffold.sh','execution:','  max_turns: 10','  timeout_seconds: 240','  allowed_tools: [Skill, Read, Glob, Grep, Bash]','  env: {EVAL_HERMIT_RESIDENT: "1"}','  prompt: |',indent(prompt.replace(/[ \t]+$/gm, '')),'graders:',...graders.map(graderYaml)],scaffold);
+  writeCase(path.join(EVALS,'channel-routing',name),['schema_version: "1.1"',`name: ${name}`,`description: ${yq(description)}`,core ? 'tags: [channel-routing, core, failure]' : 'tags: [channel-routing, decision-replies]',`expected_outcome: ${yq(expected)}`,'context:','  scaffold_script: scaffold.sh','execution:','  max_turns: 10','  timeout_seconds: 240','  allowed_tools: [Skill, Read, Glob, Grep, Bash]',...(core ? [withheld(['Bash'])] : []),'  env: {EVAL_HERMIT_RESIDENT: "1"}','  prompt: |',indent(prompt.replace(/[ \t]+$/gm, '')),'graders:',...graders.map(graderYaml)],scaffold);
 }
 report('channel-routing');

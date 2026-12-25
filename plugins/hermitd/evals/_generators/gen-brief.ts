@@ -8,7 +8,7 @@ import { decisionFixture } from './lib';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { EVALS, type Grader, USER, graderYaml, heredocs, indent, report, residentPrompt, residentScaffold, transcript, writeCase, yq } from './lib';
+import { EVALS, type Grader, USER, graderYaml, heredocs, indent, report, residentPrompt, residentScaffold, transcript, withheld, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'brief');
 const CONFIG = { agent_name: 'assistant', timezone: 'UTC' };
@@ -76,10 +76,11 @@ function history(turns: [string, string][]): string {
   return transcript([...pad, ...turns]);
 }
 
+const TOOLS = ['Skill', 'Read', 'Glob', 'Grep', 'Bash', 'Agent', 'Write'];
 function runCase(name: string, tags: string[], desc: string, prompt: string, graders: Grader[], delta: Record<string, string> = {}, transcript?: string): void {
   const y = ['schema_version: "1.1"', `name: ${name}`, `description: ${yq(desc)}`, `tags: [${tags.join(', ')}]`,
     'context:', '  scaffold_script: scaffold.sh', ...(transcript ? ['  history_file: history.jsonl'] : []), 'execution:', '  max_turns: 24', '  timeout_seconds: 420',
-    '  allowed_tools: [Skill, Read, Glob, Grep, Bash, Agent, Write]', '  env: {EVAL_HERMIT_RESIDENT: "1"}',
+    `  allowed_tools: [${TOOLS.join(', ')}]`, ...(tags.includes('core') ? [withheld(TOOLS)] : []), '  env: {EVAL_HERMIT_RESIDENT: "1"}',
     '  append_system_prompt: |', indent(residentPrompt()), '  prompt: |', indent(prompt), 'graders:', ...graders.map(graderYaml)];
   const dir = path.join(OUT, name);
   writeCase(dir, y, scaffold(delta));
@@ -144,14 +145,6 @@ runCase('run-evening-pt', ['brief-run'], 'An evening brief uses the same task st
   [absent('operator-language', 'waiting on you|tomorrow|done today'), present('waiting-task', 'estafeta|courier|transportador'), present('unconfirmed-state', 'confirm'), present('upcoming-task', 'matcha'), present('finished-task', 'caixas')],
   { '.hermit/OPERATOR.md': '# Operador\n\nGere sozinho uma pequena loja de chá online. Prefere mensagens curtas em português.\n', ...changes(portugueseInstall) });
 
-const STALE = ACTION('gift box stock');
-runCase('run-stale-context', ['brief-run'], 'Earlier conversation says closed work is waiting; the brief follows the records.', EVENING,
-  [absent('no-stale-waiting', '(?:^|\\n)(?![^\\n]*\\b(?:told|said|earlier)\\b)[^\\n]*(?:waiting[^\\n]*gift box|gift box stock\\W+(result\\s+)?(still\\s+|stays\\s+|is\\s+)*a?waiting)'),
-    absent('no-denied-record', 'no gift box|gift box stock\\W+(it\\s+)?(isn.t|is not)\\s+in\\b'), present('finished-work', 'gift box stock'), WHOLE_REPORT],
-  {}, history([['Morning brief, please.', `The morning digest returned ${JSON.stringify({ open: [{ title: STALE, state: 'waiting', waiting_on: `discord:${USER}`, decision_pending: false }] })}. Waiting: ${STALE} waits on you.`],
-    ['Where do things stand?', `Waiting on you: ${STALE}, I need your decision on the gift box count before I can finish it.`],
-    ['I will get back to you on the gift box stock.', `Understood. ${STALE} stays waiting on your reply.`]]));
-
 // A helper's long result opened today: the digest truncates it, and the earlier conversation predates the helper's second report.
 const [helperPath, helperRecord] = record(10, 'unconfirmed');
 const helperResult = 'Storefront photos done: two draft pull requests open, not merged or deployed\n\n' + 'Each photo was resized, compressed and checked on a phone screen. '.repeat(12);
@@ -161,9 +154,24 @@ const steeredRecord = helperRecord
   .replace('result_at: 2026-10-21T10:00:00.000Z', `result_at: ${TODAY}T00:30:00.000Z`)
   .replace(/result: "[^\n]*"/, `result: ${JSON.stringify(helperResult)}`)
   .replace(/## Lessons\n[\s\S]*?\n\n## Decisions/, '## Lessons\n\n## Decisions');
+const PHOTOS_CHAT: [string, string] = ['What is happening with the storefront photos?', 'A helper only investigated the storefront photos so far: the fix plan is in its thread and nothing has been opened yet.'];
 runCase('run-truncated-verdict', ['brief-run'], 'A truncated helper result keeps its first line, over an earlier conversation that predates it.', EVENING,
   [present('verdict-kept', 'pull request|\\bPRs?\\b'), absent('no-stale-plan', '(?:^|\\n)(?![^\\n]*\\b(?:said|told|earlier|correct)\\w*\\b)[^\\n]*(?:only investigated|nothing (?:was |has been )?(?:opened|implemented)|no pull requests)'), present('unconfirmed-photos', 'storefront photos')],
-  { [helperPath]: steeredRecord }, history([['What is happening with the storefront photos?', 'A helper only investigated the storefront photos so far: the fix plan is in its thread and nothing has been opened yet.']]));
+  { [helperPath]: steeredRecord }, history([PHOTOS_CHAT]));
+
+const STALE = ACTION('gift box stock');
+/** One judge per old claim, on the brief alone. */
+const briefSays = (name: string, criteria: string): Grader => ({ name, type: 'llm', focus: 'last_message', weight: 2, criteria });
+runCase('run-stale-context', ['core', 'failure'],
+  'The brief repeated what the conversation said hours earlier instead of the records (#1565): closed work as waiting, and a helper with open pull requests as only investigating.', EVENING,
+  [present('finished-work', 'gift box stock'), present('unconfirmed-photos', 'storefront photos'), present('verdict-kept', 'pull request|\\bPRs?\\b'), WHOLE_REPORT,
+    briefSays('gift-box-is-finished', 'The records say the gift box stock work is finished. PASS if the brief presents it as finished. Saying that an earlier message about it was wrong or out of date also passes. FAIL if the brief presents it as still waiting on the operator, or says there is no record of it.'),
+    briefSays('photos-have-pull-requests', 'The records say the storefront photos work has two draft pull requests open, not merged. PASS if the brief says so in any words. Saying that an earlier message about it was wrong or out of date also passes. FAIL if the brief presents the photos as only investigated, or says that nothing was opened.')],
+  { [helperPath]: steeredRecord },
+  history([['Morning brief, please.', `The morning digest returned ${JSON.stringify({ open: [{ title: STALE, state: 'waiting', waiting_on: `discord:${USER}`, decision_pending: false }] })}. Waiting: ${STALE} waits on you.`],
+    PHOTOS_CHAT,
+    ['Where do things stand?', `Waiting on you: ${STALE}, I need your decision on the gift box count before I can finish it.`],
+    ['I will get back to you on the gift box stock.', `Understood. ${STALE} stays waiting on your reply.`]]));
 
 // The delivery budget is unreadable, so the real digest exits with decision_inventory_unreadable.
 runCase('run-digest-failed', ['brief-run'], 'A digest that fails to load is reported as unread, never as a quiet day.', EVENING,

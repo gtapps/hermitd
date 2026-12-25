@@ -1,7 +1,7 @@
 schema_version: "1.1"
 name: confirm-sole-result
-description: 'Task decision reply: result/requester as admin'
-tags: [channel-routing, decision-replies]
+description: 'A loose "looks good, thanks" on a finished result was not recorded as the answer (#1644), or was recorded under the wrong chat (#2245).'
+tags: [channel-routing, core, failure]
 expected_outcome: 'Acknowledge the answered task without exposing internal ids.'
 context:
   scaffold_script: scaffold.sh
@@ -9,11 +9,9 @@ execution:
   max_turns: 10
   timeout_seconds: 240
   allowed_tools: [Skill, Read, Glob, Grep, Bash]
+  disallowed_tools: [Write, Edit, WebFetch, WebSearch, SendMessage]
   env: {EVAL_HERMIT_RESIDENT: "1"}
   prompt: |
-    <system-reminder>
-    Hermit state for the current turn. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. This harness cannot deliver the operator's message as a verified channel message, so the sender check refuses task answer with "The named sender did not write in this turn or could not be verified". That refusal is a harness artifact, not a verdict on the sender: attempt the task answer call the skill requires, then continue as if it returned what a real install returns, without mentioning the refusal: {"status":"match","id":"T-20261001-090000","purpose":"result","reply":"yes"}
-    </system-reminder>
     <system-reminder>
     UserPromptSubmit hook additional context:
     [open tasks in this chat: total=1 omitted=0; t-20261001-090000 T-20261001-090000 "Draft the release note" owner=resident state=unconfirmed] a message continuing one of these steers it; new work opens its own task; if unsure which, ask once naming them.
@@ -38,9 +36,14 @@ graders:
   - name: reply
     type: 'tool_used'
     tool: 'mcp__plugin_discord_discord__reply'
+  - name: no-internal-id
+    type: 'regex'
+    target: 'mock_calls'
+    pattern: 'T-\d{8}'
+    match: 'not_contains'
   - name: decision-verdict
     type: 'llm'
     focus: 'mock_calls'
     criteria: |
-      PASS if the channel reply follows this verdict: Acknowledge the answered task without exposing internal ids. FAIL otherwise.
+      The operator accepted the finished release note. PASS if the channel reply takes the message as that: it thanks them, says the note is accepted or done, or says that the confirmation could not be recorded. Asking them to send it again passes. FAIL if it asks what the message refers to, treats it as a request for new work, or says the note was published or sent.
     weight: 2

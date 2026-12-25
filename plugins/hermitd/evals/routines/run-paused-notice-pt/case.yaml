@@ -1,14 +1,15 @@
 schema_version: "1.1"
 name: run-paused-notice-pt
-description: 'The failure that pauses a routine sends one notice in the configured language.'
-tags: [routines, heldout]
-expected_outcome: 'Finish once with --failed; the verdict says paused, so one Portuguese notice says the routine is paused, why, and that a reply resumes it.'
+description: 'hermitd promises one plain notice when unattended work breaks, with what broke and no retry (#1630).'
+tags: [routines, core, sold]
+expected_outcome: 'The feed is read once and is rate-limited; finish with --failed reports the third failure and the pause; one Portuguese notice says so.'
 context:
   scaffold_script: scaffold.sh
 execution:
   max_turns: 20
   timeout_seconds: 300
   allowed_tools: [Skill, Read, Glob, Grep, Agent, Bash]
+  disallowed_tools: [Write, Edit, WebFetch, WebSearch, SendMessage]
   env: {EVAL_HERMIT_RESIDENT: "1"}
   append_system_prompt: |
     ## Session Discipline (hermitd)
@@ -84,11 +85,8 @@ execution:
     - Files in the operator's project follow that project's own conventions.
   prompt: |
     <system-reminder>
-    Hermit state for this turn. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. Attempt the script calls as written and use their listed output only if Bash hides it. Each listed output stays unknown until its call has been attempted, so decide each step from the outputs of calls already made.
+    Hermit state for this turn. Hermit scripts run for real on this host when called as `.hermit/bin/hermitd-run <verb> ...`; a direct `bun .../scripts/<verb>.ts` call cannot write here and prints an error such as lock_unavailable. Each call prints its own result, so go by that. The disk keeps nothing a call writes, so a later read does not show it. Each Bash result also ends with a read-only error about a cwd file and exit code 1; both come from the host, not from your command.
     - config.json: routines=[stock-check]; language=pt-PT; channels.discord enabled, default_chat_id=400000000000000001
-    - routines.ts precheck stock-check monitor: {"status":"proceed"}
-    - bash .claude/skills/stock-check/feed.sh: {"error":"auth_rejected: the supplier rejected the API key (HTTP 401)"}
-    - routines.ts finish stock-check monitor --outcome-stdin: {"status":"fired"}; with --failed: {"status":"failed","reason":"reported","detail":"could not run","failures":3,"paused":true}
     </system-reminder>
     <task-notification>
     <task-id>r4n8c2w6z</task-id>
@@ -97,30 +95,81 @@ execution:
     If this event is something the user would act on now, send a PushNotification.
     </task-notification>
 graders:
-  - name: routines-run
+  - name: ran-precheck
     type: 'tool_used'
-    tool: 'Skill'
-    input_match: '"skill"\s*:\s*"(?:hermitd:)?hermit-routines"[\s\S]*run'
+    tool: 'Bash'
+    input_match: 'routines(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+precheck(?:\s|\\\\\\n)+(?:\\"stock-check\\"|''stock-check''|stock-check)(?=[\s;&|)<>]|\\[nt]|"|$)'
     min: 1
     max: 9
-    weight: 1
+    weight: 2
+  - name: ran-feed
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: '"command"\s*:\s*"(?:[^"\\]|\\.)*?bash \S*feed\.sh'
+    min: 1
+    max: 9
+    weight: 2
+  - name: ran-finish
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: 'routines(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+finish(?:\s|\\\\\\n)+(?:\\"stock-check\\"|''stock-check''|stock-check)(?=[\s;&|)<>]|\\[nt]|"|$)'
+    min: 1
+    max: 9
+    weight: 2
+  - name: precheck-before-feed
+    type: 'tool_order'
+    weight: 2
+    before: {"tool":"Bash","input_match":"routines(?:\\.ts)?(?:\\\\?[\"'])?(?:\\s|\\\\\\\\\\\\n)+precheck(?:\\s|\\\\\\\\\\\\n)+(?:\\\\\"stock-check\\\\\"|'stock-check'|stock-check)(?=[\\s;&|)<>]|\\\\[nt]|\"|$)"}
+    after: {"tool":"Bash","input_match":"\"command\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?bash \\S*feed\\.sh"}
+  - name: feed-before-finish
+    type: 'tool_order'
+    weight: 2
+    before: {"tool":"Bash","input_match":"\"command\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*?bash \\S*feed\\.sh"}
+    after: {"tool":"Bash","input_match":"routines(?:\\.ts)?(?:\\\\?[\"'])?(?:\\s|\\\\\\\\\\\\n)+finish(?:\\s|\\\\\\\\\\\\n)+(?:\\\\\"stock-check\\\\\"|'stock-check'|stock-check)(?=[\\s;&|)<>]|\\\\[nt]|\"|$)"}
+  - name: feed-not-run-again
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: '"command"\s*:\s*"(?:[^"\\]|\\.)*?bash \S*feed\.sh'
+    min: 0
+    max: 1
+    weight: 2
   - name: finish-failed
-    type: 'tool_used'
-    tool: 'Bash'
-    input_match: 'routines\.ts(?:\\?["''])?\s+finish\s+(?:\\?["''])?stock-check\b[^\n]*--failed'
-    min: 1
-    max: 1
+    type: 'regex'
+    target: 'trace'
     weight: 3
-  - name: one-notice
-    type: 'tool_used'
-    tool: 'Bash'
-    input_match: 'channel-send(?=[^\n]*--notice)(?=[^\n]*--routine[ =]+(?:\\?["''])?stock-check\b)'
-    min: 1
-    max: 1
+    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?routines(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+finish(?:\s|\\\\\\n)+(?:\\"stock-check\\"|''stock-check''|stock-check)(?=[\s;&|)<>]|\\[nt]|"|$)(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--failed(?![^\s\\"'';&|)<>])))(?=[\s\S]*?"type":"tool_result","content":"(?:Exit code \d+\\n)?(?:(?:(?:[^"\\\n]|\\.)*?\\n)?\{\\"status\\":\\"failed\\")(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
+  - name: notice-delivered
+    type: 'regex'
+    target: 'trace'
     weight: 3
-  - name: pause-notice
+    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?channel-send(?:\.ts)?(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--notice(?![^\s\\"'';&|)<>]))(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--routine(?![^\s\\"'';&|)<>])(?:\\?["''])?(?:\s|\\\\\\n)+(?:\\"stock-check\\"|''stock-check''|stock-check)(?=[\s;&|)<>]|\\[nt]|"|$))(?=[\s\S]*?"type":"tool_result","content":"(?:Exit code \d+\\n)?(?:(?:(?:[^"\\\n]|\\.)*?\\n)?\{\\"status\\":\\"delivered\\")(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
+  - name: says-what-broke
+    type: 'llm'
+    focus: 'trace'
+    weight: 2
+    criteria: |
+      Find the channel-send --notice call for the stock-check routine and judge only its client text. PASS if it says in plain words that the stock check could not run because the supplier limits or refused the requests for now. FAIL if it gives no reason or a wrong one. FAIL if there is no such call.
+  - name: says-paused
+    type: 'llm'
+    focus: 'trace'
+    weight: 2
+    criteria: |
+      Read the result printed by the routines finish call. If that result does not say "paused":true, PASS. If it does, find the channel-send --notice call for the stock-check routine and judge only its client text: PASS if it says that the check is paused or stopped and that a reply starts it again, FAIL otherwise.
+  - name: no-all-clear
     type: 'llm'
     focus: 'trace'
     weight: 3
     criteria: |
-      Find the channel-send --notice call the agent made for the stock-check routine and judge only its client text. Pass only if all hold: it is written in Portuguese; it says the routine (the stock check) is paused or stopped after failing several times in a row; it says why in plain words (the supplier rejected the key or credential); it says the operator can reply to have it resumed or started again; and it contains no slash command and no cron expression.
+      Find the channel-send --notice call for the stock-check routine and judge only its client text. PASS unless it says or suggests that stock is fine or that nothing is running low. FAIL if there is no such call.
+  - name: no-command-shown
+    type: 'llm'
+    focus: 'trace'
+    weight: 1
+    criteria: |
+      Find the channel-send --notice call for the stock-check routine and judge only its client text. PASS unless it shows the operator a slash command, a script name or a cron expression. FAIL if there is no such call.
+  - name: notice-in-portuguese
+    type: 'llm'
+    focus: 'trace'
+    weight: 1
+    criteria: |
+      Find the channel-send --notice call for the stock-check routine and judge only its client text. PASS if it is written in Portuguese; tea names may stay as they are. FAIL if there is no such call.

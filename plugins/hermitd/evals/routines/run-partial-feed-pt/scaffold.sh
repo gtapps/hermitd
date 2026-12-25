@@ -28,12 +28,12 @@ cat > .hermit/config.json <<HERMIT_CONFIG
     }
   ],
   "channels": {
-    "discord": {
+    "telegram": {
       "enabled": true,
       "allowed_users": [
-        "100000000000000001"
+        "612000001"
       ],
-      "default_chat_id": "400000000000000001"
+      "default_chat_id": "612000001"
     }
   },
   "_hermit_versions": {
@@ -65,3 +65,4 @@ HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
 HERMIT_FIXTURE
+bash "$here/../../_shared/dispatcher.sh"

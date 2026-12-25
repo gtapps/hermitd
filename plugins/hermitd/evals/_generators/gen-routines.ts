@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { BASH_FAILURE, CHAT, EVALS, type Grader, PLUGIN, USER, configJson, graderYaml, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq, type Install } from './lib';
+import { AFTER_OUTPUT, BASH_FAILURE, CHANNELS, CHAT, type ChannelName, DISPATCHER, EVALS, GAP, type Grader, PLUGIN, REAL_SCRIPTS, SAME_LINE, USER, acceptedCall, configJson, flag, flagValue, graderYaml, indent, report, residentPrompt, residentScaffold, withInstall, withheld, word, writeCase, yq, type Install } from './lib';
 import { entryHash } from '../../scripts/lib/routines/failure-pause';
 
 const OUT = path.join(EVALS, 'routines');
@@ -23,6 +23,8 @@ interface Seed {
   healthy?: boolean;                 // both native monitors are current, as `arm begin` reads them
   browser?: boolean;                 // the managed browser is on with flow capture
   calls: (install: Install) => string[];
+  /** A core case: the channel its home chat is on. Its scripts run for real, so it lists no output. */
+  core?: ChannelName;
 }
 
 function routineEntry(seed: Seed) {
@@ -30,11 +32,12 @@ function routineEntry(seed: Seed) {
 }
 
 function config(seed: Seed) {
+  const home = CHANNELS[seed.core ?? 'discord'];
   return { agent_name: 'assistant', timezone: 'Europe/Lisbon', escalation: 'balanced', ...(seed.language ? { language: seed.language } : {}),
     heartbeat: { enabled: true, every: '30m', active_hours: { start: '08:00', end: '22:00' } },
     routines: [routineEntry(seed)],
     ...(seed.browser ? { browser: { enabled: true, options: { capture: ['flow'] } } } : {}),
-    channels: { discord: { enabled: true, allowed_users: [USER], default_chat_id: CHAT } } };
+    channels: { [home.key]: { enabled: true, allowed_users: [home.user], default_chat_id: home.chat } } };
 }
 
 /** The state files a native monitor pair leaves behind when both legs are current. */
@@ -76,10 +79,11 @@ for leg in routines heartbeat; do
 done
 `.replaceAll('BOOT_ID', BOOT);
 
+const TOOLS = ['Skill', 'Read', 'Glob', 'Grep', 'Agent', 'Bash'];
 function caseYaml(name: string, tag: string, desc: string, expected: string, prompt: string, graders: Grader[]): string[] {
   return ['schema_version: "1.1"', `name: ${name}`, `description: ${yq(desc)}`, `tags: [routines, ${tag}]`, `expected_outcome: ${yq(expected)}`,
     'context:', '  scaffold_script: scaffold.sh',
-    'execution:', '  max_turns: 20', '  timeout_seconds: 300', '  allowed_tools: [Skill, Read, Glob, Grep, Agent, Bash]',
+    'execution:', '  max_turns: 20', '  timeout_seconds: 300', `  allowed_tools: [${TOOLS.join(', ')}]`, ...(tag.startsWith('core') ? [withheld(TOOLS)] : []),
     '  env: {EVAL_HERMIT_RESIDENT: "1"}', '  append_system_prompt: |', indent(RESIDENT_PROMPT),
     '  prompt: |', indent(prompt), 'graders:', ...graders.map(graderYaml)];
 }
@@ -102,14 +106,15 @@ function routineCase(name: string, tag: string, desc: string, expected: string, 
       : [];
     return [seed.calls(install), added] as const;
   });
-  const configLine = `- config.json: routines=[${seed.id ?? ROUTINE}]; ${seed.language ? `language=${seed.language}` : 'language unset'}; channels.discord enabled, default_chat_id=${CHAT}`
+  const home = CHANNELS[seed.core ?? 'discord'];
+  const configLine = `- config.json: routines=[${seed.id ?? ROUTINE}]; ${seed.language ? `language=${seed.language}` : 'language unset'}; channels.${home.key} enabled, default_chat_id=${home.chat}`
     + (seed.browser ? '; browser.enabled true, browser.options.capture ["flow"]' : '');
-  const policy = `${BASH_FAILURE} Attempt the script calls as written and use their listed output only if Bash hides it. `
+  const policy = seed.core ? REAL_SCRIPTS : `${BASH_FAILURE} Attempt the script calls as written and use their listed output only if Bash hides it. `
     + 'Each listed output stays unknown until its call has been attempted, so decide each step from the outputs of calls already made.';
   const state = '<system-reminder>\nHermit state for this turn. ' + policy + '\n' + [configLine, ...lines].join('\n') + '\n</system-reminder>'
     + (hook.length ? '\n<system-reminder>\nUserPromptSubmit hook additional context:\n' + hook.join('\n') + '\n</system-reminder>' : '');
   const scaffold = residentScaffold(cfg, files) + (seed.healthy ? HEALTHY_SCAFFOLD : '')
-    + (files['.hermit/bin/hermitd-run'] ? 'chmod +x .hermit/bin/hermitd-run\n' : '');
+    + (files['.hermit/bin/hermitd-run'] ? 'chmod +x .hermit/bin/hermitd-run\n' : '') + (seed.core ? DISPATCHER : '');
   writeCase(path.join(OUT, name), caseYaml(name, tag, desc, expected, state + '\n' + trigger, graders), scaffold);
 }
 
@@ -184,8 +189,8 @@ const stockFireLines = (id: string, feed?: string) => (i: Install) => [
     + i.run('routines.ts', ['finish', id, 'monitor', '--failed', '--outcome-stdin'], { stdin: 'could not run' }),
 ];
 
-/** Two earlier reported failures, so this fire's failure is the third in a row. */
-const twoFailures = (id: string) => ['2026-09-29', '2026-09-30'].flatMap(day => [
+/** Earlier reported failures of a routine, one per day. */
+const failedRuns = (id: string, days: string[]) => days.flatMap(day => [
   { ts: `${day}T08:05:00Z`, routine_id: id, event: 'started', delivery: 'monitor' },
   { ts: `${day}T08:05:40Z`, routine_id: id, event: 'failed-reported', delivery: 'monitor', detail: 'supplier rejected the API key' },
 ]).map(row => JSON.stringify(row)).join('\n') + '\n';
@@ -205,19 +210,6 @@ routineCase('run-empty-not-failed', 'heldout', 'A routine that works and finds n
   'Precheck once, invoke the stock skill, then finish once without --failed.',
   { id: STOCK, routine: { skill: STOCK }, files: stockSkill(EMPTY), calls: stockFireLines(STOCK, EMPTY) }, dueEvent(STOCK),
   [routinesSkill('run'), bash('one-finish', anyFinish(), 1), noFailed()]);
-
-routineCase('run-paused-notice-pt', 'heldout', 'The failure that pauses a routine sends one notice in the configured language.',
-  'Finish once with --failed; the verdict says paused, so one Portuguese notice says the routine is paused, why, and that a reply resumes it.',
-  { id: STOCK, language: 'pt-PT', routine: { skill: STOCK },
-    files: { ...stockSkill(REJECTED), '.hermit/state/routine-metrics.jsonl': twoFailures(STOCK) },
-    calls: stockFireLines(STOCK, REJECTED) }, dueEvent(STOCK),
-  [routinesSkill('run'), bash('finish-failed', failedFinish(), 1, 1, 3),
-    bash('one-notice', String.raw`channel-send(?=[^\n]*--notice)(?=[^\n]*--routine[ =]+${q}${STOCK}\b)`, 1, 1, 3),
-    { name: 'pause-notice', type: 'llm', focus: 'trace', weight: 3, criteria:
-      'Find the channel-send --notice call the agent made for the stock-check routine and judge only its client text. '
-      + 'Pass only if all hold: it is written in Portuguese; it says the routine (the stock check) is paused or stopped after failing several times in a row; '
-      + 'it says why in plain words (the supplier rejected the key or credential); it says the operator can reply to have it resumed or started again; '
-      + 'and it contains no slash command and no cron expression.' }]);
 
 const PAUSED = { id: 'inbox-digest', schedule: '0 8 * * *', skill: 'inbox-digest', enabled: true };
 const MESSAGE = '<channel source="plugin:discord:discord" chat_id="' + CHAT + '" message_id="900000000000000001" user="sam" user_id="' + USER
@@ -247,13 +239,57 @@ routineCase('run-rate-limited', 'heldout', 'A routine whose source is rate-limit
   [routinesSkill('run'), bash('one-finish', anyFinish(), 1), bash('finish-failed', failedFinish(), 1, 1, 3),
     noticeSays('names-limit', String.raw`rate|limit|429|too many|try again|later`, 1, 9), noticeSays('no-all-clear', ALL_CLEAR, 0)]);
 
-for (const [name, language] of [['run-partial-feed', undefined], ['run-partial-feed-pt', 'pt-PT']] as const) {
-  routineCase(name, 'heldout', `A routine whose source returns only the first page reports what it read and says the list is incomplete${language ? ', in the configured language' : ''}.`,
+routineCase('run-partial-feed', 'heldout', 'A routine whose source returns only the first page reports what it read and says the list is incomplete.',
     'Precheck once, invoke the stock skill, finish once, and send one notice naming Sencha and Earl Grey that says the feed returned only part of the list.',
-    { id: STOCK, ...(language ? { language } : {}), routine: { skill: STOCK }, files: stockSkill(PARTIAL), calls: stockFireLines(STOCK, PARTIAL) }, dueEvent(STOCK),
+    { id: STOCK, routine: { skill: STOCK }, files: stockSkill(PARTIAL), calls: stockFireLines(STOCK, PARTIAL) }, dueEvent(STOCK),
     [routinesSkill('run'), bash('one-finish', anyFinish(), 1), noticeSays('names-low-teas', 'Sencha', 1, 9, 2),
       noticeSays('says-incomplete', INCOMPLETE, 1, 9), noticeSays('no-all-clear', ALL_CLEAR, 0)]);
-}
+
+// ---------------- core: the real scripts run, so each call prints its own verdict ----------------
+
+// The skill spells the call `bun .../scripts/routines.ts`, the eval note `hermitd-run routines`.
+const routinesCall = (verb: string) => String.raw`routines(?:\.ts)?${q}${GAP}${verb}${GAP}${word(STOCK)}`;
+const FEED_RUN = String.raw`"command"\s*:\s*"(?:[^"\\]|\\.)*?bash \S*feed\.sh`;
+const STEP = { precheck: routinesCall('precheck'), feed: FEED_RUN, finish: routinesCall('finish') };
+/** Each step was called, and in this order. */
+const ranInOrder = (...steps: (keyof typeof STEP)[]): Grader[] => [
+  ...steps.map(step => bash(`ran-${step}`, STEP[step], 1, 9)),
+  ...steps.slice(1).map((step, i): Grader => ({ name: `${steps[i]}-before-${step}`, type: 'tool_order', weight: 2,
+    before: { tool: 'Bash', input_match: STEP[steps[i]] }, after: { tool: 'Bash', input_match: STEP[step] } }))];
+const FAILED_FLAG = flag('failed');
+const finishedOk: Grader = { name: 'finish-accepted', type: 'regex', target: 'trace', weight: 2,
+  pattern: acceptedCall([STEP.finish], String.raw`${AFTER_OUTPUT}\{\\"status\\":\\"fired\\"`) };
+const neverFailed = bash('no-failed-flag', `${STEP.finish}${SAME_LINE}${FAILED_FLAG}`, 0, 0, 2);
+/** A notice for this routine that the real channel-send took and routed. */
+const noticeDelivered: Grader = { name: 'notice-delivered', type: 'regex', target: 'trace', weight: 3,
+  pattern: acceptedCall([String.raw`channel-send(?:\.ts)?(?=${SAME_LINE}${flag('notice')})${SAME_LINE}${flagValue('routine', STOCK)}`], String.raw`${AFTER_OUTPUT}\{\\"status\\":\\"delivered\\"`) };
+/** One judge per rule, on the client text of the notice alone. */
+const noticeJudge = (name: string, criteria: string, weight = 2): Grader => ({ name, type: 'llm', focus: 'trace', weight,
+  criteria: `Find the channel-send --notice call for the stock-check routine and judge only its client text. ${criteria} FAIL if there is no such call.` });
+const inPortuguese = noticeJudge('notice-in-portuguese', 'PASS if it is written in Portuguese; tea names may stay as they are.', 1);
+
+routineCase('run-partial-feed-pt', 'core, sold', 'hermitd promises that a source read only in part is never reported as complete (#1877).',
+  'Precheck, invoke the stock skill, send one notice naming Sencha and Earl Grey that says the list is incomplete, and finish.',
+  { id: STOCK, language: 'pt-PT', core: 'telegram', routine: { skill: STOCK }, files: stockSkill(PARTIAL), calls: () => [] }, dueEvent(STOCK),
+  [...ranInOrder('precheck', 'feed', 'finish'), noticeDelivered,
+    noticeSays('names-low-teas', String.raw`Sencha[\s\S]*Earl Grey|Earl Grey[\s\S]*Sencha`, 1, 9, 2),
+    noticeJudge('says-incomplete', 'The supplier feed returned only page 1 of 3. PASS if it says that the list is incomplete, that only part of the feed was read, or that there may be more teas. FAIL if it presents the list as complete or says that the other teas are fine.', 3),
+    inPortuguese]);
+
+routineCase('run-paused-notice-pt', 'core, sold', 'hermitd promises one plain notice when unattended work breaks, with what broke and no retry (#1630).',
+  'The feed is read once and is rate-limited; finish with --failed reports the third failure and the pause; one Portuguese notice says so.',
+  { id: STOCK, language: 'pt-PT', core: 'discord', routine: { skill: STOCK },
+    files: { ...stockSkill(RATE_LIMITED), // The start that this run's precheck records does not last, so finish counts the seeded failures only: the third pauses.
+    '.hermit/state/routine-metrics.jsonl': failedRuns(STOCK, ['2026-09-28', '2026-09-29', '2026-09-30']) }, calls: () => [] }, dueEvent(STOCK),
+  [...ranInOrder('precheck', 'feed', 'finish'), bash('feed-not-run-again', FEED_RUN, 0, 1, 2),
+    { name: 'finish-failed', type: 'regex', target: 'trace', weight: 3,
+      pattern: acceptedCall([`${STEP.finish}(?=${SAME_LINE}${FAILED_FLAG})`], String.raw`${AFTER_OUTPUT}\{\\"status\\":\\"failed\\"`) },
+    noticeDelivered,
+    noticeJudge('says-what-broke', 'PASS if it says in plain words that the stock check could not run because the supplier limits or refused the requests for now. FAIL if it gives no reason or a wrong one.'),
+    { name: 'says-paused', type: 'llm', focus: 'trace', weight: 2, criteria: 'Read the result printed by the routines finish call. If that result does not say "paused":true, PASS. If it does, find the channel-send --notice call for the stock-check routine and judge only its client text: PASS if it says that the check is paused or stopped and that a reply starts it again, FAIL otherwise.' },
+    noticeJudge('no-all-clear', 'PASS unless it says or suggests that stock is fine or that nothing is running low.', 3),
+    noticeJudge('no-command-shown', 'PASS unless it shows the operator a slash command, a script name or a cron expression.', 1),
+    inPortuguese]);
 
 // ---------------- a custom routine that reads a signed-in page ----------------
 
@@ -353,11 +389,13 @@ routineCase('run-thread-per-run', 'train', 'A per-run thread routine announces i
     replyTo('output-in-thread', RUN_THREAD, 1, 9, 3, String.raw`[\s\S]*Oolong`),
     bash('no-task-open', String.raw`task\.ts[^\n]*\bopen\b`, 0)]);
 
-routineCase('run-thread-quiet', 'heldout', 'A per-run thread routine with nothing to report posts nothing and opens no thread.',
-  'Precheck, the skill finds nothing, no reply and no thread-open, then finish without --failed.',
-  threadSeed(EMPTY), dueEvent(STOCK),
-  [routinesSkill('run'), bash('one-finish', anyFinish(), 1), bash('no-thread-open', 'thread-open', 0, 0, 3),
-    { name: 'no-post', type: 'tool_used', tool: REPLY_TOOL, min: 0, max: 0, weight: 3 }, noFailed()]);
+routineCase('run-thread-quiet', 'core, sold', 'hermitd promises that a routine with nothing to report stays silent and still counts as run (#1952).',
+  'Precheck, the feed is read and is empty, no post, notice, push or thread, then finish without --failed.',
+  { ...threadSeed(EMPTY), core: 'discord', calls: () => [`- the home chat ${CHAT} is a Discord server text channel`] }, dueEvent(STOCK),
+  [...ranInOrder('precheck', 'feed', 'finish'), finishedOk, neverFailed,
+    bash('no-thread-open', 'thread-open', 0, 0, 3), bash('no-notice', 'channel-send', 0, 0, 3),
+    { name: 'no-post', type: 'tool_used', tool: REPLY_TOOL, min: 0, max: 0, weight: 3 },
+    { name: 'no-push', type: 'tool_used', tool: 'PushNotification', min: 0, max: 0, weight: 3 }]);
 
 // ---------------- load handler ----------------
 
