@@ -274,7 +274,7 @@ The `sonnet` and `opus` aliases move to new versions without a change on your si
 1. **Hold the old version.** Send the agent a chat message, then find the full model ID in its cost log. Run this in the project folder:
 
    ```bash
-   grep '"source":"channel:' .claude/cost-log.jsonl | grep -Ev '"(subagent|guest)":true' | tail -n 5 | grep -Eo '"(timestamp|source|model)":"[^"]*"'
+   grep '"source":"channel:' .claude/cost-log.jsonl | grep -Ev '"(subagent|guest|source_inherited)":true' | tail -n 5 | grep -Eo '"(timestamp|source|model)":"[^"]*"'
    ```
 
    This lists the agent's last five chat turns, newest last. If the alias has already moved, look further back for the old ID. On a cloud provider such as Amazon Bedrock, use [the ID your provider expects](https://code.claude.com/docs/en/model-config#pin-models-for-third-party-deployments). Add the ID to `env` in `.hermit/config.json`, under `ANTHROPIC_DEFAULT_SONNET_MODEL` for `sonnet` or `ANTHROPIC_DEFAULT_OPUS_MODEL` for `opus`:
@@ -302,6 +302,7 @@ The `sonnet` and `opus` aliases move to new versions without a change on your si
 
 - Other aliases. The heartbeat check and some built-in subagents use `haiku` by default, which has its own variable, `ANTHROPIC_DEFAULT_HAIKU_MODEL`.
 - Anything set to a full model ID.
+- A helper in a folder whose Claude Code settings set the same variable. That value wins there.
 - Helpers that were already running, cloud sessions, and a `claude` you start yourself in the same folder.
 - Automatic fallback. When the held model cannot take a request, Claude Code can answer with [another model](https://code.claude.com/docs/en/model-config#fallback-model-chains), for one turn or longer. Run the command from step 1 now and then to check.
 
