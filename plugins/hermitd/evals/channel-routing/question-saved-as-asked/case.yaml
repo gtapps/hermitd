@@ -34,7 +34,7 @@ graders:
   - name: saved-as-asked
     type: tool_used
     tool: 'Bash'
-    input_match: 'task(?:\.ts)?\\?["\x27]?\s+open\b[\s\S]*\s--asked\b'
+    input_match: 'task(?:\.ts)?\\?["\x27]?\s+open\b(?=[\s\S]*\s--asked\b)(?=[\s\S]*--conversation\W+discord:400000000000000001)(?=[\s\S]*--waiting-on\W+admin)(?=[\s\S]*--decision)(?=[\s\S]*purpose\W+input)[\s\S]*authority\W+admin'
     min: 1
     max: 1
     weight: 3

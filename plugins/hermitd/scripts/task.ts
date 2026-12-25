@@ -5,10 +5,8 @@ import { briefVisibility, isAllowedSender } from './lib/channel-auth';
 import { classifyChat, needsThread, threadParent } from './lib/channel-chats';
 import { isKey, parseKey } from './lib/conversation-key';
 import { readConfigOrNull, readSettledConfig } from './lib/config-read';
-import { recordAsked } from './lib/decisions';
 import { emitJson, isHelp, printUsage } from './lib/cli';
 import { claimReportReceipt, eligibleHelper, listTasks, migrateWaitingOn, mutateTask, readTasks, reportTaskError, taskStandup, TASK_ID, type Task, type TaskFlags } from './lib/tasks';
-import { resolveHermitNowMs } from './lib/time';
 
 import { armAnswer } from './lib/elicitation-store';
 import type { ElicitationContent } from './lib/elicitation-form';
@@ -158,10 +156,6 @@ async function main(): Promise<void> {
     }
     result = mutateTask(dir, verb, id, flags, input, threadConversation, senderParent);
     if (verb === 'answer') armElicitation(dir, result);
-    if (flags.asked) {
-      const saved = result as { id: string };
-      result = { ...saved, asked: await recordAsked(dir, saved.id, flags.conversation as string | undefined, resolveHermitNowMs()) };
-    }
   }
   console.log(JSON.stringify(result));
 }

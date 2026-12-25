@@ -47,6 +47,12 @@ export function cachedChat(hermitDir: string, chatId: string): Chat | null {
   return entry && 'type' in entry ? entry as Chat : null;
 }
 
+/** The parent of a public Discord thread already looked up; `threadParent` without the lookup. */
+export function cachedThreadParent(hermitDir: string, source: string, chatId: string): string | null {
+  const chat = source === 'discord' ? cachedChat(hermitDir, chatId) : null;
+  return chat?.type === 10 || chat?.type === 11 ? chat.parent_id : null;
+}
+
 export function cachedGuildRoles(hermitDir: string, guildId: string): GuildRoles | null {
   const entry = cachedEntry(hermitDir, 'guilds', guildId);
   return entry && 'role_ids' in entry ? entry as GuildRoles : null;
