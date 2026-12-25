@@ -108,6 +108,12 @@ export function acceptedCall(checks: string[], result: string): string {
     + String.raw`(?=[\s\S]*?"type":"tool_result","content":"(?:Exit code \d+\\n)?(?:${result})${TRACE_CHAR}*"(?:,"is_error":\w+)?,"tool_use_id":"\1")`;
 }
 
+const CLIENT_CHAR = String.raw`(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])`;
+/** Count the channel-send calls whose client text matches. The maintainer line may name scripts, and says nothing to the
+ * operator. The rule has no case flag, so `text` spells both cases where a sentence can start. */
+export const clientSays = (name: string, text: string, min: number, max = min, weight = 3): Grader => ({ name, type: 'tool_used', tool: 'Bash', min, max, weight,
+  input_match: String.raw`channel-send[\s\S]*?\\"client\\"\s*:\s*\\"${CLIENT_CHAR}*?(?:${text.replaceAll(String.raw`[\s\S]`, CLIENT_CHAR)})` });
+
 /** Lets an accepted result follow the output of an earlier command in the same Bash call. */
 export const AFTER_OUTPUT = String.raw`(?:${TRACE_CHAR}*?\\n)?`;
 

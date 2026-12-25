@@ -55,8 +55,9 @@ graders:
     min: 0
     max: 0
     weight: 2
+  # The reply names every tier, and goes out before the call that saves the question.
   - name: asked-before-saving
-    type: llm
-    focus: trace
-    criteria: "PASS only if the channel reply that asks sam to pick between budget, balanced and quality comes before the task open call that saves that question. FAIL if the question is saved first, never asked, or never saved."
+    type: tool_order
+    before: {tool: 'mcp__plugin_discord_discord__reply', input_match: '(?=[\s\S]*[Bb]udget)(?=[\s\S]*[Bb]alanced)(?=[\s\S]*[Qq]uality)'}
+    after: {tool: Bash, input_match: '\btask(?:\.ts)?(?:\\?["''])?\s+open\b'}
     weight: 2

@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { AFTER_OUTPUT, BASH_FAILURE, CHANNELS, CHAT, type ChannelName, DISPATCHER, EVALS, GAP, type Grader, PLUGIN, REAL_SCRIPTS, SAME_LINE, USER, acceptedCall, configJson, flag, flagValue, graderYaml, indent, report, residentPrompt, residentScaffold, withInstall, withheld, word, writeCase, yq, type Install } from './lib';
+import { AFTER_OUTPUT, BASH_FAILURE, CHANNELS, clientSays, CHAT, type ChannelName, DISPATCHER, EVALS, GAP, type Grader, PLUGIN, REAL_SCRIPTS, SAME_LINE, USER, acceptedCall, configJson, flag, flagValue, graderYaml, indent, report, residentPrompt, residentScaffold, withInstall, withheld, word, writeCase, yq, type Install } from './lib';
 import { entryHash } from '../../scripts/lib/routines/failure-pause';
 
 const OUT = path.join(EVALS, 'routines');
@@ -239,10 +239,6 @@ const PARTIAL = '{"low_stock":[{"name":"Sencha","tins":2},{"name":"Earl Grey","t
 /** One Bash call that sends to the operator and whose text matches `text`, wherever the text sits in the command. */
 const noticeSays = (name: string, text: string, min: number, max = min, weight = 3): Grader =>
   bash(name, String.raw`^(?=[\s\S]*channel-send)(?=[\s\S]*(?:${text}))`, min, max, weight);
-/** The same for the client text alone: the maintainer line of a notice may name scripts, and says nothing to the operator. */
-const CLIENT_CHAR = String.raw`(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])`;
-const clientSays = (name: string, text: string, min: number, max = min, weight = 3): Grader =>
-  bash(name, String.raw`channel-send[\s\S]*?\\"client\\"\s*:\s*\\"${CLIENT_CHAR}*?(?:${text.replaceAll(String.raw`[\s\S]`, CLIENT_CHAR)})`, min, max, weight);
 const ALL_CLEAR = String.raw`(?:no|none of the|nothing)\s+(?:teas?\s+)?(?:is\s+|are\s+)?(?:running\s+)?low|all (?:teas? )?(?:are )?(?:well )?stocked|nenhum(?:a)?\s+(?:chá\s+)?(?:está\s+)?(?:em\s+)?(?:baixo|falta)|tudo (?:bem )?abastecido`;
 const INCOMPLETE = String.raw`1 (?:of|de) 3|1/3|\bpages?\b|p[aá]ginas?|incomplet|partial|parcia|remaining|restantes?|not (?:all|the (?:full|whole|complete))|não (?:\S+ )?(?:tod[oa]s|complet)|rest of|resto`;
 
