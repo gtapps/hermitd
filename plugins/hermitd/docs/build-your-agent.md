@@ -253,7 +253,7 @@ See [Routine Authoring](routine-authoring.md) for plugin routine ids and hatch m
 
 Follow core's `scripts/` directory as reference. Profile-gate safety hooks to `strict`, quality hooks to `standard,strict`. Fail open (exit 0 on parse errors). Drain stdin. No npm dependencies.
 
-**Where a "done" check belongs.** Keep the check with the work it proves: a step in the skill that runs a script, or a task's `--check` command, which closes the task when it exits 0, unless the task has a named approver ([evidence commands](task-records.md#evidence-commands)). A [`Stop` hook](https://code.claude.com/docs/en/hooks#stop) runs each time the agent finishes responding, and in an always-on agent that includes chat replies, heartbeats and routines. Use one only for something that must be true after every turn.
+**Where a "done" check belongs.** Keep the check with the work it proves: a step in the skill that runs a script, or a task's `--check` command, which closes the task when it exits 0 unless someone still has to confirm the result ([evidence commands](task-records.md#evidence-commands)). A [`Stop` hook](https://code.claude.com/docs/en/hooks#stop) runs each time the agent finishes responding, and in an always-on agent that includes chat replies, heartbeats and routines. Use one only for something that must be true after every turn.
 
 ### Helper-script output
 
