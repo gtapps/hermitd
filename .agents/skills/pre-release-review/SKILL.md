@@ -90,7 +90,7 @@ git diff "$base"..HEAD --name-only -- plugins/<slug>/changelog.d/ | rg -q '.' \
   && echo "entries added" || echo "NO CHANGELOG ENTRIES"
 
 # Do the entries parse and combine?
-bun scripts/changelog.ts show <slug>
+bun scripts/changelog.ts show <slug> > /dev/null
 
 # Did a merge touch the plugin but add no entry?
 git log --merges --format=%H "$base"..HEAD -- plugins/<slug>/ | while read -r m; do

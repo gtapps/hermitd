@@ -57,12 +57,12 @@ export function combine(files: { name: string; text: string }[]): string {
   }).join('\n\n');
 }
 
-export function unreleased(slug: string, root = ROOT): string {
+export function unreleasedEntries(slug: string, root = ROOT): string {
   return combine(entryFiles(slug, root).map(file => ({ name: path.relative(root, file), text: fs.readFileSync(file, 'utf8') })));
 }
 
 export function release(slug: string, version: string, date: string, root = ROOT): void {
-  const body = unreleased(slug, root);
+  const body = unreleasedEntries(slug, root);
   if (!body) throw new Error(`plugins/${slug}/changelog.d has no entries`);
   const file = path.join(root, 'plugins', slug, 'CHANGELOG.md');
   const changelog = fs.readFileSync(file, 'utf8');
@@ -77,7 +77,7 @@ if (import.meta.main) {
   const [verb, slug = '', version = ''] = process.argv.slice(2);
   if (!fs.existsSync(path.join(ROOT, 'plugins', slug, 'CHANGELOG.md'))) throw new Error(`No plugins/${slug}/CHANGELOG.md`);
   if (verb === 'show') {
-    const body = unreleased(slug);
+    const body = unreleasedEntries(slug);
     if (body) console.log(body);
   } else if (verb === 'release' && /^\d+\.\d+\.\d+$/.test(version)) {
     release(slug, version, new Date().toISOString().slice(0, 10));

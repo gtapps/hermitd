@@ -102,15 +102,17 @@ Present the suggested version and rationale. Wait for confirmation before procee
 
 ### 3. Write the changelog entry
 
-Unreleased entries are one file per PR in `plugins/<slug>/changelog.d/`. Read them combined with `bun scripts/changelog.ts show <slug>` and settle the double-check below in those files. Then write the version entry:
+Unreleased entries are one file per PR in `plugins/<slug>/changelog.d/`.
+
+**Docs-only double-check (do this first, in the entry files).** Read every narrative bullet about to ship in this version and confirm each describes a real code/behavior change an operator experiences. Drop any bullet whose only change is documentation (README, `docs/`, `AGENTS.md`, `CLAUDE.md`, or code comments), including bullets that pair a docs correction onto an otherwise-code entry (keep the code half, cut the docs half). Docs corrections belong in the commit message and PR description, never the CHANGELOG. Cross-check against the actual diff: `git diff <last-tag>..HEAD -- plugins/<slug>`; if a bullet's only backing changes are `.md` or comment edits, it should not be in the changelog. This mirrors the root `AGENTS.md` § Commits and releases rule.
+
+Then write the version entry:
 
 ```bash
 bun scripts/changelog.ts release <slug> <X.Y.Z>
 ```
 
 It adds `## [X.Y.Z] - YYYY-MM-DD` above the previous version in `plugins/<slug>/CHANGELOG.md` and deletes the entry files. Upgrade steps follow file name order and are renumbered, with operator action, leftover check and note lines last. Read the new entry: fix any step that names another by number, put steps that must run in sequence in that order, and apply the template constraints below. If there are no entry files, the command stops: write the entry by hand immediately after the `# Changelog` header.
-
-**Docs-only double-check (do this before combining the entries).** Read every narrative bullet about to ship in this version and confirm each describes a real code/behavior change an operator experiences. Drop any bullet whose only change is documentation (README, `docs/`, `AGENTS.md`, `CLAUDE.md`, or code comments), including bullets that pair a docs correction onto an otherwise-code entry (keep the code half, cut the docs half). Docs corrections belong in the commit message and PR description, never the CHANGELOG. Cross-check against the actual diff: `git diff <last-tag>..HEAD -- plugins/<slug>`; if a bullet's only backing changes are `.md` or comment edits, it should not be in the changelog. This mirrors the root `AGENTS.md` § Commits and releases rule.
 
 **Format**:
 

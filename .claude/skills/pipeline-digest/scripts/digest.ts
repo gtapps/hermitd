@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { entryFiles } from '../../../../scripts/changelog';
 
 const STALE_BRANCH_DAYS = 14;
 
@@ -42,12 +43,6 @@ function lastTagVersion(slug: string): string | null {
     .filter((v) => /^\d+\.\d+\.\d+$/.test(v))
     .sort(compareVersions);
   return versions.length ? versions[versions.length - 1] : null;
-}
-
-// Unreleased entries are one file per PR in changelog.d/.
-function hasUnreleased(slug: string): boolean {
-  const dir = path.join('plugins', slug, 'changelog.d');
-  return fs.existsSync(dir) && fs.readdirSync(dir).some((name) => name.endsWith('.md'));
 }
 
 type Plugin = {
@@ -76,7 +71,7 @@ function collectPlugins(): Plugin[] {
     const tag = lastTagVersion(slug);
     const base = tag ? `${slug}--v${tag}` : 'HEAD';
     const ahead = Number(git(['rev-list', `${base}..HEAD`, '--count', '--', `plugins/${slug}/`]) || '0');
-    const unreleased = hasUnreleased(slug);
+    const unreleased = entryFiles(slug, '.').length > 0;
 
     let status: Plugin['status'];
     if (!version || !tag) status = 'unstructured';

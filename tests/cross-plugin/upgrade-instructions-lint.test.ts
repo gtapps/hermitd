@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { changelogEntries } from '../../plugins/hermitd/scripts/lib/upgrade-steps';
-import { unreleased as unreleasedEntries } from '../../scripts/changelog';
+import { unreleasedEntries } from '../../scripts/changelog';
 import { compareReleasedSteps, lintEntries } from '../lib/upgrade-instructions-lint';
 
 const root = path.resolve(import.meta.dir, '../..');

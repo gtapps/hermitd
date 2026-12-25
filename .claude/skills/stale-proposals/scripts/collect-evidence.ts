@@ -30,7 +30,7 @@ import { readFileSync, readdirSync, writeFileSync, existsSync } from "node:fs";
 import { join, basename, resolve } from "node:path";
 import { execSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { unreleased as unreleasedEntries } from "../../../../scripts/changelog";
+import { unreleasedEntries } from "../../../../scripts/changelog";
 import { readTaskInventory } from "../../../../plugins/hermitd/scripts/lib/tasks";
 import { readTaskReports } from "../../../../plugins/hermitd/scripts/lib/task-report";
 

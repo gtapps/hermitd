@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { changelogEntries, parseSteps } from '../../plugins/hermitd/scripts/lib/upgrade-steps';
-import { combine, entryFiles, release, unreleased } from '../../scripts/changelog';
+import { combine, entryFiles, release, unreleasedEntries } from '../../scripts/changelog';
 
 const roots: string[] = [];
 afterAll(() => { for (const root of roots) fs.rmSync(root, { recursive: true }); });
@@ -72,7 +72,7 @@ const COMBINED = `### Added
 test('combines entries by section in numeric file order, with steps renumbered and notes last', () => {
   const root = project({ '1000-second.md': SECOND, '999-first.md': FIRST, 'notes.txt': 'ignored' });
   expect(entryFiles('p', root).map(file => path.basename(file))).toEqual(['999-first.md', '1000-second.md']);
-  expect(unreleased('p', root)).toBe(COMBINED);
+  expect(unreleasedEntries('p', root)).toBe(COMBINED);
   expect(parseSteps('hermitd', '1.0.1', COMBINED).map(step => step.kind)).toEqual(['script', 'prose', 'marker']);
 });
 
@@ -93,9 +93,9 @@ test('release refuses a version that is already in the changelog and keeps the f
 
 test('a plugin without entries has nothing unreleased', () => {
   const root = project();
-  expect(unreleased('p', root)).toBe('');
+  expect(unreleasedEntries('p', root)).toBe('');
   fs.rmdirSync(path.join(root, 'plugins/p/changelog.d'));
-  expect(unreleased('p', root)).toBe('');
+  expect(unreleasedEntries('p', root)).toBe('');
 });
 
 test('text the combined entry would lose or misplace is an error naming the file', () => {
@@ -137,5 +137,5 @@ test('two PRs with their own entries merge without a conflict', () => {
   git('checkout', '-q', 'main');
   git('merge', '-q', '--no-ff', '--no-edit', '1-first');
   git('merge', '-q', '--no-ff', '--no-edit', '2-second');
-  expect(unreleased('p', root)).toBe(COMBINED);
+  expect(unreleasedEntries('p', root)).toBe(COMBINED);
 });
