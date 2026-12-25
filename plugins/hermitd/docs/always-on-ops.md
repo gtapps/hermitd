@@ -267,6 +267,44 @@ The `sonnet` and `opus` aliases resolve to Sonnet 5.6 and Opus 5.6 on most provi
 
 All three apply at the agent's next restart. See also [Model and Effort](how-to-use.md#model-and-effort).
 
+### Move to a new model and back
+
+The `sonnet` and `opus` aliases move to new versions without a change on your side. To test a new version before your agents run it, hold the alias on the old one, then let go when you are ready. These steps assume `config.model` is an alias: `sonnet` (the default) or `opus`. A full model ID there already stays on one version, and the hold does not change it.
+
+1. **Hold the old version.** Find the full model ID in the agent's cost log. Run this in the project folder:
+
+   ```bash
+   tail -n 5 .claude/cost-log.jsonl | grep -Eo '"(timestamp|source|model)":"[^"]*"'
+   ```
+
+   If the alias has already moved, look further back for the old ID. On a cloud provider such as Amazon Bedrock, use [the ID your provider expects](https://code.claude.com/docs/en/model-config#pin-models-for-third-party-deployments). Add the ID to `env` in `.hermit/config.json`, under `ANTHROPIC_DEFAULT_SONNET_MODEL` for `sonnet` or `ANTHROPIC_DEFAULT_OPUS_MODEL` for `opus`:
+
+   ```json
+   "env": { "ANTHROPIC_DEFAULT_SONNET_MODEL": "<old full model ID>" }
+   ```
+
+   Keep the other keys in `env`. Then run `hermitd restart` from a terminal outside the agent; a restart from inside it can keep an earlier value. If the same variable is set in the project `.env`, the shell you start from, the compose file or managed settings, that value wins over `config.env`. Check that the hold works as in step 4 before you rely on it.
+2. **Run your evals on both versions.** Decide first what counts as a pass. Then run [your suite](agent-evals.md) once per full model ID, with the same cases, number of runs, judge and effort:
+
+   ```bash
+   CLAUDE_CODE_EFFORT_LEVEL=<effort> claude plugin eval agent-evals --scaffold --model <full model ID> --judge-model <judge model ID>
+   ```
+
+   Each run costs model usage.
+3. **Try one lower effort (optional).** Run the new version again one effort level down. If it still passes, you can set that level in `config.effort`.
+4. **Move one test agent.** Remove the variable from that agent's `config.env`, restart it from a terminal and send it a message. When it has answered, run the command from step 1 again: `model` on the newest line for your message is the model that ran. It should be the ID you tested. If it is still the old one, check the places in step 1 that win over `config.env`, and that Claude Code is recent enough to know the new version.
+5. **Release the rest.** When the test agent has done its normal work well for a while, remove the variable from the other agents and restart them.
+6. **To go back,** put the variable back with the old ID and restart. This works until Anthropic [retires the old version](https://platform.claude.com/docs/en/about-claude/model-deprecations).
+
+**What the hold covers:** everything the agent runs under that alias. That is its own conversation and routines without a `model`, plus subagents, routines, the heartbeat check and new background helpers whose model is set to the alias.
+
+**What it does not cover:**
+
+- Other aliases. The heartbeat check and some built-in subagents use `haiku` by default, which has its own variable, `ANTHROPIC_DEFAULT_HAIKU_MODEL`.
+- Anything set to a full model ID.
+- Helpers that were already running, cloud sessions, and a `claude` you start yourself in the same folder.
+- [Automatic fallback](https://code.claude.com/docs/en/model-config#automatic-model-fallback), where Claude Code answers a flagged request with another model.
+
 ---
 
 ## 5. Reconnecting After Disconnects
