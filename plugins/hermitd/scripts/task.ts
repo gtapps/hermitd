@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { noticeStoredReport, submitHelperReport } from './lib/helper-reports';
 import { parseDecideArgs } from './lib/task-decide-args';
 import { pinStateDirOrExit } from './lib/cc-compat';
@@ -5,7 +6,7 @@ import { briefVisibility, isAllowedSender } from './lib/channel-auth';
 import { classifyChat, needsThread, threadParent } from './lib/channel-chats';
 import { isKey, parseKey } from './lib/conversation-key';
 import { readConfigOrNull, readSettledConfig } from './lib/config-read';
-import { emitJson, isHelp, printUsage } from './lib/cli';
+import { emitJson, isHelp, printUsage, readStdin } from './lib/cli';
 import { claimReportReceipt, eligibleHelper, listTasks, migrateWaitingOn, mutateTask, readTasks, reportTaskError, taskStandup, TASK_ID, type Task, type TaskFlags } from './lib/tasks';
 
 import { armAnswer } from './lib/elicitation-store';
@@ -51,6 +52,20 @@ function armElicitation(dir: string, result: unknown): void {
   if (answer === undefined) return;
   armAnswer(dir, match.resume.slice('elicit:'.length), answer);
   Object.assign(match, { next: 'Retry the same MCP tool with the same arguments.' });
+}
+
+// Claude Code's Bash tool can leave stdin as a socket that never sends or closes (seen when an earlier line of the
+// same command holds a heredoc). A shell pipe, heredoc or redirect is never a socket, so only a socket gets a deadline,
+// and only for its first byte: a program that spawned this one writes its text at once.
+const SILENT_SOCKET_MS = 3000;
+const NO_TEXT_NEXT = "Nothing was saved. Pipe the text in: printf '%s' '<text>' | task <verb> ... For a note that only sets flags, add < /dev/null.";
+async function readText(): Promise<string> {
+  if (!fs.fstatSync(0).isSocket()) return Bun.stdin.text();
+  const deadline = setTimeout(() => emitJson({ error: 'no_text_on_stdin', next: NO_TEXT_NEXT }), SILENT_SOCKET_MS);
+  process.stdin.once('data', () => clearTimeout(deadline));
+  const text = await readStdin();
+  clearTimeout(deadline);
+  return text;
 }
 
 /** The verb's flags from argv, validated against the verb's table. Consumes `args`. */
@@ -116,7 +131,7 @@ async function main(): Promise<void> {
   if (flags.id && !TASK_ID.test(String(flags.id))) throw new Error('invalid_id');
   let result: unknown;
   if (verb === 'report') {
-    result = await submitHelperReport(dir, id, flags, await Bun.stdin.text());
+    result = await submitHelperReport(dir, id, flags, await readText());
     if ((result as { recorded?: boolean }).recorded) await noticeStoredReport(dir, id!, flags);
   } else if (verb === 'helper-eligible') {
     if (typeof flags.folder !== 'string' || !flags.folder) throw new Error('missing_folder');
@@ -138,7 +153,7 @@ async function main(): Promise<void> {
     const reads = inline === undefined && ((STDIN_VERBS.has(verb) && !(verb === 'close' && flags.by === 'check')) || flags['note-stdin'] || flags['body-stdin'] || flags['result-stdin']);
     // A TTY emits no end of input without Ctrl-D, so an interactive call fails on the empty value
     // instead of waiting for one.
-    const input = inline ?? (reads && !process.stdin.isTTY ? await Bun.stdin.text() : '');
+    const input = inline ?? (reads && !process.stdin.isTTY ? await readText() : '');
     let threadConversation = false;
     const routedChat = verb === 'open' ? flags.conversation : verb === 'answer' && !id && !flags.local ? flags.chat : undefined;
     if (isKey(routedChat)) {
