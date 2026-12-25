@@ -8,6 +8,8 @@
 //     --since=<YYYY-MM-DD>   exclude files older than this date
 //     --chat=<key>:<chat_id> restrict channel log and compiled pages to the asking chat
 //     --limit=<n>            max results (default 10)
+//   Any other word that starts with `--`, or an option without `=<value>`, is an error: read as query
+//   text, it would drop the filter without a word.
 //
 // Usage as lib:   import { search } from './lib/search' — search(hermitDir, query, opts) => hits[]
 //
@@ -18,7 +20,7 @@
 //                one line of context either side)
 //   Channel hit: { source: 'channel', untrusted: true, title, date?, text }
 //                (past chat text, safeForLLM-sanitized; not a file, so no line refs)
-// Errors print `{"error":"<token>"}` (`usage`, `no_query`, `search_failed`) with exit 1.
+// Errors print `{"error":"<token>"}` (`usage`, `invalid_option`, `no_query`, `search_failed`) with exit 1.
 
 import path from 'node:path';
 import { search } from './lib/search';
@@ -37,6 +39,9 @@ if (import.meta.main) {
   const queryParts: string[] = [];
 
   for (const arg of args.slice(1)) {
+    if (arg.startsWith('--') && !/^--(?:type|since|chat|limit)=./.test(arg)) {
+      exitError(`invalid_option:${arg} (options are --type=, --since=, --chat= and --limit=, each with its value after the =)`);
+    }
     if (arg.startsWith('--type=')) {
       opts.type = arg.slice('--type='.length);
     } else if (arg.startsWith('--since=')) {
