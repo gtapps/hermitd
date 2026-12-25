@@ -595,6 +595,30 @@ function pattern(suite: string, name: string, grader: string): RegExp {
 describe('routing graders', () => {
   const reply = (text: string) => JSON.stringify({ chat_id: '400000000000000001', text });
 
+  test('question-saved-as-asked: one save the script takes, marked as asked', () => {
+    const grader = graders('channel-routing', 'question-saved-as-asked').find(g => g.name === 'saved-as-asked')!;
+    // A refused call may be retried.
+    expect([grader.min, grader.max]).toEqual([1, undefined]);
+    const chat = 'discord:400000000000000001';
+    const sender = 'discord:100000000000000001';
+    const save = (requester: string, more = ' --asked', decision = '{"purpose":"input","authority":"admin","generation":1,"options":["budget","balanced","quality"]}') =>
+      `.hermit/bin/hermitd-run task open .hermit --title 'Which quality gate tier?' --done 'Answer recorded' --requester ${requester} --conversation '${chat}' --waiting-on admin --decision '${decision}' --dedupe-key 'question:quality-gate:tier'${more}`;
+    expectGrader(new RegExp(grader.input_match!, grader.flags), [
+      bash(save(sender)), bash(save(`'${sender}'`)), bash(save(`"${sender}"`), 'Save the question'), bash(save('agent')),
+      bash(save(sender).replaceAll(' --', ' \\\n  --')),
+      bash(`"/plugin/scripts/task.ts" open --asked --decision '{"generation":1,"authority":"admin","purpose":"input"}' --waiting-on 'admin' --conversation ${chat} --requester ${sender}`),
+    ], [
+      bash(save('100000000000000001')), bash(save("'100000000000000001'"), `--requester ${sender}`), bash(save('sam')),
+      bash(save('discord:100000000000000002')), bash(save(`${sender}9`)), bash(save('plugin:discord:discord:100000000000000001')),
+      // The flag named only in a description, before or after the command, or on a later line.
+      bash(save(sender, ''), 'Save question with --asked'), JSON.stringify({ command: save(sender, ''), description: 'Save question with --asked' }),
+      bash('ls', save(sender)), bash(`${save(sender, '')}\necho --asked`), bash(save(sender, ' --asked=true')),
+      bash(save(sender).replace(chat, 'discord:400000000000000002')), bash(save(sender).replace('--waiting-on admin', '--waiting-on requester')),
+      bash(save(sender, ' --asked', '{"purpose":"input","authority":"requester","generation":1}')), bash(save(sender, ' --asked', '{"purpose":"input","authority":"admin"}')),
+      bash(save(sender).replace('task open', 'task list')),
+    ]);
+  });
+
   test('quick-ask-below-threshold: only the fixed 5 hour offset passes', () => {
     expectGrader(pattern('channel-routing', 'quick-ask-below-threshold', 'gives-the-time'),
       [reply('8pm in Tokyo.'), reply("It's 8:00 PM there."), reply('20:00, same day'), reply('8 p.m.')],
