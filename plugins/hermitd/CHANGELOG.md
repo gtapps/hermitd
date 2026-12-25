@@ -14,6 +14,7 @@
   - `context_hygiene.clear.quiet` and `context_hygiene.clear.max_age` in days or with a decimal, such as `1d` or `1.5h`, were ignored, and the context was cleared after the default 1 hour of quiet or 24 hours. A context can now last longer, which can cost more tokens. `clear.quiet` still clears a quiet context before a longer `clear.max_age` does.
 - A time setting the watchdog cannot read uses its default instead of zero. This includes a quoted number without a unit, such as `"900"`, which the watchdog read as seconds.
 - A watch with an interval over about 24.8 days ran its check nonstop. That interval is now refused.
+- In a chat without task threads, the agent often built the wrong chat key when someone answered a waiting task, so the answer was refused. It now gets the exact chat and sender for that command.
 
 ## [1.4.68] - 2026-12-24
 

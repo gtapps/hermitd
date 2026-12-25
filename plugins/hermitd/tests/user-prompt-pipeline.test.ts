@@ -1223,6 +1223,28 @@ describe('shared chat task routing', () => {
     expect((await run(wd, '!clear', 'http://127.0.0.1:1')).stdout).not.toContain('[conversation command: restart]');
   });
 
+  test.each([['telegram', '12345', 'u1'], ['discord', '400000000000000001', '100000000000000001']])('the waiting line of a %s chat carries its key and sender id', async (source, chat, user) => {
+    const wd = trackedWorkdir();
+    const dir = hermit(wd.dir);
+    fs.writeFileSync(hermit(wd.dir, 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats: { [chat]: { type: 1 } } } }));
+    mutateTask(dir, 'open', undefined, { requester: `${source}:${user}`, title: 'Draft the note', done: 'Accepted', conversation: `${source}:${chat}` }, '');
+    const [record] = readTasks(dir);
+    Object.assign(record, { waiting_on: 'requester', waiting_since: new Date().toISOString(), result: 'Done', result_at: new Date().toISOString(), result_rev: 1 });
+    fs.writeFileSync(hermit(wd.dir, 'tasks', `${record.id}.md`), encodeTask(record));
+    const context = async (sender: string, config: object) => {
+      const prompt = `<channel source="${source}" chat_id="${chat}"${sender}>ok</channel>`;
+      return (await conversationStage({ dir, prompt, envelope: parseChannelEnvelope(prompt), transcriptPath: null,
+        config: () => ({ channels: { [source]: config } }), runtime: () => ({}) } as any))?.context ?? '';
+    };
+    const known = await context(` user_id="${user}"`, { allowed_users: [user] });
+    const claim = `--chat ${source}:${chat} --user ${user}`;
+    expect(known).toContain(`task answer .hermit <id> ${claim} --reply <token>`);
+    expect(known).toContain(`task note .hermit <id> --clear-waiting ${claim};`);
+    expect(known).toContain(`--actor <actor> ${claim} --result-rev`);
+    expect(known).not.toContain('<chat>');
+    expect(await context('', {})).toContain(`task answer .hermit <id> --chat ${source}:${chat} --user <user> --reply <token>`);
+  });
+
   test('a result-less waiting DM row offers no confirmed close and keeps its last worker', async () => {
     const wd = setupChannelWorkdir();
     expect((await openTask(wd.dir, hermit(wd.dir), ['--title', 'Pick supplier', '--owner', 'resident', '--requester', 'telegram:u1', '--conversation', 'telegram:12345'])).exitCode).toBe(0);
