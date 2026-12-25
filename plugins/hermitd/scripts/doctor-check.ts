@@ -2,8 +2,6 @@ import { isDockerProject } from './lib/host-registry';
 import { bunProblem, pathBun } from './lib/host-bun';
 import { composeFiles } from './lib/compose-files';
 import { readTaskInventory } from './lib/tasks';
-import { readSeedPatterns } from './lib/settings/seed-patterns';
-import { readTargetState, settingsFile } from './lib/domain-hatch/target';
 import { isLoggingEnabled } from './lib/channel-log';
 import { readAccess } from './channel-access';
 import { senderRole } from './lib/channel-auth';
@@ -825,11 +823,7 @@ function checkDockerApproval(p: DoctorPaths = PATHS) {
   }
 }
 
-// Seeded `ask` rules are inert under bypassPermissions: Claude Code consults no
-// permission rule that would prompt, so a hermit that hatched Standard and then
-// moved to bypass is running with no guard at all on the very commands the seed
-// named. `deny hardened` is the fix — the deny array is enforced in every mode.
-// Read-only: this check never rewrites the settings file.
+// Whether the configured permission mode and rules can take effect. Read-only.
 function checkPermissionRules(p: DoctorPaths = PATHS, options: { container?: boolean; managedSettingsPath?: string } = {}) {
   const id = 'permission-rules';
   try {
@@ -838,82 +832,37 @@ function checkPermissionRules(p: DoctorPaths = PATHS, options: { container?: boo
     const mode = read.config.permission_mode;
     const container = options.container ?? isContainer();
     // Startup's own condition (hermitd-start), read from the installed file only: it holds
-    // while `managed_ceiling: false` is staged but not rebuilt, and the inert-ask analysis
-    // below would be false, since the session runs in auto mode.
+    // while `managed_ceiling: false` is staged but not rebuilt.
     if (mode === 'bypassPermissions' && container
       && readJson(options.managedSettingsPath ?? MANAGED_SECURITY_SETTINGS)?.permissions?.disableBypassPermissionsMode === 'disable') {
       return { id, status: 'warn', detail: 'permission_mode is bypassPermissions but the image locks bypass mode, so the session runs in auto mode; run `hermitd restart --build` on the host to apply the configured mode' };
     }
-    const managedWarning = (() => {
-      // A toolbox container or an unconverted Dockerfile has nothing a rebuild would add.
-      if (!container || !managedFloorApplies(path.join(p.hermitDir, '..'), read.config)) return null;
+    // A toolbox container or an unconverted Dockerfile has nothing a rebuild would add.
+    if (container && managedFloorApplies(path.join(p.hermitDir, '..'), read.config)) {
       const file = options.managedSettingsPath ?? MANAGED_SECURITY_SETTINGS;
       if (!fs.existsSync(file)) return { id, status: 'warn', detail: 'deny floor missing; rebuild with hermitd update' };
       if (mode !== 'bypassPermissions' && readJson(file)?.permissions?.disableBypassPermissionsMode !== 'disable') {
         return { id, status: 'warn', detail: 'bypass lock missing; rebuild to apply' };
       }
-      return null;
-    })();
-    if (mode !== 'bypassPermissions') {
-      return managedWarning ?? { id, status: 'ok', detail: `permission_mode ${mode ? `"${mode}"` : 'unset'} enforces ask rules` };
     }
 
-    if (!container && !bypassAccepted(p.hermitDir)) {
+    if (mode === 'bypassPermissions' && !container && !bypassAccepted(p.hermitDir)) {
       return { id, status: 'warn', detail: 'permission_mode is bypassPermissions but nobody accepted it on this host, so the agent starts in auto mode; run `hermitd restart` in a terminal and accept it' };
     }
 
-    // Both project scopes, not the first that exists: Claude Code unions
-    // permissions.ask/deny across them, and hermitd-start rewrites
-    // settings.local.json on every boot. A `hatch_target: committed` install
-    // therefore always has a local file while the seed sits in settings.json —
-    // reading only the first would report ok with every ask rule still inert.
-    const projectRoot = path.dirname(p.hermitDir);
-    const scopes = ['settings.local.json', 'settings.json']
-      .map(f => path.join(projectRoot, '.claude', f))
-      .filter(f => fs.existsSync(f))
-      .map(file => {
-        const settings = readJson(file);
-        const perms = (settings?.permissions ?? {}) as Json;
-        return {
-          file,
-          readable: settings !== null,
-          ask: Array.isArray(perms.ask) ? (perms.ask as string[]) : [],
-          deny: Array.isArray(perms.deny) ? (perms.deny as string[]) : [],
-        };
-      });
-    if (scopes.length === 0) return managedWarning ?? { id, status: 'ok', detail: 'no settings file to carry permission rules' };
-
-    // An unparseable scope makes the posture unknowable, and no other check reads
-    // these files — so say so rather than reporting the rules it could parse as ok.
-    const unreadable = scopes.filter(s => !s.readable).map(s => path.basename(s.file));
-    if (unreadable.length > 0) {
-      return { id, status: 'warn', detail: `cannot judge permission rules: ${unreadable.join(', ')} unparseable` };
+    // Claude Code drops every rule in a file it cannot parse, and no other check reports
+    // these two. It accepts an empty file and a byte-order mark, which trim() also removes.
+    const unparseable = ['settings.local.json', 'settings.json'].filter((name) => {
+      const file = path.join(path.dirname(p.hermitDir), '.claude', name);
+      if (!fs.existsSync(file)) return false;
+      const text = fs.readFileSync(file, 'utf8').trim();
+      try { if (text) JSON.parse(text); } catch { return true; }
+      return false;
+    });
+    if (unparseable.length > 0) {
+      return { id, status: 'warn', detail: `cannot judge permission rules: ${unparseable.join(', ')} unparseable` };
     }
-
-    const { ask: seededAsk } = readSeedPatterns(p.pluginRoot);
-    // A deny in any scope hard-blocks the rule everywhere, so the deny set is
-    // the union; track asks per file for unstamped installs' per-file remedies.
-    const denied = new Set(scopes.flatMap(s => s.deny));
-    const carrying = scopes
-      .map(s => ({ file: s.file, inert: seededAsk.filter(r => s.ask.includes(r) && !denied.has(r)) }))
-      .filter(s => s.inert.length > 0);
-
-    const names = scopes.map(s => path.basename(s.file)).join(' + ');
-    if (carrying.length === 0) {
-      return managedWarning ?? { id, status: 'ok', detail: `no seeded ask rules left inert in ${names}` };
-    }
-    const count = new Set(carrying.flatMap(s => s.inert)).size;
-    const { target } = readTargetState(p.hermitDir, { core_scope: null, target: 'local' });
-    const fixFiles = target
-      ? [path.join(projectRoot, '.claude', settingsFile(target))]
-      : carrying.map(s => s.file);
-    const fixes = fixFiles
-      .map(file => `bun ${p.pluginRoot}/scripts/apply-settings.ts ${file} deny hardened`)
-      .join('; ');
-    return {
-      id, status: 'warn',
-      detail: `${count} seeded ask rules never fire under bypassPermissions; run ${fixes}`,
-    };
+    return { id, status: 'ok', detail: `permission_mode ${mode ? `"${mode}"` : 'unset'} enforces ask rules` };
   } catch (e: any) {
     // Not 'ok': nothing else checks these files for parseability, so a green row
     // here would hide the very posture gap this check exists to surface.

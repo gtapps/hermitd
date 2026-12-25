@@ -140,9 +140,6 @@ This skill reports findings. Safe repairs run when the operator types `/hermitd:
 - The check logic lives in `scripts/doctor-check.ts` so it can be unit-tested without
   invoking the model.
 - Re-runs are cheap. No locking needed.
-- `permission-rules` never writes. It reports which seeded `ask` entries are inert and names the
-  `apply-settings.ts <file> deny hardened` command; converting them to hard blocks is the operator's
-  call, from a terminal.
 - `channel-liveness` is the only check that leaves the machine: one token-authed liveness
   call per already-configured, enabled channel, 5s timeout, fail-soft. Disabling a channel
   disables its probe. Every other check is a local filesystem read.
