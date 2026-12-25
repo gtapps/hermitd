@@ -174,6 +174,7 @@ Hermit isn't just a work engine. During any session, you can ask it to reflect a
 - **"What slowed you down recently?"** Reviews its experience and tells you what caused delays.
 - **"What permissions do you keep getting blocked on?"** Suggests the exact `settings.json` entries to add so it stops getting prompted.
 - **"What do you do here again and again? Suggest skills for it."** Proposes [skills](build-your-agent.md#adding-skills) for the procedures it repeats. You approve, it creates them.
+- **"Which of this work needs a specialized agent?"** Proposes [subagents](build-your-agent.md#adding-agents-manually) for work that should run in parallel, long output that should stay out of the conversation, reviews from a fresh context, or jobs that should have fewer tools. You approve, it creates them.
 - **"How can you be more efficient?"** Suggests workflow improvements, configuration tweaks, or structural changes.
 - **"Make me proactive."** [Make me proactive](../skills/make-me-proactive/SKILL.md) offers up to three jobs based on work you already do. Say yes to set up an offer or no to dismiss it. The default routine checks for offers on the 15th of each month at 10:00 in your configured timezone. Ask to “brainstorm capabilities” for capability ideas.
 - **"Create a self-improvement proposal."** Formalizes what it's learned into a proposal you can accept or reject.
