@@ -1237,14 +1237,15 @@ describe('shared chat task routing', () => {
         config: () => ({ channels: { [source]: config } }), runtime: () => ({}) } as any))?.context ?? '';
     };
     const known = await context(` user_id="${user}"`, { allowed_users: [user] });
-    // An iMessage key holds semicolons, so it is one quoted shell word.
-    const key = source === 'imessage' ? `'${source}:${chat}'` : `${source}:${chat}`;
-    const claim = `--chat ${key} --user ${user}`;
+    const claim = `--chat '${source}:${chat}' --user ${user}`;
     expect(known).toContain(`task answer .hermit <id> ${claim} --reply <token>`);
     expect(known).toContain(`task note .hermit <id> --clear-waiting ${claim};`);
     expect(known).toContain(`--actor <actor> ${claim} --result-rev`);
     expect(known).not.toContain('<chat>');
-    expect(await context('', {})).toContain(`task answer .hermit <id> --chat ${key} --user <user> --reply <token>`);
+    for (const [sender, printed] of [['', '<user>'], [' user="O\'Neil"', '<user>'], [' user="~"', '<user>'], [' user="Ann Lee"', '<user>'], [' user="--local"', '<user>'],
+      [' user="Жанна२"', 'Жанна२'], [' user="田中"', '田中']]) {
+      expect(await context(sender!, {})).toContain(`task answer .hermit <id> --chat '${source}:${chat}' --user ${printed} --reply <token>`);
+    }
   });
 
   test('a result-less waiting DM row offers no confirmed close and keeps its last worker', async () => {
@@ -1302,7 +1303,7 @@ test('a primary sender sees the count of admin decisions including unscoped ones
     return (await conversationStage({ dir, prompt, envelope: parseChannelEnvelope(prompt), transcriptPath: null,
       config: () => ({ channels: { discord: { operators: ['u1'], allowed_users: ['u1', 'u2'], ...channel } } }), runtime: () => ({}) } as any))?.context ?? '';
   };
-  expect(await context('u1')).toContain(`[admin decisions waiting on you: 2${here}; answer with .hermit/bin/hermitd-run task answer .hermit --chat discord:dm --user u1 --reply <token>]`);
+  expect(await context('u1')).toContain(`[admin decisions waiting on you: 2${here}; answer with .hermit/bin/hermitd-run task answer .hermit --chat 'discord:dm' --user u1 --reply <token>]`);
   expect(await context('u2')).not.toContain('admin decisions waiting');
   // The home chat is the admin route, so it also counts the admin decision waiting in another chat.
   expect(await context('u1', { default_chat_id: 'dm' })).toContain(`[admin decisions waiting on you: 3${here};`);

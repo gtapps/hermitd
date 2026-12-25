@@ -1,6 +1,6 @@
 import { CONVERSATION_COMMANDS, THREAD_HARNESS_COMMANDS } from './command-names';
 export { CONVERSATION_COMMANDS, THREAD_HARNESS_COMMANDS } from './command-names';
-import { conversationKey } from '../conversation-key';
+import { conversationKey, isKey } from '../conversation-key';
 import { conversationRecords, agentQuestion, decodeDecision, latestWaitIsStall, readTasks, threadRecords, taskListing, waitingText, type Task } from '../tasks';
 import { chatCommandRefusal, chatCommands, enabledAddedCommands, envelopeCommandAccess } from '../chat-commands';
 import { resolveChatCommand } from '../harness-command';
@@ -21,10 +21,8 @@ export function taskThreadLine(key: string, record: Task): string {
   return `[task thread ${safeForLLM(key)}: owner=${owner}, muted=${record.muted}, waiting=${record.waiting_on !== null}]`;
 }
 
-/** One shell word: a chat id can carry `;` (iMessage) and a sender name spaces. */
-function shellArg(value: string): string {
-  return /^[\w.~+@=:-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
-}
+/** A sender the agent can copy into a shell command as it is, in any script. Any other keeps the `<user>` placeholder. */
+const PLAIN_USER = /^(?!-)[\p{L}\p{M}\p{N}._+@:=-]+$/u;
 
 /** What waits in this chat and since when, so a bare yes can be told from an answer to a newer question. */
 function askedHere(waiting: Task[]): string {
@@ -105,7 +103,8 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
       }
       const people = inChat.filter(row => row.kind !== 'proposal');
       const proposals = inChat.filter(row => row.kind === 'proposal');
-      const sender = `--chat ${shellArg(safeForLLM(key))} --user ${env.userId === null ? '<user>' : shellArg(safeForLLM(env.userId))}`;
+      // A valid key holds no quote but can hold `;` (iMessage), so it goes in single quotes.
+      const sender = `--chat ${isKey(key) ? `'${key}'` : '<chat>'} --user ${env.userId !== null && PLAIN_USER.test(env.userId) ? env.userId : '<user>'}`;
       const answerHint = `answer with .hermit/bin/hermitd-run task answer .hermit ${sender} --reply <token>`;
       // A primary sender also decides admin questions with no chat, and on the admin route those of every chat,
       // counted as `!status` counts them.

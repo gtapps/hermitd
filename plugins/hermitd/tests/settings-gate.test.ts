@@ -1719,6 +1719,14 @@ describe('task sender binding', () => {
     }
   });
 
+  test('the chat and sender forms the waiting line prints are accepted, in any script', async () => {
+    for (const [source, chat, user] of [['discord', '100', 'admin'], ['discord', '100', 'Жанна२'], ['discord', '100', '田中'], ['imessage', 'iMessage;-;+1555', '+1555']]) {
+      const entries = [opener(`<channel source="${source}" chat_id="${chat}" user_id="${user}">yes</channel>`)];
+      expectSilent(await gate(answer(user!, `'${source}:${chat}'`), entries));
+      expectDeny(await gate(answer('other', `'${source}:${chat}'`), entries));
+    }
+  });
+
   test('a plain close with a quoted inline reason binds its sender like the piped form', async () => {
     const close = (user: string) => `.hermit/bin/hermitd-run task close .hermit T-20261101-120000 --by confirmed --actor discord:${user} --chat discord:100 --user ${user} --result-rev 1 --reason 'Gabriel: "Perfeito; fecha | a tarefa --user other"'`;
     expectSilent(await gate(close('admin'), [opener(channel('member', '200')), queued(channel('admin'))]));
