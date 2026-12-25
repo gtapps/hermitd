@@ -22,7 +22,7 @@ import { cachedThreadParent } from './channel-chats';
 import { approvalConsole, isApprover } from './approvers';
 import { appendEvent, respondedEvent } from './proposals/event';
 import { REVIEW_CALLS } from './learned-skills';
-import { clearDecisionCount, readDeliveryBudget, recordDecisionAttempts } from './decisions';
+import { lastCountedGeneration, readDeliveryBudget, recordDecisionAttempts } from './decisions';
 import { readHelperJob } from './helper-job';
 import { accountFor, isAccountName } from './accounts';
 import { REPORT_ID, reportAttachments, reportSummary, type ReportDelivery } from './helper-reports';
@@ -465,8 +465,8 @@ export function pendingDecision(record: Task): Decision | null {
 function recordAsked(dir: string, record: Task, chat: string | null): boolean {
   const decision = pendingDecision(record);
   if (!decision) return false;
-  if (decision.authority !== 'admin') { if (chat !== record.conversation) return false; }
-  else if (chat === null) { if (record.requester !== 'operator') return false; }
+  if (chat === null) { if (decision.authority !== 'admin' || record.requester !== 'operator') return false; }
+  else if (decision.authority !== 'admin') { if (chat !== record.conversation) return false; }
   else {
     const { source, chat: chatId } = parseKey(chat);
     const config = readSettledConfig(dir);
@@ -521,12 +521,12 @@ function closeActor(flags: TaskFlags): string {
   return actor;
 }
 
-function startConsent(record: Task, now: string, prior: Decision | null = null): void {
+function startConsent(dir: string, record: Task, now: string, prior: Decision | null = null): void {
   const current = record.decision ? decodeDecision(record.decision) : null;
   const resume = (prior?.purpose === 'consent' ? prior.resume : undefined)
     ?? (current?.purpose === 'consent' ? current.resume : undefined);
   record.decision = JSON.stringify({
-    purpose: 'consent', authority: 'admin', generation: Math.max(current?.generation ?? 0, prior?.generation ?? 0) + 1,
+    purpose: 'consent', authority: 'admin', generation: Math.max(current?.generation ?? 0, prior?.generation ?? 0, lastCountedGeneration(dir, record.id)) + 1,
     ...(resume === undefined ? {} : { resume }),
   });
   record.approved_rev = null;
@@ -765,7 +765,13 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       // `once` (in-process callers only) treats any record with the key, closed included, as already asked.
       if (flags.once === true && dedupe && records.some(r => r.dedupe_key === dedupe)) return { status: 'skipped', reason: 'already_asked' };
       const existing = dedupe && records.find(r => (r.status === 'open' || (flags.kind === 'proposal' && r.kind === 'proposal' && r.closed_by === 'cancelled')) && r.dedupe_key === dedupe);
-      if (existing) return { ...openDigest(dir, existing, records, false), ...(flags.asked ? { asked: recordAsked(dir, existing, conversation ?? existing.conversation) } : {}) };
+      if (existing) {
+        const digest = openDigest(dir, existing, records, false);
+        if (!flags.asked) return digest;
+        // The ask belongs to the question this call names, not to one that has replaced it since.
+        const same = existing.decision === (explicit ?? null) && existing.stall_at === null;
+        return { ...digest, asked: same && recordAsked(dir, existing, conversation ?? existing.conversation) };
+      }
       checkOwnerAvailable(records, owner);
       const { title, summary, due, muted } = fields ?? openFields(flags);
       const base = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 32) || 'task';
@@ -907,7 +913,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
           if (!match) throw new Error('invalid_approval');
           append(record, 'Approvals', match[1], match[2], now);
         }
-        if (record.kind === 'proposal' && ('done' in flags || replacesCheck)) startConsent(record, now);
+        if (record.kind === 'proposal' && ('done' in flags || replacesCheck)) startConsent(dir, record, now);
         digest = { id, result_rev: record.result_rev };
       } else if (verb === 'lesson') {
         if (!line) throw new Error('empty');
@@ -931,7 +937,8 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
           ...(record.status === 'closed' ? { title: record.title, conversation: record.conversation } : {}) };
       } else if (verb === 'block') {
         const previous = decision ?? (record.decision ? decodeDecision(record.decision) : null);
-        const previousGeneration = previous?.generation ?? 0;
+        // A plain stall drops the decision, so the counts also say which numbers are taken.
+        const previousGeneration = Math.max(previous?.generation ?? 0, lastCountedGeneration(dir, record.id));
         // `--option` choices become an input decision whose decider is the wait's type. A record with
         // no chat makes it the admin's, since only an admin decision is asked and answered outside a
         // record's own chat.
@@ -950,7 +957,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
         if (awaitingConsent && next?.purpose !== 'consent') throw new Error('consent_required');
         record.decision = decisionFlag ?? null;
         if (record.kind === 'proposal') {
-          if (next?.purpose === 'consent') startConsent(record, now, previous);
+          if (next?.purpose === 'consent') startConsent(dir, record, now, previous);
           else if (flags['result-stdin']) record.decision = JSON.stringify({ purpose: 'result', authority: 'admin', generation: previousGeneration + 1 });
           else if (!next && waiting === 'agent') throw new Error('invalid_waiting_on');
         }
@@ -1048,7 +1055,6 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       if (before) noticeTaskChange(before.get(mirror.source.id) ?? null, mirror.source);
     }
     // Counted before the record is visible, so a heartbeat never sees the question without its count.
-    if (verb === 'block' && record.decision !== null) clearDecisionCount(dir, `${record.id}:${decodeDecision(record.decision).generation}`);
     if (flags.asked) digest = { ...(digest as object), asked: recordAsked(dir, record, record.conversation) };
     writeFileAtomic(path.join(dir, 'tasks', record.id + '.md'), encoded);
     if (before) noticeTaskChange(before.get(record.id) ?? null, record);

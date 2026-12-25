@@ -57,15 +57,8 @@ export function recordDecisionAttempts(dir: string, keys: string[], nowMs: numbe
   finally { releaseLock(lock); }
 }
 
-/** Drop a count left by an earlier question with this key, so a new one starts at zero. A stall without a question resets the generation. */
-export function clearDecisionCount(dir: string, key: string): void {
-  const lock = path.join(dir, 'state', 'decision-deliveries.lock');
-  try {
-    if (!(key in readDeliveryBudget(dir)) || !acquireLockWithWait(lock, 2000)) return;
-  } catch { return; }
-  try {
-    const { [key]: _, ...budget } = readDeliveryBudget(dir);
-    writeFileAtomic(path.join(dir, 'state', 'decision-deliveries.json'), JSON.stringify(budget) + '\n');
-  } catch { /* best effort: the stale count only costs a reminder */ }
-  finally { releaseLock(lock); }
+/** The highest generation of this record with a recorded attempt, 0 when none: a new question numbers above it, so it never inherits a count. */
+export function lastCountedGeneration(dir: string, id: string): number {
+  try { return Math.max(0, ...Object.keys(readDeliveryBudget(dir)).filter(key => key.startsWith(`${id}:`)).map(key => Number(key.slice(id.length + 1)) || 0)); }
+  catch { return 0; } // an unreadable file already stops every reminder until it is repaired
 }

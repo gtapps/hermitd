@@ -48,8 +48,8 @@ const REDIRECT_REASON =
   'Send the question through the channel reply tool, then persist it with `bun ' + taskPath +
   ' open .hermit --title "<question>" --done "Answer recorded" --requester agent --conversation "<chat>" ' +
   '--waiting-on admin --decision \'{"purpose":"input","authority":"admin","generation":1,"resume":"<owning procedure>"}\' --asked`. ' +
-  '--asked records that the question was sent; leave it out when the reply failed. ' +
-  'For an existing task use task block --waiting-on --decision --asked with its status and next step. ' +
+  '--asked records that the question was sent to that chat; leave it out when the reply failed. ' +
+  'For an existing task use task block --waiting-on --decision with its status and next step, and add --asked only when the reply went to that task\'s own chat. ' +
   'Answers go through task answer --chat --user; continue other work while waiting. ' +
   'An attending terminal operator may relaunch with HERMIT_ASK_GATE=off for that session.';
 

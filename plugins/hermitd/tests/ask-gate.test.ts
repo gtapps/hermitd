@@ -62,6 +62,7 @@ describe('ask-gate', () => {
     expect(proposalPath!.endsWith('/scripts/task.ts')).toBe(true);
     expect(fs.existsSync(proposalPath!)).toBe(true);
     expect(r.stderr).not.toContain('${');
+    expect(r.stderr).toContain("add --asked only when the reply went to that task's own chat");
     // The printed command runs as written and counts the ask.
     setConfig(dir, { channels: { discord: { enabled: true, allowed_users: ['1'], default_chat_id: '100' } } });
     const command = r.stderr.match(/`(bun '[^']+' open [^`]+)`/)![1].replace(/^bun /, `'${process.execPath}' `).replace('<chat>', 'discord:100');

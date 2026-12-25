@@ -741,6 +741,7 @@ test('--asked counts only a pending question that reached its decider', () => {
     for (const [authority, conversation, counted] of [
       ['admin', chat, true], ['admin', 'discord:thread', true], ['admin', 'discord:home~7', true],
       ['admin', 'discord:team', false], ['admin', 'discord:private', false], ['admin', 'telegram:home', false], ['admin', undefined, false],
+      ['chat', undefined, false], ['approver', undefined, false],
       ['chat', 'discord:team', true], ['approver', 'discord:team', true],
     ] as const) {
       const opened = ask(authority, conversation);
@@ -766,14 +767,50 @@ test('--asked counts only a pending question that reached its decider', () => {
     // The terminal operator is asked at the terminal, so that record needs no chat.
     expect(ask('admin', undefined, { requester: 'operator' }).asked).toBe(true);
 
-    // A plain stall between two questions resets the generation; the later question still starts at its own ask.
+    // A plain stall between two questions drops the decision; the later question still takes a number of its own.
     const decision = JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1 });
     const { id } = ask('admin', chat);
+    const generation = () => JSON.parse(f.read(id).decision!).generation;
     block({}, id);
     expect(block({ decision, asked: true }, id).asked).toBe(true);
-    expect(delivered(id)).toBe(1);
+    expect([generation(), delivered(id)]).toEqual([2, 1]);
     block({}, id);
     block({ decision }, id);
-    expect(delivered(id)).toBe(0);
+    expect([generation(), delivered(id)]).toEqual([3, 0]);
+  } finally { f.cleanup(); }
+});
+
+test('a late retry of open --asked does not count for the question that replaced it', () => {
+  const f = fixture(); try {
+    const decision = JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1 });
+    const open = (extra = {}) => mutateTask(f.dir, 'open', undefined, { requester: 'agent', title: 'Question', done: 'Answered', conversation: chat,
+      'waiting-on': 'admin', decision, 'dedupe-key': 'question:vendor:x', ...extra }, '') as { id: string; asked?: boolean };
+    const { id } = open();
+    mutateTask(f.dir, 'block', id, { 'waiting-on': 'admin', 'status-line': 'Waiting', next: 'Reply', decision }, '');
+    expect(open({ asked: true })).toMatchObject({ id, asked: false });
+    // Without counts the plain stall leaves the replacement with the same number and JSON.
+    mutateTask(f.dir, 'block', id, { 'waiting-on': 'admin', 'status-line': 'Waiting', next: 'Reply' }, '');
+    mutateTask(f.dir, 'block', id, { 'waiting-on': 'admin', 'status-line': 'Waiting', next: 'Reply', decision }, '');
+    expect(open({ asked: true })).toMatchObject({ id, asked: false });
+    const pending = pendingDecisions(f.dir);
+    expect(pending.ok && pending.records[0].delivered).toBe(0);
+  } finally { f.cleanup(); }
+});
+
+// An installed agent can hold a spent count, bare or stamped, from a question a plain stall already dropped.
+for (const spent of [2, { delivered: 2, attempted_at: '2026-01-01T00:00:00.000Z' }]) test(`a new question or renewed approval never inherits a saved ${typeof spent} count`, () => {
+  const f = fixture(); try {
+    const stall = { 'waiting-on': 'admin', 'status-line': 'Waiting', next: 'Reply' };
+    const question = mutateTask(f.dir, 'open', undefined, { requester: 'agent', title: 'Question', done: 'Answered', conversation: chat }, '') as { id: string };
+    const proposal = f.openRecord(); f.answer(proposal.id);
+    mutateTask(f.dir, 'block', proposal.id, stall, '');
+    f.put('state/decision-deliveries.json', { [`${question.id}:1`]: spent, [`${proposal.id}:1`]: spent });
+    // A sender holding the counts does not get in the way: numbering only reads them.
+    fs.writeFileSync(path.join(f.dir, 'state/decision-deliveries.lock'), String(process.ppid));
+    mutateTask(f.dir, 'block', question.id, { ...stall, decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1 }) }, '');
+    mutateTask(f.dir, 'note', proposal.id, { done: 'Changed', actor: 'admin' }, '');
+    const pending = pendingDecisions(f.dir);
+    for (const id of [question.id, proposal.id]) expect(pending.ok && pending.records.find(row => row.task.id === id))
+      .toMatchObject({ decision: { generation: 2 }, delivered: 0, attempted_at: null });
   } finally { f.cleanup(); }
 });

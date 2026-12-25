@@ -6,17 +6,16 @@
 
 - `--asked` on `task open` and `task block`, for a question the agent already sent with the reply tool. It counts as the first of the question's two deliveries, and the result's `asked` says whether it was counted.
 
-### Fixed
-
-- A question the agent asked in chat was asked again at the next heartbeat. The one reminder now comes at least 24 hours later. An admin question asked in another chat still reaches the admin's chat at the next heartbeat.
-- A new question on a task could start with the reminders of an earlier one already used up, when the task had waited without a question in between.
 ### Changed
 
 - Every time setting takes the same format: a whole or decimal number with `s`, `m`, `h` or `d`, in any letter case, such as `30m`, `1.5h` or `7d`. The interval of a watch takes it too, up to about 24.8 days. See [durations](docs/config-reference.md#configuration-reference).
 - `context_hygiene.compact.min_interval` refuses a value the agent cannot read. An unreadable one already saved uses the default of 4 hours, and `/hermitd:hermit-doctor` names it.
+- A new question on a task takes the next number (`generation`) after any already counted for that task, also when the task waited without a question in between. A custom skill that always sends `"decision":{"task":"<id>","generation":1}` with `channel-send --notice` gets `stale_decision` there, as it already does after an answered question. Send the `generation` in the `decision` field of `task list .hermit --id <id> --json` instead, or send the notice with `--task <id>`, which needs no number.
 
 ### Fixed
 
+- A question the agent asked in chat was asked again at the next heartbeat. The one reminder now comes at least 24 hours later. An admin question asked in another chat still reaches the admin's chat at the next heartbeat.
+- A new question or a renewed proposal approval could start with the deliveries of an earlier one already used up, so the heartbeat never sent it.
 - Time settings that were saved but not followed. They start to work after the upgrade, with no change to the file:
   - `watchdog.operator_grace`, `watchdog.wedge_floor`, `heartbeat.every` and `context_hygiene.compact.min_interval` with a capital letter or a space, such as `2H`, counted as zero in the watchdog. It now waits as long as you asked, so it steps in or compacts later than before.
   - `context_hygiene.clear.quiet` and `context_hygiene.clear.max_age` in days or with a decimal, such as `1d` or `1.5h`, were ignored, and the context was cleared after the default 1 hour of quiet or 24 hours. A context can now last longer, which can cost more tokens. `clear.quiet` still clears a quiet context before a longer `clear.max_age` does.
