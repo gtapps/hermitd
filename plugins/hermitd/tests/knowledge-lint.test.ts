@@ -30,6 +30,14 @@ describe('knowledge-lint', () => {
     expect(JSON.parse(r.stdout).schema_present).toBe(false);
   }));
 
+  test('knowledge-lint (names a subfolder with pages, leaves dot folders and empty ones alone)', withDir(async (dir) => {
+    write(hermit(dir, 'config.json'), '{}');
+    for (const folder of ['raw/audits/2026', 'raw/.archive', 'compiled/empty']) fs.mkdirSync(hermit(dir, folder), { recursive: true });
+    write(hermit(dir, 'raw', 'audits', '2026', 'latest.md'), 'no frontmatter');
+    write(hermit(dir, 'raw', '.archive', 'old.md'), '---\ntype: note\n---\nold');
+    expect(await lintFindings(dir)).toEqual({ subfolder: [{ file: 'raw/audits/', detail: expect.stringContaining('1 page(s)') }] });
+  }));
+
   // 5. Findings: stale, unreferenced, oversized, missing-type
   describe('findings', () => {
     let wd: Workdir;

@@ -40,10 +40,9 @@ Produce one firing entry per true item:
 | Situation | Return |
 |-----------|--------|
 | Checklist item | `item`: the HEARTBEAT.md line, verbatim. `checklist:<…>` is owned by the writer, not the model. |
-| Waiting timeout | `key`: `waiting-timeout` |
 | Finding with no checklist line | `item`: a short name for the condition alone, with no trust token, no end condition and no values that change between ticks. Fallback only. |
 
-The script builds every other key from `item`, so give the same condition the same `item` on every tick.
+The script builds the key from `item`, so give the same condition the same `item` on every tick.
 
 Pending decisions are never `firing` items. They come from task records and use the confirmed-delivery budget, separately from generic alert suppression and digest. Read `decision-refresh.md` for sends; the script owns counting.
 
@@ -58,7 +57,7 @@ operator notification — write it for that audience, not as a debug note to you
 
 Return exactly this JSON object — no prose, no markdown fences:
 
-`{"firing": [{"item": "<HEARTBEAT.md line, verbatim, or the short name>", "text": "<channel-voice one-liner>"} or {"key": "waiting-timeout", "text": "<channel-voice one-liner>"}, ...]}`
+`{"firing": [{"item": "<HEARTBEAT.md line, verbatim, or the short name>", "text": "<channel-voice one-liner>"}, ...]}`
 
 `firing` is required and is `[]` when nothing is currently true — this is the normal "clean tick"
 case; do not omit the key or return anything else in its place. Any other key you add is ignored,

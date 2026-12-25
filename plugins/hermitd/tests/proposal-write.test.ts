@@ -45,6 +45,11 @@ test('anchor writes a digest and does not build an index', withDir(async dir => 
   expect(fs.existsSync(path.join(stateArg(dir), 'state', 'proposals-index.json'))).toBe(false);
 }));
 
+test('anchor refuses a folder without a config and writes nothing there', withDir(async dir => {
+  expect(out(await runProposal(stateArg(dir), ['anchor']))).toEqual({ error: 'config_missing' });
+  expect(fs.existsSync(path.join(stateArg(dir), 'state/proposal-digest.json'))).toBe(false);
+}));
+
 test('foreign state roots are refused for readers and writers', withDir(async dir => {
   seedState(dir);
   for (const verb of ['create', 'anchor', 'gate', 'metrics']) {

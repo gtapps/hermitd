@@ -915,7 +915,7 @@ test('store-copied arms, waits for hand back and privately saves the copied valu
   const { store, handBack, lease, commands, root } = storeFixture();
   expect(await store()).toMatchObject(armed);
   const placeholder = lease().pending_store!.placeholder;
-  const prepare = [['tab', 'new', SINK], ['fill', '#p', placeholder], ['press', 'Control+a'], ['clipboard', 'copy'], ['tab', 'close']];
+  const prepare = [['record', 'stop'], ['tab', 'new', SINK], ['fill', '#p', placeholder], ['press', 'Control+a'], ['clipboard', 'copy'], ['tab', 'close']];
   expect(commands()).toEqual(prepare);
   expect(await store()).toMatchObject(armed);
   expect(commands()).toEqual(prepare);
@@ -931,17 +931,21 @@ test('store-copied arms, waits for hand back and privately saves the copied valu
   expect(fs.statSync(file).mode & 0o777).toBe(0o600);
 });
 
+test('store-copied arms when there is no recording to end', async () => {
+  expect(await storeFixture().store({ TEST_FAIL: 'record stop' })).toMatchObject(armed);
+});
+
 test('only store-copied or close passes for the preparing task and a new holder cleans up first', async () => {
   const { dir, id, run, invoke, store, lease, commands } = storeFixture();
   expect(await store()).toMatchObject(armed);
   const placeholder = lease().pending_store!.placeholder;
   expect(await invoke(['snapshot'])).toMatchObject(refused('store_pending'));
   expect(await invoke(['open', 'close'])).toMatchObject(refused('store_pending'));
-  expect(commands()).toHaveLength(5);
+  expect(commands()).toHaveLength(6);
   browserLease('release', id, dir);
   browserLease('claim', 'next', dir);
   expect(await run(['--task', 'next', 'snapshot'])).toMatchObject({ code: 0, data: { argv: ['snapshot'] } });
-  expect(commands().slice(5)).toEqual([['open', SINK], ['fill', '#p', placeholder], ['press', 'Control+a'],
+  expect(commands().slice(6)).toEqual([['open', SINK], ['fill', '#p', placeholder], ['press', 'Control+a'],
     ['clipboard', 'copy'], ['open', 'about:blank'], ['snapshot']]);
   expect(lease().pending_store).toBeUndefined();
 });
@@ -1002,7 +1006,7 @@ test('a preparation that fails before its tab opens leaves the console page alon
   const { store, lease, commands } = storeFixture();
   const result = await store({ TEST_FAIL: `tab new ${SINK}` });
   expect(result).toMatchObject({ code: 1, data: { error: 'store_failed:tab_new' }, stderr: '' });
-  expect(commands()).toEqual([['tab', 'new', SINK]]);
+  expect(commands()).toEqual([['record', 'stop'], ['tab', 'new', SINK]]);
   expect(lease().pending_store).toBeUndefined();
 });
 

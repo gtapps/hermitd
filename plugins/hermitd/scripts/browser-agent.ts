@@ -127,6 +127,8 @@ async function storeCopied(request: StoreRequest, pending: PendingStore | undefi
   let value: string;
   try {
     if (!pending) {
+      // A recording would film the secret. This ends one however it was started, keeps its file, and fails when none runs.
+      try { await run('record_stop', ['record', 'stop']); } catch {}
       await command('tab_new', ['tab', 'new', STORE_SINK]);
       temporaryTab = sinkOpen = true;
       await overwriteClipboard(command, placeholder);
