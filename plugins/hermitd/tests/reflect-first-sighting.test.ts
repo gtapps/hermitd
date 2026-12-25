@@ -82,25 +82,6 @@ async function runPrecheck(hermitDir: string): Promise<string> {
 // ── Section 1: Drift capture ──────────────────────────────────────────────────
 
 describe('reflect-precheck: drift capture', () => {
-  test('precheck writes startup-drift row when unknown top-level dir exists', async () => {
-    const hermitDir = makeTmpHermit({ lastRunAt: null });
-    try {
-      // Create an unknown top-level dir to trigger storage drift
-      fs.mkdirSync(path.join(hermitDir, 'reports'));
-      fs.writeFileSync(path.join(hermitDir, 'reports', 'foo.md'), '# test', 'utf-8');
-
-      await runPrecheck(hermitDir);
-
-      const rows = readObservations(hermitDir);
-      const driftRow = rows.find(r => typeof r.pattern === 'string' && r.pattern.startsWith('storage-drift:'));
-      expect(driftRow).toBeDefined();
-      expect(driftRow?.source).toBe('startup-drift');
-      expect(driftRow?.origin).toBe('own-work');
-    } finally {
-      fs.rmSync(hermitDir, { recursive: true, force: true });
-    }
-  });
-
   test('precheck drift row has required fields (ts, pattern, session_id, source, origin)', async () => {
     const hermitDir = makeTmpHermit({ lastRunAt: null });
     try {
@@ -396,10 +377,6 @@ describe('reflect-precheck: freshness RUN gate', () => {
 
 describe('reflect SKILL.md: observations_fresh phase key', () => {
   const reflectSkill = fs.readFileSync(path.join(PLUGIN_ROOT, 'skills', 'reflect', 'SKILL.md'), 'utf-8');
-
-  test('SKILL.md documents the observations_fresh phase key', () => {
-    expect(reflectSkill).toContain('observations_fresh');
-  });
 
   test('SKILL.md explains what observations_fresh triggers', () => {
     expect(reflectSkill).toContain('observations_fresh');

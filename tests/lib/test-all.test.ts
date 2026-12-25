@@ -97,6 +97,7 @@ test('runs one suite at a time while core is held, then includes shared root tes
     expect(r.stdout()).toMatch(/root\s+PASS/);
     expect(json(root, 'hermitd-args.json')).toEqual(['test', '--parallel=2', '--max-concurrency=3', '--timeout=45000']);
     expect(json(root, 'hermitd-feed-args.json')).toEqual(['test', '--timeout=45000']);
+    expect(json(root, 'hermitd-relay-args.json')).toEqual(['test', '--parallel=4', '--timeout=45000']);
     expect(json(root, 'root-args.json')).toEqual(['test', '--timeout=45000', 'tests/cross-plugin/', 'tests/lib/']);
     expect(fs.readdirSync(path.join(root, 'logs'))).toEqual([]);
   } finally {
@@ -154,6 +155,25 @@ test('a single suite streams its output and exits with its own status', async ()
     expect(r.stdout()).toContain('later output');
     expect(r.stdout()).not.toMatch(/PLUGIN\s+RESULT/);
     expect(fs.readdirSync(path.join(root, 'slots'))).toEqual([]);
+  } finally {
+    await finish(r, root);
+  }
+});
+
+test('one failing relay file fails the parallel suite, and its error stays readable', async () => {
+  const root = fixture();
+  const tests = path.join(root, 'plugins/hermitd-relay/tests');
+  fs.writeFileSync(path.join(root, 'bin/bun'), `#!/bin/sh\nexec '${process.execPath}' "$@"\n`);
+  fs.writeFileSync(path.join(tests, 'good.test.ts'), "import { expect, test } from 'bun:test';\ntest('holds', () => expect(1).toBe(1));\n");
+  fs.writeFileSync(path.join(tests, 'bad.test.ts'), "import { expect, test } from 'bun:test';\ntest('breaks', () => expect('relay said this').toBe('relay said that'));\n");
+  const r = run(root, {}, ['hermitd-relay']);
+  try {
+    expect(await r.proc.exited).toBe(1);
+    const output = Bun.stripANSI(await r.stderr);
+    expect(output).toContain('tests/bad.test.ts:');
+    expect(output).toContain('Received: "relay said this"');
+    expect(output).toMatch(/(\(fail\)|✗) breaks/); // Bun prints the mark when color is on.
+    expect(output).toMatch(/1 pass\n\s*1 fail/);
   } finally {
     await finish(r, root);
   }

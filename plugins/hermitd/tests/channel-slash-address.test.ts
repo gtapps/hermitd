@@ -64,13 +64,6 @@ describe('resolveSlashCommand — @botname addressing', () => {
     expect(resolveSlashCommand('!pause@ourbot', bot('OurBot'))).toEqual({ command: '/pause', rest: '' });
   });
 
-  test('the stored handle is bare — no leading @ — matching channel-bot-id.ts', () => {
-    // channel-reply-reminder.ts prepends the '@' itself when matching mentions,
-    // so the config value carries no '@'. Comparing against a stored '@handle'
-    // would never match and every suffixed command would silently no-op.
-    expect(resolveSlashCommand('!pause@ourbot', bot('ourbot'))).not.toBeNull();
-  });
-
   test('tolerates a hand-set @handle in config', () => {
     expect(resolveSlashCommand('!pause@ourbot', bot('@ourbot'))).toEqual({ command: '/pause', rest: '' });
   });

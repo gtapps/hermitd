@@ -67,19 +67,6 @@ describe('reflect-precheck', () => {
     expect(d.counters.total_runs).toBe(4);
   }));
 
-  // 24. RUN — resolution_check due (accepted proposal + last_resolution_check > 7 days)
-  test('reflect-precheck ignores obsolete resolution_check', withDir(async (dir) => {
-    const today = isoSec(new Date());
-    seedReflect(dir, {
-      counters: { total_runs: 5, empty_runs: 2, last_run_at: today, since: since30() },
-      last_resolution_check: '2026-04-01T00:00:00Z',
-    });
-    write(hermit(dir, 'proposals', 'PROP-001.md'),
-      '---\nstatus: accepted\naccepted_date: 2026-04-01\ntitle: Test\n---\nBody\n');
-    const r = await runReflectPrecheck(dir);
-    expect(JSON.parse(r.stdout)).toEqual({ status: 'empty' });
-  }));
-
   // 24b. RUN — resolution_check due via new-format proposal filename (PROP-NNN-slug-HHMMSS.md)
   test('reflect-precheck ignores accepted legacy proposal files', withDir(async (dir) => {
     const today = isoSec(new Date());

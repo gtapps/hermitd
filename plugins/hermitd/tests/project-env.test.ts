@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isContainer } from '../scripts/lib/container';
 import { applyProjectEnv, blockedProjectName, dropBlockedProjectEnv, projectExports, projectPane, readProjectEnv, withoutProjectEnv } from '../scripts/lib/project-env';
+import { shortStartWait } from './helpers/short-start-wait';
 import { freshDirFactory } from './helpers/workdir';
 
 setDefaultTimeout(60_000);
@@ -201,6 +202,7 @@ function host() {
 case "$1" in --version) echo '2.1.357 (Claude Code)'; exit 0;; plugin|auth|mcp) echo '[]'; exit 0;; esac
 env > "$PWD/seen.tmp"; mv "$PWD/seen.tmp" "$PWD/seen"; exec sleep 120
 `, { mode: 0o755 });
+  shortStartWait(bin, 'seen');
   // A socket path has a short limit, which the default temp folder on macOS can exceed.
   const sockets = fs.mkdtempSync('/tmp/h1803-');
   const base = { HOME: home, CLAUDE_CONFIG_DIR: path.join(home, 'profile'), PATH: `${bin}:${path.dirname(process.execPath)}:${path.dirname(TMUX!)}:/usr/bin:/bin`, SHELL: '/bin/sh', TMUX_TMPDIR: sockets };

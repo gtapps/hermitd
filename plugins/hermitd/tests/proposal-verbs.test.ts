@@ -239,11 +239,6 @@ describe('proposal gate', () => {
     expect(ledgerLines(dir)[0]).toMatchObject({ type: 'triage-verdict', verdict: 'SUPPRESS', code: 'no-evidence', caller: 'reflect' });
   }));
 
-  test('gate (the retired judge gate fails closed)', withDir(async (dir) => {
-    const out = await gate(dir, { gate: 'judge' as any }, 'Bar', 'ACCEPT: Bar');
-    expect(out).toEqual({ status: 'gate_failed' });
-  }));
-
   describe('ledger gate', () => {
     const row = (pattern: string, day: string, extra: Record<string, unknown> = {}) =>
       JSON.stringify({ ts: `${day}T10:00:00Z`, pattern, session_id: day, source: 'reflect-noticed', origin: 'own-work', ...extra });

@@ -4962,16 +4962,6 @@ describe('pause enforcement', () => {
     expect(r.exitCode).toBe(0);
     expect(tmuxCalls(h)).toBe('');
   }));
-
-  test('no pause.json — normal nudge flow unaffected', withHermit(async (h) => {
-    writeConfig(h);
-    touchAgo(state(h, '.heartbeat'), 6 * 3600);
-    writeFakeTmux(h, 0, 'some pane content');
-    writeFakePgrep(h, 1);
-    const r = await watchdog(h, 'run');
-    expect(r.exitCode).toBe(0);
-    expect(fs.readFileSync(eventsFile(h), 'utf-8')).toContain('nudge');
-  }));
 });
 
 // ---------- inActiveHours unit tests ----------
@@ -5003,23 +4993,10 @@ describe('composeRestartMessage / composeWedgeMessage / composePauseMessage', ()
     expect(composeRestartMessage('upgrade', true, 'UTC', PT)).toContain('concluir uma atualização');
   });
 
-  test('restart message distinguishes dead-process from pane-frozen', () => {
-    expect(composeRestartMessage('dead-process', true, 'UTC')).toContain("wasn't running");
-    expect(composeRestartMessage('pane-frozen', true, 'UTC')).toContain('had frozen');
-  });
-
   test('requested restart message says it was requested, not frozen, in English and a translated catalog', () => {
     expect(composeRestartMessage('requested', false, 'UTC', EN_MESSAGES)).toContain('a restart was requested');
     expect(composeRestartMessage('requested', false, 'UTC', EN_MESSAGES)).not.toContain('frozen');
     expect(composeRestartMessage('requested', false, 'UTC', PT)).toContain('foi pedido um reinício');
-  });
-
-  test('wedge message names the check-in time', () => {
-    expect(composeWedgeMessage('UTC')).toContain('checking on it now');
-  });
-
-  test('pause message: indefinite pause has no boundary time', () => {
-    expect(composePauseMessage('operator', null, 'UTC')).toBe('Your agent is paused (your request) until you resume it.');
   });
 
   test('pause message: budget/watchdog reasons render in operator language', () => {

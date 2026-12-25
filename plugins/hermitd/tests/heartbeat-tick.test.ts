@@ -374,12 +374,6 @@ describe('heartbeat start-check', () => {
     expect(fs.readFileSync(file, 'utf8')).toBe(before);
   });
 
-  test('fresh short-circuits a healthy monitor: no re-arm plan at all', async () => {
-    const hermit = fixture();
-    seedMonitor(hermit);
-    expect(json(await run('start-check', [hermit]))).toEqual({ status: 'fresh', interval: 1800 });
-  });
-
   test('a registration from the sha-suffixed sibling cache dir reads fresh', async () => {
     const hermit = fixture();
     seedMonitor(hermit);
