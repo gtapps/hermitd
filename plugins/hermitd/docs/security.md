@@ -584,7 +584,7 @@ Beyond the always-on baseline above, `/hermitd:docker-security` is an opt-in adv
 
 ## Recommendations
 
-- **Hardened permission tier** (`deny hardened`) for always-on agents, mandatory under `bypassPermissions`
+- **Hardened permission tier** (`deny hardened`) for always-on agents, strongly recommended under `bypassPermissions`, where [most tool calls run unreviewed](https://code.claude.com/docs/en/permission-modes#skip-all-checks-with-bypasspermissions-mode)
 - **Session budget** of $5-10 for overnight sessions
 - **Heartbeat** for 24/7 monitoring — detects stalled agents, changed conditions, rate limits
 - **Network:** allow only `api.anthropic.com`, your channel API, and `github.com` when possible
