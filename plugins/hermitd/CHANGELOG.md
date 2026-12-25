@@ -9,6 +9,7 @@
 ### Fixed
 
 - A question the agent asked in chat was asked again at the next heartbeat. The one reminder now comes at least 24 hours later. An admin question asked in another chat still reaches the admin's chat at the next heartbeat.
+- A new question on a task could start with the reminders of an earlier one already used up, when the task had waited without a question in between.
 
 ## [1.4.68] - 2026-12-24
 
