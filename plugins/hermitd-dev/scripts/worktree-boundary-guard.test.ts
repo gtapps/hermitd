@@ -100,6 +100,10 @@ try {
   fs.symlinkSync(path.join(mainRepo, '.env'), path.join(wt, '.env'));
   assert('a file in main reached through a link is blocked', runEdit(path.join(link, 'README.md'), wt), 2);
   assert('a new file in main reached through a link is blocked', runEdit(path.join(link, 'new', 'x.js'), wt), 2);
+  fs.symlinkSync(path.join(mainRepo, 'not-there-yet.js'), path.join(tmp, 'dangling'));
+  fs.symlinkSync(path.join(tmp, 'loop'), path.join(tmp, 'loop'));
+  assert('a link to a file main does not have yet is blocked', runEdit(path.join(tmp, 'dangling'), wt), 2);
+  assert('a link loop outside the repo is allowed', runEdit(path.join(tmp, 'loop', 'x'), wt), 0);
   assert('main .hermit/ through a link is allowed', runEdit(path.join(link, '.hermit', 'state', 'x.json'), wt), 0);
   assert('the worktree through a link is allowed', runEdit(path.join(tmp, 'wt-link', 'src', 'a.js'), wt), 0);
   assert('a link in main that lands in the worktree is allowed', runEdit(path.join(mainRepo, 'to-worktree'), wt), 0);

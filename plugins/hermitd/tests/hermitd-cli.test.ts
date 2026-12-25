@@ -499,9 +499,10 @@ test('a Docker agent stopped from one spelling starts again under the one it had
   // The project folder is agent-writable, so nothing there may name the folder.
   expect(fs.readdirSync(path.join(f.p, '.hermit'))).not.toContain('docker-folder');
   // The documented way back when the saved path is the wrong one.
-  const glob = [...new Bun.Glob('*-demo-*/docker-folder').scanSync({ cwd: path.join(f.root, '.claude/hermitd/approvals'), absolute: true })];
-  expect(glob).toHaveLength(1);
-  fs.unlinkSync(glob[0]);
+  const neighbor = path.join(f.root, '.claude/hermitd/approvals/neighbor/docker-folder');
+  write(neighbor, f.link + '-old');
+  Bun.spawnSync(['bash', '-c', `rm "$(grep -lxF '${f.link}' ~/.claude/hermitd/approvals/*/docker-folder)"`], { env: { ...process.env, HOME: f.root } });
+  expect(fs.existsSync(neighbor)).toBe(true);
   expect((await f.from(f.p, ['start'], [])).exitCode).toBe(0);
   expect(f.calls()).toEndWith(`old|${f.p}|up\n`);
   await f.from(f.p, ['stop'], [f.link]);
@@ -510,6 +511,22 @@ test('a Docker agent stopped from one spelling starts again under the one it had
   fs.symlinkSync(f.root, f.link);
   expect((await f.from(f.p, ['start'], [])).exitCode).toBe(0);
   expect(f.calls()).toEndWith(`old|${f.p}|up\n`);
+});
+for (const seen of [['status'], ['list']]) {
+  test(`an agent only ${seen[0]} has seen keeps its folder after its container is gone`, async () => {
+    const f = linkedDocker();
+    expect((await f.from(f.p, seen, [f.link])).exitCode).toBe(0);
+    expect((await f.from(f.p, ['start'], [])).exitCode).toBe(0);
+    expect(f.calls()).toBe(`old|${f.link}|up\n`);
+  });
+}
+test('a Docker update closes its record when the plugins cannot be read after the host update', async () => {
+  const f = fixture();
+  write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
+  write(f.env.FRESH_LIST, '[]');
+  expect((await f.run(['update', 'demo', '--yes'])).exitCode).toBe(1);
+  const dir = path.join(f.p, '.hermit');
+  expect(readReceipt(dir, listAttempts(dir)[0].attempt_id).at(-1)).toMatchObject({ event: 'failed', reason: 'plugin_list_unavailable' });
 });
 test('a Docker query that fails never starts an agent under a guessed folder', async () => {
   const f = linkedDocker();

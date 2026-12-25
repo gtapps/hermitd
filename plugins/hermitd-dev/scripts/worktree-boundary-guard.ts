@@ -20,11 +20,16 @@ function isUnder(child: string, parent: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
-// Follow links like the write will. A new file does not exist yet, so resolve its nearest existing parent.
-function realTarget(target: string): string {
+// Follow links like the write will. A new file does not exist yet, so resolve its nearest existing
+// parent, and a link to a file that does not exist yet by its own text. `hops` ends a link loop.
+function realTarget(target: string, hops = 40): string {
   try { return fs.realpathSync(target); } catch { /* not there yet */ }
   const parent = path.dirname(target);
-  return parent === target ? target : path.join(realTarget(parent), path.basename(target));
+  if (parent === target || hops === 0) return target;
+  const dir = realTarget(parent, hops - 1);
+  let link: string;
+  try { link = fs.readlinkSync(target); } catch { return path.join(dir, path.basename(target)); }
+  return realTarget(path.resolve(dir, link), hops - 1);
 }
 
 async function main() {

@@ -12,7 +12,7 @@ export { hostInstall } from './lib/host-install';
 import { isDockerProject, marketplace, readRegistry, registerProject, prune } from './lib/host-registry';
 import { dockerTransport, tmuxTransport, readRuntime, projectStatus, renderStatus, inspect } from './lib/hermit-status';
 import { deploymentState, HOST_BEHIND, newerSnapshot, rendererCheck } from './lib/approval';
-import { dockerFolder, recordFolder, runningAgents } from './lib/docker-folder';
+import { dockerFolder, runningAgents } from './lib/docker-folder';
 import { readProjectEnv } from './lib/project-env';
 import { cmpSemver } from './lib/semver';
 import { checkDockerApproval, resolvePaths, hostDriftRow, verdictLine } from './doctor-check';
@@ -100,10 +100,7 @@ function hostVersion(host: Host): string {
 /** Run every Docker child below in the spelling the agent was started with; the lifecycle script reads PWD. */
 function enterDockerFolder(project: string, typed?: string): string | undefined {
   const folder = dockerFolder(project, typed);
-  if (folder) {
-    recordFolder(project, folder);
-    process.env.PWD = folder;
-  }
+  if (folder) process.env.PWD = folder;
   return folder;
 }
 function dockerScript(project: string, args: string[], host: Host, env: Record<string, string> = {}): number {
@@ -222,7 +219,11 @@ async function updateProject(project: string, args: string[], docker: boolean, t
       appendEvent(dir, id, 'failed', { stage: 'host_pin', reason: 'host_update_failed', detail: { exit_code: code } });
       return code;
     }
-    fresh = hostInstall(project);
+    try { fresh = hostInstall(project); }
+    catch (error) {
+      appendEvent(dir, id, 'failed', { stage: 'host_pin', reason: 'plugin_list_unavailable' });
+      throw error;
+    }
     const blocked = hostBunProblem(fresh.installPath);
     if (blocked) {
       appendEvent(dir, id, 'blocked', { reason: 'bun_below_floor' });

@@ -49,7 +49,7 @@ function recordedFolder(project: string): string | undefined {
 }
 
 /** Best effort: an unwritable home never blocks the command itself. */
-export function recordFolder(project: string, dir: string): void {
+function recordFolder(project: string, dir: string): void {
   try {
     if (dir === recordedFolder(project)) return;
     const file = recordFile(project);
@@ -80,5 +80,7 @@ export function dockerFolder(project: string, typed?: string): string | undefine
     if (typed && dirs.includes(typed)) return typed;
     throw new Error(`More than one Docker agent exists for this folder, started as ${dirs.join(' and ')}. Keep one. In the folder of the other, run: hermitd stop`);
   }
-  return dirs[0] ?? recordedFolder(project);
+  if (!dirs.length) return recordedFolder(project);
+  recordFolder(project, dirs[0]);
+  return dirs[0];
 }
