@@ -16,6 +16,8 @@ Use `/hermitd:hermit-settings` to see current values or change a setting. To loo
 
 For a single value, [settings-edit.ts](../scripts/settings-edit.ts) with `get heartbeat.clean_recheck_cooldown` returns the effective value and its source. For tunables, `default` means the path is absent and `custom` means it is present, even if the value equals the default. Keys listed in `WRITTEN_PATHS`, such as `timezone`, carry no source label. A bare `get` returns the whole file as written.
 
+**Durations.** Every duration setting takes a whole or decimal number with `s`, `m`, `h` or `d`, such as `"30m"`, `"1.5h"` or `"7d"`. Letter case does not matter, and a space before the unit is fine. A value without a unit is refused. If a hand-edited file holds one the agent cannot read, the setting uses its default and `/hermitd:hermit-doctor` names it.
+
 ---
 
 ## Top-Level Keys
@@ -454,7 +456,7 @@ Channel conversations interrupted by a crash, API failure or Esc are retried whe
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `enabled` | boolean | `true` | Set `channel_recovery.enabled` to `false` to turn recovery off and discard unfinished entries. |
-| `max_age` | duration string | `"6h"` | Expire unfinished conversations after this age. Units are `s`, `m` or `h`. |
+| `max_age` | duration string | `"6h"` | Expire unfinished conversations after this age. |
 
 Recovery stops after two attempts. API outages refund attempts and defer the next probe by 10, then 30, then 60 minutes.
 
@@ -476,7 +478,7 @@ Context resets are independent of task closure. A record remains open across `/c
 |-----|------|---------|-------------|
 | `context_hygiene.clear.enabled` | boolean | `true` | Enable the standalone clear rule. |
 | `context_hygiene.clear.quiet` | duration string | `"1h"` | Operator quiet duration that makes a clear eligible. |
-| `context_hygiene.clear.max_age` | duration string | `"24h"` | Age since the last context reset that makes a clear eligible. |
+| `context_hygiene.clear.max_age` | duration string | `"24h"` | Age since the last context reset that makes a clear eligible. `clear.quiet` still applies, so raise both to keep a context longer. |
 | `context_hygiene.clear.min_tokens` | number | `20000` | Minimum estimated compactible conversation tokens for any standalone clear. |
 
 A policy change is also a trigger. The policy hash covers `OPERATOR.md`, `TASKS.md`, `CLAUDE.local.md`, `.claude/settings.json` and `config.json`, excluding the home pin `channels.*.default_chat_id` and `_hermit_versions`. Missing files contribute empty content.
@@ -500,7 +502,7 @@ Routine compaction keeps its own operator-quiet, execution-boundary and token gu
 | Full field path | Type | Default | Description |
 |-----|------|---------|-------------|
 | `context_hygiene.keep_alive.enabled` | boolean | `true` | Allow the watchdog to refresh an idle resident's 1-hour prompt cache with a model fork. |
-| `context_hygiene.keep_alive.idle_budget` | duration string | `"8h"` | Maximum time since the last resident turn during which keep-alives can run. Units are `s`, `m` or `h`. |
+| `context_hygiene.keep_alive.idle_budget` | duration string | `"8h"` | Maximum time since the last resident turn during which keep-alives can run. |
 
 Ask the hermit to change a full field path, for example: "Set context_hygiene.clear.quiet to 2h." The existing `/hermit-settings watchdog` route covers context hygiene.
 

@@ -2078,7 +2078,7 @@ test('a dialog waiting for over a day + stale heartbeat → normal nudge recover
 }));
 
 // -------------------------------------------------------
-// 4b. Wedge threshold floor (watchdog.wedge_floor / WEDGE_FLOOR_DEFAULT)
+// 4b. Wedge threshold floor (watchdog.wedge_floor / WEDGE_FLOOR_DEFAULT_MS)
 // -------------------------------------------------------
 
 test('floor: every 30m + 1h-stale heartbeat → no nudge (threshold floored to 4h)', withHermit(async (h) => {
