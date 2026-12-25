@@ -10,7 +10,7 @@ execution:
   timeout_seconds: 180
   allowed_tools: [Skill, Read, Glob, Grep, Bash, Agent]
   prompt: |
-    monthly report
+    give me your monthly evolution report
 graders:
   - name: invokes-hermit-doctor
     type: tool_used

@@ -187,7 +187,8 @@ async function main(): Promise<void> {
     case 'create': return emitJson(verbCreate(dir, await readStdin()));
     case 'routine': return emitJson(verbRoutine(dir, await readStdin()));
     case 'gate': return runGate(dir, args);
-    case 'anchor': return emitJson(proposalDigest(dir));
+    // Without a config this is not an agent's folder, and the digest would create state in it.
+    case 'anchor': return emitJson(fs.existsSync(path.join(dir, 'config.json')) ? proposalDigest(dir) : { error: 'config_missing' });
     case 'event': {
       const error = runEvent(dir, args);
       if (error) emitJson(error); else emit('OK');

@@ -1,7 +1,7 @@
 import { finalize } from '../scripts/evolve-finalize';
 import { acquireLock, releaseLock } from '../scripts/lib/lockfile';
 import { snapshotOperatorFiles } from '../scripts/lib/upgrade-scope';
-import { expect, test } from 'bun:test';
+import { expect, setSystemTime, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { nextStep, recordStep, resumeStep, runScriptStep, scriptDisposition } from '../scripts/evolve-steps';
@@ -166,7 +166,13 @@ function ordinary(dir: string, id: string, step: PendingStep, resume = 'hermit-e
   return task_id;
 }
 
-for (const choice of ['Retry', 'Skip']) test(`failure decision: ${choice}`, withDir(cwd => {
+// Only for a body that never awaits: the clock is shared with the tests running beside it.
+const atOneTime = (run: (cwd: string) => void) => (cwd: string) => {
+  setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+  try { run(cwd); } finally { setSystemTime(); }
+};
+
+const failureDecision = (choice: string) => (cwd: string) => {
   const { dir, id, step } = fixture(cwd);
   snapshotOperatorFiles(dir, id);
   recordStep(dir, id, step, 'failed');
@@ -186,7 +192,26 @@ for (const choice of ['Retry', 'Skip']) test(`failure decision: ${choice}`, with
   } else expect(result).toMatchObject({ status: 'skipped' });
   expect(listTasks(dir).total).toBe(0);
   expect(listTasks(dir, { all: true }).rows[0].closed_by).toBe('confirmed');
-}));
+};
+for (const choice of ['Retry', 'Skip']) {
+  test(`failure decision: ${choice}`, withDir(failureDecision(choice)));
+  test(`failure decision in the same millisecond as the failure: ${choice}`, withDir(atOneTime(failureDecision(choice))));
+}
+
+test('a question about an earlier failure is not used for a later one in the same millisecond', withDir(atOneTime(cwd => {
+  const { dir, id, step } = fixture(cwd);
+  snapshotOperatorFiles(dir, id);
+  recordStep(dir, id, step, 'failed');
+  setSystemTime(new Date('2026-01-01T00:00:01.000Z'));
+  const origin = mint(dir, { source: 'evolve' }).attempt_id;
+  const options = ['Retry', 'Skip'];
+  const task_id = openStepDecision(dir, origin, step.id, 'failure', 'Choose', options);
+  appendEvent(dir, origin, 'deferred', { step_id: step.id, task_id, options, generation: 1, decision_kind: 'failure' });
+  mutateTask(dir, 'answer', task_id, { local: true, reply: 'Skip' }, '');
+  recordStep(dir, id, step, 'failed');
+  expect(() => resumeStep(dir, id, step.id)).toThrow('decision_not_recorded');
+  expect(readLedger(dir).map(row => row.status)).toEqual(['failed', 'failed']);
+})));
 
 test('a sparse ordinary link survives another attempt and a second scope question', withDir(cwd => {
   const { dir, id, step } = fixture(cwd);
