@@ -10,7 +10,8 @@ const ROOT = path.resolve(import.meta.dir, '../..');
 let home: string;
 let calls: string;
 
-// Records the call, then writes a result for every case left in the plugin copy. MISS names a case that fails.
+// Records the call, then writes a result for every case left in the plugin copy. MISS names a case that fails,
+// LIMITED one whose planned run hits a usage limit; CUT leaves the no-plugin arm empty.
 const STUB = `#!${process.execPath}
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,8 +22,10 @@ fs.appendFileSync(process.env.CALLS, JSON.stringify({ args, cases, cwd: process.
 if (process.env.CRASH) process.exit(1);
 const runs = Number(after('--runs'));
 const cost = Number(process.env.COST ?? 0.1);
+const limited = c => c === process.env.LIMITED && runs === 1;
+const arm = c => Array.from({ length: runs }, () => ({ passed: c !== process.env.MISS && !limited(c), costUsd: cost, durationSeconds: 1, error: limited(c) ? 'API error 429' : null, graders: [] }));
 const doc = { costUsd: cost * runs * cases.length, partial: false, claudeVersion: 'stub', suite: { modelOverride: after('--model'), threshold: 1 },
-  cases: cases.map(c => ({ name: path.basename(c), dir: 'evals/' + c, graders: [], arms: { with: Array.from({ length: runs }, () => ({ passed: c !== process.env.MISS && c !== process.env.LIMITED, costUsd: cost, durationSeconds: 1, error: c === process.env.LIMITED ? 'API error 429' : null, graders: [] })) } })) };
+  cases: cases.map(c => ({ name: path.basename(c), dir: 'evals/' + c, graders: [], arms: { with: arm(c), ...(after('--ablation') === 'with-without' && { without: process.env.CUT ? [] : arm(c) }) } })) };
 fs.writeFileSync(path.join(after('--output-dir'), 'aggregate-result.json'), JSON.stringify(doc));
 `;
 
@@ -85,7 +88,7 @@ describe('evals run', () => {
     expect(r.code).toBe(1);
   });
 
-  test('a case without grades leaves its own suite due and settles the other', () => {
+  test('a planned run without grades leaves its suite due even after graded repeats, and settles the other', () => {
     const r = evals(['run', 'about-hermitd', 'chat-commands', '--model', 'sonnet', '--spend', '50'], { LIMITED: 'chat-commands/shared-change' });
     expect(r.run).toMatchObject({ complete: false, suites: ['about-hermitd'] });
     expect(r.code).toBe(1);
@@ -106,6 +109,9 @@ describe('evals run', () => {
     fs.rmSync(path.dirname(path.dirname(skills.started[0].cwd)), { recursive: true });
     const plugin = evals(['run', 'chat-commands', '--model', 'sonnet', '--without', 'plugin', '--spend', '20']);
     expect(value(plugin.started[0].args, '--ablation')).toBe('with-without');
+    expect(plugin.run.complete).toBe(true);
+    const cut = evals(['run', 'chat-commands', '--model', 'sonnet', '--without', 'plugin', '--spend', '20'], { CUT: '1' });
+    expect([cut.code, cut.run.complete]).toEqual([1, false]);
   });
 
   test('a mistyped command starts nothing', () => {

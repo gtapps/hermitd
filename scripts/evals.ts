@@ -181,8 +181,8 @@ function run(argv: string[]): void {
   let complete = true;
   const finished = new Set<Case>();
 
-  /** Runs one group and returns its result document, or null when the limit leaves no room or the call failed. */
-  const call = (name: string, group: Group, n: number): any => {
+  /** Runs one group and returns its result document with the fully graded cases, or null when the limit leaves no room or the call failed. */
+  const call = (name: string, group: Group, n: number): { doc: any; ok: Set<Case> } | null => {
     // The native limit is checked before each run starts and never stops one, so leave room for the runs
     // then in flight. Four times the average covers the dearest saved run; no margin can guarantee it.
     const each = 4 * price(group, 1) / group.cases.length;
@@ -204,20 +204,22 @@ function run(argv: string[]): void {
     spent += doc.costUsd;
     // A run that hit a usage limit or an API error has no grades, and the native `partial` stays false.
     const graded = (r: any) => !r.skippedPaidGraders && !(r.error && !r.graders?.length);
+    const ok = new Set<Case>();
     for (const c of group.cases) {
-      const done = resultOf(doc, c)?.arms;
-      if (done?.with?.length === n && Object.values<any[]>(done).every(arm => arm.every(graded))) finished.add(c);
-      else { finished.delete(c); complete = false; }
+      const result = resultOf(doc, c);
+      if ((arms === 2 ? ['with', 'without'] : ['with']).every(arm => result?.arms[arm]?.length === n && result.arms[arm].every(graded))) ok.add(c);
     }
-    return doc;
+    if (doc.partial || ok.size < group.cases.length) complete = false;
+    return { doc, ok };
   };
 
   groups.forEach((group, i) => {
-    const doc = call(`group-${i + 1}`, group, runs);
+    const first = call(`group-${i + 1}`, group, runs);
     // Misses are what the comparison arms measure, so only the full plugin repeats them.
-    if (!doc || without) return;
-    const missed = group.cases.filter(c => resultOf(doc, c)?.arms.with.some((r: any) => !r.passed));
-    if (missed.length && !call(`rerun-${i + 1}`, { ...group, cases: missed }, RERUNS)) for (const c of missed) finished.delete(c);
+    if (!first || without) return;
+    const missed = group.cases.filter(c => resultOf(first.doc, c)?.arms.with.some((r: any) => !r.passed));
+    const repeats = missed.length ? call(`rerun-${i + 1}`, { ...group, cases: missed }, RERUNS) : null;
+    for (const c of first.ok) if (!missed.includes(c) || repeats?.ok.has(c)) finished.add(c);
   });
   if (without !== 'skills') fs.rmSync(work, { recursive: true, force: true });
 
