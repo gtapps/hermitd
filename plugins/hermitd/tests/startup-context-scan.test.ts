@@ -135,6 +135,21 @@ async function runStartupContext(dir: string) {
 }
 
 describe('startup-context.ts — injection-time threat scan', () => {
+  it('blocks a credential in a foundational body, leaves the file untouched', async () => {
+    const wd = setupWorkdir();
+    try {
+      writeCompiled(wd.dir, 'poisoned.md', LEAKY_BODY);
+      const file = path.join(wd.dir, '.hermit', 'compiled', 'poisoned.md');
+      const before = fs.readFileSync(file, 'utf-8');
+      const res = await runStartupContext(wd.dir);
+      expect(res.stdout).toContain('[BLOCKED: credential-shaped string (anthropic key)]');
+      expect(res.stdout).not.toContain('sk-ant-');
+      expect(fs.readFileSync(file, 'utf-8')).toBe(before);
+    } finally {
+      wd.cleanup();
+    }
+  });
+
   it('emits a body that quotes an override phrase', async () => {
     const wd = setupWorkdir();
     try {
