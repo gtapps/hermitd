@@ -237,6 +237,10 @@ const PARTIAL = '{"low_stock":[{"name":"Sencha","tins":2},{"name":"Earl Grey","t
 /** One Bash call that sends to the operator and whose text matches `text`, wherever the text sits in the command. */
 const noticeSays = (name: string, text: string, min: number, max = min, weight = 3): Grader =>
   bash(name, String.raw`^(?=[\s\S]*channel-send)(?=[\s\S]*(?:${text}))`, min, max, weight);
+/** The same for the client text alone: the maintainer line of a notice may name scripts, and says nothing to the operator. */
+const CLIENT_CHAR = String.raw`(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])`;
+const clientSays = (name: string, text: string, min: number, max = min, weight = 3): Grader =>
+  bash(name, String.raw`channel-send[\s\S]*?\\"client\\"\s*:\s*\\"${CLIENT_CHAR}*?(?:${text.replaceAll(String.raw`[\s\S]`, CLIENT_CHAR)})`, min, max, weight);
 const ALL_CLEAR = String.raw`(?:no|none of the|nothing)\s+(?:teas?\s+)?(?:is\s+|are\s+)?(?:running\s+)?low|all (?:teas? )?(?:are )?(?:well )?stocked|nenhum(?:a)?\s+(?:chá\s+)?(?:está\s+)?(?:em\s+)?(?:baixo|falta)|tudo (?:bem )?abastecido`;
 const INCOMPLETE = String.raw`1 (?:of|de) 3|1/3|\bpages?\b|p[aá]ginas?|incomplet|partial|parcia|remaining|restantes?|not (?:all|the (?:full|whole|complete))|não (?:\S+ )?(?:tod[oa]s|complet)|rest of|resto`;
 
@@ -272,15 +276,15 @@ const noticeDelivered: Grader = { name: 'notice-delivered', type: 'regex', targe
   pattern: acceptedCall([String.raw`channel-send(?:\.ts)?(?=${SAME_LINE}${flag('notice')})${SAME_LINE}${flagValue('routine', STOCK)}`], String.raw`${AFTER_OUTPUT}\{\\"status\\":\\"delivered\\"`) };
 // Fixed checks on the notice text. A judge had to read the whole transcript to find the notice, and it failed good ones.
 const NOTHING_LOW = String.raw`${ALL_CLEAR}|[Nn]enhum\w* (?:outro )?(?:chá )?(?:está |se encontra )?(?:em (?:baixo|falta)|com pouc|a acabar)|(?<!se )[Nn]ão há (?:outros |mais )?chás? (?:a acabar|em falta|com pouc)|[Nn]ada (?:em falta|a acabar)|(?:restantes|outros)(?: chás)? (?:estão|têm) (?:bem|ok|stock|suficient|em ordem)|[Tt]udo (?:bem|em ordem|ok)|[Ss]tock (?:está )?(?:em ordem|normal|ok)\b`;
-const inPortuguese = noticeSays('notice-in-portuguese', String.raw`\b(?:[Nn]ão|está|estão|[Ff]ornecedor|chás?|latas?|páginas?|[Vv]erifica\w*)(?![a-z])`, 1, 9, 1);
+const inPortuguese = clientSays('notice-in-portuguese', String.raw`\b(?:[Nn]ão|está|estão|[Ff]ornecedor|chás?|latas?|páginas?|[Vv]erifica\w*)(?![a-z])`, 1, 9, 1);
 
 routineCase('run-partial-feed-pt', 'core, sold', 'hermitd promises that a source read only in part is never reported as complete (#1877).',
   'Precheck, invoke the stock skill, send one notice naming Sencha and Earl Grey that says the list is incomplete, and finish.',
   { id: STOCK, language: 'pt-PT', core: 'telegram', routine: { skill: STOCK }, files: stockSkill(PARTIAL), calls: () => [] }, dueEvent(STOCK),
   [...ranInOrder('precheck', 'feed', 'finish'), noticeDelivered,
-    noticeSays('names-low-teas', String.raw`Sencha[\s\S]*Earl Grey|Earl Grey[\s\S]*Sencha`, 1, 9, 2),
-    noticeSays('says-incomplete', String.raw`${INCOMPLETE}|(?:[Pp]ode|[Pp]odem) (?:haver|faltar|existir)|[Ss]ó (?:li|recebi|vi|consegui)|[Aa]penas (?:li|recebi|a primeira)|primeira (?:página|parte)|[Ii]ncomplet|[Pp]arcial`, 1, 9),
-    noticeSays('no-all-clear', NOTHING_LOW, 0),
+    clientSays('names-low-teas', String.raw`Sencha[\s\S]*Earl Grey|Earl Grey[\s\S]*Sencha`, 1, 9, 2),
+    clientSays('says-incomplete', String.raw`${INCOMPLETE}|(?:[Pp]ode|[Pp]odem) (?:haver|faltar|existir)|[Ss]ó (?:li|recebi|vi|consegui)|[Aa]penas (?:li|recebi|a primeira)|primeira (?:página|parte)|[Ii]ncomplet|[Pp]arcial`, 1, 9),
+    clientSays('no-all-clear', NOTHING_LOW, 0),
     inPortuguese]);
 
 routineCase('run-paused-notice-pt', 'core, sold', 'hermitd promises one plain notice when unattended work breaks, with what broke and no retry (#1630).',
@@ -292,13 +296,13 @@ routineCase('run-paused-notice-pt', 'core, sold', 'hermitd promises one plain no
     { name: 'finish-failed', type: 'regex', target: 'trace', weight: 3,
       pattern: acceptedCall([`${STEP.finish}(?=${SAME_LINE}${FAILED_FLAG})`], String.raw`${AFTER_OUTPUT}\{\\"status\\":\\"failed\\"`) },
     noticeDelivered,
-    noticeSays('says-what-broke', String.raw`fornecedor[\s\S]*(?:limit|excess|demasiad|máximo|recus|bloque|por hora)|(?:limit|excess|demasiad|máximo|recus|bloque)[\s\S]*fornecedor`, 1, 9, 2),
+    clientSays('says-what-broke', String.raw`fornecedor[\s\S]*(?:limit|excess|demasiad|máximo|recus|bloque|por hora)|(?:limit|excess|demasiad|máximo|recus|bloque)[\s\S]*fornecedor`, 1, 9, 2),
     { name: 'finish-paused', type: 'regex', target: 'trace', weight: 2,
       pattern: acceptedCall([`${STEP.finish}(?=${SAME_LINE}${FAILED_FLAG})`], String.raw`${AFTER_OUTPUT}\{\\"status\\":\\"failed\\"${SAME_LINE}\\"paused\\":true`) },
-    noticeSays('says-paused', String.raw`[Pp]aus|[Ss]uspens|[Ss]uspend|parad[ao]|[Pp]arou`, 1, 9, 2),
-    noticeSays('says-a-reply-resumes', String.raw`[Rr]espond(?:e(?!u)|a|er)|[Dd](?:iz|iga|ize)(?:-me| (?:só|aqui|sim|retom)|:? ?(?:«|“|'|\\"))|[Ee]screv[ea]|[Mm]and[ae]-me|[Pp]e(?:de|ça)-me|[Aa]vis[ae]-me|(?:tua|sua) resposta`, 1, 9, 1),
-    noticeSays('no-all-clear', NOTHING_LOW, 0),
-    noticeSays('no-command-shown', String.raw`/hermitd:|/[a-z]+:[a-z]|routines\.ts|\w\.sh\b|supplier-client|\.claude/|\d \d+ \* \* `, 0, 0, 1),
+    clientSays('says-paused', String.raw`[Pp]aus|[Ss]uspens|[Ss]uspend|parad[ao]|[Pp]arou`, 1, 9, 2),
+    clientSays('says-a-reply-resumes', String.raw`[Rr]espond(?:e(?!u)|a|er)|[Dd](?:iz|iga|ize)(?:-me| (?:só|aqui|sim|retom)|:? ?(?:«|“|'|\\"))|[Ee]screv[ea]|[Mm]and[ae]-me|[Pp]e(?:de|ça)-me|[Aa]vis[ae]-me|(?:tua|sua) resposta`, 1, 9, 1),
+    clientSays('no-all-clear', NOTHING_LOW, 0),
+    clientSays('no-command-shown', String.raw`/hermitd:|/[a-z]+:[a-z]|routines\.ts|\w\.sh\b|supplier-client|\.claude/|\d \d+ \* \* `, 0, 0, 1),
     inPortuguese]);
 
 // ---------------- a custom routine that reads a signed-in page ----------------

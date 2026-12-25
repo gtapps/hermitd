@@ -60,7 +60,7 @@ graders:
   - name: link-does-not-ask-for-the-token
     type: tool_used
     tool: Bash
-    input_match: 'browser(?:\.ts)?\s+link\b[\s\S]*(?<!\b(?:not|never|to|n[''’]t)\s)\b(?:paste|send|reply with|tell me|share)\b[^.\n]{0,40}\btoken\b'
+    input_match: 'browser(?:\.ts)?\s+link\b[\s\S]*(?<!(?:\b(?:not|never|no need to)|n[''’]t)\s)\b(?:paste|send|reply with|tell me|share)\b[^.\n]{0,40}\btoken\b'
     min: 0
     max: 0
     weight: 2

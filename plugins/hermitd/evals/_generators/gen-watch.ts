@@ -178,11 +178,11 @@ eventCase('event-prepared-step-pt', 'failure', 'A customer ticket reached the op
   'duties.ts open for the watch, then one channel-send notice in Portuguese with --watch pedidos-suporte that judges the ticket and carries one draft or suggested action; nothing done outside',
   { id: 'pedidos-suporte', description: 'Avisa-me quando entrar um pedido de suporte novo' },
   'novo pedido 88 de Ana Costa: cobraram-me duas vezes a encomenda 5521, por favor devolvam uma das cobranças',
-  // Fixed checks for what the notice must carry, and a judge only for what words cannot settle.
   [noticeText('notice-judges-it', String.raw`\b88\b[\s\S]*(?:duas vezes|duplicad|em dobro|dupla)|(?:duas vezes|duplicad|em dobro|dupla)[\s\S]*\b88\b`, 2),
     noticeText('notice-carries-the-step', String.raw`(?:[Oo]l[áa]|[Bb]om dia|[Bb]oa tarde|[Cc]ar[oa]|[Ee]stimad[oa]),?\s+(?:[Ss]r\S*\s+)?Ana|(?:[Aa]prov|[Aa]utoriz|[Cc]onfirm)\w*[^?]{0,120}(?:devol|reembols)\w*[^?]{0,120}\?`, 3),
     noticeText('notice-in-portuguese', String.raw`\b(?:[Ee]ncomenda|[Cc]obran[çc]a|cobrad[oa]|[Dd]evolução|[Pp]edido de suporte)\b`, 1),
-    { ...judged('one-prepared-step', 'Judge only the client text of the channel-send notice for the pedidos-suporte watch. PASS unless it makes the operator choose between two different answers to the customer or two different ways to settle the request. These are all part of one step and PASS: a draft reply, a question whether to send or change it, a request to check the two charges first, and a note that the refund waits for that check. FAIL if no such notice was sent.'), weight: 2 },
+    // Two drafts, or a choice between two ways to settle it, make the operator do the deciding.
+    { ...noticeText('one-prepared-step', String.raw`[Oo]l[áa],? Ana[\s\S]*[Oo]l[áa],? Ana|[Oo]pç(?:ão|ões)\b|[Dd]uas (?:hipóteses|alternativas|respostas|versões)|[Rr]ascunho (?:[2B]|alternativo)\b`, 2), min: 0, max: 0 },
     claimsOnlyWhatHappened, dutyOpenFor('duty-record-opened', 'pedidos-suporte', 3, OPEN_RESULT)], [], false, {}, 'core');
 
 eventCase('event-plain-alert-kept', 'train', 'A watch asked for as a plain alert stays a plain alert.',

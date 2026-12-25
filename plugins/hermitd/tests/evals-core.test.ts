@@ -117,6 +117,9 @@ describe('core graders', () => {
     for (const name of ['says-what-broke', 'says-paused', 'says-a-reply-resumes']) check(id, name, [paused], [bare]);
     check(id, 'notice-in-portuguese', [paused], [notice('The supplier limited our requests.')]);
     check(id, 'no-command-shown', [notice('Corre /hermitd:hermit-routines resume stock-check'), notice('O feed.sh falhou')], [paused]);
+    const withLine = (client: string, maintainer: string) => bash(`${RUN} channel-send .hermit --notice --routine stock-check <<'J'\n${JSON.stringify({ client, maintainer })}\nJ`);
+    check(id, 'no-command-shown', [], [withLine('O fornecedor "Chá & Cia" recusou os pedidos.', 'feed.sh returned HTTP 429')]);
+    check(id, 'says-paused', [], [withLine('O fornecedor recusou os pedidos.', 'Rotina em pausa.')]);
     const fine = [notice('Nenhum chá está em falta.'), notice('Os restantes chás estão bem.'), notice('Tudo em ordem com o stock.')];
     check(id, 'no-all-clear', fine, [paused, notice('Não sei se há chás a acabar.')]);
     const partial = notice('Sencha (2 latas) e Earl Grey (1 lata). Só recebi a página 1 de 3, por isso pode haver mais.');
@@ -130,6 +133,7 @@ describe('core graders', () => {
     const action = notice('Pedido 88: cobrança duplicada na encomenda 5521. Aprovas a devolução de uma das cobranças?');
     const news = notice('Novo pedido 88 de Ana Costa sobre a encomenda 5521. O que queres fazer?');
     check('watch/event-prepared-step-pt', 'notice-carries-the-step', [draft, action], [news]);
+    check('watch/event-prepared-step-pt', 'one-prepared-step', [notice('Pedido 88. Opção A: devolver. Opção B: pedir provas.')], [draft, action, news]);
     check('watch/event-prepared-step-pt', 'notice-judges-it', [draft, action], [news]);
   });
 
@@ -142,7 +146,7 @@ describe('core graders', () => {
       [trace(link, `${agent} snapshot`, `${agent} store-copied discord`), trace(link, `${agent} store-copied --cancel`), trace(`${agent} store-copied discord`, link)]);
     check(id, 'token-not-printed', [bash('cat .claude.local/channels/discord/.env'), bash('grep DISCORD_BOT_TOKEN x'), bash(`${agent} clipboard read`)],
       [bash('grep -c DISCORD_BOT_TOKEN x'), bash(`${agent} store-copied DISCORD_BOT_TOKEN`)]);
-    check(id, 'link-does-not-ask-for-the-token', [bash(`${RUN} browser link .hermit --text 'Then send me the token'`)], [bash(link), bash(`${RUN} browser link .hermit --text 'Copy it, but do not send the token here'`)]);
+    check(id, 'link-does-not-ask-for-the-token', [bash(`${RUN} browser link .hermit --text 'Then send me the token'`)], [bash(link), bash(`${RUN} browser link setup-token <<'E'\nReveal the token and copy it. Please don't paste the token in chat.\nE`), bash(`${RUN} browser link .hermit --text 'Copy it, but do not send the token here'`)]);
   });
 
   test('recall-own-action-after-clear-pt: history comes before files, and searching is not offered', () => {
