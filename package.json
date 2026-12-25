@@ -5,7 +5,8 @@
   "scripts": {
     "test": "bash scripts/test-all.sh",
     "graph": "bash scripts/graphify-refresh.sh",
-    "dev": "bash scripts/dev.sh"
+    "dev": "bash scripts/dev.sh",
+    "evals": "bun scripts/evals.ts"
   },
   "devDependencies": {
     "bun-types": "~1.5.0",

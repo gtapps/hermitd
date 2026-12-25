@@ -153,6 +153,7 @@ Call them as `.hermit/bin/hermitd-run <verb> ...`.
 - `watch-poll`
 - `mcp-server`
 - `eval-workspace`
+- `eval-report`
 - `mod-install`
 - `mod-remove`
 - `script-save`

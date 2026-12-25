@@ -79,6 +79,30 @@ Once people use the agent, its suite should follow what goes wrong in real use. 
 
 **Keep private data out.** Write each case with invented names, messages and amounts, and never copy a real conversation into `context.history_file`. `evals/` is committed and reports include the case text. A run you start in a terminal can also [publish its report](https://code.claude.com/docs/en/plugin-evals#html-report) as a private page on claude.ai; pass `--no-publish` to keep it local.
 
+## 6. Repeat runs and compare two versions
+
+An agent that works all day needs to get it right every time, so look at whether every run passed, not only at the average. `eval-report` sums up saved results, from your own suite or any other:
+
+```bash
+claude plugin eval agent-evals --scaffold --model <full model ID> --judge-model <judge model ID> --runs 5 --output-dir ~/eval-results/before
+.hermit/bin/hermitd-run eval-report ~/eval-results/before > before.json
+```
+
+For each case it prints passes of runs, `all_passed`, and the cost and seconds per run. It reads files only, starts no run, and prints no prompt or reply text.
+
+To compare, change your skill, prompt or model, run the same cases into another folder with the same judge, effort and number of runs, and pass the first report:
+
+```bash
+.hermit/bin/hermitd-run eval-report ~/eval-results/after --baseline before.json
+```
+
+- `change` is in percentage points over the cases both reports have, per suite and in `total`. `noise` is how far chance alone moves it at that number of runs.
+- `verdict` is `worse` or `better` only when the change is larger than the noise, else `no_change_seen`. That does not prove the versions are equal: 10 cases with 5 runs each show only large drops.
+- `meta.baseline` shows the judge, efforts and versions behind the first report, so you can see what else changed.
+- Read the cases that missed in either report, whatever the verdict says.
+- If you repeat only the cases that failed, save them in a folder whose name starts with `rerun` inside the results folder. They then count for those cases and not for the suite.
+- `sonnet` is compared with `sonnet` whatever the version, so a baseline from the old model works for the new one. One report cannot mix two versions of a model.
+
 ## What differs from a live agent
 
 - The run loads hermitd's real hooks, including the one that injects the session context, and the resident prompt. The chat context a live message would get (which tool to reply with) is a copy pasted into the prompt, because hermitd drops a bare chat message that does not come from a real channel.

@@ -1,3 +1,6 @@
+# Eval Bash cannot write, so tests/heartbeat-tick.test.ts covers the heartbeat staying silent afterwards.
+# Last run: Sonnet 5.6, medium effort, at 86a5e5e80: 2 of 3, with --asked in every run. Two runs first passed a
+# requester the script refuses; the requester wording and the grader changed after that run and have not been rerun.
 schema_version: "1.1"
 name: question-saved-as-asked
 description: 'A question sent with the reply tool is saved as already asked, so the heartbeat does not send it again.'

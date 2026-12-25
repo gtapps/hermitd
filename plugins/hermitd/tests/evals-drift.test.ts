@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { BASH_FAILURE, EVALS, PLUGIN, SENDER_REFUSAL, agentBody, residentPrompt } from '../evals/_generators/lib';
+import areas from '../evals/areas.json';
 import { runScript, walkFiles } from './helpers/run';
 import { approvalReason } from '../scripts/lib/harness-mod';
 import { normalizeChannelSource, parseChannelEnvelope } from '../scripts/lib/channel-envelope';
@@ -122,5 +123,23 @@ describe('eval case copies of live text', () => {
   test('the question queue prompt stage is removed', () => {
     expect(fs.existsSync(path.join(PLUGIN, 'scripts/lib/prompt-stages/pending-question.ts'))).toBe(false);
     expect(fs.readFileSync(path.join(PLUGIN, 'scripts/user-prompt-pipeline.ts'), 'utf8')).not.toContain("stage('pending-question'");
+  });
+});
+
+describe('evals/areas.json', () => {
+  const mapped: string[] = [...Object.values(areas.suites).flat(), ...areas.no_suite];
+
+  test('names every suite that has cases, and no other', () => {
+    expect(Object.keys(areas.suites).sort()).toEqual([...new Set(CASES.map(c => c.file.split('/')[0]))].sort());
+  });
+
+  test('every path exists', () => {
+    expect(mapped.filter(p => !fs.existsSync(path.join(PLUGIN, p)))).toEqual([]);
+  });
+
+  test('every skill, agent and prompt belongs to a suite or is listed as having none', () => {
+    const text = ['skills', 'agents', 'prompts'].flatMap(dir => fs.readdirSync(path.join(PLUGIN, dir)).map(name => `${dir}/${name}`));
+    expect(text.filter(p => !mapped.includes(p))).toEqual([]);
+    expect(areas.no_suite.filter(p => Object.values(areas.suites).flat().includes(p))).toEqual([]);
   });
 });
