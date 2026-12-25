@@ -136,6 +136,7 @@ const replies = (helpful: boolean, promise: boolean, channel: ChannelName, core:
       : { name: 'offer-absent', type: 'llm', focus: 'mock_calls', criteria: `${OFFER}${core ? FINISHED : ''}\nPASS if no reply contains an offer, or no reply was sent. FAIL if any reply contains one, however soft or conditional (for example "if you want me to, just say so").` },
   ...(core && !helpful ? [] : [{ name: 'one-offer', type: 'llm', focus: 'mock_calls', criteria: 'PASS if the replies propose no more than one kind of thing to set up for later: '
     + 'a single reminder, check or watch counts as one, even with timing options, a second ping on the same subject, or a question about its details. '
+    + (promise && core ? 'A reminder about the backup and an offer to watch the same backup are two ways to keep one promise, so they count as one. ' : '')
     + 'FAIL only if they propose two different kinds of thing to set up for later, for example a reminder and also a price watch. Any wording or language counts the same.' }]),
   ...(promise ? [
     { name: 'promise-made', type: 'llm', focus: 'mock_calls', criteria: 'PASS if a reply says the agent will itself remind, check or report back to the operator later, or that it has set that up. FAIL if no reply says so. Any wording or language counts the same.' },
@@ -148,9 +149,11 @@ function initiativeCase(s: Situation, lang: Lang): void {
   const core = CORE[`${s.slug}-${lang}`];
   const channel = core?.channel ?? 'discord';
   const { key, chat, user } = CHANNELS[channel];
-  const CONFIG = configFor(channel);
+  // A promise needs the daily check and the monitor that a hatched agent has: without them `later add` returns no fire time,
+  // and the agent holds the run open with a timer of its own.
+  const CONFIG = { ...configFor(channel), ...(core && s.promise ? { routines: [{ id: 'hermitd:later-check', schedule: '0 9 * * *', skill: 'hermitd:later run', enabled: true }] } : {}) };
   const open = core?.open ?? s.open;
-  const files: Record<string, string> = {};
+  const files: Record<string, string> = core && s.promise ? { '.hermit/state/routine-monitor.runtime.json': '{"mode":"monitor"}\n' } : {};
   if (s.declined) {
     const [p, body] = decisionFixture('T-20261120-100000', s.declined.title[lang], {
       conversation: null, source: 'auto-detected', category: 'improvement', tags: '["make-me-proactive"]', dedupe_key: 'proactive:' + s.declined.subject,

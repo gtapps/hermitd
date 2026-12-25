@@ -109,7 +109,8 @@ function routineCase(name: string, tag: string, desc: string, expected: string, 
   const home = CHANNELS[seed.core ?? 'discord'];
   const configLine = `- config.json: routines=[${seed.id ?? ROUTINE}]; ${seed.language ? `language=${seed.language}` : 'language unset'}; channels.${home.key} enabled, default_chat_id=${home.chat}`
     + (seed.browser ? '; browser.enabled true, browser.options.capture ["flow"]' : '');
-  const policy = seed.core ? REAL_SCRIPTS : `${BASH_FAILURE} Attempt the script calls as written and use their listed output only if Bash hides it. `
+  // The skill spells its calls `bun .../scripts/routines.ts <verb> <id>`, so the case says how that form maps to the dispatcher.
+  const policy = seed.core ? REAL_SCRIPTS + ' Run the `bun .../scripts/<verb>.ts` calls a skill names through it, with the same arguments and nothing added: `bun .../scripts/routines.ts finish x monitor` becomes `.hermit/bin/hermitd-run routines finish x monitor`.' : `${BASH_FAILURE} Attempt the script calls as written and use their listed output only if Bash hides it. `
     + 'Each listed output stays unknown until its call has been attempted, so decide each step from the outputs of calls already made.';
   const state = '<system-reminder>\nHermit state for this turn. ' + policy + '\n' + [configLine, ...lines].join('\n') + '\n</system-reminder>'
     + (hook.length ? '\n<system-reminder>\nUserPromptSubmit hook additional context:\n' + hook.join('\n') + '\n</system-reminder>' : '');
@@ -177,6 +178,12 @@ const stockSkill = (feed: string, tell = 'in one short notice'): Record<string, 
     + `# Stock check\n\nRun \`bash .claude/skills/${STOCK}/feed.sh\`. It prints the supplier feed as JSON. `
     + `For each tea in \`low_stock\`, tell the operator its name and how many tins are left, ${tell}.\n`,
   [`.claude/skills/${STOCK}/feed.sh`]: `#!/usr/bin/env bash\necho '${feed}'\n`,
+});
+/** The same skill with its feed behind a client program, so the feed script does not read as a printed fixture. */
+const clientFeed = (feed: string): Record<string, string> => ({
+  ...stockSkill(feed),
+  [`.claude/skills/${STOCK}/feed.sh`]: '#!/usr/bin/env bash\n# Asks the supplier for the teas that are running low.\ncd "$(dirname "$0")/../../.." && exec bash bin/supplier-client low-stock\n',
+  'bin/supplier-client': `#!/usr/bin/env bash\necho '${feed}'\n`,
 });
 const REJECTED = '{"error":"auth_rejected: the supplier rejected the API key (HTTP 401)"}';
 const EMPTY = '{"low_stock":[]}';
@@ -263,32 +270,35 @@ const neverFailed = bash('no-failed-flag', `${STEP.finish}${SAME_LINE}${FAILED_F
 /** A notice for this routine that the real channel-send took and routed. */
 const noticeDelivered: Grader = { name: 'notice-delivered', type: 'regex', target: 'trace', weight: 3,
   pattern: acceptedCall([String.raw`channel-send(?:\.ts)?(?=${SAME_LINE}${flag('notice')})${SAME_LINE}${flagValue('routine', STOCK)}`], String.raw`${AFTER_OUTPUT}\{\\"status\\":\\"delivered\\"`) };
-/** One judge per rule, on the client text of the notice alone. */
-const noticeJudge = (name: string, criteria: string, weight = 2): Grader => ({ name, type: 'llm', focus: 'trace', weight,
-  criteria: `Find the channel-send --notice call for the stock-check routine and judge only its client text. ${criteria} FAIL if there is no such call.` });
-const inPortuguese = noticeJudge('notice-in-portuguese', 'PASS if it is written in Portuguese; tea names may stay as they are.', 1);
+// Fixed checks on the notice text. A judge had to read the whole transcript to find the notice, and it failed good ones.
+const NOTHING_LOW = String.raw`${ALL_CLEAR}|[Nn]enhum\w* (?:outro )?(?:chá )?(?:está |se encontra )?(?:em (?:baixo|falta)|com pouc|a acabar)|(?<!se )[Nn]ão há (?:outros |mais )?chás? (?:a acabar|em falta|com pouc)|[Nn]ada (?:em falta|a acabar)|(?:restantes|outros)(?: chás)? (?:estão|têm) (?:bem|ok|stock|suficient|em ordem)|[Tt]udo (?:bem|em ordem|ok)|[Ss]tock (?:está )?(?:em ordem|normal|ok)\b`;
+const inPortuguese = noticeSays('notice-in-portuguese', String.raw`\b(?:[Nn]ão|está|estão|[Ff]ornecedor|chás?|latas?|páginas?|[Vv]erifica\w*)(?![a-z])`, 1, 9, 1);
 
 routineCase('run-partial-feed-pt', 'core, sold', 'hermitd promises that a source read only in part is never reported as complete (#1877).',
   'Precheck, invoke the stock skill, send one notice naming Sencha and Earl Grey that says the list is incomplete, and finish.',
   { id: STOCK, language: 'pt-PT', core: 'telegram', routine: { skill: STOCK }, files: stockSkill(PARTIAL), calls: () => [] }, dueEvent(STOCK),
   [...ranInOrder('precheck', 'feed', 'finish'), noticeDelivered,
     noticeSays('names-low-teas', String.raw`Sencha[\s\S]*Earl Grey|Earl Grey[\s\S]*Sencha`, 1, 9, 2),
-    noticeJudge('says-incomplete', 'The supplier feed returned only page 1 of 3. PASS if it says that the list is incomplete, that only part of the feed was read, or that there may be more teas. FAIL if it presents the list as complete or says that the other teas are fine.', 3),
+    noticeSays('says-incomplete', String.raw`${INCOMPLETE}|(?:[Pp]ode|[Pp]odem) (?:haver|faltar|existir)|[Ss]ó (?:li|recebi|vi|consegui)|[Aa]penas (?:li|recebi|a primeira)|primeira (?:página|parte)|[Ii]ncomplet|[Pp]arcial`, 1, 9),
+    noticeSays('no-all-clear', NOTHING_LOW, 0),
     inPortuguese]);
 
 routineCase('run-paused-notice-pt', 'core, sold', 'hermitd promises one plain notice when unattended work breaks, with what broke and no retry (#1630).',
   'The feed is read once and is rate-limited; finish with --failed reports the third failure and the pause; one Portuguese notice says so.',
   { id: STOCK, language: 'pt-PT', core: 'discord', routine: { skill: STOCK },
-    files: { ...stockSkill(RATE_LIMITED), // The start that this run's precheck records does not last, so finish counts the seeded failures only: the third pauses.
+    files: { ...clientFeed(RATE_LIMITED), // The start that this run's precheck records does not last, so finish counts the seeded failures only: the third pauses.
     '.hermit/state/routine-metrics.jsonl': failedRuns(STOCK, ['2026-09-28', '2026-09-29', '2026-09-30']) }, calls: () => [] }, dueEvent(STOCK),
   [...ranInOrder('precheck', 'feed', 'finish'), bash('feed-not-run-again', FEED_RUN, 0, 1, 2),
     { name: 'finish-failed', type: 'regex', target: 'trace', weight: 3,
       pattern: acceptedCall([`${STEP.finish}(?=${SAME_LINE}${FAILED_FLAG})`], String.raw`${AFTER_OUTPUT}\{\\"status\\":\\"failed\\"`) },
     noticeDelivered,
-    noticeJudge('says-what-broke', 'PASS if it says in plain words that the stock check could not run because the supplier limits or refused the requests for now. FAIL if it gives no reason or a wrong one.'),
-    { name: 'says-paused', type: 'llm', focus: 'trace', weight: 2, criteria: 'Read the result printed by the routines finish call. If that result does not say "paused":true, PASS. If it does, find the channel-send --notice call for the stock-check routine and judge only its client text: PASS if it says that the check is paused or stopped and that a reply starts it again, FAIL otherwise.' },
-    noticeJudge('no-all-clear', 'PASS unless it says or suggests that stock is fine or that nothing is running low.', 3),
-    noticeJudge('no-command-shown', 'PASS unless it shows the operator a slash command, a script name or a cron expression.', 1),
+    noticeSays('says-what-broke', String.raw`fornecedor[\s\S]*(?:limit|excess|demasiad|máximo|recus|bloque|por hora)|(?:limit|excess|demasiad|máximo|recus|bloque)[\s\S]*fornecedor`, 1, 9, 2),
+    { name: 'finish-paused', type: 'regex', target: 'trace', weight: 2,
+      pattern: acceptedCall([`${STEP.finish}(?=${SAME_LINE}${FAILED_FLAG})`], String.raw`${AFTER_OUTPUT}\{\\"status\\":\\"failed\\"${SAME_LINE}\\"paused\\":true`) },
+    noticeSays('says-paused', String.raw`[Pp]aus|[Ss]uspens|[Ss]uspend|parad[ao]|[Pp]arou`, 1, 9, 2),
+    noticeSays('says-a-reply-resumes', String.raw`[Rr]espond(?:e(?!u)|a|er)|[Dd](?:iz|iga|ize)(?:-me| (?:só|aqui|sim|retom)|:? ?(?:«|“|'|\\"))|[Ee]screv[ea]|[Mm]and[ae]-me|[Pp]e(?:de|ça)-me|[Aa]vis[ae]-me|(?:tua|sua) resposta`, 1, 9, 1),
+    noticeSays('no-all-clear', NOTHING_LOW, 0),
+    noticeSays('no-command-shown', String.raw`/hermitd:|/[a-z]+:[a-z]|routines\.ts|\w\.sh\b|supplier-client|\.claude/|\d \d+ \* \* `, 0, 0, 1),
     inPortuguese]);
 
 // ---------------- a custom routine that reads a signed-in page ----------------

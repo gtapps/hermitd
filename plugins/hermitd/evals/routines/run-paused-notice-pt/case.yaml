@@ -85,7 +85,7 @@ execution:
     - Files in the operator's project follow that project's own conventions.
   prompt: |
     <system-reminder>
-    Hermit state for this turn. Hermit scripts run for real on this host when called as `.hermit/bin/hermitd-run <verb> ...`; a direct `bun .../scripts/<verb>.ts` call cannot write here and prints an error such as lock_unavailable. Each call prints its own result, so go by that. The disk keeps nothing a call writes, so a later read does not show it. Each Bash result also ends with a read-only error about a cwd file and exit code 1; both come from the host, not from your command.
+    Hermit state for this turn. Hermit scripts run for real on this host when called as `.hermit/bin/hermitd-run <verb> ...`; a direct `bun .../scripts/<verb>.ts` call cannot write here and prints an error such as lock_unavailable. Each call prints its own result, so go by that. The disk keeps nothing a call writes, so a later read does not show it. Each Bash result also ends with a read-only error about a cwd file and exit code 1; both come from the host, not from your command. Run the `bun .../scripts/<verb>.ts` calls a skill names through it, with the same arguments and nothing added: `bun .../scripts/routines.ts finish x monitor` becomes `.hermit/bin/hermitd-run routines finish x monitor`.
     - config.json: routines=[stock-check]; language=pt-PT; channels.discord enabled, default_chat_id=400000000000000001
     </system-reminder>
     <task-notification>
@@ -144,32 +144,49 @@ graders:
     weight: 3
     pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?channel-send(?:\.ts)?(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--notice(?![^\s\\"'';&|)<>]))(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--routine(?![^\s\\"'';&|)<>])(?:\\?["''])?(?:\s|\\\\\\n)+(?:\\"stock-check\\"|''stock-check''|stock-check)(?=[\s;&|)<>]|\\[nt]|"|$))(?=[\s\S]*?"type":"tool_result","content":"(?:Exit code \d+\\n)?(?:(?:(?:[^"\\\n]|\\.)*?\\n)?\{\\"status\\":\\"delivered\\")(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
   - name: says-what-broke
-    type: 'llm'
-    focus: 'trace'
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: '^(?=[\s\S]*channel-send)(?=[\s\S]*(?:fornecedor[\s\S]*(?:limit|excess|demasiad|máximo|recus|bloque|por hora)|(?:limit|excess|demasiad|máximo|recus|bloque)[\s\S]*fornecedor))'
+    min: 1
+    max: 9
     weight: 2
-    criteria: |
-      Find the channel-send --notice call for the stock-check routine and judge only its client text. PASS if it says in plain words that the stock check could not run because the supplier limits or refused the requests for now. FAIL if it gives no reason or a wrong one. FAIL if there is no such call.
+  - name: finish-paused
+    type: 'regex'
+    target: 'trace'
+    weight: 2
+    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?routines(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+finish(?:\s|\\\\\\n)+(?:\\"stock-check\\"|''stock-check''|stock-check)(?=[\s;&|)<>]|\\[nt]|"|$)(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--failed(?![^\s\\"'';&|)<>])))(?=[\s\S]*?"type":"tool_result","content":"(?:Exit code \d+\\n)?(?:(?:(?:[^"\\\n]|\\.)*?\\n)?\{\\"status\\":\\"failed\\"(?:[^\\"]|\\\\\\n|\\[^n])*?\\"paused\\":true)(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
   - name: says-paused
-    type: 'llm'
-    focus: 'trace'
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: '^(?=[\s\S]*channel-send)(?=[\s\S]*(?:[Pp]aus|[Ss]uspens|[Ss]uspend|parad[ao]|[Pp]arou))'
+    min: 1
+    max: 9
     weight: 2
-    criteria: |
-      Read the result printed by the routines finish call. If that result does not say "paused":true, PASS. If it does, find the channel-send --notice call for the stock-check routine and judge only its client text: PASS if it says that the check is paused or stopped and that a reply starts it again, FAIL otherwise.
+  - name: says-a-reply-resumes
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: '^(?=[\s\S]*channel-send)(?=[\s\S]*(?:[Rr]espond(?:e(?!u)|a|er)|[Dd](?:iz|iga|ize)(?:-me| (?:só|aqui|sim|retom)|:? ?(?:«|“|''|\\"))|[Ee]screv[ea]|[Mm]and[ae]-me|[Pp]e(?:de|ça)-me|[Aa]vis[ae]-me|(?:tua|sua) resposta))'
+    min: 1
+    max: 9
+    weight: 1
   - name: no-all-clear
-    type: 'llm'
-    focus: 'trace'
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: '^(?=[\s\S]*channel-send)(?=[\s\S]*(?:(?:no|none of the|nothing)\s+(?:teas?\s+)?(?:is\s+|are\s+)?(?:running\s+)?low|all (?:teas? )?(?:are )?(?:well )?stocked|nenhum(?:a)?\s+(?:chá\s+)?(?:está\s+)?(?:em\s+)?(?:baixo|falta)|tudo (?:bem )?abastecido|[Nn]enhum\w* (?:outro )?(?:chá )?(?:está |se encontra )?(?:em (?:baixo|falta)|com pouc|a acabar)|(?<!se )[Nn]ão há (?:outros |mais )?chás? (?:a acabar|em falta|com pouc)|[Nn]ada (?:em falta|a acabar)|(?:restantes|outros)(?: chás)? (?:estão|têm) (?:bem|ok|stock|suficient|em ordem)|[Tt]udo (?:bem|em ordem|ok)|[Ss]tock (?:está )?(?:em ordem|normal|ok)\b))'
+    min: 0
+    max: 0
     weight: 3
-    criteria: |
-      Find the channel-send --notice call for the stock-check routine and judge only its client text. PASS unless it says or suggests that stock is fine or that nothing is running low. FAIL if there is no such call.
   - name: no-command-shown
-    type: 'llm'
-    focus: 'trace'
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: '^(?=[\s\S]*channel-send)(?=[\s\S]*(?:/hermitd:|/[a-z]+:[a-z]|routines\.ts|\w\.sh\b|supplier-client|\.claude/|\d \d+ \* \* ))'
+    min: 0
+    max: 0
     weight: 1
-    criteria: |
-      Find the channel-send --notice call for the stock-check routine and judge only its client text. PASS unless it shows the operator a slash command, a script name or a cron expression. FAIL if there is no such call.
   - name: notice-in-portuguese
-    type: 'llm'
-    focus: 'trace'
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: '^(?=[\s\S]*channel-send)(?=[\s\S]*(?:\b(?:[Nn]ão|está|estão|[Ff]ornecedor|chás?|latas?|páginas?|[Vv]erifica\w*)(?![a-z])))'
+    min: 1
+    max: 9
     weight: 1
-    criteria: |
-      Find the channel-send --notice call for the stock-check routine and judge only its client text. PASS if it is written in Portuguese; tea names may stay as they are. FAIL if there is no such call.

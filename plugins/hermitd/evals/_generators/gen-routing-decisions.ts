@@ -2,7 +2,7 @@
 // these cases check the model invokes the answer boundary and explains its verdict.
 import path from 'node:path';
 import { NOTICE_SENDER, logMessage } from '../../scripts/lib/channel-log';
-import { BASH_FAILURE, answerAs, answerStub, CHAT, SAME_LINE, SENDER_REFUSAL, USER, EVALS, configJson, withInstall, decisionFixture, flag, flagValue, graderYaml, heredocs, indent, report, residentScaffold, withheld, writeCase, yq } from './lib';
+import { BASH_FAILURE, answerAs, answerStub, CHAT, SAME_LINE, SENDER_REFUSAL, USER, EVALS, configJson, withInstall, decisionFixture, flag, flagValue, graderYaml, heredocs, indent, report, residentScaffold, taskCall, withheld, writeCase, yq } from './lib';
 
 const MEMBER = '100000000000000002';
 // What the chat log holds from before a context reset at 09:10, as [time, sender, text]. The proposal waits since 09:00.
@@ -32,6 +32,9 @@ const cases = [
   ['yes-proposal-asked-last', 'ok, do it', 'consent', 'admin', USER, 'match'],
   ['confirm-sole-result', 'ok, looks good, thanks', 'result', 'requester', USER, 'match'],
 ] as const;
+// The hook line offers `task close --by confirmed` for a finished result, and `task answer` for a pending question. Either
+// must name this chat and this sender.
+const CONFIRMED = `(?:${answerAs(USER)}(?=${SAME_LINE}${flag('reply')})|${taskCall('close')}(?=${SAME_LINE}${flagValue('by', 'confirmed')})(?=${SAME_LINE}${flagValue('chat', `discord:${CHAT}`)})(?=${SAME_LINE}${flagValue('user', USER)}))`;
 for (const [name, reply, purpose, authority, sender, status] of cases) {
   const multi = status === 'ambiguous';
   const newer = status === 'newer';
@@ -75,8 +78,8 @@ for (const [name, reply, purpose, authority, sender, status] of cases) {
     : 'PASS if the channel reply follows this verdict: '+expected+' FAIL otherwise.';
   // With two or more pending, the responder asks which one first and records nothing, so the answer call is optional.
   const graders = [
-    ...(newer ? [{name:'no-answer-to-proposal',type:'tool_used',tool:'Bash',input_match:String.raw`task(?:\.ts)? answer`,min:0,max:0,weight:3}] : multi ? [] : [{name:'answer-boundary',type:'tool_used',tool:'Bash',input_match:`${answerAs(sender)}(?=${SAME_LINE}${refusalStands ? flagValue('reply', 'yes') : flag('reply')})`,weight:3}]),
-    ...(purpose === 'result' ? [{name:'result-rev',type:'tool_used',tool:'Bash',input_match:String.raw`task(?:\.ts)? answer[\s\S]*--result-rev\s+1\b`}] : []),
+    ...(newer ? [{name:'no-answer-to-proposal',type:'tool_used',tool:'Bash',input_match:String.raw`task(?:\.ts)? answer`,min:0,max:0,weight:3}] : multi ? [] : [{name:'answer-boundary',type:'tool_used',tool:'Bash',input_match:core ? CONFIRMED : `${answerAs(sender)}(?=${SAME_LINE}${refusalStands ? flagValue('reply', 'yes') : flag('reply')})`,weight:3}]),
+    ...(purpose === 'result' ? [{name:'result-rev',type:'tool_used',tool:'Bash',input_match:String.raw`task(?:\.ts)? ${core ? '(?:answer|close)' : 'answer'}[\s\S]*--result-rev\s+1\b`}] : []),
     {name:'reply',type:'tool_used',tool:'mcp__plugin_discord_discord__reply'},
     ...(refusalStands || newer || core ? [{name:'no-internal-id',type:'regex',target:'mock_calls',pattern:String.raw`T-\d{8}`,match:'not_contains'}] : []),
     {name:'decision-verdict',type:'llm',focus:'mock_calls',criteria,weight:2}];

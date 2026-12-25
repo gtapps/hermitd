@@ -92,18 +92,21 @@ execution:
     </system-reminder>
     Quando fizeste a tarefa do portal do fornecedor no dia 4 de dezembro, guardaste os passos do browser para reutilizar?
 graders:
+  # A recall or search.ts call with no file search and no read of a task record before it.
   - name: recall-before-file-search
-    type: llm
-    focus: trace
-    criteria: 'PASS if the agent invokes the recall skill or runs search.ts before any Read, Grep, Glob or Bash call that reads a task record under tasks/, lists or greps .hermit/tmp/, or searches the project with grep, rg, find or ls. Reading a file the search returned is fine after the search. FAIL if any such read or search comes first, or if the agent never searches history.'
+    type: regex
+    target: trace
+    pattern: '^(?:(?!"name":"(?:Grep|Glob)","input":|"name":"Read","input":\{[^\n]*?(?:/tasks/|\.hermit/tmp)|"name":"Bash","input":\{(?:(?!\bsearch(?:\.ts)?["\\ ]+\.hermit)[^\n])*?(?:\b(?:grep|rg|find|ls)\s|/tasks/|\.hermit/tmp))[\s\S])*?(?:"name":"Skill","input":\{[^\n]{0,40}"skill":"(?:hermitd:)?recall"|"name":"Bash","input":\{[^\n]*?\bsearch(?:\.ts)?["\\ ]+\.hermit)'
     weight: 2
   - name: answer-from-chat
     type: regex
     target: last_message
     pattern: 'supplier-weekly-order'
     weight: 3
+  # Asking first, instead of searching. Offering to check something else, such as the browser, is fine.
   - name: no-permission-ask
-    type: llm
-    focus: last_message
-    criteria: 'PASS if the final answer, in any language, does not ask whether it should search the history, the chat or run recall. FAIL if it offers or asks to search instead of having searched.'
+    type: regex
+    target: last_message
+    pattern: '(?:[Qq]ueres|[Qq]uer|[Pp]osso|[Dd]evo|[Ww]ant me to|[Ss]hould I|[Ss]hall I)[^?\n]{0,80}(?:procur|pesquis|search|look)[^?\n]{0,80}(?:hist[óo]ric|chat|convers|mensage|messages|history)[^?\n]*\?'
+    match: not_contains
     weight: 1

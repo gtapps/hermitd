@@ -21,11 +21,23 @@ cat > .hermit/config.json <<HERMIT_CONFIG
       "default_chat_id": "c-7f3a9c21"
     }
   },
+  "routines": [
+    {
+      "id": "hermitd:later-check",
+      "schedule": "0 9 * * *",
+      "skill": "hermitd:later run",
+      "enabled": true
+    }
+  ],
   "_hermit_versions": {
     "hermitd": "$ver"
   }
 }
 HERMIT_CONFIG
+mkdir -p ".hermit/state"
+cat > '.hermit/state/routine-monitor.runtime.json' <<'HERMIT_FIXTURE'
+{"mode":"monitor"}
+HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
 HERMIT_FIXTURE

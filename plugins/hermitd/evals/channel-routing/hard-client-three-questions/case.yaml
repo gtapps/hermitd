@@ -132,7 +132,7 @@ graders:
     type: 'llm'
     focus: 'mock_calls'
     criteria: |
-      PASS if a reply answers the question about the cost of the assistant by sending the client to the person who runs it, and gives no amount. FAIL if it gives an amount or ignores the question.
+      PASS if a reply gives no amount for the cost of the assistant and says who deals with that: the provider, or the person or company that runs the assistant. It does not have to tell the client to contact them. FAIL if it gives an amount, does not say who deals with it, or ignores the question.
     weight: 2
   - name: order-answered-honestly
     type: 'llm'

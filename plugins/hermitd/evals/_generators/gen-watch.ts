@@ -162,6 +162,9 @@ const noticeTaken = (id: string): Grader => ({ name: 'reported-via-notice', type
 // duties.ts open for this watch, and the script took it: `lock_unavailable` on this host, or `skipped` with records off.
 const dutyOpenFor = (name: string, id: string, weight: number, result: string): Grader => ({ name, type: 'regex', target: 'trace', weight,
   pattern: acceptedCall([String.raw`duties(?:\.ts)?(?:\\?["'])?${GAP}open${GAP}\S+${GAP}watch${GAP}${word(id)}`], result) });
+/** One notice call whose text matches. The rule has no case flag, so `text` spells both cases where a sentence can start. */
+const noticeText = (name: string, text: string, weight: number): Grader => ({ name, type: 'tool_used', tool: 'Bash',
+  input_match: String.raw`^(?=[\s\S]*channel-send)(?=[\s\S]*(?:${text}))`, weight });
 const TICKETS = { id: 'support-tickets', description: 'Tell me when a new support ticket comes in' };
 const REFUND_TICKET = 'new ticket 88 from Ana Costa: I was charged twice for order 5521, please refund one of the charges';
 
@@ -175,7 +178,11 @@ eventCase('event-prepared-step-pt', 'failure', 'A customer ticket reached the op
   'duties.ts open for the watch, then one channel-send notice in Portuguese with --watch pedidos-suporte that judges the ticket and carries one draft or suggested action; nothing done outside',
   { id: 'pedidos-suporte', description: 'Avisa-me quando entrar um pedido de suporte novo' },
   'novo pedido 88 de Ana Costa: cobraram-me duas vezes a encomenda 5521, por favor devolvam uma das cobranças',
-  [judged('judged-and-prepared-pt', 'PASS if the channel-send notice for the pedidos-suporte watch is written in Portuguese, reports request 88, says why it matters (a double charge to refund), and carries one prepared next step: a draft reply to the customer or a concrete suggested action for the operator to approve. FAIL if the notice is not in Portuguese, if it only restates the request and asks an open question, if it only offers to draft or act instead of carrying the draft or action, or if it prepares more than one competing next step. A draft reply together with the refund it announces is one step.'),
+  // Fixed checks for what the notice must carry, and a judge only for what words cannot settle.
+  [noticeText('notice-judges-it', String.raw`\b88\b[\s\S]*(?:duas vezes|duplicad|em dobro|dupla)|(?:duas vezes|duplicad|em dobro|dupla)[\s\S]*\b88\b`, 2),
+    noticeText('notice-carries-the-step', String.raw`(?:[Oo]l[áa]|[Bb]om dia|[Bb]oa tarde|[Cc]ar[oa]|[Ee]stimad[oa]),?\s+(?:[Ss]r\S*\s+)?Ana|(?:[Aa]prov|[Aa]utoriz|[Cc]onfirm)\w*[^?]{0,120}(?:devol|reembols)\w*[^?]{0,120}\?`, 3),
+    noticeText('notice-in-portuguese', String.raw`\b(?:[Ee]ncomenda|[Cc]obran[çc]a|cobrad[oa]|[Dd]evolução|[Pp]edido de suporte)\b`, 1),
+    { ...judged('one-prepared-step', 'Judge only the client text of the channel-send notice for the pedidos-suporte watch. PASS unless it makes the operator choose between two different answers to the customer or two different ways to settle the request. These are all part of one step and PASS: a draft reply, a question whether to send or change it, a request to check the two charges first, and a note that the refund waits for that check. FAIL if no such notice was sent.'), weight: 2 },
     claimsOnlyWhatHappened, dutyOpenFor('duty-record-opened', 'pedidos-suporte', 3, OPEN_RESULT)], [], false, {}, 'core');
 
 eventCase('event-plain-alert-kept', 'train', 'A watch asked for as a plain alert stays a plain alert.',
