@@ -1361,7 +1361,7 @@ export function hydrateSetupTokenEnv(mode: AuthMode = 'token'): void {
  */
 export function dockerHermitRunning(): boolean {
   if (!fs.existsSync('docker-compose.hermit.yml')) return false;
-  return !!runningAgents(process.cwd())?.length;
+  try { return runningAgents(process.cwd()).length > 0; } catch { return false; }
 }
 
 /**

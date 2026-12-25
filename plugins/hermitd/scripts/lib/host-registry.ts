@@ -76,7 +76,7 @@ export function hostStores(project: string, home = os.homedir()): string[] {
 
 /** Running containers of a Compose project; null when Docker cannot answer. */
 function runningContainers(project: string): string | null {
-  return projectContainers(project)?.map(container => container.id).join('\n') ?? null;
+  try { return projectContainers(project).map(container => container.id).join('\n'); } catch { return null; }
 }
 
 /** Remove a project's stores; the reason it kept them, or null once both are gone. */

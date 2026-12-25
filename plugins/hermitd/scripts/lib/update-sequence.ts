@@ -381,8 +381,8 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
     if (id) {
       attempt = join(dir, id);
       if (!attempt) throw new UpdateExit(1, false, 'unknown_attempt');
-      if (nothing) {
-        // The caller opened this attempt from a list that had plugins, so an empty one was not readable.
+      // The caller opened this attempt from a list that had plugins, so an empty one was not readable.
+      if (nothing || (target.updatesPlugins && rows.length === 0 && attempt.targets.length > 0)) {
         err('[hermit] Could not read the installed plugins, so nothing was updated. Run: hermitd doctor');
         throw new UpdateExit(1, false, 'plugin_list_unavailable');
       }

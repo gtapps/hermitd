@@ -115,7 +115,7 @@ function dockerInstalledRows(project: string, ccOnly: boolean): PluginRow[] {
   // Read the running container by its Docker labels. Loading a pending Compose
   // file just to show the plan would read inputs before terminal approval.
   const agents = runningAgents(project);
-  if (agents?.length !== 1 || !/^[0-9a-f]{12,64}$/.test(agents[0].id)) {
+  if (agents.length !== 1 || !/^[0-9a-f]{12,64}$/.test(agents[0].id)) {
     throw new Error('The project needs one running Docker agent to plan the update. Run: hermitd doctor');
   }
   const [{ id, dir }] = agents;

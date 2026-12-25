@@ -12,14 +12,19 @@ import { inside, storeDir } from './credproxy';
 import { writeFileAtomic } from './md-write';
 import { realOr } from './plugin-install';
 
+/** Docker did not answer, so whether an agent exists is unknown. */
+export class DockerUnavailable extends Error {}
+
 /**
- * A Compose project's containers, by the real path of their working-dir label; null when Docker
- * cannot answer. The label holds the folder as it was typed at start.
+ * A Compose project's containers, by the real path of their working-dir label. The label holds the
+ * folder as it was typed at start. Throws DockerUnavailable when Docker cannot answer.
  */
-export function projectContainers(project: string, args: string[] = []): { id: string; dir: string }[] | null {
+export function projectContainers(project: string, args: string[] = []): { id: string; dir: string }[] {
   const result = spawnSync('docker', ['ps', ...args, '--format', '{{.ID}}\t{{.Label "com.docker.compose.project.working_dir"}}'],
     { env: { ...process.env }, encoding: 'utf8', timeout: 10000 });
-  if (result.error || result.status !== 0) return null;
+  if (result.error || result.status !== 0) {
+    throw new DockerUnavailable(`Docker did not answer: ${result.error?.message || result.stderr.trim() || `docker ps exit ${result.status}`}`);
+  }
   const real = realOr(project);
   return result.stdout.split('\n').flatMap(line => {
     const [id, dir] = line.split('\t');
@@ -60,9 +65,17 @@ export function recordFolder(project: string, dir: string): void {
  */
 export function dockerFolder(project: string, typed?: string): string | undefined {
   if (isContainer()) return;
-  const running = runningAgents(project);
-  const found = running?.length ? running : running && projectContainers(project, ['-a', ...AGENT]);
-  const dirs = [...new Set(found?.map(container => container.dir))];
+  let found: { dir: string }[];
+  try {
+    found = runningAgents(project);
+    if (!found.length) found = projectContainers(project, ['-a', ...AGENT]);
+  } catch (error) {
+    // With no record, a guess could start an empty agent.
+    const recorded = recordedFolder(project);
+    if (recorded) return recorded;
+    throw error;
+  }
+  const dirs = [...new Set(found.map(container => container.dir))];
   if (dirs.length > 1) {
     if (typed && dirs.includes(typed)) return typed;
     throw new Error(`More than one Docker agent exists for this folder, started as ${dirs.join(' and ')}. Keep one. In the folder of the other, run: hermitd stop`);

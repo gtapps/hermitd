@@ -498,11 +498,35 @@ test('a Docker agent stopped from one spelling starts again under the one it had
   expect(f.calls()).toBe(`old|${f.link}|down\nold|${f.link}|up\nold|${f.link}|up\n`);
   // The project folder is agent-writable, so nothing there may name the folder.
   expect(fs.readdirSync(path.join(f.p, '.hermit'))).not.toContain('docker-folder');
+  // The documented way back when the saved path is the wrong one.
+  const glob = [...new Bun.Glob('*-demo-*/docker-folder').scanSync({ cwd: path.join(f.root, '.claude/hermitd/approvals'), absolute: true })];
+  expect(glob).toHaveLength(1);
+  fs.unlinkSync(glob[0]);
+  expect((await f.from(f.p, ['start'], [])).exitCode).toBe(0);
+  expect(f.calls()).toEndWith(`old|${f.p}|up\n`);
+  await f.from(f.p, ['stop'], [f.link]);
   // A link that no longer leads here is ignored.
   fs.unlinkSync(f.link);
   fs.symlinkSync(f.root, f.link);
   expect((await f.from(f.p, ['start'], [])).exitCode).toBe(0);
   expect(f.calls()).toEndWith(`old|${f.p}|up\n`);
+});
+test('a Docker query that fails never starts an agent under a guessed folder', async () => {
+  const f = linkedDocker();
+  const docker = path.join(f.bin, 'docker');
+  const working = fs.readFileSync(docker, 'utf8');
+  write(docker, working.replace('#!/bin/sh\n', '#!/bin/sh\n[ "$1" != ps ] || exit 1\n'));
+  const refused = await f.from(f.p, ['start'], [f.link]);
+  expect(refused).toMatchObject({ exitCode: 1, stderr: expect.stringContaining('Docker did not answer') });
+  expect(f.calls()).toBe('');
+  expect(JSON.parse((await f.from(f.p, ['status', '--json'], [f.link])).stdout).transport).toBe('unknown');
+  // Once a command has seen the agent, its folder is known without Docker.
+  const failing = fs.readFileSync(docker, 'utf8');
+  write(docker, working);
+  await f.from(f.p, ['docker', 'logs'], [f.link]);
+  write(docker, failing);
+  expect((await f.from(f.p, ['start'], [f.link])).exitCode).toBe(0);
+  expect(f.calls()).toBe(`old|${f.link}|logs\nold|${f.link}|up\n`);
 });
 test('two running Docker agents for one folder are refused until one is stopped from its own folder', async () => {
   const f = linkedDocker();
