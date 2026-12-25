@@ -127,8 +127,8 @@ async function storeCopied(request: StoreRequest, pending: PendingStore | undefi
   let value: string;
   try {
     if (!pending) {
-      // A recording would film the secret. This ends one however it was started, keeps its file, and fails when none runs.
-      try { await run('record_stop', ['record', 'stop']); } catch {}
+      // A recording would film the secret. This ends one however it was started and keeps its file.
+      await command('record_stop', ['--json', 'record', 'stop']);
       await command('tab_new', ['tab', 'new', STORE_SINK]);
       temporaryTab = sinkOpen = true;
       await overwriteClipboard(command, placeholder);
@@ -579,7 +579,8 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
         const child = Bun.spawn([realBinary, ...command], { env, stdin: 'ignore', stdout: readValue ? 'pipe' : 'ignore', stderr: 'ignore' });
         const [output, code] = await Promise.all([child.stdout ? new Response(child.stdout).text() : '', child.exited]);
         checkClaim();
-        if (code !== 0) throw new Error('upstream_failed');
+        // `record stop` exits 1 when nothing was recording.
+        if (code !== 0 && !(command.includes('record') && output.includes('No recording in progress'))) throw new Error('upstream_failed');
         return output;
       };
       const update = (store?: Omit<PendingStore, 'task' | 'handed_back'>) => {

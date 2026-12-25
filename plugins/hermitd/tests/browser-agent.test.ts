@@ -887,6 +887,10 @@ if (process.env.TEST_FAIL === verb) {
   console.log(${JSON.stringify(TEST_SECRET)});
   process.exit(7);
 }
+if (process.env.TEST_IDLE && args[1] === 'record') {
+  console.log(JSON.stringify({ success: false, error: 'No recording in progress' }));
+  process.exit(1);
+}
 if (args[0] === '--json') {
   console.log(JSON.stringify({ success: true, data: { value: process.env.TEST_VALUE ?? ${JSON.stringify(TEST_SECRET)} } }));
 } else if (args[0] === 'snapshot' || args[0] === 'close') {
@@ -915,7 +919,7 @@ test('store-copied arms, waits for hand back and privately saves the copied valu
   const { store, handBack, lease, commands, root } = storeFixture();
   expect(await store()).toMatchObject(armed);
   const placeholder = lease().pending_store!.placeholder;
-  const prepare = [['record', 'stop'], ['tab', 'new', SINK], ['fill', '#p', placeholder], ['press', 'Control+a'], ['clipboard', 'copy'], ['tab', 'close']];
+  const prepare = [['--json', 'record', 'stop'], ['tab', 'new', SINK], ['fill', '#p', placeholder], ['press', 'Control+a'], ['clipboard', 'copy'], ['tab', 'close']];
   expect(commands()).toEqual(prepare);
   expect(await store()).toMatchObject(armed);
   expect(commands()).toEqual(prepare);
@@ -931,8 +935,11 @@ test('store-copied arms, waits for hand back and privately saves the copied valu
   expect(fs.statSync(file).mode & 0o777).toBe(0o600);
 });
 
-test('store-copied arms when there is no recording to end', async () => {
-  expect(await storeFixture().store({ TEST_FAIL: 'record stop' })).toMatchObject(armed);
+test('store-copied arms when nothing records, and stops when it cannot end a recording', async () => {
+  const { store, lease } = storeFixture();
+  expect(await store({ TEST_FAIL: '--json record stop' })).toMatchObject({ code: 1, data: { error: 'store_failed:record_stop' }, stderr: '' });
+  expect(lease().pending_store).toBeUndefined();
+  expect(await store({ TEST_IDLE: '1' })).toMatchObject(armed);
 });
 
 test('only store-copied or close passes for the preparing task and a new holder cleans up first', async () => {
@@ -1006,7 +1013,7 @@ test('a preparation that fails before its tab opens leaves the console page alon
   const { store, lease, commands } = storeFixture();
   const result = await store({ TEST_FAIL: `tab new ${SINK}` });
   expect(result).toMatchObject({ code: 1, data: { error: 'store_failed:tab_new' }, stderr: '' });
-  expect(commands()).toEqual([['record', 'stop'], ['tab', 'new', SINK]]);
+  expect(commands()).toEqual([['--json', 'record', 'stop'], ['tab', 'new', SINK]]);
   expect(lease().pending_store).toBeUndefined();
 });
 

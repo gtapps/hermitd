@@ -126,8 +126,9 @@ function lint(hermitDir: string, options: Json = {}): { findings: Json[]; counts
     let entries: fs.Dirent[] = [];
     try { entries = fs.readdirSync(path.join(hermitDir, dir), { withFileTypes: true }); } catch {}
     for (const entry of entries) {
-      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
-      const pages = globDirRecursive(path.join(hermitDir, dir, entry.name)).length;
+      if (!entry.isDirectory() || entry.name === '.archive') continue;
+      let pages = 0;
+      try { pages = fs.readdirSync(path.join(hermitDir, dir, entry.name), { recursive: true, encoding: 'utf8' }).filter(f => (dir === 'raw' ? /\.(md|json)$/ : /\.md$/).test(f)).length; } catch {}
       if (pages > 0) findings.push({
         type: 'subfolder',
         file: `${dir}/${entry.name}/`,
