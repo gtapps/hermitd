@@ -77,7 +77,7 @@ function hookFixture(approvals = 'personal') {
     expect(result.stderr).toBe('');
     return result.stdout ? JSON.parse(result.stdout).hookSpecificOutput : undefined;
   };
-  return { dir, run, origin };
+  return { cwd, dir, run, origin };
 }
 
 test('gate is silent outside the marked managed resident for every event', async () => {
@@ -162,7 +162,7 @@ test('post and failure hooks relay through the personal or team decision destina
     ['personal', 'requester', 'discord:group', 'discord:sender'],
     ['team', 'chat', 'discord:maintainer', 'agent'],
   ]) {
-    const { run } = hookFixture(mode);
+    const { run, cwd } = hookFixture(mode);
     const contexts = [];
     for (const event of ['PostToolUse', 'PostToolUseFailure']) {
       await run('PreToolUse', toolPayload);
@@ -179,6 +179,11 @@ test('post and failure hooks relay through the personal or team decision destina
     expect(contexts[0]).toContain('"options":["yes","no"]');
     expect(contexts[0]).toContain('Never send a password or key');
     expect(contexts[0]).toContain(formPayload.message);
+    const command = contexts[0].split('\n').find((line: string) => line.startsWith('.hermit/bin/hermitd-run task open'));
+    expect(command).toEndWith(' --asked');
+    const saved = Bun.spawnSync(['bash', '-c', command.replace('.hermit/bin/hermitd-run task', `'${process.execPath}' '${path.join(import.meta.dir, '../scripts/task.ts')}'`)],
+      { cwd, env: { ...process.env, AGENT_DIR: path.join(cwd, '.hermit') } });
+    expect(JSON.parse(saved.stdout.toString())).toMatchObject({ created: true, asked: true });
   }
 });
 

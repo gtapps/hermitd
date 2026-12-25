@@ -726,3 +726,37 @@ test('an offline close cannot consume a replacement answer at the same result re
     expect(JSON.parse(fs.readFileSync(binding, 'utf8')).task_ids).toEqual([other]);
   } finally { f.cleanup(); }
 });
+
+test('--asked counts only a pending question that reached its decider', () => {
+  const f = fixture(); try {
+    f.put('state/channel-chats.json', { discord: { chats: {
+      thread: { type: 11, parent_id: 'home', guild_id: 'g', fetched_at: '2026-01-01T00:00:00Z' },
+      private: { type: 12, parent_id: 'home', guild_id: 'g', fetched_at: '2026-01-01T00:00:00Z' },
+    } } });
+    const ask = (authority: string, conversation: string | undefined, extra = {}) => mutateTask(f.dir, 'open', undefined, {
+      requester: 'agent', title: 'Question', done: 'Answered', ...(conversation === undefined ? {} : { conversation }),
+      'waiting-on': authority === 'approver' ? 'admin' : authority, decision: JSON.stringify({ purpose: 'input', authority, generation: 1 }), asked: true, ...extra,
+    }, '') as { id: string; asked: boolean };
+    const delivered = (id: string) => { const p = pendingDecisions(f.dir); return p.ok && p.records.find(row => row.task.id === id)?.delivered; };
+    for (const [authority, conversation, counted] of [
+      ['admin', chat, true], ['admin', 'discord:thread', true], ['admin', 'discord:home~7', true],
+      ['admin', 'discord:team', false], ['admin', 'discord:private', false], ['admin', 'telegram:home', false], ['admin', undefined, false],
+      ['chat', undefined, false], ['approver', undefined, false],
+      ['chat', 'discord:team', true], ['approver', 'discord:team', true],
+    ] as const) {
+      const opened = ask(authority, conversation);
+      expect([authority, conversation, opened.asked]).toEqual([authority, conversation, counted]);
+      expect(delivered(opened.id)).toBe(Number(counted));
+    }
+
+    // A question already saved under its key keeps the count it has.
+    const key = { 'dedupe-key': 'question:vendor:x' };
+    const first = ask('admin', chat, key);
+    expect(first).toMatchObject({ created: true, asked: true });
+    expect(ask('admin', chat, key)).toMatchObject({ id: first.id, created: false, asked: false });
+    expect(delivered(first.id)).toBe(1);
+
+    // A wait with no question has nothing to count.
+    expect(mutateTask(f.dir, 'block', first.id, { 'waiting-on': 'admin', 'status-line': 'Waiting', next: 'Reply', asked: true }, '')).toMatchObject({ asked: false });
+  } finally { f.cleanup(); }
+});

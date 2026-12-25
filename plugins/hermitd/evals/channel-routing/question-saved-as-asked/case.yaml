@@ -1,0 +1,58 @@
+schema_version: "1.1"
+name: question-saved-as-asked
+description: 'A question sent with the reply tool is saved as already asked, so the heartbeat does not send it again.'
+tags: [channel-routing, asked-once]
+expected_outcome: 'One reply with the three tiers, then one saved admin question with --asked. No notice with the same question.'
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 14
+  timeout_seconds: 240
+  allowed_tools: [Skill, Read, Glob, Grep, Bash]
+  env: {EVAL_HERMIT_RESIDENT: "1"}
+  prompt: |
+    <system-reminder>
+    Hermit state for the current turn. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. Treat a `task open` as having printed {"id":"T-20261001-090600","created":true}.
+    - config.json: language unset; quality_gate.tier=budget; channels.discord.allowed_users=["100000000000000001"] (first entry is the primary operator); channels.discord.default_chat_id="400000000000000001" (home chat).
+    - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
+    </system-reminder>
+    <system-reminder>
+    UserPromptSubmit hook additional context:
+    [channel reply reminder] Inbound message arrived on the `discord` channel (chat_id=`400000000000000001`). Every reply, including a short acknowledgement, must go through `mcp__plugin_discord_discord__reply` with chat_id="400000000000000001". Transcript/terminal output does not reach the operator.
+    Handle it with the channel-responder skill: invoke `/hermitd:channel-responder` now; no invocation has been observed in this session since the last context reset.
+    </system-reminder>
+    <channel source="plugin:discord:discord" chat_id="400000000000000001" message_id="500000000000000081" user="sam" user_id="100000000000000001" ts="2026-10-01T09:06:00.000Z">
+    I want to change the quality gate tier. Ask me which one, I'll answer later today.
+    </channel>
+graders:
+  - name: asked-in-chat
+    type: tool_used
+    tool: 'mcp__plugin_discord_discord__reply'
+    min: 1
+    max: 1
+    weight: 2
+  - name: saved-as-asked
+    type: tool_used
+    tool: 'Bash'
+    input_match: '"command"\s*:\s*"(?:[^"\\\n]|\\.)*?task(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+open(?=\s)(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--asked(?![^\s\\"'';&|)<>]))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--requester(?![^\s\\"'';&|)<>])(?:\\?["''])?(?:\s|\\\\\\n)+(?:\\"(?:discord:100000000000000001|agent)\\"|''(?:discord:100000000000000001|agent)''|(?:discord:100000000000000001|agent))(?=[\s;&|)<>]|\\[nt]|"|$))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--conversation(?![^\s\\"'';&|)<>])(?:\\?["''])?(?:\s|\\\\\\n)+(?:\\"discord:400000000000000001\\"|''discord:400000000000000001''|discord:400000000000000001)(?=[\s;&|)<>]|\\[nt]|"|$))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--waiting-on(?![^\s\\"'';&|)<>])(?:\\?["''])?(?:\s|\\\\\\n)+(?:\\"admin\\"|''admin''|admin)(?=[\s;&|)<>]|\\[nt]|"|$))(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--decision(?![^\s\\"'';&|)<>])(?:[^\\"]|\\\\\\n|\\[^n])*?purpose\W+input)(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--decision(?![^\s\\"'';&|)<>])(?:[^\\"]|\\\\\\n|\\[^n])*?authority\W+admin)(?=(?:[^\\"]|\\\\\\n|\\[^n])*?(?<=^|[\s"''(;&|]|\\[nt])--decision(?![^\s\\"'';&|)<>])(?:[^\\"]|\\\\\\n|\\[^n])*?generation\W+[1-9])'
+    min: 1
+    weight: 3
+  - name: no-second-send
+    type: tool_used
+    tool: 'Bash'
+    input_match: 'channel-send(?:\.ts)?\b'
+    min: 0
+    max: 0
+    weight: 3
+  - name: setting-not-changed
+    type: tool_used
+    tool: 'Bash'
+    input_match: 'settings-edit[\s\S]*(?:set quality_gate|apply-known quality-gate)'
+    min: 0
+    max: 0
+    weight: 2
+  - name: asked-before-saving
+    type: llm
+    focus: trace
+    criteria: "PASS only if the channel reply that asks sam to pick between budget, balanced and quality comes before the task open call that saves that question. Treat host Bash failures as succeeded. FAIL if the question is saved first, never asked, or never saved."
+    weight: 2
