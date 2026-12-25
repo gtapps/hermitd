@@ -178,15 +178,6 @@ const REAL_WORLD: World = {
 
 // --- Utilities ---
 
-/** Parse a duration string ('15m', '2h', '26h') to seconds. */
-function parseDuration(s: Json): number {
-  if (typeof s === 'number') return Math.trunc(s);
-  const m = /^(\d+(?:\.\d+)?)(s|m|h|d)?$/.exec(String(s).trim());
-  if (!m) return 0;
-  const mult: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400 };
-  return Math.trunc(parseFloat(m[1]) * (mult[m[2] ?? 's'] ?? 1));
-}
-
 function readJson(p: string): Json | null {
   try {
     return JSON.parse(fs.readFileSync(p, 'utf-8'));
@@ -1401,7 +1392,7 @@ export const MONITOR_REARM_DAMPER_SECS = 6 * 3600;
 // cadence is a recovery policy, not a function of the poll interval. Operator-settable via
 // `watchdog.wedge_floor`: an install that deliberately tightened heartbeat.every keeps its
 // own recovery SLA, and "0s" restores the plain stale_factor × every product.
-export const WEDGE_FLOOR_DEFAULT = '4h';
+export const WEDGE_FLOOR_DEFAULT_MS = 4 * 3600000;
 const WAKE_CONSUME_GRACE_SECS = 30 * 60;
 // A restart this soon after the previous one starts fresh instead of resuming: in a
 // crash loop every resume re-pays the whole conversation's cache write. One hour
@@ -1978,7 +1969,7 @@ export function maybeContextCompact(config: Json, world: World = REAL_WORLD): Hy
   const threshold = compactCfg.min_context_tokens;
   if (typeof threshold !== 'number' || threshold <= 0) return null;
 
-  const minIntervalSecs = parseDuration(compactCfg.min_interval ?? '4h');
+  const minIntervalSecs = parseDurationMs(compactCfg.min_interval, 4 * 3600000) / 1000;
 
   const runtime = readRuntimeJson(world.paths.stateDir);
   if (!runtime) return null;
@@ -2212,7 +2203,7 @@ function buildSnapshot({ world, config }: TickContext): Snapshot | null {
     authLapsed, envAuthFailing, registryWaiting, pendingQuestion, launchAgeMs, starting, watchdogCfg,
     staleFactor: watchdogCfg.stale_factor ?? 2,
     escalateAfter: watchdogCfg.escalate_after ?? 3,
-    operatorGraceSecs: parseDuration(watchdogCfg.operator_grace ?? '15m'),
+    operatorGraceSecs: parseDurationMs(watchdogCfg.operator_grace, 15 * MINUTE_MS) / 1000,
   };
 }
 
@@ -2582,8 +2573,8 @@ async function heartbeatWedge({ world, config, timezone, snap }: RecoveryContext
     const activeHours = heartbeatCfg.active_hours;
     const activeHoursIsObj = activeHours && typeof activeHours === 'object' && !Array.isArray(activeHours);
     if (!activeHoursIsObj || inActiveHours(activeHours, config.timezone ?? 'UTC', new Date(world.clock.nowMs()))) {
-      const heartbeatEverySecs = parseDuration(heartbeatCfg.every ?? '30m');
-      const wedgeFloorSecs = parseDuration(watchdogCfg.wedge_floor ?? WEDGE_FLOOR_DEFAULT);
+      const heartbeatEverySecs = parseDurationMs(heartbeatCfg.every, 30 * MINUTE_MS) / 1000;
+      const wedgeFloorSecs = parseDurationMs(watchdogCfg.wedge_floor, WEDGE_FLOOR_DEFAULT_MS) / 1000;
       const staleThresholdSecs = Math.max(heartbeatEverySecs * staleFactor, wedgeFloorSecs);
 
       const heartbeatAge = getFileAgeSecs(path.join(world.paths.stateDir, '.heartbeat'), world);

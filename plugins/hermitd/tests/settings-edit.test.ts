@@ -717,6 +717,17 @@ describe('settings-edit audit ledger', () => {
     expect(auditRows(dir).map((r) => r.path)).toEqual(['escalation', 'remote']);
   });
 
+  test('a saved unreadable duration blocks neither other settings nor its own repair, but not another unreadable one', async () => {
+    const dir = freshDir();
+    const file = seedConfig(dir, validConfig({ context_hygiene: { compact: { min_interval: 'soon' } } }));
+    const set = (dotted: string, value: string) => runEdit({ args: [file, 'set', dotted, value] });
+    expect((await set('heartbeat.every', '45m')).exitCode).toBe(0);
+    for (const value of ['later', '900', 'null']) expect((await set('context_hygiene.compact.min_interval', value)).exitCode).toBe(1);
+    expect(readConfig(file).context_hygiene.compact.min_interval).toBe('soon');
+    expect((await set('context_hygiene.compact.min_interval', '2H')).exitCode).toBe(0);
+    expect(readConfig(file).context_hygiene.compact.min_interval).toBe('2H');
+  });
+
   test('a refused write leaves neither config nor ledger changed', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, validConfig());

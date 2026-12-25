@@ -194,14 +194,15 @@ function zonedISOStamp(timezone: string, d: Date = new Date()): string {
   }
 }
 
-// Parses a duration string like "30s", "5m", "2h" to milliseconds.
-// Returns defaultMs on any parse failure.
+// The one reader for duration settings: a whole or decimal number with s, m, h or d,
+// in any letter case, such as "30s", "1.5h" or "7d". Returns whole milliseconds, or
+// defaultMs for anything else, a number without a unit included.
 function parseDuration(str: unknown, defaultMs: number): number {
   if (typeof str !== 'string') return defaultMs;
-  const m = str.trim().match(/^(\d+)\s*([smh])$/i);
+  const m = str.trim().match(/^(\d+(?:\.\d+)?)\s*([smhd])$/i);
   if (!m) return defaultMs;
-  const mult = ({ s: 1000, m: 60000, h: 3600000 } as Record<string, number>)[m[2].toLowerCase()];
-  return parseInt(m[1], 10) * mult;
+  const mult = ({ s: 1000, m: 60000, h: 3600000, d: 86400000 } as Record<string, number>)[m[2].toLowerCase()];
+  return Math.round(parseFloat(m[1]) * mult);
 }
 
 // Elapsed ms from a date-less 'HH:MM' stamp to `nowHHMM`, resolved as the

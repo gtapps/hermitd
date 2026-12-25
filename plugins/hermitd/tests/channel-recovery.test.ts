@@ -45,7 +45,12 @@ test('attempts are claimed before a run and expire at two', async () => {
 });
 
 test('age expiration respects configured max_age and defaults to six hours', async () => {
-  for (const [extra, age] of [[{}, 6 * 3600000], [{ channel_recovery: { max_age: '2m' } }, 120000]] as const) {
+  for (const [extra, age] of [[{}, 6 * 3600000], [{ channel_recovery: { max_age: '2m' } }, 120000],
+    [{ channel_recovery: { max_age: '2H' } }, 2 * 3600000], [{ channel_recovery: { max_age: '1d' } }, 24 * 3600000],
+    [{ channel_recovery: { max_age: 'soon' } }, 6 * 3600000]] as const) {
+    const fresh = fixture(extra);
+    markUnfinished(fresh, 'custom:one', iso(now - age + 1));
+    expect((await reconcile(fresh)).entries).toHaveLength(1);
     const dir = fixture(extra);
     markUnfinished(dir, 'custom:one', iso(now - age - 1));
     expect(await reconcile(dir)).toEqual({ entries: [], pending: false });

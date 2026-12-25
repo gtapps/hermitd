@@ -26,7 +26,7 @@ function exitError(token: string): never {
 const args = process.argv.slice(2);
 // Only before `--`: what follows is the check command, which may take -h itself.
 if (args.slice(0, args.includes('--') ? args.indexOf('--') : undefined).some(isHelp)) {
-  printUsage(['watch-poll <id> [--every <duration>] [--timeout <seconds>] -- <command>   run the command again and again and report when its output changes (default: every 5m, at least 1m)']);
+  printUsage(['watch-poll <id> [--every <duration>] [--timeout <seconds>] -- <command>   run the command again and again and report when its output changes (default: every 5m, at least 1m, at most about 24.8d)']);
   process.exit(0);
 }
 const id = args.shift();
@@ -45,7 +45,8 @@ if (args[0] === '--timeout') {
 }
 if (args.shift() !== '--' || !args.length || !args.join(' ').trim()) exitError('invalid_check');
 const intervalMs = parseDuration(every, NaN);
-if (!Number.isSafeInteger(intervalMs) || intervalMs < 60_000) exitError('invalid_interval');
+// setTimeout holds a signed 32-bit delay; past it (about 24.8 days) the timer fires at once.
+if (!Number.isSafeInteger(intervalMs) || intervalMs < 60_000 || intervalMs > 2 ** 31 - 1) exitError('invalid_interval');
 if (validatePrecheckTimeout(timeout) !== null) exitError('invalid_timeout');
 const check = args.join(' ');
 const checkHash = sha256(check);

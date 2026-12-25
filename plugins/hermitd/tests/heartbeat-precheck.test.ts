@@ -276,6 +276,15 @@ describe('heartbeat-precheck (damper: clean-recheck cooldown)', () => {
     expect(await precheckWithNow(dir, NOW_ISO)).toBe('OK');
   }));
 
+  test('heartbeat-precheck (clean_recheck_cooldown is followed as written, else the 6h default)', withDir(async (dir) => {
+    for (const [cooldown, hoursAgo, verdict] of [
+      ['2H', 1, 'OK'], ['2H', 3, 'EVALUATE'], ['1d', 7, 'OK'], ['soon', 3, 'OK'], ['soon', 7, 'EVALUATE'],
+    ] as const) {
+      seedDamper(dir, { nowIso: NOW_ISO, cleanAgoMs: hoursAgo * 3600000, cooldown });
+      expect([cooldown, hoursAgo, await precheckWithNow(dir, NOW_ISO, true)]).toEqual([cooldown, hoursAgo, verdict]);
+    }
+  }));
+
   // An unsuppressed entry no longer bypasses the damper: the ladder sends nothing on
   // repeats before count===6, so bypassing bought five paid EVALUATEs per alert and no
   // extra message. Freshness of last_clean_eval_at is the whole gate now — a genuinely
