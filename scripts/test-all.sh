@@ -68,10 +68,12 @@ EOF
 # Flags every suite gets: --timeout bounds a hung test, and the concurrency
 # caps are a contention budget, since every core file runs its tests
 # concurrently (bunfig concurrentTestGlob) and most of them spawn subprocesses.
+# Relay's few files mostly wait on timers, so each gets its own worker.
 # Forwarded args come last, so they win.
 bun_flags() {
   case "$1" in
     hermitd) echo "--parallel=$CORE_WORKERS --max-concurrency=$CORE_CONCURRENCY --timeout=45000" ;;
+    hermitd-relay) echo "--parallel=4 --timeout=45000" ;;
     *) echo "--timeout=45000" ;;
   esac
 }
