@@ -69,11 +69,12 @@ function formContext(dir: string, payload: any, question: Extract<PendingQuestio
     ' --requester ' + quote(owner) + (chat ? ' --conversation ' + quote(chat) : '') +
     ' --waiting-on ' + (authority === 'requester' ? 'requester' : 'admin') +
     ' --dedupe-key ' + quote('elicit:' + key) +
-    ' --decision ' + quote(decisionJson);
+    ' --decision ' + quote(decisionJson) + ' --asked';
   const context = [
     introduction, who,
     'Present the fields and constraints from the decision form below. Decline is always an answer. Never send a password or key.',
     'Use --reply for a listed choice or decline, or --content with a single-quoted JSON object containing the supplied values; write an apostrophe inside a value as \\u0027.',
+    'Once the question is sent, run this command; leave out --asked if it could not be sent:',
     command,
   ].join('\n');
   return context.length > CONTEXT_BUDGET ? `${introduction} ${UNRELAYABLE}` : context;

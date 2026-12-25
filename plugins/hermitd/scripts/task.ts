@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { noticeStoredReport, submitHelperReport } from './lib/helper-reports';
 import { parseDecideArgs } from './lib/task-decide-args';
 import { pinStateDirOrExit } from './lib/cc-compat';
@@ -5,7 +6,7 @@ import { briefVisibility, isAllowedSender } from './lib/channel-auth';
 import { classifyChat, needsThread, threadParent } from './lib/channel-chats';
 import { isKey, parseKey } from './lib/conversation-key';
 import { readConfigOrNull, readSettledConfig } from './lib/config-read';
-import { emitJson, isHelp, printUsage } from './lib/cli';
+import { emitJson, isHelp, printUsage, readStdin } from './lib/cli';
 import { claimReportReceipt, eligibleHelper, listTasks, migrateWaitingOn, mutateTask, readTasks, reportTaskError, taskStandup, TASK_ID, type Task, type TaskFlags } from './lib/tasks';
 
 import { armAnswer } from './lib/elicitation-store';
@@ -16,18 +17,18 @@ const STDIN_VERBS = new Set(['note', 'lesson', 'close', 'cancel', 'dismiss']);
 
 const allowed: Record<string, string[]> = {
   report: ['as', 'kind', 'file'],
-  open: ['source', 'category', 'tags', 'waiting-on', 'waiting-label', 'decision', 'body-stdin', 'kind', 'note-stdin', 'title', 'requester', 'done', 'requester-name', 'origin-message-id', 'due', 'conversation', 'card', 'owner', 'muted', 'approver', 'dedupe-key', 'claim', 'check'],
+  open: ['source', 'category', 'tags', 'waiting-on', 'waiting-label', 'decision', 'body-stdin', 'kind', 'note-stdin', 'title', 'requester', 'done', 'requester-name', 'origin-message-id', 'due', 'conversation', 'card', 'owner', 'muted', 'approver', 'dedupe-key', 'claim', 'check', 'asked'],
   answer: ['local', 'chat', 'user', 'reply', 'content', 'generation', 'result-rev'],
   note: ['chat', 'user', 'actor', 'due', 'card', 'decision', 'approval', 'done', 'clear-waiting', 'if-waiting-since', 'check', 'owner', 'account', 'muted'],
   lesson: ['actor'], 'check-snapshot': [],
-  block: ['decision', 'option', 'waiting-on', 'waiting-label', 'result-stdin', 'status-line', 'next'],
+  block: ['decision', 'option', 'waiting-on', 'waiting-label', 'result-stdin', 'status-line', 'next', 'asked'],
   close: ['local', 'chat', 'user', 'by', 'actor', 'result-rev', 'reason', 'reason-stdin', 'claim'], cancel: ['chat', 'user', 'actor', 'reason', 'reason-stdin'], dismiss: ['reason-stdin'],
   'helper-eligible': ['conversation', 'folder'], receipt: ['report'], 'migrate-waiting': [],
   list: ['open', 'all', 'conversation', 'requester', 'handle', 'id', 'dedupe-key', 'dedupe-prefix', 'json', 'owner', 'with-check', 'with-decisions', 'limit', 'chat', 'user'], standup: ['json', 'days', 'chat', 'user'],
 };
 const ID_VERBS = ['note', 'block', 'close', 'cancel', 'dismiss', 'lesson', 'check-snapshot', 'receipt'];
 const OPTIONAL_ID_VERBS = ['answer', 'report'];
-const BOOLEAN_FLAGS = new Set(['local', 'note-stdin', 'body-stdin', 'clear-waiting', 'result-stdin', 'reason-stdin', 'open', 'all', 'json', 'with-check', 'with-decisions']);
+const BOOLEAN_FLAGS = new Set(['local', 'note-stdin', 'body-stdin', 'clear-waiting', 'result-stdin', 'reason-stdin', 'open', 'all', 'json', 'with-check', 'with-decisions', 'asked']);
 const takesNoValue = (verb: string, flag: string) => BOOLEAN_FLAGS.has(flag) || (verb === 'note' && flag === 'decision');
 // The refusal names its recovery, since a caller that skipped the task skill never read it.
 const THREAD_REQUIRED_NEXT = 'Open the task thread with conversation.ts thread-open from the origin message (--source, --chat-id, --message-id, --name), post the card there, then retry open with --conversation set to the returned key. Do not retry without --conversation.';
@@ -51,6 +52,24 @@ function armElicitation(dir: string, result: unknown): void {
   if (answer === undefined) return;
   armAnswer(dir, match.resume.slice('elicit:'.length), answer);
   Object.assign(match, { next: 'Retry the same MCP tool with the same arguments.' });
+}
+
+// Claude Code's Bash tool can leave stdin as a socket that never sends or closes (seen when an earlier line of the
+// same command holds a heredoc). A shell pipe, heredoc or redirect is never a socket, so only a socket gets a deadline,
+// and only until its text starts: a program that spawned this one writes at once. A silent pipe looks like a slow one,
+// so it is still waited for.
+const SILENT_SOCKET_MS = 3000;
+const NO_TEXT_NEXT = "Nothing was saved. Pipe the text in: printf '%s' '<text>' | task <verb> ... For a note that only sets flags, add < /dev/null.";
+async function readText(): Promise<string> {
+  // A TTY emits no end of input without Ctrl-D, so an interactive call fails on the empty value
+  // instead of waiting for one.
+  if (process.stdin.isTTY) return '';
+  if (!fs.fstatSync(0).isSocket()) return Bun.stdin.text();
+  const deadline = setTimeout(() => emitJson({ error: 'no_text_on_stdin', next: NO_TEXT_NEXT }), SILENT_SOCKET_MS);
+  process.stdin.once('data', () => clearTimeout(deadline));
+  const text = await readStdin();
+  clearTimeout(deadline);
+  return text;
 }
 
 /** The verb's flags from argv, validated against the verb's table. Consumes `args`. */
@@ -116,7 +135,7 @@ async function main(): Promise<void> {
   if (flags.id && !TASK_ID.test(String(flags.id))) throw new Error('invalid_id');
   let result: unknown;
   if (verb === 'report') {
-    result = await submitHelperReport(dir, id, flags, await Bun.stdin.text());
+    result = await submitHelperReport(dir, id, flags, await readText());
     if ((result as { recorded?: boolean }).recorded) await noticeStoredReport(dir, id!, flags);
   } else if (verb === 'helper-eligible') {
     if (typeof flags.folder !== 'string' || !flags.folder) throw new Error('missing_folder');
@@ -136,9 +155,7 @@ async function main(): Promise<void> {
     if (typeof flags.reason === 'string' && flags['reason-stdin']) throw new Error('conflicting_reason');
     const inline = typeof flags.reason === 'string' ? flags.reason : undefined;
     const reads = inline === undefined && ((STDIN_VERBS.has(verb) && !(verb === 'close' && flags.by === 'check')) || flags['note-stdin'] || flags['body-stdin'] || flags['result-stdin']);
-    // A TTY emits no end of input without Ctrl-D, so an interactive call fails on the empty value
-    // instead of waiting for one.
-    const input = inline ?? (reads && !process.stdin.isTTY ? await Bun.stdin.text() : '');
+    const input = inline ?? (reads ? await readText() : '');
     let threadConversation = false;
     const routedChat = verb === 'open' ? flags.conversation : verb === 'answer' && !id && !flags.local ? flags.chat : undefined;
     if (isKey(routedChat)) {

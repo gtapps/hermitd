@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { mutateTask } from '../scripts/lib/tasks';
+import { recordDecisionAttempts } from '../scripts/lib/decisions';
 import { openHeartbeatQuestion } from '../scripts/lib/heartbeat/question';
 import { runScript, PLUGIN_ROOT } from './helpers/run';
 
@@ -79,7 +80,7 @@ async function run(verb: string, args: string[], env: Record<string, string> = {
   return r.stdout;
 }
 
-const tick = async (hermit: string) => JSON.parse((await run('tick', [hermit])).trim());
+const tick = async (hermit: string, env = {}) => JSON.parse((await run('tick', [hermit], env)).trim());
 
 describe('heartbeat tick', () => {
   test('expires an idle browser claim nobody released', async () => {
@@ -238,6 +239,57 @@ describe('heartbeat tick', () => {
     for (const [index, id] of ids.slice(0, 5).entries()) expect(budget[id + ':1']).toEqual({ delivered: index === 0 ? 1 : 0, attempted_at: new Date(NOW_MS).toISOString() });
     expect((await tick(hermit)).decision_refresh.map((row: any) => row.key)).toEqual(ids.slice(5).map(id => id + ':1'));
     expect((await tick(hermit)).decision_refresh).toBeUndefined();
+  });
+
+  describe('a question already sent with the reply tool', () => {
+    const HOUR = 3600000;
+    const channels = { discord: { allowed_users: ['1'], default_chat_id: '100' } };
+    const at = (hours: number) => ({ HERMIT_NOW: new Date(NOW_MS + hours * HOUR).toISOString() });
+    const task = async (hermit: string, args: string[], hours = 0) => {
+      const r = await runScript('task.ts', { args: [args[0], hermit, ...args.slice(1)], cwd: path.dirname(hermit), env: { AGENT_DIR: hermit, ...at(hours) } });
+      expect(r.exitCode).toBe(0);
+      return JSON.parse(r.stdout);
+    };
+    const question = (authority = 'admin') => ['--waiting-on', authority, '--decision', JSON.stringify({ purpose: 'input', authority, generation: 1 })];
+    const open = (chat: string, ...more: string[]) => ['open', '--title', 'Which vendor?', '--done', 'Answer recorded', '--requester', 'agent', '--conversation', chat, ...question(), ...more];
+    const block = (id: string, ...more: string[]) => ['block', id, '--status-line', 'Which vendor?', '--next', 'Order it', ...question(), ...more];
+    const due = async (hermit: string, hours: number) => (await tick(hermit, at(hours))).decision_refresh?.map((row: any) => row.key) ?? [];
+
+    test('--asked on open waits a day, then comes due once', async () => {
+      const hermit = fixture({ config: { ...BASE_CONFIG, channels } });
+      const { id, asked } = await task(hermit, open('discord:100', '--asked'));
+      expect(asked).toBe(true);
+      expect(await due(hermit, 0.5)).toEqual([]);
+      expect(await due(hermit, 23.9)).toEqual([]);
+      expect(await due(hermit, 24.1)).toEqual([`${id}:1`]);
+      // The reminder the tick hands over is sent as a notice, which spends the second delivery.
+      expect(recordDecisionAttempts(hermit, [`${id}:1`], NOW_MS + 24.1 * HOUR, true)).toBe(true);
+      expect(await due(hermit, 72)).toEqual([]);
+    });
+
+    test('--asked on block counts the question it saves, and a later question starts its own count', async () => {
+      const hermit = fixture({ config: { ...BASE_CONFIG, channels } });
+      const { id } = await task(hermit, ['open', '--title', 'Order', '--done', 'Ordered', '--requester', 'agent', '--conversation', 'discord:100']);
+      expect((await task(hermit, block(id, '--asked'))).asked).toBe(true);
+      expect(await due(hermit, 0.5)).toEqual([]);
+      await task(hermit, block(id), 1);
+      expect(await due(hermit, 1.5)).toEqual([`${id}:2`]);
+    });
+
+    test('without the flag the question is due at the next tick', async () => {
+      const hermit = fixture({ config: { ...BASE_CONFIG, channels } });
+      const opened = await task(hermit, open('discord:100'));
+      expect(opened).not.toHaveProperty('asked');
+      expect(fs.existsSync(path.join(hermit, 'state/decision-deliveries.json'))).toBe(false);
+      expect(await due(hermit, 0.5)).toEqual([`${opened.id}:1`]);
+    });
+
+    test('an admin question asked outside the admin route is still due at the next tick', async () => {
+      const hermit = fixture({ config: { ...BASE_CONFIG, channels } });
+      const opened = await task(hermit, open('discord:200', '--asked'));
+      expect(opened.asked).toBe(false);
+      expect(await due(hermit, 0.5)).toEqual([`${opened.id}:1`]);
+    });
   });
 });
 

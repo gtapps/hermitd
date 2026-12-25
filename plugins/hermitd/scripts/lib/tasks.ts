@@ -15,13 +15,14 @@ import { findResident } from './session-registry';
 import { compactibleTokens, isOwnTurn } from './context-signal';
 import { readContextSurface } from './context-surface';
 import { allocateTaskShares, BY_TASK_RETENTION_DAYS, computeIndex, readCostIndex, costIndexPath } from './cost-log';
-import { todayYMD } from './time';
+import { resolveHermitNowMs, todayYMD } from './time';
 import { collectToolUseIds, costLogPath, transcriptDirFor } from './cc-compat';
 import { senderRole, isAllowedSender, isAdminRoute, channelEntry } from './channel-auth';
+import { cachedThreadParent } from './channel-chats';
 import { approvalConsole, isApprover } from './approvers';
 import { appendEvent, respondedEvent } from './proposals/event';
 import { REVIEW_CALLS } from './learned-skills';
-import { readDeliveryBudget } from './decisions';
+import { readDeliveryBudget, recordDecisionAttempts } from './decisions';
 import { readHelperJob } from './helper-job';
 import { accountFor, isAccountName } from './accounts';
 import { REPORT_ID, reportAttachments, reportSummary, type ReportDelivery } from './helper-reports';
@@ -456,6 +457,23 @@ export function pendingDecision(record: Task): Decision | null {
   return record.status === 'open' && record.waiting_on && record.decision ? decodeDecision(record.decision) : null;
 }
 
+/**
+ * `--asked`: the caller already put this question in the record's chat through the reply tool. That counts as one
+ * delivery only when the heartbeat would send it there too: an admin decision goes to the home or maintainer chat,
+ * so one asked elsewhere stays due there.
+ */
+function recordAsked(dir: string, record: Task): boolean {
+  const decision = pendingDecision(record);
+  if (!decision || !record.conversation) return false;
+  if (decision.authority === 'admin') {
+    const { source, chat } = parseKey(record.conversation);
+    const config = readSettledConfig(dir);
+    // A public thread belongs to its parent chat, as it does when the answer arrives there.
+    if (!isAdminRoute(config, source, chat) && !isAdminRoute(config, source, cachedThreadParent(dir, source, chat))) return false;
+  }
+  return recordDecisionAttempts(dir, [`${record.id}:${decision.generation}`], resolveHermitNowMs(), true);
+}
+
 export const agentQuestion = (r: Task) => r.requester === 'agent' && pendingDecision(r) !== null;
 
 // `senderParent` is the parent of a sender chat that is a thread of its own, resolved by the CLI through
@@ -745,7 +763,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       // `once` (in-process callers only) treats any record with the key, closed included, as already asked.
       if (flags.once === true && dedupe && records.some(r => r.dedupe_key === dedupe)) return { status: 'skipped', reason: 'already_asked' };
       const existing = dedupe && records.find(r => (r.status === 'open' || (flags.kind === 'proposal' && r.kind === 'proposal' && r.closed_by === 'cancelled')) && r.dedupe_key === dedupe);
-      if (existing) return openDigest(dir, existing, records, false);
+      if (existing) return { ...openDigest(dir, existing, records, false), ...(flags.asked ? { asked: false } : {}) };
       checkOwnerAvailable(records, owner);
       const { title, summary, due, muted } = fields ?? openFields(flags);
       const base = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 32) || 'task';
@@ -1027,6 +1045,8 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       writeFileAtomic(path.join(dir, 'tasks', mirror.source.id + '.md'), encodeTask(mirror.source));
       if (before) noticeTaskChange(before.get(mirror.source.id) ?? null, mirror.source);
     }
+    // Counted before the record is visible, so a heartbeat never sees the question without its count.
+    if (flags.asked) digest = { ...(digest as object), asked: recordAsked(dir, record) };
     writeFileAtomic(path.join(dir, 'tasks', record.id + '.md'), encoded);
     if (before) noticeTaskChange(before.get(record.id) ?? null, record);
     if (progress && !expected && !report?.author.startsWith('helper:')) bindTaskTurn(dir, record.id);

@@ -39,9 +39,9 @@ If the watch is absent, belongs to another chat, or is already enabled, report i
 A saved watch's `description` records the request it serves. When an event meets that request's end condition (the deploy finished, the price dropped), judge it from the request's intent, report it, then ask the watch's chat whether to stop watching. Write the question in the chat's language. Run `task-open` (Commands) with:
 
 ```bash
---title '<question>' --done 'Answer recorded' --requester agent --conversation '<the watch's chat>' --waiting-on chat --dedupe-key 'watch-stop:<id>' --decision '{"purpose":"input","authority":"chat","generation":1,"resume":"/hermitd:watch stop <id> --answer {answer}"}'
+--title '<question>' --done 'Answer recorded' --requester agent --conversation '<the watch's chat>' --waiting-on chat --dedupe-key 'watch-stop:<id>' --decision '{"purpose":"input","authority":"chat","generation":1,"resume":"/hermitd:watch stop <id> --answer {answer}"}' --asked
 ```
 
-Use the entry's `chat`, or the home chat when it has none. A yes stops the watch; a no leaves it running. If queuing fails, report it and leave the watch running.
+Leave out `--asked` when the question was not sent. Use the entry's `chat`, or the home chat when it has none. A yes stops the watch; a no leaves it running. If queuing fails, report it and leave the watch running.
 
 Validate the question target and use [the durable-question contract](../channel-responder/questions.md). Resume only from a matching `task answer` result; a no answer is input, never task cancellation.

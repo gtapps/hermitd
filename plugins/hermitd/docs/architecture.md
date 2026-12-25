@@ -196,7 +196,7 @@ No `package.json`, no `node_modules`, no build step.
 
 #### state/ ownership model
 
-Task mutations and imports share `state/tasks.lock`. Every writer of `state/decision-deliveries.json` (decision sends, attempt stamps, imports) holds `state/decision-deliveries.lock`; imports take it inside the task lock. Other state files retain their documented owners.
+Task mutations and imports share `state/tasks.lock`. Every writer of `state/decision-deliveries.json` (decision sends, attempt stamps, imports, `task open` and `task block`) holds `state/decision-deliveries.lock`; imports and task commands take it inside the task lock. Other state files retain their documented owners.
 
 **The single-session guarantee does not extend to hooks.** Claude Code does not serialise hook invocations: one assistant turn issuing parallel tool calls spawns several hook processes that run concurrently (probed 2026-08-28 — four denials, four pids, every `START` before the first `END`). A hook that owns a state file therefore cannot rely on the rule above, and must either append rather than read-modify-write (`lib/denial-log.ts`) or take the advisory lock (`lib/lockfile.ts`, as `permission-denied-notify.ts` does).
 
@@ -334,7 +334,7 @@ Consent yes -> normal task intake -> shared apply procedure -> executable check 
 Consent no -> cancelled task with a dedupe latch
 ```
 
-Task records own proposals and durable questions. Reflect never applies a change on an evidence label alone. Pending decisions receive at most two confirmed deliveries per generation; a send that reaches no chat counts as one, because the agent asks in its conversation instead, and other failed sends consume none. After that they remain in scoped briefs, status and the dashboard without expiring. Admin decisions reach the maintainer chat, else the home chat on every profile; other inputs reach their owning chat. Delivery does not grant authority.
+Task records own proposals and durable questions. Reflect never applies a change on an evidence label alone. Pending decisions receive at most two confirmed deliveries per generation; a send that reaches no chat counts as one, because the agent asks in its conversation instead, and other failed sends consume none. A question sent with the reply tool counts when its record is saved with `--asked`. After that they remain in scoped briefs, status and the dashboard without expiring. Admin decisions reach the maintainer chat, else the home chat on every profile; other inputs reach their owning chat. Delivery does not grant authority.
 
 Hermit provides the **timing infrastructure** (when to reflect), the **proposal pipeline** (structured proposals with an operator gate), and the **tier classification** (which proposals need what level of approval). Claude handles the intelligence — noticing patterns, assessing confidence, formulating proposals.
 
