@@ -13,7 +13,7 @@ Anthropic's operational telemetry is a separate switch. See [Data usage](https:/
 | [`state/channel-log.sqlite`](security.md) | Channel messages, kept on the machine. |
 | [Task records](task-records.md) | The work you and the agent agreed to do. |
 
-Those records stay on the machine. `telemetry_export` is the exception: it sends the health bundle to your webhook. OpenTelemetry is the per-step export to a collector. The session transcript stays on disk with Claude Code either way.
+Those records stay on the machine. `telemetry_export` is the exception: it sends the health bundle to your webhook. OpenTelemetry is the per-step export to a collector. The session transcript stays on disk with Claude Code either way. Claude Code [deletes local transcripts](https://code.claude.com/docs/en/claude-directory#cleaned-up-automatically) after 30 days by default. The [`cleanupPeriodDays`](https://code.claude.com/docs/en/settings-reference#cleanupperioddays) setting changes that.
 
 ## Turn it on
 
