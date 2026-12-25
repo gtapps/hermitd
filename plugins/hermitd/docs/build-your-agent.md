@@ -72,6 +72,10 @@ You approve, it creates the files. The specialization emerges from how you actua
 
 Start with a [skill](#adding-skills) for a repeatable procedure. Add a subagent when work should run in parallel, when long output should stay out of the conversation, when you want a review from a fresh context, or when a job should have fewer tools. Handing the same task to a subagent [does not improve the answer](https://code.claude.com/docs/en/best-practices#what-you-can-stop-doing).
 
+This matters more in an always-on agent, where every chat and, by default, every routine shares one main conversation. Long work in a background subagent keeps that conversation small and free to answer. hermitd already runs [chat assignments](architecture.md#layer-1-channel-surface) this way.
+
+A skill holds how to do the work, a subagent decides where it runs, and a subagent can [follow a skill](https://code.claude.com/docs/en/sub-agents#preload-skills-into-subagents). Write a specialized agent file when the job needs its own tools, model or instructions.
+
 Create a markdown file in `.claude/agents/` with YAML frontmatter and a system prompt.
 
 ```markdown
