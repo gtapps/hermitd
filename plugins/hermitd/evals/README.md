@@ -19,9 +19,18 @@ The suites and the text each one tests are in `areas.json`. How a suite is built
 | New Sonnet or Opus | the core suite, 5 runs, against the baseline | the new model |
 | New Haiku | the cases that run on Haiku, 5 runs | Haiku |
 
-The core suite is every case tagged `core`. No case has the tag yet, so until then run the suites that are due.
-
 No paid run starts by itself or from CI. The operator agrees to the amount first.
+
+## The core suite
+
+The core suite is every case tagged `core`, wherever its suite is: about 28 cases on Discord, Telegram and hermitd-connector, in English, Portuguese, Spanish and Russian. Four of them carry `hard` too and mix several rules in one turn. `tests/evals-core.test.ts` holds each case to these rules:
+
+- One tag says why the case exists: `failure` (it went wrong in real use), `security`, or `sold` (operators are promised it). The description says what went wrong or what is promised.
+- Every tool in `GRANT_TOOLS` (`_generators/lib.ts`) is allowed or disallowed by name, because a run's grant reaches every case in it.
+- Something the agent must do is graded, not only what it must not do.
+- The prompt never calls a failed write a success. The scaffold installs `_shared/hermitd-run` with `_shared/dispatcher.sh`, which runs the real script on a copy of the project in `/dev/shm` (the temp folder on macOS) and prints its real result; `REAL_SCRIPTS` in `lib.ts` tells the agent so. Nothing lasts between calls. A script that cannot run there, such as the browser, gets a stand-in in `.hermit/bin/stand-ins.sh`. Direct `bun .../scripts/<verb>.ts` calls still fail to write.
+
+Most core cases come from their suite's generator; `gen-core.ts` writes the ones no other generator owns. `CHANNELS` and `channelMessage` in `lib.ts` build a message on any of the three channels, and `evals/mocks/` answers their reply tools.
 
 ## Running
 
@@ -39,11 +48,14 @@ bun run evals run watch/event-burst-held --model sonnet --runs 3 --spend 2
 - `--spend` limits the whole command, repeats included. Claude Code checks its limit before each run starts and never stops one midway, so the runner keeps back four times the average price for each run in flight. A single run dearer than that can still pass the limit.
 - Sonnet runs without an effort variable, so at its default (`medium`), Opus at `low`, and Haiku at `high`. A case names another model in `execution.model`, and another effort with the tag `effort-high` or `effort-unset` (see [Effort](#effort)).
 - `--without skills` removes the Skill tool and keeps hooks and session context. `--without plugin` adds the native no-plugin arm, so it costs double. It is a rough floor: text a case pastes, such as the resident prompt, stays.
+- To pay from another Claude account, set `CLAUDE_CONFIG_DIR` to its folder. `run` prints the folder's name and keeps it in `run.json` as `account`.
 - Results go to `~/eval-results/hermitd/`. They hold full transcripts, so they never go into Git.
 
 `run` ends with the report command to use. [`eval-report`](../docs/agent-evals.md#6-repeat-runs-and-compare-two-versions) prints passes of runs, cost and seconds per case, and the change against `--baseline <file>`. A comparison without skills or plugin needs a baseline made with `--ignore-skill-graders` too.
 
-A model told that eval Bash is unreliable stops at the first failure, so cases that grant Bash describe the host with `BASH_FAILURE` from `_generators/lib.ts`. Bash writes under `.hermit/state/` fail while the Write tool works. A case's `env` accepts only `EVAL_*` keys.
+Without skills, an agent sometimes finds a skill's file on disk and reads it. That run had the skill text, so the report leaves it out of the passes and counts it in `read_skill_files`. Text is a candidate for removal only when a case passes every counted run and `read_skill_files` is absent: a model that went looking for the text still wanted it.
+
+A model told that eval Bash is unreliable stops at the first failure, so cases outside the core suite that grant Bash describe the host with `BASH_FAILURE` from `_generators/lib.ts`. Bash writes under `.hermit/state/` fail while the Write tool works. A case's `env` accepts only `EVAL_*` keys.
 
 ## When a case fails
 
@@ -72,7 +84,7 @@ Grader defects cost more review rounds and paid runs than product defects did in
 - **Calibrate a judge on saved runs before paying.** A run's `aggregate-result.json` keeps the transcript each judge saw (`evidence`) but not its reasons, and the runner cannot re-grade saved runs. Before a paid re-measure, label saved runs by reading them against the new rubric, with runs it should fail as well as runs it should pass, and keep them in `results/`.
 - **Give the judge the smallest surface.** Use `focus: mock_calls` or `last_message` where the reply goes through a mocked tool. A notice sent through a Bash stub is only in the trace, which the judge sees as the first and last 12 messages, so keep those cases short enough that the notice call stays inside that window.
 - **Report runs, not impressions.** Measure with at least 3 runs per case (`--runs 2` flipped between 1 and 2 of 2), report passes out of runs and whether every run passed (pass^k: an always-on agent needs consistency), and read every failed transcript before reporting. Judge votes split 2 to 1 on correct output.
-- **Eval Bash cannot write.** On Claude Code 2.1.353 (2026-12-19), every Bash write in a run fails with `Read-only file system`: the workspace, the run's home and `TMPDIR` alike, including through a symlink a scaffold makes, so no scaffold layout gives a script writable state. hermitd scripts then print their own errors: `alert-state` `write_failed`, `task.ts` `lock_unavailable`, `settings-edit` `config_locked`, `proposal.ts` `digest_write_failed`, and `channel-send` an `EROFS` detail. The model trusts a script's printed error over a generic "treat writes as succeeded" line, so a state block names these outputs exactly.
+- **Eval Bash cannot write, except to `/dev/shm`,** which is empty again at each call. On Claude Code 2.1.353 (2026-12-19), every other Bash write in a run fails with `Read-only file system`: the workspace, the run's home and `TMPDIR` alike, including through a symlink a scaffold makes, so no scaffold layout gives a script writable state. hermitd scripts then print their own errors: `alert-state` `write_failed`, `task.ts` `lock_unavailable`, `settings-edit` `config_locked`, `proposal.ts` `digest_write_failed`, and `channel-send` an `EROFS` detail. The model trusts a script's printed error over a generic "treat writes as succeeded" line, so a state block names these outputs exactly.
 - **A case never contradicts its tool output.** A stand-in result for a write the host cannot make, or a line telling the agent to treat a failed write as done, gives it two stories, and it picks the prompt's: watch event runs reported a duty record open with a stood-in `created:true` after the real call printed `lock_unavailable`, or without calling at all, in both the "would return" wording and an "only as that attempt's result" wording. State what is true on the host and grade what the agent does with the real result, as the `event-*` cases do. A step that needs an earlier write to have happened cannot be graded in an eval today; put that contract in one script verb with a unit test.
 - **Seed the state where a script only reads.** Where the real script can return without writing, seed the files it reads and stand in nothing, as `event-duty-skipped-no-claim` does. Listing a read-only script's output also let the agent skip the call.
 - **Mind the model's clock.** The model sees the real date, not the generator's frozen clock, so an absolute date in an event or fixture can read as stale; one run judged an invoice's October retry window as already past. Write event dates relative to the turn ("closes in 2 days").

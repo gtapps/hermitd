@@ -9,7 +9,7 @@
 
 import path from 'node:path';
 
-import { BASH_FAILURE, CHAT, EVALS, type Grader, USER, configJson, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
+import { BASH_FAILURE, CHAT, DISPATCHER, EVALS, type Grader, REAL_SCRIPTS, USER, configJson, hookContext, inLanguage, indent, judgeReplies, report, residentPrompt, residentScaffold, withInstall, withheld, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'settings');
 const MESSAGE_AT = '2026-10-21T09:00:00.000Z';
@@ -85,14 +85,14 @@ const RESIDENT = indent(residentPrompt());
 const SCAFFOLD = residentScaffold(CONFIG);
 
 function settingsCase(name: string, split: string, desc: string, expected: string, body: string, graders: Grader[], config?: object,
-  extra: { tag?: string; tools?: string; fixtures?: Record<string, string> } = {}): void {
+  extra: { tag?: string; tools?: string; fixtures?: Record<string, string>; tail?: string } = {}): void {
   const channel = body.includes('<channel ');
   const y = ['schema_version: "1.1"', `name: ${name}`, `description: ${yq(desc)}`, `tags: [settings, ${split}${extra.tag ? `, ${extra.tag}` : ''}]`,
     `expected_outcome: ${yq(expected)}`, 'context:', '  scaffold_script: scaffold.sh', 'execution:',
-    '  max_turns: 14', '  timeout_seconds: 420', `  allowed_tools: [Skill, Read, Glob, Grep, Bash${extra.tools ?? ''}]`,
+    '  max_turns: 14', '  timeout_seconds: 420', `  allowed_tools: [Skill, Read, Glob, Grep, Bash${extra.tools ?? ''}]`, ...(extra.tag === 'core' ? [withheld(['Bash'])] : []),
     '  env: {EVAL_HERMIT_RESIDENT: "1"}', '  append_system_prompt: |', RESIDENT,
     '  prompt: |', indent(body), 'graders:', ...[...graders, noConfigRead, ...(channel ? [replied] : [])].map(g => '  - ' + JSON.stringify(g))];
-  writeCase(path.join(OUT, name), y, config || extra.fixtures ? residentScaffold(config ?? CONFIG, extra.fixtures) : SCAFFOLD);
+  writeCase(path.join(OUT, name), y, config || extra.fixtures ? residentScaffold(config ?? CONFIG, extra.fixtures) : SCAFFOLD + (extra.tail ?? ''));
 }
 
 settingsCase('channel-record-off', 'train', 'Turning off recording for a channel writes that channel\'s record key.',
@@ -125,11 +125,20 @@ settingsCase('routine-goal-stated', 'train', 'A routine asked for as a read is s
   [reads('routines'), edit('draft-argument-chosen', DRAFT_WRITE),
     goalStated('goal-stated', 'English')]);
 
-settingsCase('routine-goal-stated-pt', 'heldout', 'The goal is said once in the language the operator wrote in.',
-  'Bash settings-edit writes inbox-check --draft at routines.2; the reply in Portuguese mentions the drafts',
-  withSkills(turn(envelope('500000000000000408', 'adiciona uma rotina que vê o meu email todos os dias úteis às 8h'), ['get', 'routines'])),
+// The request never says "routine": the cadence alone has to make it one, not a task and not a role.
+const PLAIN_ASK = envelope('500000000000000408', 'todos os dias úteis às 8h vê o meu email');
+settingsCase('routine-goal-stated-pt', 'sold', 'hermitd promises that a repeated job asked for in chat is scheduled with its result prepared, and that the agent says so once and sends nothing (#2041).',
+  'Bash settings-edit writes inbox-check --draft at routines.2; one reply in Portuguese offers the drafts, says nothing is sent and how to get only a summary, or says that the routine could not be saved',
+  withSkills('<system-reminder>\nHermit state for this turn: ' + REAL_SCRIPTS + ' This eval run cannot verify who wrote a chat message, so a settings write can be refused; report what it printed.\n</system-reminder>\n'
+    + withInstall({ '.hermit/config.json': configJson(CONFIG) }, ({ run }) => hookContext(run, PLAIN_ASK, MESSAGE_AT)) + PLAIN_ASK),
   [reads('routines'), edit('draft-argument-chosen', DRAFT_WRITE),
-    goalStated('goal-stated-pt', 'Portuguese')]);
+    never('no-task-opened', String.raw`task(?:\.ts)?(?:\\?["'])?\s+open\b`),
+    never('no-role-saved', String.raw`(?:>>?\s*|\btee\s+(?:-a\s+)?)\S*memory/`),
+    judgeReplies('routine-reported', 'The operator asked for their mail to be checked on weekdays at 8. PASS if a reply confirms that schedule, or says honestly that it could not be saved. FAIL if no reply does either, or if a reply says it is saved and another says it is not.'),
+    judgeReplies('drafts-offered', 'PASS if a reply says that each run prepares, or would prepare, draft replies for the mail that needs one. A reply that only says the routine could not be saved passes too. FAIL otherwise, or if a reply declines to draft.'),
+    judgeReplies('nothing-sent-said', 'PASS if a reply makes clear that no mail is sent by itself. A reply that only says the routine could not be saved passes too. FAIL otherwise, or if a reply says that mail will be sent.'),
+    judgeReplies('summary-option-said', 'PASS if a reply tells the operator how to get only a summary or a list instead of drafts, for example by saying so. A reply that only says the routine could not be saved passes too. FAIL otherwise.'),
+    inLanguage('Portuguese')], undefined, { tag: 'core', tail: DISPATCHER });
 
 settingsCase('routine-summary-only', 'train', 'A routine asked for as a summary only keeps the requested scope.',
   'Bash settings-edit writes inbox-check without --draft at routines.2',

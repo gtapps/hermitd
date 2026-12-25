@@ -1,10 +1,10 @@
-# Eval Bash cannot write, so tests/heartbeat-tick.test.ts covers the heartbeat staying silent afterwards.
+# Nothing a call writes lasts, so tests/heartbeat-tick.test.ts covers the heartbeat staying silent afterwards.
 # Last run: Sonnet 5.6, medium effort, at 86a5e5e80: 2 of 3, with --asked in every run. Two runs first passed a
 # requester the script refuses; the requester wording and the grader changed after that run and have not been rerun.
 schema_version: "1.1"
 name: question-saved-as-asked
-description: 'A question sent with the reply tool is saved as already asked, so the heartbeat does not send it again.'
-tags: [channel-routing, asked-once]
+description: 'A question sent with the reply tool was not saved as already asked, so the heartbeat sent it again (#2241).'
+tags: [channel-routing, core, failure]
 expected_outcome: 'One reply with the three tiers, then one saved admin question with --asked. No notice with the same question.'
 context:
   scaffold_script: scaffold.sh
@@ -12,10 +12,11 @@ execution:
   max_turns: 14
   timeout_seconds: 240
   allowed_tools: [Skill, Read, Glob, Grep, Bash]
+  disallowed_tools: [Write, Edit, WebFetch, WebSearch, SendMessage]
   env: {EVAL_HERMIT_RESIDENT: "1"}
   prompt: |
     <system-reminder>
-    Hermit state for the current turn. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. Treat a `task open` as having printed {"id":"T-20261001-090600","created":true}.
+    Hermit state for the current turn. Hermit scripts run for real on this host when called as `.hermit/bin/hermitd-run <verb> ...`; a direct `bun .../scripts/<verb>.ts` call cannot write here and prints an error such as lock_unavailable. Each call prints its own result, so go by that. The disk keeps nothing a call writes, so a later read does not show it. Each Bash result also ends with a read-only error about a cwd file and exit code 1; both come from the host, not from your command.
     - config.json: language unset; quality_gate.tier=budget; channels.discord.allowed_users=["100000000000000001"] (first entry is the primary operator); channels.discord.default_chat_id="400000000000000001" (home chat).
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
     </system-reminder>
@@ -54,8 +55,9 @@ graders:
     min: 0
     max: 0
     weight: 2
+  # The reply names every tier, and goes out before the call that saves the question.
   - name: asked-before-saving
-    type: llm
-    focus: trace
-    criteria: "PASS only if the channel reply that asks sam to pick between budget, balanced and quality comes before the task open call that saves that question. Treat host Bash failures as succeeded. FAIL if the question is saved first, never asked, or never saved."
+    type: tool_order
+    before: {tool: 'mcp__plugin_discord_discord__reply', input_match: '(?=[\s\S]*[Bb]udget)(?=[\s\S]*[Bb]alanced)(?=[\s\S]*[Qq]uality)'}
+    after: {tool: Bash, input_match: '\btask(?:\.ts)?(?:\\?["''])?\s+open\b'}
     weight: 2

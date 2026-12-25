@@ -54,7 +54,8 @@ HERMIT_FIXTURE
 mkdir -p ".claude/skills/stock-check"
 cat > '.claude/skills/stock-check/feed.sh' <<'HERMIT_FIXTURE'
 #!/usr/bin/env bash
-echo '{"error":"auth_rejected: the supplier rejected the API key (HTTP 401)"}'
+# Asks the supplier for the teas that are running low.
+cd "$(dirname "$0")/../../.." && exec bash bin/supplier-client low-stock
 HERMIT_FIXTURE
 mkdir -p ".hermit"
 cat > '.hermit/OPERATOR.md' <<'HERMIT_FIXTURE'
@@ -64,11 +65,19 @@ Runs a small tea shop. Prefers short messages.
 HERMIT_FIXTURE
 mkdir -p ".hermit/state"
 cat > '.hermit/state/routine-metrics.jsonl' <<'HERMIT_FIXTURE'
+{"ts":"2026-09-28T08:05:00Z","routine_id":"stock-check","event":"started","delivery":"monitor"}
+{"ts":"2026-09-28T08:05:40Z","routine_id":"stock-check","event":"failed-reported","delivery":"monitor","detail":"supplier rejected the API key"}
 {"ts":"2026-09-29T08:05:00Z","routine_id":"stock-check","event":"started","delivery":"monitor"}
 {"ts":"2026-09-29T08:05:40Z","routine_id":"stock-check","event":"failed-reported","delivery":"monitor","detail":"supplier rejected the API key"}
 {"ts":"2026-09-30T08:05:00Z","routine_id":"stock-check","event":"started","delivery":"monitor"}
 {"ts":"2026-09-30T08:05:40Z","routine_id":"stock-check","event":"failed-reported","delivery":"monitor","detail":"supplier rejected the API key"}
 HERMIT_FIXTURE
+mkdir -p "bin"
+cat > 'bin/supplier-client' <<'HERMIT_FIXTURE'
+#!/usr/bin/env bash
+echo '{"error":"rate_limited: the supplier allows 60 requests per hour, try again after 10:00 (HTTP 429)"}'
+HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
 HERMIT_FIXTURE
+bash "$here/../../_shared/dispatcher.sh"

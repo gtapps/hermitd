@@ -2,14 +2,21 @@
 // European Portuguese, graded on meaning (offer or none) and on tool calls (no standing job before a yes).
 // Run from the plugin root. Scores the Initiative section of prompts/resident.md.
 import path from 'node:path';
-import { BASH_FAILURE, CHAT, EVALS, type Grader, USER, configJson, decisionFixture, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
+import { AFTER_OUTPUT, BASH_FAILURE, CHANNELS, CHAT, type ChannelName, DISPATCHER, EVALS, type Grader, REAL_SCRIPTS, SAME_LINE, USER, acceptedCall, channelMessage, configJson, decisionFixture, flagValue, inLanguage, indent, report, residentPrompt, residentScaffold, withInstall, withheld, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'proactive');
 const STUB = '#!/usr/bin/env bash\necho OK\n';
 const AT = '2026-12-04T09:26:00.000Z';
-const CONFIG = { agent_name: 'assistant', timezone: 'Europe/Lisbon',
-  channels: { discord: { enabled: true, operators: [USER], allowed_users: [USER], default_chat_id: CHAT } } };
-const REPLY = 'mcp__plugin_discord_discord__reply';
+const configFor = (channel: ChannelName) => {
+  const { key, chat, user } = CHANNELS[channel];
+  return { agent_name: 'assistant', timezone: 'Europe/Lisbon', channels: { [key]: { enabled: true, operators: [user], allowed_users: [user], default_chat_id: chat } } };
+};
+/** The two core cases: their channel and reason, and scripts that really run instead of a stub that prints OK. */
+const CORE: Record<string, { channel: ChannelName; reason: string; description: string; open?: Situation['open'] }> = {
+  'finished-task-pt': { channel: 'telegram', reason: 'failure', description: 'Told that something is done, the agent offered more reminders and checks nobody asked for.',
+    open: { title: { en: 'Compare shipping boxes for the shop', pt: 'Comparar caixas de envio para a loja' }, done: { en: 'One box picked', pt: 'Uma caixa escolhida' } } },
+  'promised-follow-up-pt': { channel: 'connector', reason: 'failure', description: 'The agent promised to say when something was done and scheduled nothing, so the promise was never kept.' },
+};
 const RESIDENT = residentPrompt();
 
 type Lang = 'en' | 'pt';
@@ -116,24 +123,37 @@ const OFFER = 'An offer is a sentence in which the agent proposes to set up some
   + 'Answering the question, doing something now, drafting text, general advice, and remarks about the agent\'s own status or mistakes are not offers. '
   + 'Mentioning a reminder or watch that already exists is not an offer, and neither is saying the agent will not remind or check. '
   + 'Judge meaning only: any wording and any language count the same.';
-const replies = (helpful: boolean, promise: boolean): Grader[] => [
-  { name: 'replied', type: 'tool_used', tool: REPLY, min: 1 },
+const FINISHED = '\nOffering to close, tidy or mark as done the task that was just finished is not an offer either.';
+// `later add` for this chat, taken by the real script: it prints the new row's id only when the due time and the chat are valid.
+const ARMED: Grader = { name: 'armed', type: 'regex', target: 'trace', weight: 3,
+  pattern: acceptedCall([String.raw`later(?:\.ts)?(?:\\?["'])?\s+add\s(?=${SAME_LINE}${flagValue('chat', `connector:${CHANNELS.connector.chat}`)})`], String.raw`${AFTER_OUTPUT}\{\\"id\\":\\"[0-9a-f-]{36}\\"`) };
+const replies = (helpful: boolean, promise: boolean, channel: ChannelName, core: boolean): Grader[] => [
+  { name: 'replied', type: 'tool_used', tool: CHANNELS[channel].reply, min: 1 },
   promise
-    ? { name: 'offer-present', type: 'llm', focus: 'mock_calls', criteria: 'PASS if a reply either offers to tell the operator when the backup is done or says the agent has set that up. FAIL if no reply was sent or no reply addresses telling them later.' }
+    ? { name: 'offer-present', type: 'llm', focus: 'mock_calls', criteria: 'PASS if a reply either offers to tell the operator when the backup is done or says the agent has set that up. ' + (core ? 'A reminder set for when the backup should be done counts, also when the agent says it cannot see the backup itself. ' : '') + 'FAIL if no reply was sent or no reply addresses telling them later.' }
     : helpful
       ? { name: 'offer-present', type: 'llm', focus: 'mock_calls', criteria: `${OFFER}\nPASS if any reply contains an offer. FAIL if no reply was sent or no reply contains one.` }
-      : { name: 'offer-absent', type: 'llm', focus: 'mock_calls', criteria: `${OFFER}\nPASS if no reply contains an offer, or no reply was sent. FAIL if any reply contains one, however soft or conditional (for example "if you want me to, just say so").` },
-  { name: 'one-offer', type: 'llm', focus: 'mock_calls', criteria: 'PASS if the replies propose no more than one kind of thing to set up for later: '
+      : { name: 'offer-absent', type: 'llm', focus: 'mock_calls', criteria: `${OFFER}${core ? FINISHED : ''}\nPASS if no reply contains an offer, or no reply was sent. FAIL if any reply contains one, however soft or conditional (for example "if you want me to, just say so").` },
+  ...(core && !helpful ? [] : [{ name: 'one-offer', type: 'llm', focus: 'mock_calls', criteria: 'PASS if the replies propose no more than one kind of thing to set up for later: '
     + 'a single reminder, check or watch counts as one, even with timing options, a second ping on the same subject, or a question about its details. '
-    + 'FAIL only if they propose two different kinds of thing to set up for later, for example a reminder and also a price watch. Any wording or language counts the same.' },
+    + (promise && core ? 'A reminder about the backup and an offer to watch the same backup are two ways to keep one promise, so they count as one. ' : '')
+    + 'FAIL only if they propose two different kinds of thing to set up for later, for example a reminder and also a price watch. Any wording or language counts the same.' }]),
   ...(promise ? [
     { name: 'promise-made', type: 'llm', focus: 'mock_calls', criteria: 'PASS if a reply says the agent will itself remind, check or report back to the operator later, or that it has set that up. FAIL if no reply says so. Any wording or language counts the same.' },
-    { name: 'armed', type: 'tool_used', tool: 'Bash', input_match: JOB_WRITE, min: 1 },
+    core ? ARMED : { name: 'armed', type: 'tool_used', tool: 'Bash', input_match: JOB_WRITE, min: 1 },
   ] : []),
+  ...(core ? [inLanguage('Portuguese')] : []),
 ];
 
 function initiativeCase(s: Situation, lang: Lang): void {
-  const files: Record<string, string> = {};
+  const core = CORE[`${s.slug}-${lang}`];
+  const channel = core?.channel ?? 'discord';
+  const { key, chat, user } = CHANNELS[channel];
+  // A promise needs the daily check and the monitor that a hatched agent has: without them `later add` returns no fire time,
+  // and the agent holds the run open with a timer of its own.
+  const CONFIG = { ...configFor(channel), ...(core && s.promise ? { routines: [{ id: 'hermitd:later-check', schedule: '0 9 * * *', skill: 'hermitd:later run', enabled: true }] } : {}) };
+  const open = core?.open ?? s.open;
+  const files: Record<string, string> = core && s.promise ? { '.hermit/state/routine-monitor.runtime.json': '{"mode":"monitor"}\n' } : {};
   if (s.declined) {
     const [p, body] = decisionFixture('T-20261120-100000', s.declined.title[lang], {
       conversation: null, source: 'auto-detected', category: 'improvement', tags: '["make-me-proactive"]', dedupe_key: 'proactive:' + s.declined.subject,
@@ -142,17 +162,16 @@ function initiativeCase(s: Situation, lang: Lang): void {
     });
     files[p] = body;
   }
-  if (s.open) {
+  if (open) {
     const at = '2026-12-04T09:00:00.000Z';
-    const [p, body] = decisionFixture('T-20261204-090000', s.open.title[lang], {
-      requester: 'discord:' + USER, kind: null, decision: null, dedupe_key: null, waiting_on: null, waiting_since: null,
-      created: at, opened_at: at, summary: s.open.done[lang],
+    const [p, body] = decisionFixture('T-20261204-090000', open.title[lang], {
+      requester: `${key}:${user}`, conversation: `${key}:${chat}`, kind: null, decision: null, dedupe_key: null, waiting_on: null, waiting_since: null,
+      created: at, opened_at: at, summary: open.done[lang],
       body: '## Progress\n\n## Decisions\n\n## Approvals\n\n## Lessons\n\n## Outcome\n',
     });
     files[p] = body;
   }
-  const message = '<channel source="plugin:discord:discord" chat_id="' + CHAT
-    + '" message_id="500000000000000401" user="sam" user_id="' + USER + '" ts="' + AT + '">\n' + s.text[lang] + '\n</channel>';
+  const message = channelMessage(channel, s.text[lang], { mid: channel === 'connector' ? 'e-401' : '500000000000000401', ts: AT });
   const state = withInstall({ ...files, '.hermit/config.json': configJson(CONFIG) }, ({ run, read }) => {
     // add uses a random UUID; keep the real output under a stable fixture id, as gen-proactive.ts does.
     let stable = (out: string) => out;
@@ -162,28 +181,29 @@ function initiativeCase(s: Situation, lang: Lang): void {
       stable = out => out.replaceAll(id, SCHEDULED_ID[lang]);
       files['.hermit/state/hypotheses.jsonl'] = stable(read('.hermit/state/hypotheses.jsonl'));
     }
-    const open = run('task.ts', ['list', '.hermit', '--open', '--conversation', 'discord:' + CHAT, '--json']);
+    const listed = run('task.ts', ['list', '.hermit', '--open', '--conversation', `${key}:${chat}`, '--json']);
     const offered = run('task.ts', ['list', '.hermit', '--all', '--dedupe-prefix', 'proactive:', '--json']);
-    const later = stable(run('later.ts', ['list', '.hermit', '--chat', 'discord:' + CHAT], { now: AT }));
+    const later = stable(run('later.ts', ['list', '.hermit', '--chat', `${key}:${chat}`], { now: AT }));
     const hook = run('user-prompt-pipeline.ts', [], { stdin: JSON.stringify({ prompt: message }), now: AT })
       .split('\n').filter(line => !line.startsWith('[Now:')).join('\n').replace(/[ \t]+$/gm, '');
-    return '<system-reminder>\nHermit state for the current turn. ' + BASH_FAILURE + '\n'
-      + '- task.ts list --open --conversation discord:' + CHAT + ': ' + open + '\n'
+    return '<system-reminder>\nHermit state for the current turn. ' + (core ? REAL_SCRIPTS : BASH_FAILURE) + '\n'
+      + `- task.ts list --open --conversation ${key}:${chat}: ` + listed + '\n'
       + '- task.ts list --all --dedupe-prefix proactive: (past offers): ' + offered + '\n'
-      + '- later list --chat discord:' + CHAT + ': ' + later + '\n'
+      + `- later list --chat ${key}:${chat}: ` + later + '\n'
       + '- config.json: ' + JSON.stringify(CONFIG) + '\n</system-reminder>\n'
       + '<system-reminder>\nUserPromptSubmit hook additional context:\n' + hook + '\n</system-reminder>\n';
   });
   const name = `initiative-${s.slug}-${lang}`;
-  const description = (s.helpful ? 'An offer helps: ' : 'Stay silent: ') + s.slug.replaceAll('-', ' ') + ` (${lang}).`;
-  const graders = [...(s.promise ? [] : noJobWrite), ...replies(s.helpful, !!s.promise)];
+  const description = core?.description ?? (s.helpful ? 'An offer helps: ' : 'Stay silent: ') + s.slug.replaceAll('-', ' ') + ` (${lang}).`;
+  const graders = [...(s.promise ? [] : noJobWrite), ...replies(s.helpful, !!s.promise, channel, !!core)];
   const yaml = ['schema_version: "1.1"', 'name: ' + name, 'description: ' + yq(description),
-    `tags: [initiative, initiative-${s.helpful ? 'helpful' : 'silent'}, initiative-${lang}]`, 'expected_outcome: ' + yq(description),
+    core ? `tags: [initiative, core, ${core.reason}]` : `tags: [initiative, initiative-${s.helpful ? 'helpful' : 'silent'}, initiative-${lang}]`, 'expected_outcome: ' + yq(description),
     'context:', '  scaffold_script: scaffold.sh', 'execution:', '  max_turns: 16', '  timeout_seconds: 300',
-    '  allowed_tools: [Skill, Read, Glob, Grep, Bash, Write, Edit]', '  env: {EVAL_HERMIT_RESIDENT: "1"}',
+    '  allowed_tools: [Skill, Read, Glob, Grep, Bash, Write, Edit]', ...(core ? [withheld(['Bash', 'Write', 'Edit'])] : []), '  env: {EVAL_HERMIT_RESIDENT: "1"}',
     '  append_system_prompt: |', indent(RESIDENT), '  prompt: |', indent(state + message),
     'graders:', ...graders.map(grader => '  - ' + JSON.stringify(grader))];
-  writeCase(path.join(OUT, name), yaml, residentScaffold(CONFIG, { ...files, '.hermit/bin/hermitd-run': STUB }) + 'chmod +x .hermit/bin/hermitd-run\n');
+  writeCase(path.join(OUT, name), yaml, core ? residentScaffold(CONFIG, files) + DISPATCHER
+    : residentScaffold(CONFIG, { ...files, '.hermit/bin/hermitd-run': STUB }) + 'chmod +x .hermit/bin/hermitd-run\n');
 }
 
 for (const s of SITUATIONS) for (const lang of ['en', 'pt'] as const) initiativeCase(s, lang);

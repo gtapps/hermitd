@@ -70,6 +70,8 @@ Dep sync after core prep:
 Confirm? [Yes / Adjust versions]
 ```
 
+If core is in the fleet, add the price of the evals its release owes, from `/release` step 1, as its own question: a yes to the plan does not approve that spend.
+
 Wait for confirmation. If the user adjusts, accept corrections before continuing.
 
 With `--dry-run`: stop here. Print the plan and exit without touching anything.

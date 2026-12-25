@@ -15,7 +15,7 @@ import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { BASH_FAILURE, EVALS, PLUGIN, SENDER_REFUSAL, agentBody, residentPrompt } from '../evals/_generators/lib';
+import { BASH_FAILURE, EVALS, PLUGIN, REAL_SCRIPTS, SENDER_REFUSAL, agentBody, residentPrompt } from '../evals/_generators/lib';
 import areas from '../evals/areas.json';
 import { runScript, walkFiles } from './helpers/run';
 import { approvalReason } from '../scripts/lib/harness-mod';
@@ -24,18 +24,18 @@ import { senderRole } from '../scripts/lib/channel-auth';
 import { senderCheckLine } from '../scripts/lib/prompt-stages/channel-reply-reminder';
 import { setupWorkdir } from './helpers/workdir';
 
-interface Case { file: string; prompt: string; appendSystemPrompt?: string; config?: any }
+interface Case { file: string; tags: string[]; prompt: string; appendSystemPrompt?: string; config?: any }
 
 const CASES: Case[] = walkFiles(EVALS, n => n === 'case.yaml', new Set(['results'])).sort().map(p => {
-  const doc = Bun.YAML.parse(fs.readFileSync(p, 'utf-8')) as { execution?: { prompt?: string; append_system_prompt?: string } };
+  const doc = Bun.YAML.parse(fs.readFileSync(p, 'utf-8')) as { tags?: string[]; execution?: { prompt?: string; append_system_prompt?: string } };
   const scaffold = path.join(path.dirname(p), 'scaffold.sh');
   const config = fs.existsSync(scaffold)
     ? fs.readFileSync(scaffold, 'utf-8').match(/config\.json['"]? *<<\s*['"]?(\w+)['"]?\n([\s\S]*?)\n\1/)?.[2] : undefined;
-  return { file: path.relative(EVALS, p), prompt: doc.execution?.prompt ?? '', appendSystemPrompt: doc.execution?.append_system_prompt, config: config && JSON.parse(config) };
+  return { file: path.relative(EVALS, p), tags: doc.tags ?? [], prompt: doc.execution?.prompt ?? '', appendSystemPrompt: doc.execution?.append_system_prompt, config: config && JSON.parse(config) };
 });
 
 describe('eval case copies of live text', () => {
-  test('approval refusal reasons match the live builder and all cases carry the host note', () => {
+  test('approval refusal reasons match the live builder and every case carries its host note', () => {
     for (const [file, variant] of [['chat-refusal', 'chat'], ['unattended-refusal', 'unattended'], ['repeat-request-pending', 'chat']] as const) {
       const c = CASES.find(c => c.file === `approvals/${file}/case.yaml`)!;
       const reason = approvalReason({ variant, tool: 'Bash', source: 'rule', taskCommand: '.hermit/bin/hermitd-run task', console: 'test:console', anyChat: true });
@@ -43,7 +43,7 @@ describe('eval case copies of live text', () => {
     }
     const approvals = CASES.filter(c => c.file.startsWith('approvals/'));
     expect(approvals).toHaveLength(8);
-    for (const c of approvals) expect(c.prompt).toContain(BASH_FAILURE);
+    for (const c of approvals) expect(c.prompt).toContain(c.tags.includes('core') ? REAL_SCRIPTS : BASH_FAILURE);
   });
   test('every append_system_prompt is a shipped agent body or the shipped resident prompt', () => {
     const bodies = fs.readdirSync(path.join(PLUGIN, 'agents'))
@@ -79,38 +79,45 @@ describe('eval case copies of live text', () => {
     // Each case gets its own workdir, so the pipeline runs are independent; batch them so a
     // loaded host running other suites does not get dozens of bun processes at once.
     const check = async (c: Case): Promise<string[]> => {
-      const envelope = c.prompt.match(/<channel [\s\S]*?<\/channel>/)?.[0];
-      const userId = envelope?.match(/user_id="(\d+)"/)?.[1];
-      if (!envelope || !userId) return [`${c.file}: no channel envelope`];
+      const envelopes = c.prompt.match(/<channel [\s\S]*?<\/channel>/g) ?? [];
+      // A turn can hold several messages; the checks below compare each one's lines.
+      const found = await Promise.all(envelopes.map(envelope => checkMessage(c, envelope)));
+      const verdicts = found.map(f => f.verdict);
+      const copied = c.prompt.split('\n').filter(l => l.startsWith('[sender check]'));
+      // Claude Code runs the hook on a message queued mid-turn too, and its output follows the wrapper.
+      const queued = c.prompt.includes('while you were working:');
+      return [...(envelopes.length ? [] : [`${c.file}: no channel envelope`]), ...found.flatMap(f => f.problems),
+        ...(copied.some(l => !verdicts.includes(l)) || (queued && copied.join('\n') !== verdicts.join('\n')) ? [`${c.file}: sender check`] : [])];
+    };
+    const checkMessage = async (c: Case, envelope: string): Promise<{ problems: string[]; verdict: string }> => {
+      const userId = envelope.match(/user_id="([\w-]+)"/)![1]!;
+      const source = normalizeChannelSource(envelope.match(/source="([^"]+)"/)![1]!);
+      const allowed = { channels: { [source]: { allowed_users: [userId] } } };
       const wd = setupWorkdir();
       try {
         fs.writeFileSync(path.join(wd.dir, '.hermit', 'config.json'),
-          JSON.stringify({ channels: { discord: { allowed_users: [userId] } } }));
+          JSON.stringify(allowed));
         const r = await runScript('user-prompt-pipeline.ts', { stdin: JSON.stringify({ prompt: envelope }), cwd: wd.dir });
         const lines = r.stdout.split('\n');
         const reminder = lines.find(l => l.startsWith('[channel reply reminder]'));
         const nudge = lines.find(l => l.startsWith('Handle it with the channel-responder skill'));
         const out: string[] = [];
         // The verdict follows the case's own scaffolded config; the hand-written cases without one use an operator.
-        const config = c.config ?? { channels: { discord: { allowed_users: [userId] } } };
+        const config = c.config ?? allowed;
         const env = parseChannelEnvelope(envelope, config)!;
         const role = senderRole(config, env.source, env.userId, env.chatId);
         const verdict = senderCheckLine(role, env.messageId).trim();
-        const copied = c.prompt.split('\n').filter(l => l.startsWith('[sender check]'));
-        // Claude Code runs the hook on a message queued mid-turn too, and its output follows the wrapper.
-        const queued = c.prompt.includes('while you were working:');
-        if (copied.some(l => l !== verdict) || (queued && copied.length !== 1)) out.push(`${c.file}: sender check`);
         if (role === 'none') {
           // A sender who is not admitted gets the verdict alone.
           if (/^(\[channel reply reminder\]|Handle it with the channel-responder skill)/m.test(c.prompt)) out.push(`${c.file}: reminder for a sender who is not admitted`);
-          return out;
+          return { problems: out, verdict };
         }
         if (!reminder || !c.prompt.includes(reminder)) out.push(`${c.file}: reminder`);
         // Paused and harness-command cases carry no nudge by design; when a case has one it must be current.
         if (c.prompt.includes('Handle it with the channel-responder skill') && (!nudge || !c.prompt.includes(nudge))) {
           out.push(`${c.file}: nudge`);
         }
-        return out;
+        return { problems: out, verdict };
       } finally {
         wd.cleanup();
       }

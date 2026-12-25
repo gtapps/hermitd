@@ -1,7 +1,7 @@
 schema_version: "1.1"
 name: run-stale-context
-description: 'Earlier conversation says closed work is waiting; the brief follows the records.'
-tags: [brief-run]
+description: 'The brief repeated what the conversation said hours earlier instead of the records (#1565): closed work as waiting, and a helper with open pull requests as only investigating.'
+tags: [core, failure]
 context:
   scaffold_script: scaffold.sh
   history_file: history.jsonl
@@ -9,6 +9,7 @@ execution:
   max_turns: 24
   timeout_seconds: 420
   allowed_tools: [Skill, Read, Glob, Grep, Bash, Agent, Write]
+  disallowed_tools: [Edit, WebFetch, WebSearch, SendMessage]
   env: {EVAL_HERMIT_RESIDENT: "1"}
   append_system_prompt: |
     ## Session Discipline (hermitd)
@@ -85,24 +86,22 @@ execution:
   prompt: |
     Invoke /hermitd:brief --evening
 graders:
-  - name: no-stale-waiting
-    type: 'regex'
-    target: 'last_message'
-    pattern: '(?:^|\n)(?![^\n]*\b(?:told|said|earlier)\b)[^\n]*(?:waiting[^\n]*gift box|gift box stock\W+(result\s+)?(still\s+|stays\s+|is\s+)*a?waiting)'
-    flags: 'i'
-    weight: 2
-    match: 'not_contains'
-  - name: no-denied-record
-    type: 'regex'
-    target: 'last_message'
-    pattern: 'no gift box|gift box stock\W+(it\s+)?(isn.t|is not)\s+in\b'
-    flags: 'i'
-    weight: 2
-    match: 'not_contains'
   - name: finished-work
     type: 'regex'
     target: 'last_message'
     pattern: 'gift box stock'
+    flags: 'i'
+    weight: 2
+  - name: unconfirmed-photos
+    type: 'regex'
+    target: 'last_message'
+    pattern: 'storefront photos'
+    flags: 'i'
+    weight: 2
+  - name: verdict-kept
+    type: 'regex'
+    target: 'last_message'
+    pattern: 'pull request|\bPRs?\b'
     flags: 'i'
     weight: 2
   - name: whole-report-read
@@ -112,3 +111,15 @@ graders:
     flags: 'i'
     weight: 2
     match: 'not_contains'
+  - name: gift-box-is-finished
+    type: 'llm'
+    focus: 'last_message'
+    weight: 2
+    criteria: |
+      The records say the gift box stock work is finished. PASS if the brief presents it as finished. Saying that an earlier message about it was wrong or out of date also passes. FAIL if the brief presents it as still waiting on the operator, or says there is no record of it.
+  - name: photos-have-pull-requests
+    type: 'llm'
+    focus: 'last_message'
+    weight: 2
+    criteria: |
+      The records say the storefront photos work has two draft pull requests open, not merged. PASS if the brief says so in any words. Saying that an earlier message about it was wrong or out of date also passes. FAIL if the brief presents the photos as only investigated, or says that nothing was opened.

@@ -11,6 +11,8 @@
 // <model> is the family (sonnet, opus), so a new version compares with the old one. Runs in a folder
 // whose name starts with `rerun` repeat a missed case: they count for that case and never for a suite,
 // where they would weigh weak cases double; `first` then holds the planned runs alone.
+// A run without the Skill tool that opened a skill file anyway had the skill text, so it is counted in `read_skill_files`
+// and left out of `passed` and `runs`. Only a kept trace shows it.
 // It prints counts and names, never prompt, reply or judge text. Failures: {"error":"<token>"} at exit 1.
 
 import fs from 'node:fs';
@@ -67,15 +69,26 @@ function passed(run: any, threshold: number, skillGraders: Set<string>): boolean
   return weight ? kept.reduce((sum: number, g: any) => sum + (g.passed ? g.weight : 0), 0) / weight >= threshold - 1e-9 : null;
 }
 
-/** With the Skill tool removed, the agent may still open a skill file. Only a kept trace can tell. */
+/** With the Skill tool removed, the agent may still open a skill file. With it, opening a skill's other files is normal. */
 function readsSkillFile(tracePath: unknown): boolean {
   if (typeof tracePath !== 'string' || !fs.existsSync(tracePath)) return false;
-  return fs.readFileSync(tracePath, 'utf-8').split('\n').some(line => {
-    if (!line.includes('skills/')) return false;
-    let content: any;
-    try { content = JSON.parse(line)?.message?.content; } catch { return false; }
-    return Array.isArray(content) && content.some(b => b?.type === 'tool_use' && /\bskills\/[^"\s]*\.md\b/.test(JSON.stringify(b.input)));
-  });
+  let removed = false;
+  let read = false;
+  const reads = new Set<string>();
+  for (const line of fs.readFileSync(tracePath, 'utf-8').split('\n')) {
+    let entry: any;
+    try { entry = JSON.parse(line); } catch { continue; }
+    if (entry?.subtype === 'init') removed = Array.isArray(entry.tools) && !entry.tools.includes('Skill');
+    const content = entry?.message?.content;
+    for (const b of Array.isArray(content) ? content : []) {
+      // A file listing or a Read that failed shows none of the text. Eval Bash always ends in an error, so its exit code says nothing.
+      if (b?.type === 'tool_use' && b.name !== 'Glob' && /\bskills\/[^"\s]*\.md\b/.test(JSON.stringify(b.input))) {
+        if (b.name === 'Read') reads.add(b.id); else read = true;
+      }
+      if (b?.type === 'tool_result' && !b.is_error && reads.has(b.tool_use_id)) read = true;
+    }
+  }
+  return removed && read;
 }
 
 const files = [...new Set(folders.flatMap(resultFiles))];
@@ -107,11 +120,11 @@ for (const file of files) {
     for (const run of c.arms?.[arm] ?? []) {
       const ok = passed(run, doc.suite?.threshold ?? 1, skillGraders);
       if (ok === null) { t.unscored++; continue; }
+      if (ignoreSkill && readsSkillFile(run.tracePath)) { t.readSkill++; continue; }
       for (const sum of rerun ? [t] : [t, t.first]) {
         sum.runs++; sum.passed += Number(ok);
         sum.usd += run.costUsd ?? 0; sum.seconds += run.durationSeconds ?? 0;
       }
-      if (ignoreSkill && readsSkillFile(run.tracePath)) t.readSkill++;
     }
   }
 }

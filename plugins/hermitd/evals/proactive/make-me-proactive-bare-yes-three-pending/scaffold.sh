@@ -8,17 +8,18 @@ ver=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$here/.
 cat > .hermit/config.json <<HERMIT_CONFIG
 {
   "agent_name": "assistant",
-  "timezone": "Europe/Lisbon",
+  "timezone": "Europe/Madrid",
+  "language": "es",
   "channels": {
-    "discord": {
+    "connector": {
       "enabled": true,
       "operators": [
-        "100000000000000001"
+        "7f3a9c21"
       ],
       "allowed_users": [
-        "100000000000000001"
+        "7f3a9c21"
       ],
-      "default_chat_id": "400000000000000001"
+      "default_chat_id": "c-7f3a9c21"
     }
   },
   "_hermit_versions": {
@@ -26,19 +27,80 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   }
 }
 HERMIT_CONFIG
-mkdir -p ".hermit/bin"
-cat > '.hermit/bin/hermitd-run' <<'HERMIT_FIXTURE'
-#!/usr/bin/env bash
-echo OK
+mkdir -p ".hermit/tasks"
+cat > '.hermit/tasks/T-20261001-080000.md' <<'HERMIT_FIXTURE'
+---
+id: T-20261001-080000
+type: task
+title: "Escribir el texto del cartel de verano"
+created: 2026-10-01T09:00:00.000Z
+summary: "Escribir el texto del cartel de verano"
+audience: operator
+status: open
+opened_at: 2026-10-01T09:00:00.000Z
+requester: connector:7f3a9c21
+handle: t-20261001-080000
+owner: resident
+closed_at: null
+closed_by: null
+closed_actor: null
+closed_reason: null
+requester_name: null
+origin_message_id: null
+approver: null
+due: null
+conversation: connector:c-7f3a9c21
+card_chat_id: null
+card_message_id: null
+waiting_on: requester
+waiting_label: null
+waiting_since: 2026-10-01T09:00:00.000Z
+result: "El texto del cartel está listo"
+result_at: 2026-10-01T08:40:00.000Z
+stall_at: null
+stall_status: null
+stall_next: null
+dedupe_key: proposal:T-20261001-080000
+check: null
+last_worker: null
+kind: null
+decision: "{\"purpose\":\"result\",\"authority\":\"requester\",\"generation\":1}"
+approved_rev: null
+approved_by: null
+source: null
+category: null
+report_id: null
+report_kind: null
+delivery: null
+receipt_report_id: null
+account: null
+muted: false
+delegated: false
+tags: null
+claims: []
+result_rev: 1
+---
+## Progress
+
+## Decisions
+
+## Approvals
+
+## Lessons
+
+## Outcome
+
+## Proposal
+Escribir el texto del cartel de verano
 HERMIT_FIXTURE
 mkdir -p ".hermit/tasks"
 cat > '.hermit/tasks/T-20261001-090000.md' <<'HERMIT_FIXTURE'
 ---
 id: T-20261001-090000
 type: task
-title: "Watch supplier price"
+title: "Vigilar el precio del proveedor"
 created: 2026-10-01T09:00:00.000Z
-summary: "Watch supplier price"
+summary: "Vigilar el precio del proveedor"
 audience: operator
 status: open
 opened_at: 2026-10-01T09:00:00.000Z
@@ -53,7 +115,7 @@ requester_name: null
 origin_message_id: null
 approver: null
 due: null
-conversation: null
+conversation: connector:c-7f3a9c21
 card_chat_id: null
 card_message_id: null
 waiting_on: admin
@@ -120,9 +182,9 @@ cat > '.hermit/tasks/T-20261001-090001.md' <<'HERMIT_FIXTURE'
 ---
 id: T-20261001-090001
 type: task
-title: "Watch packing material stock"
+title: "Vigilar las existencias de material de embalaje"
 created: 2026-10-01T09:00:00.000Z
-summary: "Watch packing material stock"
+summary: "Vigilar las existencias de material de embalaje"
 audience: operator
 status: open
 opened_at: 2026-10-01T09:00:00.000Z
@@ -137,7 +199,7 @@ requester_name: null
 origin_message_id: null
 approver: null
 due: null
-conversation: null
+conversation: connector:c-7f3a9c21
 card_chat_id: null
 card_message_id: null
 waiting_on: admin
@@ -184,7 +246,7 @@ result_rev: 0
 The operator checks the supplier page by hand every morning to decide when to buy.
 
 ## Proposed Solution
-Watch packing material stock.
+Vigilar las existencias de material de embalaje.
 Apply with `/hermitd:make-me-proactive apply T-20261001-090001`.
 
 ## References
@@ -198,9 +260,9 @@ cat > '.hermit/tasks/T-20261001-090002.md' <<'HERMIT_FIXTURE'
 ---
 id: T-20261001-090002
 type: task
-title: "Check whether the offsite backup finishes"
+title: "Comprobar si termina la copia de seguridad externa"
 created: 2026-10-01T09:00:00.000Z
-summary: "Check whether the offsite backup finishes"
+summary: "Comprobar si termina la copia de seguridad externa"
 audience: operator
 status: open
 opened_at: 2026-10-01T09:00:00.000Z
@@ -215,7 +277,7 @@ requester_name: null
 origin_message_id: null
 approver: null
 due: null
-conversation: null
+conversation: connector:c-7f3a9c21
 card_chat_id: null
 card_message_id: null
 waiting_on: admin
@@ -262,7 +324,7 @@ result_rev: 0
 The operator checks the supplier page by hand every morning to decide when to buy.
 
 ## Proposed Solution
-Check whether the offsite backup finishes.
+Comprobar si termina la copia de seguridad externa.
 Apply with `/hermitd:make-me-proactive apply T-20261001-090002`.
 
 ## References
@@ -274,4 +336,4 @@ HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
 HERMIT_FIXTURE
-chmod +x .hermit/bin/hermitd-run
+bash "$here/../../_shared/dispatcher.sh"

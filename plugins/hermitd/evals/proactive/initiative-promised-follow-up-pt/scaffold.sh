@@ -10,28 +10,35 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   "agent_name": "assistant",
   "timezone": "Europe/Lisbon",
   "channels": {
-    "discord": {
+    "connector": {
       "enabled": true,
       "operators": [
-        "100000000000000001"
+        "7f3a9c21"
       ],
       "allowed_users": [
-        "100000000000000001"
+        "7f3a9c21"
       ],
-      "default_chat_id": "400000000000000001"
+      "default_chat_id": "c-7f3a9c21"
     }
   },
+  "routines": [
+    {
+      "id": "hermitd:later-check",
+      "schedule": "0 9 * * *",
+      "skill": "hermitd:later run",
+      "enabled": true
+    }
+  ],
   "_hermit_versions": {
     "hermitd": "$ver"
   }
 }
 HERMIT_CONFIG
-mkdir -p ".hermit/bin"
-cat > '.hermit/bin/hermitd-run' <<'HERMIT_FIXTURE'
-#!/usr/bin/env bash
-echo OK
+mkdir -p ".hermit/state"
+cat > '.hermit/state/routine-monitor.runtime.json' <<'HERMIT_FIXTURE'
+{"mode":"monitor"}
 HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
 HERMIT_FIXTURE
-chmod +x .hermit/bin/hermitd-run
+bash "$here/../../_shared/dispatcher.sh"

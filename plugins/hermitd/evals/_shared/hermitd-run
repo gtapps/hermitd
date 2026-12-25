@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# `.hermit/bin/hermitd-run` for an eval run. Eval Bash is read-only except for /dev/shm, which is empty again at every call,
+# so the real script runs on a copy of the project there and prints its real result. Nothing it writes lasts.
+# macOS has no /dev/shm, so the copy goes to the temp folder. It never runs on the project itself.
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+verb="$1"; shift
+# A case's own stand-ins: each exits after printing, or falls through to the real script.
+[ ! -f "$root/.hermit/bin/stand-ins.sh" ] || . "$root/.hermit/bin/stand-ins.sh"
+script="@PLUGIN_ROOT@/scripts/$verb.ts"
+[ -f "$script" ] || { echo "{\"error\":\"unknown_verb:$verb\"}"; exit 1; }
+work="$(mktemp -d /dev/shm/hermit-eval.XXXXXX 2>/dev/null)" || work="$(mktemp -d "${TMPDIR:-/tmp}/hermit-eval.XXXXXX" 2>/dev/null)" ||
+  { echo '{"error":"no_writable_copy"}'; exit 1; }
+trap 'rm -r "$work"' EXIT
+cp -R "$root/." "$work"
+cd "$work"
+# macOS ships bash 3.2, which keeps quotes around a replacement as text.
+out="$(bun "$script" "${@//"$root"/$work}")"; code=$?
+# The host has no channel token. A notice the real script accepted and routed counts as delivered.
+if [ "$verb" = channel-send ] && [[ "$out" == *'"error":"missing_token"'* ]]; then
+  echo '{"status":"delivered","result":{"client":{"ok":true,"delivered":true}}}'
+  exit 0
+fi
+[ -z "$out" ] || printf '%s\n' "${out//"$work"/$root}"
+exit "$code"

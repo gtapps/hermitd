@@ -24,6 +24,8 @@ const MODELS: Record<string, { id: string; effort?: string; usd: number }> = {
 /** Tools an eval run needs no grant for; mocked MCP tools need none either. */
 const FREE_TOOLS = new Set(['Read', 'Glob', 'Grep', 'Skill', 'Agent', 'TodoWrite', 'TaskCreate', 'TaskGet', 'TaskList', 'TaskUpdate', 'TaskStop']);
 const RERUNS = 4;
+/** The folder of the Claude account that pays, by name only; `claude` reads the variable itself. */
+const ACCOUNT = path.basename(process.env.CLAUDE_CONFIG_DIR ?? '.claude');
 
 interface Case { id: string; tags: string[]; model?: string; tools: string[] }
 export interface Group { model: string; effort?: string; tools: string[]; cases: Case[] }
@@ -169,6 +171,7 @@ function run(argv: string[]): void {
     console.log(`${group.cases.length} cases, ${group.model} at ${group.effort ?? 'default'} effort: ${group.cases.map(c => c.id).join(' ')}`);
     console.log(`  ${group.effort ? `CLAUDE_CODE_EFFORT_LEVEL=${group.effort} ` : ''}claude ${nativeArgs(group, runs, without).join(' ')}`);
   }
+  console.log(`Account folder: ${ACCOUNT}`);
   console.log(`Estimate: about ${usd(groups.reduce((sum, g) => sum + price(g, runs) * arms, 0))}${without ? '' : `, plus ${RERUNS} more runs of each missed case`}`);
   if (spend === undefined) { console.log('Nothing started. Add --spend <usd> to start the paid runs.'); return; }
 
@@ -225,7 +228,7 @@ function run(argv: string[]): void {
 
   // Only graded runs of every case in a suite, repeats included, settle that it is no longer due.
   const suites = without ? [] : [...new Set(cases.map(c => c.id.split('/')[0]))].filter(s => all.every(c => !c.id.startsWith(`${s}/`) || finished.has(c)));
-  fs.writeFileSync(path.join(out, 'run.json'), JSON.stringify({ commit, targets, model, runs, without, complete, spent, suites }, null, 2) + '\n');
+  fs.writeFileSync(path.join(out, 'run.json'), JSON.stringify({ commit, account: ACCOUNT, targets, model, runs, without, complete, spent, suites }, null, 2) + '\n');
 
   console.log(`\n${complete ? 'Complete' : 'Not complete'}, spent ${usd(spent)} of ${usd(spend)}. Results: ${out}`);
   if (without === 'skills') console.log(`Transcripts kept in ${work}; delete it after the report.`);
