@@ -74,7 +74,7 @@ Start with a [skill](#adding-skills) for a repeatable procedure. Add a subagent 
 
 Subagents matter more in an always-on agent, where every chat and, by default, every routine shares one main conversation. Long work in a background subagent keeps that conversation small and free to answer. hermitd already runs [chat assignments](architecture.md#layer-1-channel-surface) this way.
 
-A skill holds how to do the work, a subagent decides where it runs, and a subagent can [follow a skill](https://code.claude.com/docs/en/sub-agents#preload-skills-into-subagents). Write a specialized agent file when the job needs its own tools, model or instructions.
+A skill holds how to do the work. A subagent is a separate context to run it in, and it can [follow a skill](https://code.claude.com/docs/en/sub-agents#preload-skills-into-subagents). Write a specialized agent file when the job needs its own tools, model or instructions.
 
 Create a markdown file in `.claude/agents/` with YAML frontmatter and a system prompt.
 
