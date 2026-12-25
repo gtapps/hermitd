@@ -274,7 +274,7 @@ The `sonnet` and `opus` aliases move to new versions without a change on your si
 1. **Hold the old version.** Send the agent a chat message, then find the full model ID in its cost log. Run this in the project folder:
 
    ```bash
-   grep '"source":"channel:' .claude/cost-log.jsonl | grep -Ev '"(subagent|guest|source_inherited)":true' | tail -n 5 | grep -Eo '"(timestamp|source|model)":"[^"]*"'
+   grep -a '"source":"channel:' .claude/cost-log.jsonl | grep -Ev '"(subagent|guest|source_inherited)":true' | tail -n 5 | grep -Eo '"(timestamp|source|model)":"[^"]*"'
    ```
 
    This lists the agent's last five chat turns, newest last. If the alias has already moved, look further back for the old ID. On a cloud provider such as Amazon Bedrock, use [the ID your provider expects](https://code.claude.com/docs/en/model-config#pin-models-for-third-party-deployments). Add the ID to `env` in `.hermit/config.json`, under `ANTHROPIC_DEFAULT_SONNET_MODEL` for `sonnet` or `ANTHROPIC_DEFAULT_OPUS_MODEL` for `opus`:
