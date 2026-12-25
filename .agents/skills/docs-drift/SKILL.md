@@ -14,8 +14,8 @@ never commit or publish from this skill.
 
 ## Invocation
 
-- `$docs-drift` or `$docs-drift unreleased` — audit every plugin with a
-  non-empty `[Unreleased]` section.
+- `$docs-drift` or `$docs-drift unreleased` — audit every plugin with
+  unreleased entries.
 - `$docs-drift <plugin-slug>` — audit that plugin's unreleased changes.
 - `$docs-drift latest` — audit the latest reachable release of every tagged
   plugin.
@@ -34,14 +34,13 @@ Never mix released and unreleased windows in one claim set.
 
 ### Unreleased mode
 
-Identify plugins whose `[Unreleased]` section contains non-blank content:
+Unreleased entries are one file per PR in `plugins/<slug>/changelog.d/`.
+Identify the plugins that have any:
 
 ```bash
-for p in plugins/*/CHANGELOG.md; do
-  slug=$(basename "$(dirname "$p")")
-  awk '/^## \[Unreleased\]/{f=1; next} /^## \[/{f=0} f && NF' "$p" | rg -q '.' \
-    && echo "$slug"
-done
+for f in plugins/*/changelog.d/*.md; do
+  [ -e "$f" ] && basename "$(dirname "$(dirname "$f")")"
+done | sort -u
 ```
 
 If the user named a plugin, limit scope to that slug after verifying it exists
@@ -93,8 +92,8 @@ mapping throughout the audit.
 
 ## Step 2 — Extract doc-checkable claims
 
-In unreleased mode, read only each scoped plugin's working-tree `[Unreleased]`
-section.
+In unreleased mode, read only each scoped plugin's combined entries from
+`bun scripts/changelog.ts show <slug>`.
 
 In latest-release mode, derive the version from `<slug>--v<version>` and read
 the matching changelog section from the tagged snapshot:
@@ -216,7 +215,7 @@ Use this shape:
 Mode: <unreleased | latest release>
 In scope: <slugs with snapshot refs>
 Skipped: <slugs and reasons>
-Claim windows: <[Unreleased] | previous-tag..latest-tag per plugin>
+Claim windows: <unreleased entries | previous-tag..latest-tag per plugin>
 Documentation snapshots: <working tree | latest tag per plugin>
 
 ## Findings

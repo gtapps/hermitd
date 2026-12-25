@@ -23,8 +23,8 @@ Report at most five Nits per review.
 
 ## Always check
 
-- A change to shipped plugin behavior adds a bullet under `[Unreleased]` in that plugin's `CHANGELOG.md`, in the terse style: `### Added / Changed / Fixed`, plain sentence-case bullets with no leading verb or component prefix. Docs-only, test-only and root-scope changes get no bullet.
-- PRs never release: no `version` bump in `plugin.json` or `marketplace.json`, no promotion of `[Unreleased]` to a version header, no tag. The exception is a release branch opened by `/release`.
+- A change to shipped plugin behavior adds a bullet in its own file under that plugin's `changelog.d/`, never in `CHANGELOG.md`, in the terse style: `### Added / Changed / Fixed`, plain sentence-case bullets with no leading verb or component prefix. Docs-only, test-only and root-scope changes get no bullet.
+- PRs never release: no `version` bump in `plugin.json` or `marketplace.json`, no new version header in `CHANGELOG.md`, no tag. The exception is a release branch opened by `/release`.
 - When the diff touches `README.md` at the root or `plugins/hermitd/README.md`, the same content change appears in the other, with links adjusted for the folder.
 - No em dash characters (U+2014), `PROP-NNN` proposal ids, or Claude Code session or share links in added text or the PR description.
 - Text an operator reads (notices, chat replies, skill output shown to the operator, CHANGELOG operator notes and `**Operator action required:**` lines) says "agent", never "hermit". Identifiers such as `hermit-evolve`, `.hermit/` and plugin slugs, and model-facing skill prose, are exempt.

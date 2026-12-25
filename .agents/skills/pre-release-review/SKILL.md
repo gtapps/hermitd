@@ -1,6 +1,6 @@
 ---
 name: pre-release-review
-description: "Run the pre-release gate for this multi-plugin monorepo: establish each plugin's release boundary from its last reachable tag to HEAD, audit every changed plugin's [Unreleased] changelog against the actual code diff, identify contract-surface and breaking changes, and, per the objective the user picks up front, either run a dedicated Codex correctness review over the exact union release window or an adversarial design review of what shipped (overengineering, alternative designs, downstream-hermit impact) sourced from the PRs, issues, and proposals behind the window. Use when the user asks for a pre-release review, release audit, readiness check, release-window review, sanity check before tagging, whether accumulated unreleased work is ready to ship, whether any of it is overengineered, or whether you would design it differently. Run before release or fleet-release; never bump versions, create tags, commit, or push."
+description: "Run the pre-release gate for this multi-plugin monorepo: establish each plugin's release boundary from its last reachable tag to HEAD, audit every changed plugin's unreleased changelog entries against the actual code diff, identify contract-surface and breaking changes, and, per the objective the user picks up front, either run a dedicated Codex correctness review over the exact union release window or an adversarial design review of what shipped (overengineering, alternative designs, downstream-hermit impact) sourced from the PRs, issues, and proposals behind the window. Use when the user asks for a pre-release review, release audit, readiness check, release-window review, sanity check before tagging, whether accumulated unreleased work is ready to ship, whether any of it is overengineered, or whether you would design it differently. Run before release or fleet-release; never bump versions, create tags, commit, or push."
 ---
 
 # Pre-Release Review
@@ -8,7 +8,7 @@ description: "Run the pre-release gate for this multi-plugin monorepo: establish
 Run this gate immediately before `$release` or `$fleet-release`. Answer:
 
 1. What is actually shipping in each plugin?
-2. Does each plugin's `[Unreleased]` changelog accurately describe that diff?
+2. Do each plugin's unreleased changelog entries accurately describe that diff?
 3. Per the mode picked in Step 0: does a dedicated Codex review find correctness problems in the union release window (Step 4), or is what shipped the right design for a downstream hermit (Step 3D)?
 
 Keep Steps 1–3 and 3D read-only. Do not edit changelogs, bump versions, commit, tag, or push. Step 4 may edit only when the user chose the disclosed review-and-fix mode in Step 0.
@@ -75,7 +75,7 @@ Read full diffs selectively, prioritizing:
 - Contract surfaces: `skills/`, `agents/`, `hooks/hooks.json` and referenced scripts, `commands/`, MCP configuration, `state-templates/`, `.claude-plugin/plugin.json`, `.claude-plugin/hermit-meta.json`, and any consumed config schema.
 - Source and logic changes under the plugin.
 - Added or changed tests, or a conspicuous lack of tests beside behavior changes.
-- The plugin's `CHANGELOG.md`, limited to `[Unreleased]`.
+- The plugin's unreleased entries, one file per PR in `changelog.d/`, combined by `bun scripts/changelog.ts show <slug>`.
 - Root release notes or root changes in the window when they explain the plugin diff.
 
 Keep evidence grouped by plugin.
@@ -85,22 +85,21 @@ Keep evidence grouped by plugin.
 Run the deterministic checks first for each in-scope plugin:
 
 ```bash
-# Was the changelog touched in this plugin's release window?
-git diff "$base"..HEAD --name-only -- plugins/<slug>/CHANGELOG.md | rg -q '.' \
-  && echo "changelog touched" || echo "CHANGELOG NOT UPDATED"
+# Were changelog entries added in this plugin's release window?
+git diff "$base"..HEAD --name-only -- plugins/<slug>/changelog.d/ | rg -q '.' \
+  && echo "entries added" || echo "NO CHANGELOG ENTRIES"
 
-# Are [Unreleased] category headings duplicated?
-awk '/^## \[Unreleased\]/{f=1; next} /^## \[/{f=0} f && /^### /' \
-  plugins/<slug>/CHANGELOG.md | sort | uniq -d
+# Do the entries parse and combine?
+bun scripts/changelog.ts show <slug> > /dev/null
 
-# Did a merge touch the plugin but omit its changelog?
+# Did a merge touch the plugin but add no entry?
 git log --merges --format=%H "$base"..HEAD -- plugins/<slug>/ | while read -r m; do
-  git diff --name-only "$m^1" "$m" -- plugins/<slug>/CHANGELOG.md | rg -q '.' \
+  git diff --name-only "$m^1" "$m" -- plugins/<slug>/changelog.d/ | rg -q '.' \
     || git log -1 --format='%h %s' "$m"
 done
 ```
 
-Then compare every `[Unreleased]` claim with the actual diff:
+Then compare every unreleased claim with the actual diff:
 
 - **Missing entry** — an operator-visible behavior change lacks a bullet. This includes skills or triggers, commands, hook matchers or effects, MCP behavior, agent contracts, config keys, templates, and core-requirement changes. Pure refactors, tests, docs, and comments are correctly omitted under repository policy.
 - **Overstated** — a bullet promises behavior the implementation does not deliver.
@@ -164,7 +163,7 @@ After the review:
 1. Verify every finding against the current code and exact range. Reject false positives.
 2. Apply minimal fixes only for confirmed findings. The Step 4 approval covers these disclosed fixes; do not expand scope.
 3. Add or update regression coverage when behavior changes.
-4. Add a terse `[Unreleased]` changelog bullet only for shipped code or behavior changes. Do not add one for docs-only or comment-only fixes.
+4. Add a terse bullet in the plugin's `changelog.d/` only for shipped code or behavior changes. Do not add one for docs-only or comment-only fixes.
 5. Run the affected plugin's complete suite plus `bun check`.
 6. Re-audit any changed changelog text against the fixed diff.
 7. Never commit, tag, or push.

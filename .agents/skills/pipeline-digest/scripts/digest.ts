@@ -17,6 +17,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { entryFiles } from '../../../../scripts/changelog';
 
 const STALE_BRANCH_DAYS = 14;
 
@@ -42,20 +43,6 @@ function lastTagVersion(slug: string): string | null {
     .filter((v) => /^\d+\.\d+\.\d+$/.test(v))
     .sort(compareVersions);
   return versions.length ? versions[versions.length - 1] : null;
-}
-
-// Non-empty [Unreleased] section (any content line before the next ## heading).
-function hasUnreleased(changelogPath: string): boolean {
-  let text: string;
-  try { text = fs.readFileSync(changelogPath, 'utf-8'); } catch { return false; }
-  const lines = text.split('\n');
-  let inSection = false;
-  for (const line of lines) {
-    if (/^## \[Unreleased\]/.test(line)) { inSection = true; continue; }
-    if (inSection && /^## \[/.test(line)) break;
-    if (inSection && line.trim()) return true;
-  }
-  return false;
 }
 
 type Plugin = {
@@ -84,7 +71,7 @@ function collectPlugins(): Plugin[] {
     const tag = lastTagVersion(slug);
     const base = tag ? `${slug}--v${tag}` : 'HEAD';
     const ahead = Number(git(['rev-list', `${base}..HEAD`, '--count', '--', `plugins/${slug}/`]) || '0');
-    const unreleased = hasUnreleased(path.join('plugins', slug, 'CHANGELOG.md'));
+    const unreleased = entryFiles(slug, '.').length > 0;
 
     let status: Plugin['status'];
     if (!version || !tag) status = 'unstructured';
