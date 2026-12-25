@@ -173,7 +173,7 @@ Hermit isn't just a work engine. During any session, you can ask it to reflect a
 - **Review documents in a dedicated chat:** [Review channel](review-channel.md) covers setup, protected instructions, fixes and sign-off.
 - **"What slowed you down recently?"** Reviews its experience and tells you what caused delays.
 - **"What permissions do you keep getting blocked on?"** Suggests the exact `settings.json` entries to add so it stops getting prompted.
-- **"Suggest specialized agents for this project."** Proposes new [sub-agents](https://code.claude.com/docs/en/sub-agents) based on the kind of work you've been doing. You approve, it creates them.
+- **"What do you do here again and again? Suggest skills for it."** Proposes [skills](build-your-agent.md#adding-skills) for the procedures it repeats. You approve, it creates them.
 - **"How can you be more efficient?"** Suggests workflow improvements, configuration tweaks, or structural changes.
 - **"Make me proactive."** [Make me proactive](../skills/make-me-proactive/SKILL.md) offers up to three jobs based on work you already do. Say yes to set up an offer or no to dismiss it. The default routine checks for offers on the 15th of each month at 10:00 in your configured timezone. Ask to “brainstorm capabilities” for capability ideas.
 - **"Create a self-improvement proposal."** Formalizes what it's learned into a proposal you can accept or reject.
@@ -217,7 +217,7 @@ Both fire once per day from the routine monitor. Configure with `/hermitd:hermit
 
 ## Going Always-On
 
-Docker is the guided way to run your hermit autonomously: container isolation, a reproducible environment, and a container that restarts itself. tmux runs the same hermit on the host with no image build. See [Always-On Setup](always-on.md) for how to pick. The default `auto` mode works either way; use `bypassPermissions` as an explicit opt-in if you need zero prompts for fully unattended operation.
+Docker is the guided way to run your hermit autonomously: container isolation, a reproducible environment, and a container that restarts itself. tmux runs the same hermit on the host with no image build. See [Always-On Setup](always-on.md) for how to pick. The default `auto` mode works either way; use `bypassPermissions` as an explicit opt-in if you need fewer prompts for fully unattended operation. [Ask rules still prompt](security.md#seeded-permission-rules) in that mode.
 
 ```bash
 /hermitd:docker-setup    # generates hermit Docker files, walks you through deployment
@@ -399,7 +399,7 @@ The value is process-scoped: it reaches the managed session through the tmux env
 
 ## Safety Rails
 
-Hermit seeds native Claude Code permission rules. Standard (the `/hatch` default) hard-blocks `rm -rf`, `chmod 777`, casual credential dumps and more in `permissions.deny`, and puts risky-but-legitimate operations (`ssh`, `docker`, `kubectl`, `npm publish`, `git push --force`, `--no-verify`, settings and OPERATOR.md edits) behind an approval prompt in `permissions.ask`. Hardened puts both classes in `permissions.deny`. The deny entries hold in every permission mode, `bypassPermissions` included; ask entries are mode-dependent (`dontAsk` turns them into denies, `bypassPermissions` skips the prompt).
+Hermit seeds native Claude Code permission rules. Standard (the `/hatch` default) hard-blocks `rm -rf`, `chmod 777`, casual credential dumps and more in `permissions.deny`, and puts risky-but-legitimate operations (`ssh`, `docker`, `kubectl`, `npm publish`, `git push --force`, `--no-verify`, settings and OPERATOR.md edits) behind an approval prompt in `permissions.ask`. Hardened puts both classes in `permissions.deny`. The deny entries hold in every permission mode, `bypassPermissions` included; ask entries still prompt under `bypassPermissions`, while `dontAsk` turns them into denies.
 
 See [Security](security.md) for the full rule list and defense-in-depth model.
 

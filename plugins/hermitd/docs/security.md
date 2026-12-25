@@ -70,7 +70,9 @@ Hatch Step 9 offers three tiers:
 | **Hardened** | both arrays into `permissions.deny` (everything hard-blocked: client-facing / prompt-averse) |
 | **Skip** | nothing seeded. Add later by editing the settings file, or run `apply-settings.ts <file> deny standard` from a terminal |
 
-`permission_mode: dontAsk` turns ask entries into denies (Claude Code auto-denies anything that would have prompted). `allowManagedPermissionRulesOnly` (org-managed settings) restricts which permission rules a project file may add; a managed policy that forbids project-local rules will ignore this seed. Under `bypassPermissions` ask entries are not enforced at all; `/hermit-doctor`'s `permission-rules` check warns, and `apply-settings.ts <file> deny hardened` restores hard blocks.
+`permission_mode: dontAsk` turns ask entries into denies (Claude Code auto-denies anything that would have prompted). `allowManagedPermissionRulesOnly` (org-managed settings) restricts which permission rules a project file may add; a managed policy that forbids project-local rules will ignore this seed. Under `bypassPermissions` Claude Code [still enforces ask entries](https://code.claude.com/docs/en/permission-modes#actions-no-mode-auto-approves): a matching call waits for approval, so an unattended agent can stall on it.
+
+In that mode `/hermit-doctor`'s `permission-rules` check warns when a seeded ask entry has no matching deny. The check reads the settings files and does not test whether rules fire, so its message that these rules "never fire" is wrong. If nobody will be there to approve, run `apply-settings.ts <file> deny hardened` from a terminal to block those commands, or set [`unattended_prompts`](config-reference.md) to `deny` to refuse every prompt.
 
 Two classes (canonical source: `state-templates/deny-patterns.json`):
 
@@ -483,7 +485,10 @@ To lock these settings for every Claude Code session on the machine, use a [mana
 On a host, each agent gets the values in its own project's `.env` and no other agent's through the shared tmux server ([how they are delivered](config-reference.md#values-from-the-project-env), with the few names tmux itself takes). That keeps identities apart. It is not a wall:
 
 - Agents under one OS user can read each other's files, `.env` included. Give an agent its own OS user or use Docker when that matters.
-- An agent can read every value in its own `.env`. To keep a credential out of its reach, use the [credential proxy](docker-security.md#credential-proxy) in Docker, or Claude Code's [credential masking](https://code.claude.com/docs/en/settings-reference#sandbox-credentials) on a host.
+- An agent can read every value in its own `.env`. To keep a credential out of its reach, keep it out of `.env` and every other place the agent's OS user can read:
+  - **In Docker,** the opt-in [credential proxy](docker-security.md#credential-proxy) holds the credentials you map to a host outside the agent's container. Remove each one from `.env` after mapping it. The agent can still use the credential on that host, and a service that echoes request headers can reveal it. Any credential left inside the container stays readable.
+  - **On a host,** hermitd has no equivalent. Store the credential under another OS user, in a file the agent's user cannot read or reach through `sudo`. If the agent needs to use it, give the agent a [scoped credential of its own](#recommendations) that you can revoke.
+  - **Claude Code's [credential masking](https://code.claude.com/docs/en/settings-reference#sandbox-credentials) is not enough on its own.** It hides the value from sandboxed commands. The Read tool, hooks, MCP servers and commands that run outside the sandbox can still read it.
 - A start leaves out the `.env` names that change how the agent starts or loosen Claude Code's permission checks ([the list](config-reference.md#values-from-the-project-env)). That is a safeguard, not a boundary: an agent runs commands as your OS user.
 
 ## Helper accounts
