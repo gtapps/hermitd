@@ -231,6 +231,10 @@ Approving a result and gating a tool are two different things, and one action ne
 
 The rules seeded at setup stay as they are, and for those steps the native prompt is the approval, so the agent does not ask for a separate yes first. A yes in chat covers one action and never grants a permission.
 
+**While the agent is busy.** Auto mode blocks a request sent while the agent is working on something else more often than the same request sent to an idle agent. The agent names the blocked action and asks; a yes to that question is enough, and it tries that exact action once more. For a routine step, a saved approval rule prevents the block from the agent's next restart.
+
+One test in December 2026 compared these, with 10 runs each. It covered a single action (merging a pull request), model (Opus 5.6 at low effort) and version (Claude Code 2.1.358), so it is not a general rate. Auto mode blocked no request to an idle agent, 9 of 10 to a busy one, and none to a busy one with a saved rule. Each of the 9 went through after a yes, sent once the agent was idle again.
+
 To stop being asked about a routine step, tell the agent. It finds the ask entries behind the prompt and offers to remove them, or saves an approval rule through `/hermitd:hermit-settings rules` when auto mode is what blocks the step.
 
 ### Managed deny floor in Docker
