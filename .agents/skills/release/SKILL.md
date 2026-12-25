@@ -83,7 +83,7 @@ git tag --list "<slug>--v*" | sort -V | tail -1
 
 Compare its version to `plugin.json`. If `plugin.json` is already ahead (e.g. tag is `dev-hermit--v0.2.0`, plugin.json says `0.3.0`), the version was bumped on a plugin branch that has since merged to main. Skip steps 2–7 entirely — the CHANGELOG, version files, and commit are already done. Jump directly to step 8.
 
-**Normal path:** Read `plugins/<slug>/.claude-plugin/plugin.json` for the current version and `plugins/<slug>/CHANGELOG.md` for recent entries.
+**Normal path:** Read `plugins/<slug>/.claude-plugin/plugin.json` for the current version and `bun scripts/changelog.ts show <slug>` for the unreleased entries.
 
 Review the uncommitted or recently committed changes (`git diff` and/or `git log` since the last `<slug>--v<version>` tag).
 
@@ -96,9 +96,17 @@ Present the suggested version and rationale. Wait for confirmation before procee
 
 ### 3. Write the changelog entry
 
-Prepend a new entry to `plugins/<slug>/CHANGELOG.md` immediately after the `# Changelog` header, before the previous version entry. If a `[Unreleased]` section already exists, rename it to `[X.Y.Z] - YYYY-MM-DD` instead of prepending a new one — the entry has been accumulating during development.
+Unreleased entries are one file per PR in `plugins/<slug>/changelog.d/`.
 
-**Docs-only double-check (do this before promoting/writing the entry).** Read every narrative bullet about to ship in this version and confirm each describes a real code/behavior change an operator experiences. Drop any bullet whose only change is documentation (README, `docs/`, instruction files, or code comments), including bullets that pair a docs correction onto an otherwise-code entry (keep the code half, cut the docs half). Docs corrections belong in the commit message and PR description, never the CHANGELOG. Cross-check against the actual diff: `git diff <last-tag>..HEAD -- plugins/<slug>`; if a bullet's only backing changes are `.md` or comment edits, it should not be in the changelog. This mirrors the root `AGENTS.md` §Commits and releases rule.
+**Docs-only double-check (do this first, in the entry files).** Read every narrative bullet about to ship in this version and confirm each describes a real code/behavior change an operator experiences. Drop any bullet whose only change is documentation (README, `docs/`, instruction files, or code comments), including bullets that pair a docs correction onto an otherwise-code entry (keep the code half, cut the docs half). Docs corrections belong in the commit message and PR description, never the CHANGELOG. Cross-check against the actual diff: `git diff <last-tag>..HEAD -- plugins/<slug>`; if a bullet's only backing changes are `.md` or comment edits, it should not be in the changelog. This mirrors the root `AGENTS.md` §Commits and releases rule.
+
+Then write the version entry:
+
+```bash
+bun scripts/changelog.ts release <slug> <X.Y.Z>
+```
+
+It adds `## [X.Y.Z] - YYYY-MM-DD` above the previous version in `plugins/<slug>/CHANGELOG.md` and deletes the entry files. Upgrade steps follow file name order and are renumbered, with operator action and leftover check lines last. Read the new entry: add a `**Note:**` line if one is needed, fix any step that names another by number, put steps that must run in sequence in that order, and apply the template constraints below. If there are no entry files, the command stops: write the entry by hand immediately after the `# Changelog` header.
 
 **Format**:
 
@@ -178,11 +186,13 @@ jq -e . .claude-plugin/marketplace.json > /dev/null
 git status --short
 ```
 
-Both `jq` checks must succeed and `git status` must show only the files this release touched (CHANGELOG, plugin.json, marketplace.json, optional AGENTS.md / README badge / state-templates updates). Any unexpected entry → investigate before committing.
+Run `bun test tests/cross-plugin/upgrade-instructions-lint.test.ts` from the repo root. Then run `bun tests/lib/upgrade-instructions-lint.ts <slug> <last-reachable-plugin-tag>` using the previous release tag for this plugin. Omit the tag when this is the first release. The command lints the entries added since that tag and checks that every released step at the prior tag keeps its id and hash in the candidate changelog.
+
+Both `jq` checks must succeed and `git status` must show only the files this release touched (CHANGELOG, deleted `changelog.d/` files, plugin.json, marketplace.json, optional AGENTS.md / README badge / state-templates updates). Any unexpected entry → investigate before committing.
 
 ### 7. Commit and push
 
-Stage only the changed files (not `git add -A`). Commit with:
+Stage only the changed files, including the deleted `changelog.d/` entries (not `git add -A`). Commit with:
 
 ```
 <slug> v<X.Y.Z>: One-line summary of the release

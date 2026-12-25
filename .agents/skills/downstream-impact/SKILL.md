@@ -11,7 +11,7 @@ Read-only. Never edits, commits, or releases.
 
 ## Usage
 
-- `/downstream-impact` — the change under discussion in this conversation; otherwise `git diff main...HEAD` plus the working tree; on a clean `main`, every plugin's `[Unreleased]` section.
+- `/downstream-impact` — the change under discussion in this conversation; otherwise `git diff main...HEAD` plus the working tree; on a clean `main`, every plugin's unreleased entries (`bun scripts/changelog.ts show <slug>`).
 - `/downstream-impact <PR number>` — `gh pr diff <N>` and the PR body.
 - `/downstream-impact <branch>` — that branch against `main`.
 - `/downstream-impact <plan file>` — the plan's steps, before anything is built.
