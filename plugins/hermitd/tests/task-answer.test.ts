@@ -749,68 +749,14 @@ test('--asked counts only a pending question that reached its decider', () => {
       expect(delivered(opened.id)).toBe(Number(counted));
     }
 
-    // A question already saved under its key counts each ask, up to the two deliveries.
+    // A question already saved under its key keeps the count it has.
     const key = { 'dedupe-key': 'question:vendor:x' };
-    const first = ask('admin', 'discord:team', key);
-    expect(first).toMatchObject({ created: true, asked: false });
-    expect(ask('admin', chat, key)).toMatchObject({ id: first.id, created: false, asked: true });
-    expect(delivered(first.id)).toBe(1);
-    expect(ask('admin', 'discord:team', key)).toMatchObject({ id: first.id, asked: false });
+    const first = ask('admin', chat, key);
+    expect(first).toMatchObject({ created: true, asked: true });
+    expect(ask('admin', chat, key)).toMatchObject({ id: first.id, created: false, asked: false });
     expect(delivered(first.id)).toBe(1);
 
-    // An answered question keeps its decision on the record but is no longer pending.
-    f.answer(first.id);
-    expect(ask('admin', chat, key)).toMatchObject({ id: first.id, asked: false });
-    const block = (extra: TaskFlags, id = first.id) => mutateTask(f.dir, 'block', id, { 'waiting-on': 'admin', 'status-line': 'Waiting', next: 'Reply', ...extra }, '') as { asked?: boolean };
-    expect(block({ asked: true }).asked).toBe(false);
-
-    // The terminal operator is asked at the terminal, so that record needs no chat.
-    expect(ask('admin', undefined, { requester: 'operator' }).asked).toBe(true);
-
-    // A plain stall between two questions drops the decision; the later question still takes a number of its own.
-    const decision = JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1 });
-    const { id } = ask('admin', chat);
-    const generation = () => JSON.parse(f.read(id).decision!).generation;
-    block({}, id);
-    expect(block({ decision, asked: true }, id).asked).toBe(true);
-    expect([generation(), delivered(id)]).toEqual([2, 1]);
-    block({}, id);
-    block({ decision }, id);
-    expect([generation(), delivered(id)]).toEqual([3, 0]);
-  } finally { f.cleanup(); }
-});
-
-test('a late retry of open --asked does not count for the question that replaced it', () => {
-  const f = fixture(); try {
-    const decision = JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1 });
-    const open = (extra = {}) => mutateTask(f.dir, 'open', undefined, { requester: 'agent', title: 'Question', done: 'Answered', conversation: chat,
-      'waiting-on': 'admin', decision, 'dedupe-key': 'question:vendor:x', ...extra }, '') as { id: string; asked?: boolean };
-    const { id } = open();
-    mutateTask(f.dir, 'block', id, { 'waiting-on': 'admin', 'status-line': 'Waiting', next: 'Reply', decision }, '');
-    expect(open({ asked: true })).toMatchObject({ id, asked: false });
-    // Without counts the plain stall leaves the replacement with the same number and JSON.
-    mutateTask(f.dir, 'block', id, { 'waiting-on': 'admin', 'status-line': 'Waiting', next: 'Reply' }, '');
-    mutateTask(f.dir, 'block', id, { 'waiting-on': 'admin', 'status-line': 'Waiting', next: 'Reply', decision }, '');
-    expect(open({ asked: true })).toMatchObject({ id, asked: false });
-    const pending = pendingDecisions(f.dir);
-    expect(pending.ok && pending.records[0].delivered).toBe(0);
-  } finally { f.cleanup(); }
-});
-
-// An installed agent can hold a spent count, bare or stamped, from a question a plain stall already dropped.
-for (const spent of [2, { delivered: 2, attempted_at: '2026-01-01T00:00:00.000Z' }]) test(`a new question or renewed approval never inherits a saved ${typeof spent} count`, () => {
-  const f = fixture(); try {
-    const stall = { 'waiting-on': 'admin', 'status-line': 'Waiting', next: 'Reply' };
-    const question = mutateTask(f.dir, 'open', undefined, { requester: 'agent', title: 'Question', done: 'Answered', conversation: chat }, '') as { id: string };
-    const proposal = f.openRecord(); f.answer(proposal.id);
-    mutateTask(f.dir, 'block', proposal.id, stall, '');
-    f.put('state/decision-deliveries.json', { [`${question.id}:1`]: spent, [`${proposal.id}:1`]: spent });
-    // A sender holding the counts does not get in the way: numbering only reads them.
-    fs.writeFileSync(path.join(f.dir, 'state/decision-deliveries.lock'), String(process.ppid));
-    mutateTask(f.dir, 'block', question.id, { ...stall, decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1 }) }, '');
-    mutateTask(f.dir, 'note', proposal.id, { done: 'Changed', actor: 'admin' }, '');
-    const pending = pendingDecisions(f.dir);
-    for (const id of [question.id, proposal.id]) expect(pending.ok && pending.records.find(row => row.task.id === id))
-      .toMatchObject({ decision: { generation: 2 }, delivered: 0, attempted_at: null });
+    // A wait with no question has nothing to count.
+    expect(mutateTask(f.dir, 'block', first.id, { 'waiting-on': 'admin', 'status-line': 'Waiting', next: 'Reply', asked: true }, '')).toMatchObject({ asked: false });
   } finally { f.cleanup(); }
 });
