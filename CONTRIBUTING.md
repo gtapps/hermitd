@@ -92,7 +92,7 @@ Each PR adds its own file, so two open PRs never conflict over the changelog. A 
 - `hermitd update` no longer stops when two updates start together.
 ```
 
-- Use only `### Added`, `### Changed`, `### Fixed`, `### Removed`, `### Security` and `### Upgrade Instructions`. Under them write list items, with any further lines indented.
+- Use only `### Added`, `### Changed`, `### Fixed`, `### Removed`, `### Security` and `### Upgrade Instructions`. Under them write list items, with any further lines indented. `### Upgrade Instructions` also takes `**Operator action required:**` and `**Leftover check:**` lines.
 - Number upgrade steps from 1. The release puts files in name order and renumbers the steps, so keep steps that depend on each other in one file.
 - To change or remove an entry another unreleased PR added, edit or delete its file.
 - Check the result with `bun scripts/changelog.ts show <slug>`. A PR that touches two plugins adds one file in each.

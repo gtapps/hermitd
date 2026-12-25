@@ -112,7 +112,7 @@ Then write the version entry:
 bun scripts/changelog.ts release <slug> <X.Y.Z>
 ```
 
-It adds `## [X.Y.Z] - YYYY-MM-DD` above the previous version in `plugins/<slug>/CHANGELOG.md` and deletes the entry files. Upgrade steps follow file name order and are renumbered, with operator action, leftover check and note lines last. Read the new entry: fix any step that names another by number, put steps that must run in sequence in that order, and apply the template constraints below. If there are no entry files, the command stops: write the entry by hand immediately after the `# Changelog` header.
+It adds `## [X.Y.Z] - YYYY-MM-DD` above the previous version in `plugins/<slug>/CHANGELOG.md` and deletes the entry files. Upgrade steps follow file name order and are renumbered, with operator action and leftover check lines last. Read the new entry: add a `**Note:**` line if one is needed, fix any step that names another by number, put steps that must run in sequence in that order, and apply the template constraints below. If there are no entry files, the command stops: write the entry by hand immediately after the `# Changelog` header.
 
 **Format**:
 

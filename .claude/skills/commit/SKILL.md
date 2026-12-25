@@ -65,7 +65,7 @@ For `$SCOPE = plugin`: write the entry in `$PLUGIN_DIR/changelog.d/<branch>.md`,
 - `hermitd update` finds plugins when the project folder is a symlink.
 ```
 
-Allowed headings are `### Added`, `### Changed`, `### Fixed`, `### Removed`, `### Security` and `### Upgrade Instructions`. Under them write only list items, lines indented under an item, and `**Operator action required:**`, `**Leftover check:**` or `**Note:**` lines. When the change corrects or reverts something another unreleased PR added, edit or delete that PR's file instead of adding a second bullet.
+Allowed headings are `### Added`, `### Changed`, `### Fixed`, `### Removed`, `### Security` and `### Upgrade Instructions`. Under them write only list items and lines indented under an item. `### Upgrade Instructions` also takes `**Operator action required:**` and `**Leftover check:**` lines. When the change corrects or reverts something another unreleased PR added, edit or delete that PR's file instead of adding a second bullet.
 
 Follow the changelog-bullet format defined canonically in root `AGENTS.md` § Commits and releases: a plain sentence-case line under the category header (`### Added`/`### Changed`/`### Fixed`), with no `**component:**` prefix and no leading Fixed/Added verb, because the header carries the category. Backticks for commands/paths/flags; 1–2 lines each. Content that doesn't obviously affect operator behavior belongs in the commit message body, not here. Upgrade Instructions go in the same file with the change, following `/release` step 3; `hermit-evolve` executes the steps and collects leftover-check declarations.
 

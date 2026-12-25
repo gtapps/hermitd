@@ -11,7 +11,8 @@ const ROOT = path.resolve(import.meta.dir, '..');
 const UPGRADE = 'Upgrade Instructions';
 const SECTIONS = ['Added', 'Changed', 'Fixed', 'Removed', 'Security', UPGRADE];
 const ITEM = /^(?:\d+[.)]|[-*+])[ \t]+(?=\S)/;
-const NOTE = /^\*\*(?:Operator action required|Leftover check|Note):\*\*/;
+// Only the markers upgrade-steps.ts ends a step at: any other line moved last would join the step above it.
+const NOTE = /^\*\*(?:Operator action required|Leftover check):\*\*/;
 
 export function entryFiles(slug: string, root = ROOT): string[] {
   const dir = path.join(root, 'plugins', slug, 'changelog.d');

@@ -84,6 +84,15 @@ test('numbered and bulleted notes also go after the steps of later files', () =>
   ])).toBe('### Upgrade Instructions\n\n1. First step.\n2. Second step.\n\n**Operator action required:** Restart.\n\n**Leftover check:** Old name.\n  Ask once.');
 });
 
+test('a combined entry parses into the same steps as its files', () => {
+  const texts = [
+    '1. **Note:** Example only.\n   run: state-tmp-sweep .hermit\n   verify: state-tmp-sweep .hermit --check',
+    '1. [script] No directives.\n2. **Leftover check:** Old name.',
+  ].map(text => `### Upgrade Instructions\n\n${text}`);
+  const kinds = (text: string) => parseSteps('hermitd', '1.0.1', text).map(step => step.kind);
+  expect(kinds(combine(texts.map(text => ({ name: 'x.md', text }))))).toEqual(texts.flatMap(kinds));
+});
+
 test('release writes the dated entry above the history and deletes the files', () => {
   const root = project({ '999-first.md': FIRST, '1000-second.md': SECOND });
   release('p', '1.0.1', '2026-02-02', root);
@@ -116,7 +125,8 @@ test('text the combined entry would lose or misplace is an error naming the file
     ['### Upgrade Instructions\n\n1. One.\n   ```sh\n   ls', 'never closed'],
     ['### Upgrade Instructions\n\n1. \n   [script] Sweep.', 'expected a list item'],
     ['### Upgrade Instructions\n\n**Move the file** before cleanup.', 'expected a list item'],
-    ['### Fixed\n\n**Note:** Only upgrades have notes.', 'expected a list item'],
+    ['### Fixed\n\n**Operator action required:** Restart.', 'expected a list item'],
+    ['### Upgrade Instructions\n\n1. One.\n\n**Note:** Read by the parser as part of the step above.', 'expected a list item'],
     ['### Upgrade Instructions\n', 'no list items under ### Upgrade Instructions'],
     ['### Fixed\n\n### Added\n\n- One.', 'no list items under ### Fixed'],
     ['', 'no list items under any heading'],
