@@ -20,13 +20,13 @@ function validGlob(glob: string): boolean {
 let emptyProject: string | undefined;
 const scratchProject = () => emptyProject ??= fs.mkdtempSync(path.join(os.tmpdir(), 'upgrade-lint-'));
 
-export function lintUnreleased(plugin: string, changelog: string): string[] {
+export function lintEntries(plugin: string, changelog: string, released: ReadonlySet<string> = new Set()): string[] {
   const issues: string[] = [];
   for (const { version, text } of changelogEntries(changelog)) {
-    if (version !== 'Unreleased') continue;
+    if (released.has(version)) continue;
     const steps = parseSteps(plugin, version, text);
     if (/^### Upgrade Instructions\s*$/m.test(text) && !steps.length) {
-      issues.push(`${plugin}@Unreleased: no upgrade instructions parsed`);
+      issues.push(`${plugin}@${version}: no upgrade instructions parsed`);
     }
     for (const step of steps) {
       const problem = (message: string) => issues.push(`${step.id}: ${message}`);
@@ -88,8 +88,11 @@ if (import.meta.main) {
     if (result.exitCode !== 0) throw new Error(`Could not read ${file} at ${ref}`);
     return result.stdout.toString();
   }
-  const issues = [...lintUnreleased(plugin, gitShow('HEAD')), ...lintUnreleased(plugin, current)];
-  if (lastTag) issues.push(...compareReleasedSteps(plugin, gitShow(lastTag), current));
+  const previous = lastTag ? gitShow(lastTag) : '';
+  const issues = [
+    ...lintEntries(plugin, current, new Set(changelogEntries(previous).map(entry => entry.version))),
+    ...compareReleasedSteps(plugin, previous, current),
+  ];
   if (issues.length) {
     console.error(issues.join('\n'));
     process.exitCode = 1;

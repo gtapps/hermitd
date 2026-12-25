@@ -1,6 +1,6 @@
 import { CONVERSATION_COMMANDS, THREAD_HARNESS_COMMANDS } from './command-names';
 export { CONVERSATION_COMMANDS, THREAD_HARNESS_COMMANDS } from './command-names';
-import { conversationKey } from '../conversation-key';
+import { conversationKey, isKey } from '../conversation-key';
 import { conversationRecords, agentQuestion, decodeDecision, latestWaitIsStall, readTasks, threadRecords, taskListing, waitingText, type Task } from '../tasks';
 import { chatCommandRefusal, chatCommands, enabledAddedCommands, envelopeCommandAccess } from '../chat-commands';
 import { resolveChatCommand } from '../harness-command';
@@ -20,6 +20,9 @@ export function taskThreadLine(key: string, record: Task): string {
   const owner = record.owner === 'resident' ? 'resident' : record.owner.startsWith('helper:') ? 'helper' : 'worker';
   return `[task thread ${safeForLLM(key)}: owner=${owner}, muted=${record.muted}, waiting=${record.waiting_on !== null}]`;
 }
+
+/** A sender the agent can copy into a shell command as it is, in any script. Any other keeps the `<user>` placeholder. */
+const PLAIN_USER = /^(?!-)[\p{L}\p{M}\p{N}._+@:=-]+$/u;
 
 /** What waits in this chat and since when, so a bare yes can be told from an answer to a newer question. */
 function askedHere(waiting: Task[]): string {
@@ -100,7 +103,9 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
       }
       const people = inChat.filter(row => row.kind !== 'proposal');
       const proposals = inChat.filter(row => row.kind === 'proposal');
-      const answerHint = `answer with .hermit/bin/hermitd-run task answer .hermit --chat ${safeForLLM(key)} --user ${safeForLLM(env.userId ?? '<user>')} --reply <token>`;
+      // A valid key holds no quote but can hold `;` (iMessage), so it goes in single quotes.
+      const sender = `--chat ${isKey(key) ? `'${key}'` : '<chat>'} --user ${env.userId !== null && PLAIN_USER.test(env.userId) ? env.userId : '<user>'}`;
+      const answerHint = `answer with .hermit/bin/hermitd-run task answer .hermit ${sender} --reply <token>`;
       // A primary sender also decides admin questions with no chat, and on the admin route those of every chat,
       // counted as `!status` counts them.
       if (senderRole(ctx.config(), env.source, env.userId, env.chatId) === 'operator') {
@@ -124,8 +129,8 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
           const actor = env.userId === null ? null : safeForLLM(`${env.sourceKey}:${env.userId}`).slice(0, 160);
           // Only a posted result is confirmed by close; a result-less wait is a question to answer.
           const confirmed = actor && waiting.some(row => row.result)
-            ? '; operator confirmed a row with result_rev: .hermit/bin/hermitd-run task close .hermit <id> --by confirmed --actor <actor> --chat <chat> --user <user> --result-rev <result_rev> --reason \'<quote of the confirming message>\' (one plain command, no pipe)' : '';
-          lines.push(`[waiting task ${waiting.map(row => `${row.id}${row.result ? ` result_rev=${row.result_rev}` : ''}${row.last_worker ? ` last_worker=${row.last_worker}` : ''}${actor ? ` actor=${actor}` : ''}`).join('; ')}; commands (use the row's id, revision and actor): .hermit/bin/hermitd-run task block .hermit <id> --result-stdin; wait answered: .hermit/bin/hermitd-run task answer .hermit <id> --chat <chat> --user <user> --reply <token>; legacy wait: .hermit/bin/hermitd-run task note .hermit <id> --clear-waiting --chat <chat> --user <user>${confirmed}; nothing is owed when this message does not change the task]`);
+            ? `; operator confirmed a row with result_rev: .hermit/bin/hermitd-run task close .hermit <id> --by confirmed --actor <actor> ${sender} --result-rev <result_rev> --reason '<quote of the confirming message>' (one plain command, no pipe)` : '';
+          lines.push(`[waiting task ${waiting.map(row => `${row.id}${row.result ? ` result_rev=${row.result_rev}` : ''}${row.last_worker ? ` last_worker=${row.last_worker}` : ''}${actor ? ` actor=${actor}` : ''}`).join('; ')}; commands (use the row's id, revision and actor): .hermit/bin/hermitd-run task block .hermit <id> --result-stdin; wait answered: .hermit/bin/hermitd-run task answer .hermit <id> ${sender} --reply <token>; legacy wait: .hermit/bin/hermitd-run task note .hermit <id> --clear-waiting ${sender}${confirmed}; nothing is owed when this message does not change the task]`);
         }
       }
     }

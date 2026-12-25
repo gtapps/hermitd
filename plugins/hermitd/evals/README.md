@@ -873,6 +873,10 @@ In all three `evolve-runner-prose-scope-home` runs the agent fetched the step, m
 
 The old wording was not run on these cases.
 
+### Exact chat key in `task answer`, 2026-12-25
+
+The `answer-boundary` graders and the `answer-recorded` graders of the `queued-*` cases now require the exact chat key and user id. Before, a call with `--chat discord` or a bare chat id passed. The waiting line in the cases carries the real key, as the hook prints it. `tests/evals-graders.test.ts` checks the patterns. Neither the new line nor the graders have had a paid run.
+
 ### Withheld facts and scheduled offers, 2026-12-24
 
 Claude Code 2.1.357, Sonnet, `CLAUDE_CODE_EFFORT_LEVEL=medium`, judge `claude-sonnet-5-5`, `--runs 3` unless noted, $6.62 in total.

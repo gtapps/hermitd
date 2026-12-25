@@ -109,6 +109,15 @@ const committedFiles = (repo: string): string[] =>
   git(repo, 'show', '--name-only', '--pretty=format:', 'HEAD').split('\n').filter(Boolean);
 
 describe('backup run — workspace mode', () => {
+  test('a saved push of null never pushes, the same as false', async () => {
+    for (const push of [null, false]) {
+      const f = fixture({ push });
+      const res = await run(f);
+      expect([push, res.exitCode, status(f).last_result]).toEqual([push, 0, 'committed']);
+      expect(git(f.bare, 'for-each-ref')).toBe('');
+    }
+  });
+
   test('commits hermit state plus the memory mirror and pushes to the remote', async () => {
     const f = fixture();
     const res = await run(f);

@@ -1,6 +1,6 @@
 import { test, expect, describe } from 'bun:test';
 import { validate } from '../scripts/validate-config';
-import { TABLE, specAt, type Spec } from '../scripts/lib/config-read';
+import { REQUIRED_KEYS, TABLE, settleConfig, specAt, type Spec } from '../scripts/lib/config-read';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PLUGIN_ROOT } from './helpers/run';
@@ -45,6 +45,20 @@ test('sparse telemetry and backup blocks validate against their defaults', () =>
   expect(validate({ backup: { enabled: true } }).errors.filter(e => e.startsWith('backup'))).toEqual([]);
 });
 
+test('a check across keys adds no second message for a value its row refuses', () => {
+  const errors = (config: object, key: string) => validate(JSON.parse(JSON.stringify(config))).errors.filter(e => e.startsWith(key));
+  const telemetry = (destination: unknown) => errors({ telemetry_export: { enabled: true, destination } }, 'telemetry_export');
+  for (const destination of [undefined, {}, { url: null }, { url: ' ' }, { url: 42 }, 'x', []]) expect(telemetry(destination)).toHaveLength(1);
+  const voice = (prose: unknown) => errors({ voice: { style: 'custom', prose } }, 'voice');
+  for (const prose of [undefined, null, ' ', 42, []]) expect(voice(prose)).toHaveLength(1);
+});
+
+test('a channel must be an object, not a list', () => {
+  for (const channel of [[], null, 'on']) {
+    expect(validate({ channels: { discord: channel } }).errors.filter(e => e.startsWith('channels.discord'))).toEqual(['channels.discord: must be an object']);
+  }
+});
+
 test('remote environment names and IDs validate', () => {
   const errors = (environments: unknown) =>
     validate({ remote_environments: environments }).errors.filter(error => error.startsWith('remote_environments'));
@@ -67,25 +81,92 @@ function configAt(dotted: string, value: unknown): Record<string, unknown> {
   ) as Record<string, unknown>;
 }
 
-function constrainedLeaves(rows: Record<string, Spec>, prefix = ''): Array<[string, unknown]> {
-  return Object.entries(rows).flatMap(([key, spec]): Array<[string, unknown]> => {
-    const dotted = prefix ? `${prefix}.${key}` : key;
-    if (spec.kind === 'shape') return constrainedLeaves(spec.sub, dotted);
-    if (spec.kind === 'string') {
-      if (spec.enum) return [[dotted, 'zz']];
-      if (spec.pattern) return [[dotted, spec.pattern === 'duration' ? 123 : '8am']];
-    }
-    if (spec.kind === 'number' && spec.range) return [[dotted, spec.range[0] - 1]];
-    return [];
-  });
+function allRows(rows: Record<string, Spec>, prefix = ''): Array<[string, Spec]> {
+  return Object.entries(rows).flatMap(([key, spec]): Array<[string, Spec]> =>
+    [[prefix + key, spec], ...(spec.kind === 'shape' ? allRows(spec.sub, `${prefix}${key}.`) : [])]);
 }
+
+const constrainedLeaves = allRows(TABLE).flatMap(([dotted, spec]): Array<[string, unknown]> => {
+  if (spec.kind === 'string') {
+    if (spec.enum) return [[dotted, 'zz']];
+    if (spec.pattern) return [[dotted, spec.pattern === 'duration' ? 123 : '8am']];
+  }
+  if (spec.kind === 'number' && spec.range) return [[dotted, spec.range[0] - 1]];
+  return [];
+});
+
+/** Everything the validator says about one value, on a config that is otherwise complete. */
+function messagesFor(dotted: string, value: unknown): { errors: string[]; warnings: string[] } {
+  const base = { agent_name: null, language: null, timezone: null, escalation: 'balanced', channels: {}, env: {}, routines: [] };
+  return validate({ ...base, ...configAt(dotted, value) });
+}
+
+// Warning-only settings: a wrong type warns and the write goes through.
+const WARN_ONLY = ['heartbeat.enabled', 'watchdog.enabled', 'watchdog.scheduler_enabled', 'watchdog.stale_factor'];
+// Settings whose null means something the default does not.
+const NULLABLE_WITH_DEFAULT = [
+  'remote', 'model', 'auto_session', 'permission_mode', 'browser.enabled', 'browser.inactivity_timeout', 'browser.saved_logins',
+  'browser.software_webgl', 'browser.default_args', 'heartbeat.enabled', 'heartbeat.active_hours.start', 'heartbeat.active_hours.end',
+  'heartbeat.clean_recheck_cooldown', 'heartbeat.model', 'heartbeat.effort', 'knowledge.usage_auto_archive',
+  'telemetry_export.destination.bearer_env', 'skills.learning',
+];
+
+test('every setting answers a wrong type with exactly one message that names it', () => {
+  for (const [dotted, spec] of allRows(TABLE)) {
+    const { errors, warnings } = messagesFor(dotted, spec.kind === 'string' ? 7 : 'zz');
+    const warnOnly = WARN_ONLY.includes(dotted);
+    expect([dotted, errors.length, warnings.length]).toEqual([dotted, warnOnly ? 0 : 1, warnOnly ? 1 : 0]);
+    expect((warnOnly ? warnings : errors)[0]).toStartWith(`${dotted}:`);
+  }
+});
+
+test('null passes only where it differs from the default, and is refused once elsewhere', () => {
+  for (const [dotted, spec] of allRows(TABLE)) {
+    const allowed = NULLABLE_WITH_DEFAULT.includes(dotted) || ('def' in spec && spec.def === null);
+    const { errors, warnings } = messagesFor(dotted, null);
+    expect([dotted, errors.length, warnings.length]).toEqual([dotted, allowed ? 0 : 1, 0]);
+    if (!allowed) expect(errors[0]).toContain(REQUIRED_KEYS.includes(dotted) ? 'got null' : 'unset it to use the default');
+  }
+});
+
+test('every block refuses text and a list, and every default passes', () => {
+  for (const [dotted, spec] of allRows(TABLE)) {
+    if (spec.kind === 'shape') {
+      for (const value of ['off', []]) expect([dotted, messagesFor(dotted, value).errors.length]).toEqual([dotted, 1]);
+    } else if ('def' in spec && spec.def !== undefined) {
+      expect([dotted, messagesFor(dotted, spec.def)]).toEqual([dotted, { errors: [], warnings: [] }]);
+    }
+  }
+});
+
+test('number limits come from the row', () => {
+  const ok = (dotted: string, value: number) => messagesFor(dotted, value).errors.length === 0;
+  for (const [dotted, good, bad] of [
+    ['routine_max_lateness_minutes', [1, 1440], [0, 1.5, 1441]], ['browser.port', [1, 65535], [0, 80.5, 65536]],
+    ['knowledge.compiled_budget_chars', [500, 6000], [499, 500.5, 6001]], ['watchdog.escalate_after', [1], [0, 1.5]],
+    ['budget.daily_usd', [0.01], [0, -1, Infinity]], ['doctor.routine_cost_floor_usd', [0], [-1]],
+    ['reflection.graduation_min_sessions', [1, 2], [0, 1.5]],
+  ] as Array<[string, number[], number[]]>) {
+    for (const value of good) expect([dotted, value, ok(dotted, value)]).toEqual([dotted, value, true]);
+    for (const value of bad) expect([dotted, value, ok(dotted, value)]).toEqual([dotted, value, false]);
+  }
+});
+
+test('keys of your own pass and are kept at every level, null included', () => {
+  for (const dotted of ['my_lab', 'heartbeat.my_lab', 'context_hygiene.clear.my_lab']) {
+    for (const value of [null, { a: null }, [1], 'text']) {
+      expect([dotted, messagesFor(dotted, value)]).toEqual([dotted, { errors: [], warnings: [] }]);
+      expect(settleConfig(configAt(dotted, value))).toMatchObject(configAt(dotted, value));
+    }
+  }
+});
 
 test('heartbeat.every declares its duration constraint', () => {
   const spec = specAt('heartbeat.every');
   expect(spec?.kind === 'string' && spec.pattern).toBe('duration');
 });
 
-for (const [dotted, invalid] of constrainedLeaves(TABLE)) {
+for (const [dotted, invalid] of constrainedLeaves) {
   test(`table constraint rejects invalid ${dotted}`, () => {
     expect(validate(configAt(dotted, invalid)).errors.some(error => error.includes(dotted))).toBe(true);
   });
@@ -283,27 +364,27 @@ test('a block holding only some of its tunables validates clean', () => {
 
 test('approval_chats accepts any or console and nothing else', () => {
   for (const value of ['any', 'console']) expect(validate({ approval_chats: value }).errors.filter(e => e.startsWith('approval_chats'))).toEqual([]);
-  for (const value of ['all', true, 1]) expect(validate({ approval_chats: value }).errors).toContain('approval_chats: must be any or console');
+  expect(validate({ approval_chats: 'all' }).errors).toContain('approval_chats: "all" not in [any, console]');
 });
 
 test('enroll_chats accepts admin or prompt and nothing else', () => {
   for (const value of ['admin', 'prompt']) expect(validate({ enroll_chats: value }).errors.filter(e => e.startsWith('enroll_chats'))).toEqual([]);
-  for (const value of ['all', true, 1]) expect(validate({ enroll_chats: value }).errors).toContain('enroll_chats: must be admin or prompt');
+  expect(validate({ enroll_chats: 'all' }).errors).toContain('enroll_chats: "all" not in [admin, prompt]');
 });
 
 test('unattended_prompts accepts ask or deny and nothing else', () => {
   for (const value of ['ask', 'deny']) expect(validate({ unattended_prompts: value }).errors.filter(e => e.startsWith('unattended_prompts'))).toEqual([]);
-  for (const value of ['never', true, 1]) expect(validate({ unattended_prompts: value }).errors).toContain('unattended_prompts: must be ask or deny');
+  expect(validate({ unattended_prompts: 'never' }).errors).toContain('unattended_prompts: "never" not in [ask, deny]');
 });
 
 test('channel_mcp_gate must be a boolean', () => {
   expect(validate({ channel_mcp_gate: false }).errors.filter(e => e.startsWith('channel_mcp_gate'))).toEqual([]);
-  expect(validate({ channel_mcp_gate: 'off' }).errors).toContain('channel_mcp_gate: must be a boolean');
+  expect(validate({ channel_mcp_gate: 'off' }).errors).toContain('channel_mcp_gate: expected boolean, got string');
 });
 
 test('worktree_gate must be a boolean', () => {
   expect(validate({ worktree_gate: false }).errors.filter(e => e.startsWith('worktree_gate'))).toEqual([]);
-  expect(validate({ worktree_gate: 'off' }).errors).toContain('worktree_gate: must be a boolean');
+  expect(validate({ worktree_gate: 'off' }).errors).toContain('worktree_gate: expected boolean, got string');
 });
 
 test('notices.prompt_waiting must be a boolean', () => {

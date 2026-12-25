@@ -1,11 +1,11 @@
 ---
 name: commit
-description: Changelog and commit — lightweight motion for day-to-day plugin dev work in the monorepo. One commit per plugin scope; CHANGELOG and staging routed by detected slug. Trigger when the user says "commit", "commit this", "save this", "wrap this up", "let's commit", or finishes a change and wants to capture it. NOT for releases, version bumps, or pushing — defer to /release for those.
+description: Changelog and commit — lightweight motion for day-to-day plugin dev work in the monorepo. One commit per plugin scope; changelog entry and staging routed by detected slug. Trigger when the user says "commit", "commit this", "save this", "wrap this up", "let's commit", or finishes a change and wants to capture it. NOT for releases, version bumps, or pushing — defer to /release for those.
 ---
 
 # Commit
 
-Detect which plugin's scope this change belongs to, append a changelog line in that plugin's CHANGELOG, then commit. No push, no tag, no version bump — that's `/release`'s job.
+Detect which plugin's scope this change belongs to, add its changelog entry to that plugin's `changelog.d/`, then commit. No push, no tag, no version bump — that's `/release`'s job.
 
 ## Guardrails (check before starting)
 
@@ -14,7 +14,7 @@ Detect which plugin's scope this change belongs to, append a changelog line in t
 - Never `--amend`, `--no-verify`, force-push, or create tags here.
 - Never use `git add -A` or `git add .` — staging is path-scoped per step 0.
 - If a pre-commit hook fails, fix the root cause and create a new commit — don't bypass the hook.
-- **`main` is the default base for everyday work.** Claude Code's `/plugin update` only fires when `version` in `plugin.json` changes, so commits merged to `main` between releases are invisible to operators on the standard install path — `[Unreleased]` accumulates until `/release` ships them.
+- **`main` is the default base for everyday work.** Claude Code's `/plugin update` only fires when `version` in `plugin.json` changes, so commits merged to `main` between releases are invisible to operators on the standard install path. Their entries wait in `plugins/<slug>/changelog.d/` until `/release` ships them.
 
 ## Steps
 
@@ -53,15 +53,23 @@ This is not optional and has no diff-size or file-type exemption: a markdown-onl
 
 If simplify applied edits, re-read them before continuing: they are auto-applied changes to the code you are about to commit, and they belong in the same commit as the work itself. Surface its report (or note that it found nothing) when you get to step 4.
 
-### 3. Update CHANGELOG.md (skip for `$SCOPE = root`)
+### 3. Add the changelog entry (skip for `$SCOPE = root`)
 
 For `$SCOPE = root`: skip this step entirely. Root-scope edits (CI tweaks, root README, `.github/`) never ship to operators, so there is no operator-facing changelog to update.
 
-For `$SCOPE = plugin`: open `$PLUGIN_DIR/CHANGELOG.md`. Find the `## [Unreleased]` section at the top. Under the correct sub-section (`### Added`, `### Changed`, or `### Fixed`), append one or more bullets that describe what changed and why. Create the sub-section header if it's missing. If `[Unreleased]` itself is missing, prepend it immediately after the `# Changelog` header.
+For `$SCOPE = plugin`: write the entry in `$PLUGIN_DIR/changelog.d/<branch>.md`, where `<branch>` is the branch name without its `fix/`, `feat/` or `chore/` prefix (on `main`, a short slug for the change). Each branch has its own file, so open PRs do not conflict. If this branch's file already exists, add to it. Never put an unreleased entry in `CHANGELOG.md`: `/release` combines the files into it.
 
-Follow the changelog-bullet format defined canonically in root `AGENTS.md` § Commits and releases: a plain sentence-case line under the category header (`### Added`/`### Changed`/`### Fixed`), with no `**component:**` prefix and no leading Fixed/Added verb, because the header carries the category. Backticks for commands/paths/flags; 1–2 lines each. Content that doesn't obviously affect operator behavior belongs in the commit message body, not here. Upgrade Instructions accumulate in `[Unreleased]` with the change, following `/release` step 3; `hermit-evolve` executes the steps and collects leftover-check declarations.
+```markdown
+### Fixed
 
-**One header per section.** `[Unreleased]` contains at most one each of `### Added`, `### Changed`, `### Fixed` (and `### Removed`/`### Security` when used). Append bullets under the existing header — never create a second copy of a header that already exists. Parallel worktree branches each adding their own headers is how the section fragments at merge time; if you find duplicate headers already present (left by earlier merges), consolidate them into one while you're in the file — same for a duplicated `### Upgrade Instructions` list (merge, dedupe, renumber). `/release-status` flags this as `fragmented changelog`.
+- `hermitd update` finds plugins when the project folder is a symlink.
+```
+
+Allowed headings are `### Added`, `### Changed`, `### Fixed`, `### Removed`, `### Security` and `### Upgrade Instructions`. Under them write only list items and lines indented under an item. `### Upgrade Instructions` also takes `**Operator action required:**` and `**Leftover check:**` lines. When the change corrects or reverts something another unreleased PR added, edit or delete that PR's file instead of adding a second bullet.
+
+Follow the changelog-bullet format defined canonically in root `AGENTS.md` § Commits and releases: a plain sentence-case line under the category header (`### Added`/`### Changed`/`### Fixed`), with no `**component:**` prefix and no leading Fixed/Added verb, because the header carries the category. Backticks for commands/paths/flags; 1–2 lines each. Content that doesn't obviously affect operator behavior belongs in the commit message body, not here. Upgrade Instructions go in the same file with the change, following `/release` step 3; `hermit-evolve` executes the steps and collects leftover-check declarations.
+
+Number upgrade steps from 1 in each file. `/release` puts the files in name order and renumbers the steps, so keep steps that depend on each other in one file. Run `bun scripts/changelog.ts show <slug>` to check that the file parses and to see the combined entry.
 
 Do not create a new version header (`## [X.Y.Z]`). That belongs to `/release`.
 

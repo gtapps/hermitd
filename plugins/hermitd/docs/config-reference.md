@@ -16,6 +16,8 @@ Use `/hermitd:hermit-settings` to see current values or change a setting. To loo
 
 For a single value, [settings-edit.ts](../scripts/settings-edit.ts) with `get heartbeat.clean_recheck_cooldown` returns the effective value and its source. For tunables, `default` means the path is absent and `custom` means it is present, even if the value equals the default. Keys listed in `WRITTEN_PATHS`, such as `timezone`, carry no source label. A bare `get` returns the whole file as written.
 
+**Refused values.** The agent refuses a value it would not follow, such as a wrong type, a number outside the limits, or text or a list where a block belongs (`heartbeat: "off"` instead of `heartbeat.enabled: false`). `null` is accepted only where it turns something off or means not set. To go back to a default, `unset` the setting. A refused value that is already in the file blocks no other change, and `/hermitd:hermit-doctor` names it. Keys of your own are kept and never checked, at the top level or inside a block.
+
 **Durations.** Every duration setting takes a whole or decimal number with `s`, `m`, `h` or `d`, such as `"30m"`, `"1.5h"` or `"7d"`. Letter case does not matter, and a space before the unit is fine. A value without a unit is refused. If a hand-edited file holds one the agent cannot read, the setting uses its default and `/hermitd:hermit-doctor` names it.
 
 ---

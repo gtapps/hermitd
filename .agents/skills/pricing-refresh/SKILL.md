@@ -47,8 +47,8 @@ If the operator explicitly confirms:
 
 1. Edit `plugins/Codex-hermit/scripts/lib/pricing.ts` rates and keys to
    match the live table. Set `PRICING_VERIFIED` to today's date (`YYYY-MM-DD`).
-2. Add a `### Fixed` bullet under `plugins/Codex-hermit/CHANGELOG.md`
-   `[Unreleased]`: rate table refreshed for the current generations.
+2. Add a `### Fixed` bullet to this branch's file in
+   `plugins/hermitd/changelog.d/` (see `/commit`): rate table refreshed for the current generations.
 3. Run `bun run test hermitd -- tests/pricing.test.ts` from the repo root.
 
 Do not commit. Do not bump `engines["claude-code"]`. Do not add a hook, a

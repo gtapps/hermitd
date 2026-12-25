@@ -1374,6 +1374,9 @@ describe('settings-edit calls judged by the writer step', () => {
       [{}, 'migrate browser-default-on', null],
       [{ telemetry_export: { enabled: false, interval_hours: 24 }, docker: { packages: [] } }, 'migrate drop-defaults', null],
       [{ browser: { enabled: false } }, 'migrate browser-default-on', null],
+      [{ backup: { push: null } }, 'migrate explicit-nulls', ['backup']],
+      [{ heartbeat: { every: null } }, 'migrate explicit-nulls', null],
+      [{ backup: { schedule: null } }, 'migrate explicit-nulls', null],
       [{ channels: { chat: { dm_channel_id: '7' } } }, 'migrate channel-home', ['channels.chat.default_chat_id']],
       [{ channels: { chat: { default_chat_id: '7', dm_channel_id: '7' } } }, 'migrate channel-home', null],
       [{ boot_skill: '/x:y' }, 'migrate clear-sibling-boot-skill --skill /x:y', ['boot_skill']],
@@ -1716,6 +1719,14 @@ describe('task sender binding', () => {
       expectSilent(await gate(answer('admin'), [opener(channel('admin'))], mode));
       expectDeny(await gate(answer('member'), [opener(channel('admin'))], mode));
       expectDeny(await gate(answer('admin', 'discord:999'), [opener(channel('admin'))], mode));
+    }
+  });
+
+  test('the chat and sender forms the waiting line prints are accepted, in any script', async () => {
+    for (const [source, chat, user] of [['discord', '100', 'admin'], ['discord', '100', 'Жанна२'], ['discord', '100', '田中'], ['imessage', 'iMessage;-;+1555', '+1555']]) {
+      const entries = [opener(`<channel source="${source}" chat_id="${chat}" user_id="${user}">yes</channel>`)];
+      expectSilent(await gate(answer(user!, `'${source}:${chat}'`), entries));
+      expectDeny(await gate(answer('other', `'${source}:${chat}'`), entries));
     }
   });
 

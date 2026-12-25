@@ -30,7 +30,7 @@ const DOC_EXAMPLES: Readonly<Record<string, RegExp>> = {
 function excluded(file: string): boolean {
   // History may explicitly document removed commands. Data fixture trees are
   // not executed as plugin source; do not skip ordinary tests or docs.
-  return /(?:^|\/)CHANGELOG\.md$/i.test(file)
+  return /(?:^|\/)(?:CHANGELOG\.md$|changelog\.d\/)/i.test(file)
     || /^plugins\/[^/]+\/(?:tests|evals)\/(?:[^/]+\/)*_?fixtures\//.test(file);
 }
 
