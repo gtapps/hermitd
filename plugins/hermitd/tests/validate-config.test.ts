@@ -59,6 +59,26 @@ test('a channel must be an object, not a list', () => {
   }
 });
 
+test('a list entry that is not an object is named by list and position', () => {
+  for (const list of ['routines', 'monitors', 'scheduled_checks', 'doctor.checks']) {
+    for (const entry of [null, 'x', 3, []]) {
+      const config = list === 'doctor.checks' ? { doctor: { checks: [entry] } } : { [list]: [entry] };
+      const errors = validate(config).errors.filter(e => e.startsWith(`${list}[`));
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toStartWith(`${list}[0]: must be an object`);
+    }
+  }
+  expect(validate({ routines: [null] }).errors).toContain('routines[0]: must be an object, got null');
+});
+
+test('a routine schedule that is not text is an error, not a crash', () => {
+  for (const schedule of [5, true, ['0 9 * * *']]) {
+    const errors = validate({ routines: [{ id: 'a', skill: 's', enabled: true, schedule }] }).errors.filter(e => e.startsWith('routines[0]'));
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('must be a string');
+  }
+});
+
 test('remote environment names and IDs validate', () => {
   const errors = (environments: unknown) =>
     validate({ remote_environments: environments }).errors.filter(error => error.startsWith('remote_environments'));

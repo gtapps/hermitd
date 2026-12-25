@@ -909,6 +909,19 @@ describe('settings-edit routines by index', () => {
     expect(readConfig(file).routines.map((x: any) => x.id)).toEqual(['morning', 'evening']);
   });
 
+  test.each(['routines', 'monitors'])('an empty entry in %s blocks no other change and can be removed', async list => {
+    const good = list === 'routines' ? routine('morning') : { id: 'w', description: 'd', command: 'true' };
+    // The last two still have errors after the first goes, one place further up.
+    const file = seedConfig(freshDir(), validConfig({ [list]: [null, good, null, { ...good, id: '' }] }));
+    expect((await runEdit({ args: [file, 'set', 'model', 'opus'] })).stdout.trim()).toBe('OK');
+    expect((await runEdit({ args: [file, 'unset', `${list}.0`] })).stdout.trim()).toBe('OK');
+    expect((await runEdit({ args: [file, 'unset', `${list}.1`] })).stdout.trim()).toBe('OK');
+    expect(readConfig(file)).toMatchObject({ model: 'opus', [list]: [good, { ...good, id: '' }] });
+
+    const added = JSON.parse((await runEdit({ args: [file, 'append', list, 'null'] })).stdout);
+    expect(added).toEqual({ error: 'invalid_config', errors: [`${list}[2]: must be an object, got null`] });
+  });
+
   test('set past the end is refused, naming the valid range', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, validConfig({ routines: [routine('morning')] }));

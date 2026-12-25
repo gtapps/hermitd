@@ -82,6 +82,7 @@ function parseCronField(token: string, lo: number, hi: number): Set<number> {
 }
 
 function validateCronSchedule(schedule: string): string | null {
+  if (typeof schedule !== 'string') return 'must be a string';
   if (schedule.startsWith('@')) return 'macros not supported';
   const fields = schedule.split(/\s+/);
   if (fields.length !== 5) return `expected 5 fields, got ${fields.length}`;
@@ -238,6 +239,10 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
     // opted in — it cannot establish ownership over undeclared writers.
     const artifacts = new Map<string, number>();
     config.routines.forEach((r: Json, i: number) => {
+      if (!r || typeof r !== 'object' || Array.isArray(r)) {
+        errors.push(`routines[${i}]: must be an object, got ${gotType(r)}`);
+        return;
+      }
       if (!r.id) errors.push(`routines[${i}]: missing id`);
       else if (!ROUTINE_ID_RE.test(r.id)) {
         errors.push(`routines[${i}]: id "${r.id}" must match ^[A-Za-z0-9._:-]{1,64}$ — routine ids travel in bracket markers, --ids CSVs, and JSONL output`);
@@ -706,6 +711,10 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
   if (Array.isArray(config.monitors)) {
     const ids = new Set();
     config.monitors.forEach((m: Json, i: number) => {
+      if (!m || typeof m !== 'object' || Array.isArray(m)) {
+        errors.push(`monitors[${i}]: must be an object, got ${gotType(m)}`);
+        return;
+      }
       validateChat(m.chat, `monitors[${i}]`, 'watch');
       if (!m.id || typeof m.id !== 'string') {
         errors.push(`monitors[${i}]: missing or invalid id`);
