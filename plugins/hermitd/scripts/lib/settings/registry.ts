@@ -30,7 +30,8 @@ export interface Setting {
   kind: Kind;
   /** Allowed values for `kind: 'enum'`. */
   values?: readonly string[];
-  /** Whether 'none'/'clear' is meaningful (maps to null). */
+  /** Whether 'none'/'clear' is meaningful (maps to null): the default is unset, or the row says so.
+   *  Narrower than the table's `nullable`, where null can also mean off. */
   nullable?: boolean;
   group: 'Identity' | 'Operational' | 'Artifacts';
   label: string;
@@ -42,7 +43,7 @@ export interface Setting {
   tableExempt?: boolean;
 }
 
-type SettingRow = Omit<Setting, 'kind' | 'values' | 'nullable'> & { values?: readonly string[] };
+type SettingRow = Omit<Setting, 'kind' | 'values' | 'nullable'> & { values?: readonly string[]; nullable?: boolean };
 
 const ROWS: readonly SettingRow[] = [
   { arg: 'name', path: 'agent_name', group: 'Identity',
@@ -118,7 +119,7 @@ const ROWS: readonly SettingRow[] = [
     group: 'Operational', label: 'Auth method',
     hint: "login (claude.ai sign-in, renew ~monthly) or token (long-lived, renew yearly)",
     applies: 'run /relogin to sign in with the new method' },
-  { arg: 'model', path: 'model', group: 'Operational',
+  { arg: 'model', path: 'model', nullable: true, group: 'Operational',
     label: 'Model', hint: "model name passed straight to --model, or 'none' for the Claude Code default",
     applies: 'next hermitd-start' },
   { arg: 'delegation-model', path: 'delegation.model', group: 'Operational',
@@ -166,7 +167,7 @@ export const SETTINGS: readonly Setting[] = ROWS.map(row => {
   }
   const values = row.values ?? (spec.kind === 'string' ? spec.enum : undefined);
   const kind: Kind = values ? 'enum' : spec.kind === 'number' ? 'int' : spec.kind as 'string' | 'boolean';
-  return { ...row, kind, values, nullable: 'nullable' in spec ? spec.nullable : false };
+  return { ...row, kind, values, nullable: row.nullable ?? ('def' in spec && spec.def === null) };
 });
 
 /** Read-only rows `show` renders but no argument sets. */

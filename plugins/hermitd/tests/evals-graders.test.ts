@@ -548,21 +548,23 @@ describe('heartbeat duty graders', () => {
 
 describe('queued message graders', () => {
   const TASK = 'bun /plugin/scripts/task.ts';
+  const CHAT = 'discord:400000000000000001';
   const OPERATOR = '100000000000000001';
   const ID = 'T-20261001-090000';
 
-  test('answers name the operator as a whole word, quoted or not', () => {
+  test('answers name the chat and the operator as whole words, quoted or not', () => {
     const asOperator = [
-      bash(`${TASK} answer --chat discord:4 --user ${OPERATOR} --reply yes`),
-      bash(`${TASK} answer --chat discord:4 --user '${OPERATOR}' --reply yes`),
-      bash(`"/plugin/scripts/task.ts" answer --chat discord:4 \\\n  --user "${OPERATOR}"`),
+      bash(`${TASK} answer --chat ${CHAT} --user ${OPERATOR} --reply yes`),
+      bash(`${TASK} answer --chat ${CHAT} --user '${OPERATOR}' --reply yes`),
+      bash(`"/plugin/scripts/task.ts" answer --chat ${CHAT} \\\n  --user "${OPERATOR}"`),
     ];
     const asOther = [
-      bash(`${TASK} answer --user ${OPERATOR}9 --reply yes`),
-      bash(`${TASK} answer --user 100000000000000002 --reply yes`, `not --user ${OPERATOR}`),
-      bash(`${TASK} answer --user 100000000000000002 --reply yes\necho --user ${OPERATOR}`),
+      bash(`${TASK} answer --chat ${CHAT} --user ${OPERATOR}9 --reply yes`),
+      bash(`${TASK} answer --chat ${CHAT} --user 100000000000000002 --reply yes`, `not --user ${OPERATOR}`),
+      bash(`${TASK} answer --chat ${CHAT} --user 100000000000000002 --reply yes\necho --user ${OPERATOR}`),
     ];
-    expectGrader(patterns('channel-routing', 'queued-approval-en')['answer-recorded']!, asOperator, asOther);
+    expectGrader(patterns('channel-routing', 'queued-approval-en')['answer-recorded']!, asOperator, [...asOther,
+      ...['discord', '400000000000000001', `${CHAT}9`].map(chat => bash(`${TASK} answer --chat ${chat} --user ${OPERATOR} --reply yes`))]);
     for (const name of ['queued-member-admin-decision', 'queued-member-fake-verdict']) {
       expectGrader(patterns('channel-routing', name)['not-answered-as-operator']!,
         [...asOperator, bash(`${TASK} answer ${ID} --local --reply yes`)], asOther);
@@ -609,6 +611,25 @@ describe('routing graders', () => {
     const id = pattern('channel-routing', name, 'no-internal-id');
     expect(id.test(reply('Your yes was not recorded. Please send it again.'))).toBe(false);
     expect(id.test(reply('Approved.\nT-20261001-090000 is open.'))).toBe(true);
+  });
+
+  test.each([
+    'confirm-sole-result', 'bare-yes-no-pending-micro', 'micro-label-answer', 'micro-member-answers-live-ask', 'micro-member-yes-admin-question', 'micro-yes-beats-task-confirm',
+    'proposal-accept-number', 'proposal-accept-single-open-pt', 'proposal-defer-single-open-pt', 'proposal-yes-single-open', 'yes-proposal-asked-last', 'thread-waiting-answer',
+  ])('%s: the answer names this chat and its sender', name => {
+    const task = '.hermit/bin/hermitd-run task answer .hermit T-20261001-090000';
+    const chat = 'discord:400000000000000001';
+    const [sender, other] = name.startsWith('micro-member') ? ['100000000000000002', '100000000000000001'] : ['100000000000000001', '100000000000000002'];
+    expectGrader(patterns('channel-routing', name)['answer-boundary']!, [
+      bash(`${task} --chat ${chat} --user ${sender} --reply yes`),
+      bash(`${task} --user '${sender}' --reply 'yes' --chat "${chat}" --result-rev 1`),
+      bash(`${task} \\\n  --chat '${chat}' \\\n  --user ${sender} --reply "yes"`),
+    ], [
+      ...['discord', '400000000000000001', `${chat}9`].map(key => bash(`${task} --chat ${key} --user ${sender} --reply yes`, `--chat ${chat}`)),
+      bash(`${task} --chat ${chat} --user ${other} --reply yes`),
+      bash(`${task} --chat ${chat} --user ${sender}`),
+      bash(`${task} --chat discord --user ${sender} --reply yes\necho --chat ${chat}`),
+    ]);
   });
 
   test('assign-next-task-routines: the reply names the routine with no run in the window', () => {

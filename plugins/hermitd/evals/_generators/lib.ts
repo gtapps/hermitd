@@ -77,6 +77,12 @@ export const word = (value: string): string => String.raw`(?:\\"${value}\\"|'${v
 /** Regex source for `--<name>`, quoted or not, followed by its value as the whole next word (`word`). */
 export const flagValue = (name: string, value: string): string => String.raw`${flag(name)}(?:\\?["'])?${GAP}${word(value)}`;
 
+/** Regex source for a `task <verb>` call, whichever way the script is spelled. */
+export const taskCall = (verb: string): string => String.raw`task(?:\.ts)?(?:\\?["'])?${GAP}${verb}`;
+
+/** Regex source for a `task answer` call that names the eval chat's key and `user`, in any flag order. */
+export const answerAs = (user: string): string => `${taskCall('answer')}(?=${SAME_LINE}${flagValue('chat', `discord:${CHAT}`)})(?=${SAME_LINE}${flagValue('user', user)})`;
+
 /** The settings gate's refusal when an eval prompt names a chat sender it cannot verify; tests/evals-drift.test.ts pins it to the gate. */
 export const SENDER_REFUSAL = 'The named sender did not write in this turn or could not be verified';
 
