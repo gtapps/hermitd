@@ -85,6 +85,15 @@ describe('search', () => {
     return JSON.parse(r.stdout).hits;
   };
 
+  test('an option the script does not take is an error, never query text', withDir(async (dir) => {
+    write(hermit(dir, 'config.json'), '{}');
+    for (const args of [['--chat', 'discord:C1'], ['--type', 'review'], ['--since', '2026-01-01'], ['--limit', '5'], ['--chat='], ['--nope=1']]) {
+      const r = await runScript('search.ts', { args: [hermit(dir), 'widgets', ...args] });
+      expect({ args, code: r.exitCode, error: JSON.parse(r.stdout).error }).toEqual({ args, code: 1, error: expect.stringContaining(`invalid_option:${args[0]} (options are`) });
+    }
+    expect(await searchHits(dir, 'git --no-verify')).toEqual([]);
+  }));
+
   // search: basic match — finds a compiled artifact by keyword, returns file:line snippet
   describe('basic match', () => {
     let wd: Workdir;
