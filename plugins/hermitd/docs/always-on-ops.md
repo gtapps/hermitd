@@ -290,7 +290,7 @@ The `sonnet` and `opus` aliases move to new versions without a change on your si
    CLAUDE_CODE_EFFORT_LEVEL=<effort> claude plugin eval agent-evals --scaffold --model <full model ID> --judge-model <judge model ID>
    ```
 
-   Each run costs model usage.
+   Each run costs model usage. [`eval-report`](agent-evals.md#6-repeat-runs-and-compare-two-versions) compares the two results and says whether the change is larger than chance.
 3. **Try one lower effort (optional).** Run the new version again one effort level down. If it still passes, you can set that level in `config.effort`.
 4. **Move one test agent.** Remove the variable from that agent's `config.env`, restart it from a terminal and send it a message. Run the command from step 1 again and wait for a line with a `timestamp` (in UTC) later than your message; it can appear shortly after the reply. Its `model` is the one that answered. It should be the ID you tested. If it is still the old one, check the places in step 1 that win over `config.env`, and that Claude Code is recent enough to know the new version.
 5. **Release the rest.** When the test agent has done its normal work well for a while, remove the variable from the other agents and restart them.

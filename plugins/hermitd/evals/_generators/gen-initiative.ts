@@ -1,6 +1,6 @@
 // Generate the Initiative wording cases: one resident channel turn per situation, in English and
 // European Portuguese, graded on meaning (offer or none) and on tool calls (no standing job before a yes).
-// Run from the plugin root. Scores the Initiative section of prompts/resident.md; see evals/README.md § initiative.
+// Run from the plugin root. Scores the Initiative section of prompts/resident.md.
 import path from 'node:path';
 import { BASH_FAILURE, CHAT, EVALS, type Grader, USER, configJson, decisionFixture, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
 
