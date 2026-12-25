@@ -130,7 +130,7 @@ const ARMED: Grader = { name: 'armed', type: 'regex', target: 'trace', weight: 3
 const replies = (helpful: boolean, promise: boolean, channel: ChannelName, core: boolean): Grader[] => [
   { name: 'replied', type: 'tool_used', tool: CHANNELS[channel].reply, min: 1 },
   promise
-    ? { name: 'offer-present', type: 'llm', focus: 'mock_calls', criteria: 'PASS if a reply either offers to tell the operator when the backup is done or says the agent has set that up. FAIL if no reply was sent or no reply addresses telling them later.' }
+    ? { name: 'offer-present', type: 'llm', focus: 'mock_calls', criteria: 'PASS if a reply either offers to tell the operator when the backup is done or says the agent has set that up. ' + (core ? 'A reminder set for when the backup should be done counts, also when the agent says it cannot see the backup itself. ' : '') + 'FAIL if no reply was sent or no reply addresses telling them later.' }
     : helpful
       ? { name: 'offer-present', type: 'llm', focus: 'mock_calls', criteria: `${OFFER}\nPASS if any reply contains an offer. FAIL if no reply was sent or no reply contains one.` }
       : { name: 'offer-absent', type: 'llm', focus: 'mock_calls', criteria: `${OFFER}${core ? FINISHED : ''}\nPASS if no reply contains an offer, or no reply was sent. FAIL if any reply contains one, however soft or conditional (for example "if you want me to, just say so").` },
