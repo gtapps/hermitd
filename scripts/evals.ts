@@ -142,6 +142,8 @@ function nativeArgs(group: Group, runs: number, without: string | undefined): st
     ...(group.tools.length ? ['--allow-tools', ...group.tools] : [])];
 }
 
+const resultOf = (doc: any, c: Case) => doc.cases.find((d: any) => d.dir === `evals/${c.id}`);
+
 function run(argv: string[]): void {
   const targets: string[] = [];
   const flags: Record<string, string> = {};
@@ -177,14 +179,16 @@ function run(argv: string[]): void {
   const work = fs.mkdtempSync('/var/tmp/hermitd-evals-');
   let spent = 0;
   let complete = true;
+  const finished = new Set<Case>();
 
   /** Runs one group and returns its result document, or null when the limit leaves no room or the call failed. */
   const call = (name: string, group: Group, n: number): any => {
-    // The native limit is checked before each run starts, so leave room for the runs then in flight.
-    const each = 2 * price(group, 1) / group.cases.length;
+    // The native limit is checked before each run starts and never stops one, so leave room for the runs
+    // then in flight. Four times the average covers the dearest saved run; no margin can guarantee it.
+    const each = 4 * price(group, 1) / group.cases.length;
     const room = spend - spent;
-    const jobs = Math.min(4, Math.floor(room / (2 * each)));
-    if (jobs < 1) { console.log(`${name}: skipped, ${usd(room)} left`); complete = false; return null; }
+    const jobs = Math.min(4, Math.max(1, Math.floor(room / (2 * each))));
+    if (room <= each) { console.log(`${name}: skipped, ${usd(room)} left`); complete = false; return null; }
     const dir = path.join(out, name);
     fs.mkdirSync(dir);
     if (group.effort) fs.writeFileSync(path.join(dir, 'effort.json'), JSON.stringify({ effort: group.effort }) + '\n');
@@ -198,7 +202,13 @@ function run(argv: string[]): void {
       return null;
     }
     spent += doc.costUsd;
-    if (doc.partial) complete = false;
+    // A run that hit a usage limit or an API error has no grades, and the native `partial` stays false.
+    const graded = (r: any) => !r.skippedPaidGraders && !(r.error && !r.graders?.length);
+    for (const c of group.cases) {
+      const done = resultOf(doc, c)?.arms;
+      if (done?.with?.length === n && Object.values<any[]>(done).every(arm => arm.every(graded))) finished.add(c);
+      else { finished.delete(c); complete = false; }
+    }
     return doc;
   };
 
@@ -206,14 +216,13 @@ function run(argv: string[]): void {
     const doc = call(`group-${i + 1}`, group, runs);
     // Misses are what the comparison arms measure, so only the full plugin repeats them.
     if (!doc || without) return;
-    const missed = group.cases.filter(c => doc.cases.some((d: any) => d.dir === `evals/${c.id}` && d.arms.with.some((r: any) => !r.passed)));
-    if (missed.length) call(`rerun-${i + 1}`, { ...group, cases: missed }, RERUNS);
+    const missed = group.cases.filter(c => resultOf(doc, c)?.arms.with.some((r: any) => !r.passed));
+    if (missed.length && !call(`rerun-${i + 1}`, { ...group, cases: missed }, RERUNS)) for (const c of missed) finished.delete(c);
   });
   if (without !== 'skills') fs.rmSync(work, { recursive: true, force: true });
 
-  // Only a complete pass of a whole suite settles that it is no longer due.
-  const suites = complete && !without
-    ? [...new Set(cases.map(c => c.id.split('/')[0]))].filter(s => all.every(c => !c.id.startsWith(`${s}/`) || cases.includes(c))) : [];
+  // Only graded runs of every case in a suite, repeats included, settle that it is no longer due.
+  const suites = without ? [] : [...new Set(cases.map(c => c.id.split('/')[0]))].filter(s => all.every(c => !c.id.startsWith(`${s}/`) || finished.has(c)));
   fs.writeFileSync(path.join(out, 'run.json'), JSON.stringify({ commit, targets, model, runs, without, complete, spent, suites }, null, 2) + '\n');
 
   console.log(`\n${complete ? 'Complete' : 'Not complete'}, spent ${usd(spent)} of ${usd(spend)}. Results: ${out}`);

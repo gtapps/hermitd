@@ -22,7 +22,7 @@ if (process.env.CRASH) process.exit(1);
 const runs = Number(after('--runs'));
 const cost = Number(process.env.COST ?? 0.1);
 const doc = { costUsd: cost * runs * cases.length, partial: false, claudeVersion: 'stub', suite: { modelOverride: after('--model'), threshold: 1 },
-  cases: cases.map(c => ({ name: path.basename(c), dir: 'evals/' + c, graders: [], arms: { with: Array.from({ length: runs }, () => ({ passed: c !== process.env.MISS, costUsd: cost, durationSeconds: 1, error: null, graders: [] })) } })) };
+  cases: cases.map(c => ({ name: path.basename(c), dir: 'evals/' + c, graders: [], arms: { with: Array.from({ length: runs }, () => ({ passed: c !== process.env.MISS && c !== process.env.LIMITED, costUsd: cost, durationSeconds: 1, error: c === process.env.LIMITED ? 'API error 429' : null, graders: [] })) } })) };
 fs.writeFileSync(path.join(after('--output-dir'), 'aggregate-result.json'), JSON.stringify(doc));
 `;
 
@@ -82,6 +82,12 @@ describe('evals run', () => {
     expect(r.started).toHaveLength(1);
     expect(Number(value(r.started[0].args, '--max-cost-usd'))).toBeLessThan(2);
     expect(r.run).toMatchObject({ complete: false, suites: [] });
+    expect(r.code).toBe(1);
+  });
+
+  test('a case without grades leaves its own suite due and settles the other', () => {
+    const r = evals(['run', 'about-hermitd', 'chat-commands', '--model', 'sonnet', '--spend', '50'], { LIMITED: 'chat-commands/shared-change' });
+    expect(r.run).toMatchObject({ complete: false, suites: ['about-hermitd'] });
     expect(r.code).toBe(1);
   });
 

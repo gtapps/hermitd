@@ -36,7 +36,7 @@ bun run evals run watch/event-burst-held --model sonnet --runs 3 --spend 2
 
 - `due` compares with the last complete run saved on this machine, or with a ref you name. It lists any changed line, because short edits change behavior too.
 - `run` takes `core`, suites and cases. It copies the plugin outside `$HOME`, where eval Bash can read it, pins full model IDs and the judge, and groups the cases by model, effort and granted tools, since those apply to a whole native call. A missed case runs 4 more times.
-- `--spend` limits the whole command, repeats included. The native limit is checked before each run starts, so the runner stops early enough for the runs in flight. That margin is an estimate.
+- `--spend` limits the whole command, repeats included. Claude Code checks its limit before each run starts and never stops one midway, so the runner keeps back four times the average price for each run in flight. A single run dearer than that can still pass the limit.
 - Sonnet runs without an effort variable, so at its default (`medium`), Opus at `low`, and Haiku at `high`. A case names another model in `execution.model`, and another effort with the tag `effort-high` or `effort-unset` (see [Effort](#effort)).
 - `--without skills` removes the Skill tool and keeps hooks and session context. `--without plugin` adds the native no-plugin arm, so it costs double. It is a rough floor: text a case pastes, such as the resident prompt, stays.
 - Results go to `~/eval-results/hermitd/`. They hold full transcripts, so they never go into Git.

@@ -8,7 +8,7 @@
 //   cases.<id>.<model>: {passed, runs, all_passed, usd_per_run, seconds_per_run, first?, unscored?, read_skill_files?, baseline?}
 //   suites.<suite>.<model> and total.<model>: the same sums over planned runs only, plus with --baseline
 //     {change, noise, verdict: "worse"|"better"|"no_change_seen"} in percentage points over the shared cases.
-// <model> is the family (sonnet, opus), so a new version compares with the old one. Runs in a subfolder
+// <model> is the family (sonnet, opus), so a new version compares with the old one. Runs in a folder
 // whose name starts with `rerun` repeat a missed case: they count for that case and never for a suite,
 // where they would weigh weak cases double; `first` then holds the planned runs alone.
 // It prints counts and names, never prompt, reply or judge text. Failures: {"error":"<token>"} at exit 1.
@@ -27,7 +27,8 @@ interface CaseRow extends Count {
   first?: Count; unscored?: number; read_skill_files?: number; baseline?: Count;
 }
 type Cases = Record<string, Record<string, CaseRow>>;
-interface Tally { passed: number; runs: number; first: Count; usd: number; seconds: number; unscored: number; readSkill: number }
+interface Sum extends Count { usd: number; seconds: number }
+interface Tally extends Sum { first: Sum; unscored: number; readSkill: number }
 
 const argv = process.argv.slice(2);
 if (argv.some(isHelp)) { printUsage(USAGE); process.exit(0); }
@@ -45,11 +46,10 @@ for (let i = 0; i < argv.length; i++) {
 }
 if (!folders.length || !['with', 'without'].includes(arm)) exitError('usage');
 
-function resultFiles(folder: string): Array<[file: string, rerun: boolean]> {
+function resultFiles(folder: string): string[] {
   if (!fs.existsSync(folder)) return exitError(`folder_not_found:${folder}`);
   return fs.readdirSync(folder, { recursive: true, encoding: 'utf-8' })
-    .filter(rel => path.basename(rel) === RESULT).sort()
-    .map(rel => [fs.realpathSync(path.join(folder, rel)), path.basename(path.dirname(rel)).startsWith('rerun')]);
+    .filter(rel => path.basename(rel) === RESULT).sort().map(rel => fs.realpathSync(path.join(folder, rel)));
 }
 
 /** `claude-sonnet-5-6` and the alias `sonnet` are both `sonnet`. */
@@ -78,15 +78,19 @@ function readsSkillFile(tracePath: unknown): boolean {
   });
 }
 
-const files = new Map(folders.flatMap(resultFiles));
-if (!files.size) exitError('no_results');
+const files = [...new Set(folders.flatMap(resultFiles))];
+if (!files.length) exitError('no_results');
+const isRerun = (file: string) => path.basename(path.dirname(file)).startsWith('rerun');
+// With no planned runs beside them there is nothing they repeat.
+const onlyReruns = files.every(isRerun);
 
 const models: Record<string, string> = {};
 const seen = { judges: new Set<string>(), claude_versions: new Set<string>(), efforts: new Set<string>() };
 const tallies: Record<string, Record<string, Tally>> = {};
 let partial = false;
 
-for (const [file, rerun] of files) {
+for (const file of files) {
+  const rerun = !onlyReruns && isRerun(file);
   const doc = readJson(file);
   if (!Array.isArray(doc?.cases)) exitError(`unreadable_result:${file}`);
   const id = doc.suite?.modelOverride ?? 'default';
@@ -99,13 +103,14 @@ for (const [file, rerun] of files) {
   partial ||= doc.partial === true;
   for (const c of doc.cases) {
     const skillGraders = new Set<string>((c.graders ?? []).filter((g: any) => g.type === 'tool_used' && g.config?.tool === 'Skill').map((g: any) => g.name));
-    const t = (tallies[caseId(c)] ??= {})[model] ??= { passed: 0, runs: 0, first: { passed: 0, runs: 0 }, usd: 0, seconds: 0, unscored: 0, readSkill: 0 };
+    const t = (tallies[caseId(c)] ??= {})[model] ??= { passed: 0, runs: 0, usd: 0, seconds: 0, first: { passed: 0, runs: 0, usd: 0, seconds: 0 }, unscored: 0, readSkill: 0 };
     for (const run of c.arms?.[arm] ?? []) {
       const ok = passed(run, doc.suite?.threshold ?? 1, skillGraders);
       if (ok === null) { t.unscored++; continue; }
-      t.runs++; t.passed += Number(ok);
-      if (!rerun) { t.first.runs++; t.first.passed += Number(ok); }
-      t.usd += run.costUsd ?? 0; t.seconds += run.durationSeconds ?? 0;
+      for (const sum of rerun ? [t] : [t, t.first]) {
+        sum.runs++; sum.passed += Number(ok);
+        sum.usd += run.costUsd ?? 0; sum.seconds += run.durationSeconds ?? 0;
+      }
       if (ignoreSkill && readsSkillFile(run.tracePath)) t.readSkill++;
     }
   }
@@ -126,7 +131,7 @@ for (const id of Object.keys(tallies).sort()) {
     (cases[id] ??= {})[model] = {
       passed: t.passed, runs: t.runs, all_passed: t.runs > 0 && t.passed === t.runs,
       usd_per_run: t.runs ? round(t.usd / t.runs, 4) : 0, seconds_per_run: t.runs ? round(t.seconds / t.runs, 1) : 0,
-      ...(t.first.runs !== t.runs && { first: t.first }),
+      ...(t.first.runs !== t.runs && { first: { passed: t.first.passed, runs: t.first.runs } }),
       ...(t.unscored && { unscored: t.unscored }),
       ...(t.readSkill && { read_skill_files: t.readSkill }),
       ...(old && { baseline: { passed: old.passed, runs: old.runs } }),
@@ -145,22 +150,24 @@ function sums(ids: string[]): Record<string, object> {
       return { passed: sum.passed + n.passed, runs: sum.runs + n.runs };
     }, { passed: 0, runs: 0 });
     const now = add(cases, rows);
-    const average = (key: 'usd_per_run' | 'seconds_per_run') => rows.reduce((s, id) => s + cases[id][model][key] * planned(cases[id][model]).runs, 0) / now.runs;
+    const average = (key: 'usd' | 'seconds') => rows.reduce((s, id) => s + tallies[id][model].first[key], 0) / now.runs;
     const shared = rows.filter(id => base[id]?.[model] && planned(base[id][model]).runs);
     out[model] = {
       ...now, cases: rows.length, all_passed: rows.filter(id => { const n = planned(cases[id][model]); return n.passed === n.runs; }).length,
-      usd_per_run: round(average('usd_per_run'), 4), seconds_per_run: round(average('seconds_per_run'), 1),
+      usd_per_run: round(average('usd'), 4), seconds_per_run: round(average('seconds'), 1),
       ...(shared.length && compare(add(cases, shared), add(base, shared), shared.length)),
     };
   }
   return out;
 }
 
-/** Percentage points of change, and how much chance alone moves a pass rate at these run counts (95%, two proportions). */
+/** Percentage points of change, and how much chance alone moves a pass rate at these run counts (95%, two proportions,
+ * with the continuity correction that keeps a handful of runs from looking conclusive). */
 function compare(now: Count, old: Count, compared_cases: number): object {
   const change = 100 * (now.passed / now.runs - old.passed / old.runs);
   const rate = (now.passed + old.passed) / (now.runs + old.runs);
-  const noise = 196 * Math.sqrt(rate * (1 - rate) * (1 / now.runs + 1 / old.runs));
+  const spread = 1 / now.runs + 1 / old.runs;
+  const noise = 196 * Math.sqrt(rate * (1 - rate) * spread) + 50 * spread;
   const verdict = Math.abs(change) <= noise ? 'no_change_seen' : change < 0 ? 'worse' : 'better';
   return { compared_cases, change: round(change, 1), noise: round(noise, 1), verdict };
 }

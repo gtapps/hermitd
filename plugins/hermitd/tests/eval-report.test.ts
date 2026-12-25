@@ -49,10 +49,11 @@ test.serial('a builder suite of flat cases is summed per case and as a whole', a
 
 test.serial('repeats of a missed case count for that case and not for its suite', async () => {
   save('out/group-1', { 'chat/a': [run(false)], 'chat/b': [run(true)] });
-  save('out/rerun-1', { 'chat/a': times(4, true) });
+  save('out/rerun-1', { 'chat/a': Array.from({ length: 4 }, () => run(true, { costUsd: 4, durationSeconds: 40 })) });
   const { json } = await report('out');
   expect(json.cases['chat/a'].sonnet).toMatchObject({ passed: 4, runs: 5, first: { passed: 0, runs: 1 } });
-  expect(json.suites.chat.sonnet).toMatchObject({ passed: 1, runs: 2 });
+  expect(json.suites.chat.sonnet).toMatchObject({ passed: 1, runs: 2, usd_per_run: 0.2, seconds_per_run: 10 });
+  expect((await report('out/group-1', 'out/rerun-1')).json).toEqual(json);
   expect((await report('out/rerun-1')).json.total.sonnet).toMatchObject({ passed: 4, runs: 4 });
 });
 
@@ -67,6 +68,11 @@ test.serial('a report is the baseline for the next version, and only a drop beyo
   expect(same.cases.added.sonnet).not.toHaveProperty('baseline');
   save('worse', { a: times(20, false), b: times(20, true) });
   expect((await report('worse', '--baseline', 'old.json')).json.total.sonnet).toMatchObject({ change: -50, verdict: 'worse' });
+  // Two against two proves nothing, however large the change.
+  save('few', { a: times(2, true) });
+  fs.writeFileSync(path.join(dir, 'few.json'), JSON.stringify((await report('few')).json));
+  save('fewer', { a: times(2, false) });
+  expect((await report('fewer', '--baseline', 'few.json')).json.total.sonnet).toMatchObject({ change: -100, verdict: 'no_change_seen' });
 });
 
 test.serial('a run that was never graded is left out, a timed-out graded run is not', async () => {
