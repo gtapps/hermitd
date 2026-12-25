@@ -10,7 +10,8 @@ import path from 'node:path';
 const ROOT = path.resolve(import.meta.dir, '..');
 const UPGRADE = 'Upgrade Instructions';
 const SECTIONS = ['Added', 'Changed', 'Fixed', 'Removed', 'Security', UPGRADE];
-const STEP = /^(?:\d+[.)]|[-*+])\s+/;
+const ITEM = /^(?:\d+[.)]|[-*+])[ \t]+(?=\S)/;
+const NOTE = /^\*\*(?:Operator action required|Leftover check|Note):\*\*/;
 
 export function entryFiles(slug: string, root = ROOT): string[] {
   const dir = path.join(root, 'plugins', slug, 'changelog.d');
@@ -26,6 +27,10 @@ export function combine(files: { name: string; text: string }[]): string {
     let items: string[][] | undefined;
     let item: string[] | undefined;
     let fence: string | undefined;
+    let heading = '';
+    const finishSection = () => {
+      if (!item) throw new Error(`${name}: no list items under ${heading || 'any heading'}`);
+    };
     for (const line of text.split('\n')) {
       const fail = (problem: string) => new Error(`${name}: ${problem}: ${line}`);
       const marker = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
@@ -33,10 +38,12 @@ export function combine(files: { name: string; text: string }[]): string {
         item!.push(line);
         if (marker && marker[1].startsWith(fence) && !marker[2].trim()) fence = undefined;
       } else if (/^#/.test(line)) {
+        if (heading) finishSection();
+        heading = line;
         items = sections.get(/^### (.*?)\s*$/.exec(line)?.[1] ?? '');
         item = undefined;
         if (!items) throw fail(`heading must be one of ${SECTIONS.map(section => `### ${section}`).join(', ')}`);
-      } else if (items && (STEP.test(line) || line.startsWith('**'))) {
+      } else if (items && (ITEM.test(line) || (heading.startsWith(`### ${UPGRADE}`) && NOTE.test(line)))) {
         items.push(item = [line]);
       } else if (item && /^(?:\s|$)/.test(line)) {
         item.push(line);
@@ -46,13 +53,15 @@ export function combine(files: { name: string; text: string }[]): string {
       }
     }
     if (fence) throw new Error(`${name}: code fence is never closed`);
+    finishSection();
   }
   return SECTIONS.flatMap(name => {
     const items = sections.get(name)!.map(lines => lines.join('\n').trimEnd());
     if (!items.length) return [];
     if (name !== UPGRADE) return [`### ${name}\n\n${items.join('\n')}`];
-    const steps = items.filter(item => !item.startsWith('**')).map((item, i) => item.replace(STEP, `${i + 1}. `));
-    const notes = items.filter(item => item.startsWith('**'));
+    const bodies = items.map(item => item.replace(ITEM, ''));
+    const steps = bodies.filter(body => !NOTE.test(body)).map((body, i) => `${i + 1}. ${body}`);
+    const notes = bodies.filter(body => NOTE.test(body));
     return [`### ${name}\n\n${[steps.join('\n'), ...notes].filter(Boolean).join('\n\n')}`];
   }).join('\n\n');
 }

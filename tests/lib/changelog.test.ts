@@ -76,6 +76,14 @@ test('combines entries by section in numeric file order, with steps renumbered a
   expect(parseSteps('hermitd', '1.0.1', COMBINED).map(step => step.kind)).toEqual(['script', 'prose', 'marker']);
 });
 
+test('numbered and bulleted notes also go after the steps of later files', () => {
+  const upgrade = (text: string) => ({ name: 'x.md', text: `### Upgrade Instructions\n\n${text}` });
+  expect(combine([
+    upgrade('1. First step.\n2. **Operator action required:** Restart.\n- **Leftover check:** Old name.\n  Ask once.'),
+    upgrade('- Second step.'),
+  ])).toBe('### Upgrade Instructions\n\n1. First step.\n2. Second step.\n\n**Operator action required:** Restart.\n\n**Leftover check:** Old name.\n  Ask once.');
+});
+
 test('release writes the dated entry above the history and deletes the files', () => {
   const root = project({ '999-first.md': FIRST, '1000-second.md': SECOND });
   release('p', '1.0.1', '2026-02-02', root);
@@ -106,6 +114,12 @@ test('text the combined entry would lose or misplace is an error naming the file
     ['### Fixed\n\nPlain text.', 'expected a list item'],
     ['### Fixed\n\n- One.\nnot indented', 'expected a list item'],
     ['### Upgrade Instructions\n\n1. One.\n   ```sh\n   ls', 'never closed'],
+    ['### Upgrade Instructions\n\n1. \n   [script] Sweep.', 'expected a list item'],
+    ['### Upgrade Instructions\n\n**Move the file** before cleanup.', 'expected a list item'],
+    ['### Fixed\n\n**Note:** Only upgrades have notes.', 'expected a list item'],
+    ['### Upgrade Instructions\n', 'no list items under ### Upgrade Instructions'],
+    ['### Fixed\n\n### Added\n\n- One.', 'no list items under ### Fixed'],
+    ['', 'no list items under any heading'],
   ]) {
     expect(() => combine([{ name: 'bad.md', text }])).toThrow(problem);
     expect(() => combine([{ name: 'bad.md', text }])).toThrow('bad.md');
