@@ -2,6 +2,22 @@
 
 Package behavior that several agents share and keep client decisions in each project. For the [weekly report](build-your-agent.md#weekly-client-report), ship the drafting skill and fictional test cases together. Keep real notes, drafts, credentials, the review chat and the schedule with each client. When moving a local skill into a plugin, update the existing routine to use the installed `<plugin>:client-report` name and repeat the trial on one test agent before rollout.
 
+## What to ask the client for first
+
+The client's other teams usually own these, and they can take weeks to arrive. Request them in the first week, each with a named owner on the client's side:
+
+- **Data:** read-only access to what the agent will work from.
+- **Systems:** an account or other access for each system the agent uses, and its traffic limits.
+- **Test cases:** about five real ones, written by the person who does the work today. Keep them with the client, not in the shared plugin.
+- **A place to run:** a machine that stays on, with [Docker or tmux](always-on.md#docker-vs-tmux).
+- **Transcripts and logs:** how long they may be kept and who may read them. See [what is recorded](opentelemetry.md#what-hermit-already-records).
+- **Security requirements:** in writing.
+- **The chat:** where the agent answers, and who may write to it there.
+- **Approvals:** who may [approve its actions](access-model.md#approvers).
+- **The Claude account:** which plan or API account the agent [runs on](always-on.md#account-and-sign-in).
+
+Let the agent draft beside the person before it acts alone, as in the [weekly report](build-your-agent.md#weekly-client-report). Why ask early: [Don't let infrastructure slow down your agent build](https://claude.com/resources/articles/dont-let-infrastructure-slow-down-your-agent-build).
+
 ## 1. Package your customizations as a plugin
 
 Put your skills, subagents, hooks and MCP servers in one or more Claude Code plugins. See [Building a Reusable Agent Plugin](build-your-agent.md#building-a-reusable-agent-plugin) for how a plugin layers on hermitd core, and [Plugins](https://code.claude.com/docs/en/plugins) for the format. Add [evals](extension-contract.md#evals) so you can prove a release works before clients get it.
