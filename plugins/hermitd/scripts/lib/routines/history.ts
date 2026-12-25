@@ -384,6 +384,12 @@ export function lastRoutineEvent(metricsPath: string, routineId: string): string
     (deliveryNote(e) ? undefined : typeof e.event === 'string' ? e.event : null));
 }
 
+/** Whether the ledger holds a dispatch or start of the routine. Terminals do not count: `finish` writes them for any name. */
+export function routineEverRan(metricsPath: string, routineId: string): boolean {
+  return lastMatching(metricsPath, routineId, (e) =>
+    (e.event === 'dispatched' || e.event === 'started' ? e.event : undefined)) !== null;
+}
+
 /**
  * Health of a routine from its most recent event name: a fire or a precheck
  * skip is healthy even though a skip leaves last_woke unchanged, a failed fire

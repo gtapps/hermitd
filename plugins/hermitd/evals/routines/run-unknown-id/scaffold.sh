@@ -46,6 +46,10 @@ cat > '.hermit/OPERATOR.md' <<'HERMIT_FIXTURE'
 
 Runs a small tea shop. Prefers short messages.
 HERMIT_FIXTURE
+mkdir -p ".hermit/state"
+cat > '.hermit/state/routine-metrics.jsonl' <<'HERMIT_FIXTURE'
+{"ts":"2026-10-01T09:00:00Z","routine_id":"old-report","event":"dispatched","delivery":"monitor"}
+HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
 HERMIT_FIXTURE

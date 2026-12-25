@@ -14,8 +14,10 @@
 // `due` had no direct send path for it, or the fallback gate just held the routine.
 // Side effect: stamps skipped-paused | skipped-auto-paused | skipped-precheck |
 // skipped-held | held | released | precheck-error | started via logRoutineEvent().
-// An unknown id stamps nothing.
-// Exit 0 always: fail-open to proceed on any read error (a malformed runtime.json must
+// `unknown_id` is a routine removed from config after its fire was sent; it stamps nothing.
+// An id that is in neither config nor the agent's records is a mistyped command:
+// {"error":"unknown_routine:<id> (...)"} with exit 1.
+// Otherwise exit 0: fail-open to proceed on any read error (a malformed runtime.json must
 // never silently kill a routine). An unreadable config.json proceeds without the
 // routine fields, and the skill reads the entry itself.
 
@@ -24,13 +26,14 @@ import path from 'node:path';
 import { retryContext } from './recover';
 import { clearEntries, markStarted, readUnfinished, withUnfinished, type Unfinished } from './unfinished';
 import { latestFires } from '../cron';
-import { readJson, emitJson, flagValue } from '../cli';
+import { readJson, emitJson, exitError, flagValue } from '../cli';
 import { hermitDir } from '../cc-compat';
 import { readConfigOrNull, readConfigRaw } from '../config-read';
 import { isPaused } from '../pause';
 import { applyGateOutcome, isHold, markHoldNotice, pauseFor, readPauses, type RoutinePause } from './failure-pause';
 import { composeHoldNotice } from './hold-notice';
 import { logRoutineEvent } from './event';
+import { routineEverRan } from './history';
 import { clearRunRecord, readRunRecord, resolveArtifactPath, statIdentity, validateExpectArtifact, writeRunRecord } from './run-record';
 import { utcISOStamp } from '../time';
 import { announceGateApproval, BUILTIN_REFLECT, readReflectGate, runGate } from './gate';
@@ -195,8 +198,19 @@ function captureArtifactBaseline(): void {
   } catch { /* fail-open: a broken capture must not block the routine */ }
 }
 
+/**
+ * Whether this agent knew the id before. Each delivery leaves a record before it runs precheck:
+ * `due` stamps `dispatched`, a retry has its unfinished entry, a fallback cron is in the registry.
+ */
+function wasRoutine(): boolean {
+  return routineEverRan(path.join(HERMIT_ROOT, 'state', 'routine-metrics.jsonl'), id)
+    || Object.values(readUnfinished(HERMIT_ROOT)).some(entry => entry?.routine_id === id)
+    || Object.hasOwn(readJson(path.join(HERMIT_ROOT, 'state', 'cron-registry.json'))?.routines ?? {}, id);
+}
+
 // A due id removed from config: no fire opens, so nothing is stamped.
 if (configured === null) {
+  if (!wasRoutine()) exitError(`unknown_routine:${id} (no routine has this name; usage: routines precheck <routine-id> [delivery])`);
   skipEntry();
   emitJson({ status: 'skip', reason: 'unknown_id' });
 }

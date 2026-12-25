@@ -139,9 +139,33 @@ describe('routine-precheck', () => {
 
   test('a readable config without a routines array skips as unknown_id', withDir(async (dir) => {
     fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ agent_name: 'x' }));
+    markDispatched(hermit(dir), { routine_id: 'old-report', skill: 'x:z', mark: '2026-11-14T10:00:00Z', delivery: 'monitor' });
     const r = await runScript('routines.ts', { args: ['precheck', 'old-report', 'monitor'], cwd: dir });
     expect(r.stdout.trim()).toBe('{"status":"skip","reason":"unknown_id"}');
     expect(readMetricsRows(dir)).toHaveLength(0);
+  }));
+
+  const removedIn: Record<string, (dir: string) => void> = {
+    'a dispatched row': (dir) => fs.writeFileSync(metricsPath(dir), JSON.stringify({ ts: '2026-11-14T10:00:00Z', routine_id: 'old-report', event: 'dispatched', delivery: 'monitor' }) + '\n'),
+    'the fallback cron registry': (dir) => fs.writeFileSync(hermit(dir, 'state', 'cron-registry.json'), JSON.stringify({ boot_id: null, routines: { 'old-report': { prompt_hash: 'x', registered_at: 1 } } })),
+  };
+  for (const [record, seed] of Object.entries(removedIn)) {
+    test(`a removed routine known only from ${record} still skips quietly`, withDir(async (dir) => {
+      fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ routines: [] }));
+      seed(dir);
+      const r = await run('old-report', dir);
+      expect(r.exitCode).toBe(0);
+      expect(r.stdout.trim()).toBe('{"status":"skip","reason":"unknown_id"}');
+    }));
+  }
+
+  test('an id that was never a routine is an error, also after a finish under that name', withDir(async (dir) => {
+    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ routines: [{ id: 'stock-check', schedule: '0 9 * * *', skill: 'x:y', enabled: true }] }));
+    fs.writeFileSync(metricsPath(dir), JSON.stringify({ ts: '2026-11-14T10:00:00Z', routine_id: '.hermit', event: 'fired', delivery: 'monitor' }) + '\n');
+    const r = await runScript('routines.ts', { args: ['precheck', '.hermit', 'stock-check', 'monitor'], cwd: dir });
+    expect(r.exitCode).toBe(1);
+    expect(JSON.parse(r.stdout).error).toStartWith('unknown_routine:.hermit ');
+    expect(readMetricsRows(dir)).toHaveLength(1);
   }));
 
   test('unreadable config.json → fail-open PROCEED without dispatch fields', withDir(async (dir) => {

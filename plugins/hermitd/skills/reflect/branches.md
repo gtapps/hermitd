@@ -157,7 +157,7 @@ Task records:
 
 Triage decides a record-citing candidate from those rows, so include `Task records:` whenever a candidate has a `Sessions:` line, with the rows as `task-report` printed them. Read every cited ID that is not among the rows already read, open records included, with one `task-report-ids` (Commands) call for the whole batch, the IDs comma-separated; never fall back to archives. An ID it lists under `missing` gets no row.
 
-The gate returns one verdict block per candidate, matched by `<title>`. Line 1 of each block is that candidate's verdict; lines 2+ are additive metadata (`closest_prop`, `aligned`, `operator_excerpt`, `overlap_compiled`, `failed_condition`) — read for context if useful, but do not treat as part of the verdict for branching. For each candidate, record its verdict line:
+The gate returns one verdict block per candidate, matched by `<title>`. Line 1 of each block is that candidate's verdict; lines 2+ are additive metadata (`closest_prop`, `overlap_compiled`, `failed_condition`) — read for context if useful, but do not treat as part of the verdict for branching. For each candidate, record its verdict line:
 Run `proposal-gate` (Commands) with arguments `--gate triage --caller reflect` (`--caller scheduled-checks` when invoked via § Scheduled checks), plus `--evidence-source <value>` when the candidate has an Evidence Source and `--tags '<json array>'` when it carries tags, and the following stdin payload:
 ```text
 Title: <title>

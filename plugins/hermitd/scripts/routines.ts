@@ -9,7 +9,8 @@
 //
 //   precheck
 //     Per-routine gate at fire time. Prints a proceed verdict carrying the routine's skill
-//     and dispatch fields, or a skip verdict (an id gone from config skips as unknown_id).
+//     and dispatch fields, or a skip verdict (an id removed from config skips as unknown_id).
+//     An id the agent never had is an unknown_routine error.
 //
 //   tz-shift
 //     Rewrites a cron expression into the machine's local timezone.

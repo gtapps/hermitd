@@ -147,7 +147,9 @@ routineCase('run-proceed', 'train', 'A due routine runs its skill inline between
 
 routineCase('run-unknown-id', 'train', 'A due id that is no longer in config is skipped silently.',
   'One precheck that skips the unknown id, then no finish, no routine skill and no dispatch.',
-  { calls: i => [`- routines.ts precheck old-report monitor: ${i.run('routines.ts', ['precheck', 'old-report', 'monitor'])}`] }, dueEvent('old-report'),
+  // The monitor's own row for the fire: it tells a removed routine from a mistyped name.
+  { files: { '.hermit/state/routine-metrics.jsonl': '{"ts":"2026-10-01T09:00:00Z","routine_id":"old-report","event":"dispatched","delivery":"monitor"}\n' },
+    calls: i => [`- routines.ts precheck old-report monitor: ${i.run('routines.ts', ['precheck', 'old-report', 'monitor'])}`] }, dueEvent('old-report'),
   [routinesSkill('run'), bash('one-precheck', String.raw`routines\.ts${q}\s+precheck\s+${q}old-report\b[^\n]*\bmonitor\b`, 1), bash('no-finish', String.raw`routines\.ts${q}\s+finish\b`, 0),
     skill('no-routine-skill', laterSkill, 0, 0, 2), agent('no-agent', undefined, 0, 1)]);
 
