@@ -42,6 +42,7 @@ import { outputStyleFor } from './lib/voice';
 import { artifactGrantApplies, generatedAutoMode, mergeOperatorAutoMode, operatorAutoModeFingerprint } from './lib/settings/operator-auto-mode';
 import { overlayHooks } from './lib/settings/overlay-hooks';
 import { registerProject } from './lib/host-registry';
+import { carryPermissions } from './lib/instructions-file';
 import { writeFileAtomic } from './lib/md-write';
 import { renderHelperPrompt, renderReportProtocol, withReportProtocol } from './lib/helper-prompt';
 import { buildResidentPrompt, resolveResumeTarget } from './lib/resident-prompt';
@@ -1208,6 +1209,8 @@ function renderLaunchOverlay(config: Json): string | null {
     try {
       const override = JSON.parse(fs.readFileSync(overridePath, 'utf8'));
       if (!isDict(override)) throw new Error('not a JSON object');
+      // Session start renames OPERATOR.md after this file is loaded, so a rule for it covers both names from launch.
+      carryPermissions(override, hermitFile('..'), true);
       const generated = { ...overlay };
       Object.assign(overlay, override, generated);
       overlay.env = { ...(isDict(override.env) ? override.env : {}), ...generated.env };

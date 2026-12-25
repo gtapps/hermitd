@@ -1,12 +1,13 @@
 import { expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { runScriptStep } from '../scripts/evolve-steps';
+import { nextStep, recordStep, runScriptStep } from '../scripts/evolve-steps';
 import { contextPolicyHash } from '../scripts/lib/context-policy';
 import { renameInstructions } from '../scripts/lib/instructions-file';
-import { pendingNotePage, mint } from '../scripts/lib/upgrade-attempt';
-import { type PendingStep } from '../scripts/lib/upgrade-ledger';
+import { appendEvent, mint, pendingNotePage } from '../scripts/lib/upgrade-attempt';
+import { ledgerPath, readLedger, type PendingStep } from '../scripts/lib/upgrade-ledger';
 import { auditScope, resolveScope, restoreUpgradeFiles, snapshotOperatorFiles } from '../scripts/lib/upgrade-scope';
+import { changelogEntries, parseSteps } from '../scripts/lib/upgrade-steps';
 import { PLUGIN_ROOT, runScript } from './helpers/run';
 import { hermit, withDir } from './helpers/workdir';
 
@@ -192,15 +193,46 @@ for (const [link, target] of [[NEW, OLD], [OLD, NEW]]) test(`${link} as a link t
   expect(fs.lstatSync(path.join(p.dir, NEW)).isFile()).toBe(true);
 }));
 
-test('a rule set only in the launch override moves too, also in the copy this session was launched with', withDir(cwd => {
+test('a rule set only in the launch override moves too, and an upgrade does not take that for a stray edit', withDir(cwd => {
   const p = project(cwd, null);
-  const files = ['.hermit/claude-settings.json', '.hermit/state/claude-settings.overlay.json'];
-  for (const file of files) p.put(file, JSON.stringify({ model: 'opus', permissions: { deny: [`Edit(*.hermit/${OLD})`] } }));
+  const file = '.hermit/claude-settings.json';
+  p.put(file, JSON.stringify({ model: 'opus', permissions: { deny: [`Edit(*.hermit/${OLD})`] } }));
   const { attempt_id: id } = mint(p.dir, { source: 'evolve' });
   snapshotOperatorFiles(p.dir, id);
   renameInstructions(p.dir);
-  for (const file of files) expect(JSON.parse(p.read(file))).toEqual({ model: 'opus', permissions: { deny: [`Edit(*.hermit/${NEW})`] } });
+  expect(JSON.parse(p.read(file))).toEqual({ model: 'opus', permissions: { deny: [`Edit(*.hermit/${NEW})`] } });
   expect(auditScope(p.dir, id, 'hermitd@1.4.69#2', [], 'prose')).toMatchObject({ files: [] });
+}));
+
+test('a pattern shared by several agents keeps covering the ones not renamed yet', withDir(cwd => {
+  const p = project(cwd);
+  p.put('.gitignore', `**/.hermit/${OLD}\n`);
+  p.put(`other/.hermit/${OLD}`, 'Other agent.');
+  Bun.spawnSync(['git', 'init', '-q', cwd]);
+  renameInstructions(p.dir);
+  for (const file of [`.hermit/${NEW}`, `other/.hermit/${OLD}`]) {
+    expect(Bun.spawnSync(['git', 'check-ignore', '-q', file], { cwd }).exitCode).toBe(0);
+  }
+}));
+
+test('when git cannot answer, the new name is ignored anyway; without a repository nothing is written', withDir(cwd => {
+  const p = project(cwd);
+  p.put('.gitignore', `${OLD}\n`);
+  fs.mkdirSync(path.join(cwd, '.git'));
+  renameInstructions(p.dir);
+  expect(p.read('.hermit/.gitignore')).toBe(`\n/${NEW}\n`);
+  for (const file of ['.git', '.hermit/.gitignore', `.hermit/${NEW}`]) fs.rmSync(path.join(cwd, file), { recursive: true });
+  p.put(`.hermit/${OLD}`, TEXT);
+  renameInstructions(p.dir);
+  expect(p.has('.hermit/.gitignore')).toBe(false);
+}));
+
+test('a new name that links to a file not there now is kept, and the session is told', withDir(async cwd => {
+  const p = project(cwd);
+  fs.symlinkSync('/nonexistent/policy.md', path.join(p.dir, NEW));
+  expect((await p.start('startup')).stdout).toContain('Do no work and run no routine.');
+  expect(fs.readlinkSync(path.join(p.dir, NEW))).toBe('/nonexistent/policy.md');
+  expect(p.read(`.hermit/${OLD}`)).toBe(TEXT);
 }));
 
 test('lines and rules for another project keep its old name covered', withDir(cwd => {
@@ -237,6 +269,33 @@ test('both files: both kept and covered, the new one read, and one note in the u
   fs.rmSync(path.join(p.dir, OLD));
   await p.start('startup');
   expect(p.rules().ask).toEqual(['Bash(ssh *)', ...guards]);
+}));
+
+test('a report interrupted before its step was recorded is not repeated', withDir(async cwd => {
+  const p = project(cwd);
+  p.put(`.hermit/${NEW}`, 'You serve the warehouse.');
+  const { attempt_id: id } = mint(p.dir, { source: 'evolve' });
+  await runScriptStep(p.dir, id, step, PLUGIN_ROOT);
+  fs.rmSync(ledgerPath(p.dir));
+  await runScriptStep(p.dir, id, { ...step, interrupted: true }, PLUGIN_ROOT);
+  expect(pendingNotePage(p.dir, id, 0).notes).toHaveLength(1);
+}));
+
+// The 1.4.61 step as released: an agent that skipped it meets it after the rename.
+test('a step from an older release works on the file under its new name', withDir(cwd => {
+  const p = project(cwd);
+  const changelog = fs.readFileSync(path.join(PLUGIN_ROOT, 'CHANGELOG.md'), 'utf8');
+  const released = changelogEntries(changelog).flatMap(({ version, text }) => parseSteps('hermitd', version, text))
+    .find(({ text, touches }) => text.includes('hermit-evolution') && touches.includes(`.hermit/${OLD}`))!;
+  const pending = { ...released, plugin_root: PLUGIN_ROOT } as PendingStep;
+  const { attempt_id: id } = mint(p.dir, { source: 'evolve' });
+  renameInstructions(p.dir);
+  const next = nextStep(p.dir, id, [pending]) as { text: string; touches: string[] };
+  expect(next.text).toContain(`Check \`.hermit/${NEW}\``);
+  expect(next.touches).toContain(`.hermit/${NEW}`);
+  p.put(`.hermit/${NEW}`, 'Replaced by the step.');
+  recordStep(p.dir, id, pending, 'done', {});
+  expect(readLedger(p.dir).at(-1)).toMatchObject({ status: 'done', hash: released.hash, touched: [`.hermit/${NEW}`] });
 }));
 
 test('the upgrade step says nothing when there is one file', withDir(async cwd => {

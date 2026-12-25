@@ -50,6 +50,8 @@ Thumbs.db
 # Hermit local state (fully local in this monorepo)
 .hermit/INSTRUCTIONS.md
 .hermit/INSTRUCTIONS.md.bak
+# The older name, until every checkout has started once after the rename
+.hermit/OPERATOR.*
 .hermit/sessions/
 .hermit/templates/
 .hermit/cost-log.jsonl

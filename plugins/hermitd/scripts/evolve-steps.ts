@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { currentName } from './lib/instructions-file';
 import { protectedMutation } from './settings-gate';
 import { buildPlan, resolveChangelogRoot, type ClassifiedFile } from './evolve-plan';
 import { hermitDir } from './lib/cc-compat';
@@ -40,7 +41,7 @@ type Deferral = { instruction?: string; options: string[]; skipped?: string; tas
 type ExecResult = { exit_code: number; output: string; ok: boolean; note?: string };
 function stepTouches(dir: string, id: string, step: PendingStep): string[] {
   if (step.id.endsWith('#docker-entrypoint')) return [...step.touches, 'docker-entrypoint.hermit-local.sh'];
-  if (step.marker !== 'leftover_check') return step.touches;
+  if (step.marker !== 'leftover_check') return step.touches.map(file => currentName(dir, file));
   const files = readReceipt(dir, id).filter(event => event.event === 'finding')
     .flatMap(event => Array.isArray(event.examples) ? event.examples : [])
     .flatMap(example => typeof example === 'string' ? [example.replace(/:\d+$/, '')]
@@ -242,7 +243,9 @@ export async function runScriptStep(dir: string, id: string, step: PendingStep, 
     snapshotOperatorFiles(dir, id);
     // What a script step has to say reaches the operator with the rest of the upgrade report.
     const done = (result: ExecResult, note = result.note) => {
-      if (note) appendEvent(dir, id, 'note', { source: `${step.plugin}@${step.version}`, text: note, operator_action: false, host_command: false });
+      // An interruption can fall between the note and the ledger row.
+      const noted = readReceipt(dir, id).some(event => event.event === 'note' && event.step_id === step.id);
+      if (note && !noted) appendEvent(dir, id, 'note', { step_id: step.id, source: `${step.plugin}@${step.version}`, text: note, operator_action: false, host_command: false });
       recordStep(dir, id, step, 'done', { verify: result.output || `exit ${result.exit_code}` });
       return { status: 'done' as const };
     };
@@ -269,7 +272,9 @@ export function nextStep(dir: string, id: string, steps: PendingStep[]) {
       snapshotOperatorFiles(dir, id);
       if (!step.interrupted) appendEvent(dir, id, 'step_started', { step_id: step.id, kind: 'prose' });
       return {
-        id: step.id, text: resolveChangelogRoot(step.text, step.plugin_root), plugin_root: step.plugin_root,
+        // The leftover check looks for old names, so its text keeps them.
+        id: step.id, text: step.marker ? resolveChangelogRoot(step.text, step.plugin_root) : currentName(dir, resolveChangelogRoot(step.text, step.plugin_root)),
+        plugin_root: step.plugin_root,
         touches: stepTouches(dir, id, step), interrupted: !!step.interrupted,
       };
     }

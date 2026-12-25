@@ -2356,6 +2356,13 @@ describe('launch settings carriers', () => {
 
 describe('operator launch settings', () => {
   const overridePath = '.hermit/claude-settings.json';
+
+  // A session does not reload this file, and its first start renames the instructions file.
+  test('a rule for OPERATOR.md covers INSTRUCTIONS.md too from launch', () => {
+    fs.writeFileSync(overridePath, JSON.stringify({ permissions: { deny: ['Edit(*.hermit/OPERATOR.md)'] } }));
+    const overlay = JSON.parse(fs.readFileSync(renderLaunchOverlay({})!, 'utf8'));
+    expect(overlay.permissions.deny).toEqual(['Edit(*.hermit/OPERATOR.md)', 'Edit(*.hermit/INSTRUCTIONS.md)']);
+  });
   test('operator auto-mode is merged and fingerprinted idempotently', () => {
     const operator = { allow: ['$defaults', 'allow staging'], hard_deny: ['$defaults', 'never push main'] };
     fs.writeFileSync(overridePath, JSON.stringify({ autoMode: operator }));

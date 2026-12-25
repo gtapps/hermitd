@@ -14,15 +14,13 @@ export const INSTRUCTIONS = 'INSTRUCTIONS.md';
 export const OLD_PATH = `.hermit/${OLD_INSTRUCTIONS}`;
 export const NEW_PATH = `.hermit/${INSTRUCTIONS}`;
 const SETTINGS = ['.claude/settings.json', '.claude/settings.local.json'] as const;
-// The launch override, and the copy rendered from it that the starting session was launched with.
-const LAUNCH_SETTINGS = ['claude-settings.json', 'state/claude-settings.overlay.json'];
 const IGNORES = ['.gitignore', '.worktreeinclude'];
 
 const exists = (file: string) => fs.lstatSync(file, { throwIfNoEntry: false }) !== undefined;
 const real = (file: string) => { try { return fs.realpathSync(file); } catch { return null; } };
 
-/** A named folder in front of `.hermit/` can be another project, whose file keeps its old name. */
-const otherFolder = (entry: string, root: string) => /[^/*(>\s!]\/\.hermit\/OPERATOR\.md/.test(entry.replaceAll(`${root}/.hermit/`, '.hermit/'));
+/** A named folder or `**` in front of `.hermit/` can be another project, whose file keeps its old name. */
+const otherFolder = (entry: string, root: string) => /(?:[^/*(>\s!]|\*\*)\/\.hermit\/OPERATOR\.md/.test(entry.replaceAll(`${root}/.hermit/`, '.hermit/'));
 
 /** Each old entry followed by its twin for the new name, or only the twin once the old name is gone. */
 function carry(entries: readonly unknown[], root: string, keepOld: (entry: string) => boolean): unknown[] {
@@ -65,15 +63,16 @@ function rewriteJson(file: string, keepOld: boolean, change: (value: any) => any
   return result;
 }
 
-/** Permission rules in one settings file. */
+export function carryPermissions(settings: any, root: string, keepOld: boolean): any {
+  for (const list of ['allow', 'ask', 'deny']) {
+    const rules = settings?.permissions?.[list];
+    if (Array.isArray(rules)) settings.permissions[list] = carry(rules, root, () => keepOld);
+  }
+  return settings;
+}
+
 export function carrySettings(file: string, root: string, keepOld = false): { before: any; after: any } | null {
-  return rewriteJson(file, keepOld, settings => {
-    for (const list of ['allow', 'ask', 'deny']) {
-      const rules = settings?.permissions?.[list];
-      if (Array.isArray(rules)) settings.permissions[list] = carry(rules, root, () => keepOld);
-    }
-    return settings;
-  });
+  return rewriteJson(file, keepOld, settings => carryPermissions(settings, root, keepOld));
 }
 
 function carryRules(root: string, dir: string, keepOld: boolean): void {
@@ -81,7 +80,8 @@ function carryRules(root: string, dir: string, keepOld: boolean): void {
     const written = carrySettings(path.join(root, name), root, keepOld);
     if (written) auditConfigChange(dir, written.before, written.after, 'instructions-rename', name);
   }
-  for (const name of LAUNCH_SETTINGS) carrySettings(path.join(dir, name), root, keepOld);
+  // The launch override. A session reads it only at launch, so hermitd-start covers the first one (carryPermissions).
+  carrySettings(path.join(dir, 'claude-settings.json'), root, keepOld);
   // The ask rules already offered: one the operator deleted must not come back under the new name.
   rewriteJson(path.join(dir, 'state/ask-offered.json'), keepOld, offered => Array.isArray(offered) ? carry(offered, root, () => keepOld) : offered);
   for (const name of IGNORES) {
@@ -91,21 +91,36 @@ function carryRules(root: string, dir: string, keepOld: boolean): void {
   }
 }
 
+function inRepository(dir: string): boolean {
+  return exists(path.join(dir, '.git')) || (path.dirname(dir) !== dir && inRepository(path.dirname(dir)));
+}
+
 /**
  * Any other pattern can cover the old name and not the new one: a bare name, or a line in another ignore file.
  * Git's exclude file is shared by every worktree of the repository, so its lines are added to, never removed.
+ * When git is missing or refuses the repository, nobody can tell, so the new name is ignored.
  */
 function keepIgnored(root: string, dir: string): void {
   const git = (...args: string[]) => spawnSync('git', args, { cwd: root, encoding: 'utf8' });
-  const ignored = (file: string) => git('check-ignore', '-q', file).status === 0;
-  if (!ignored(OLD_PATH)) return;
-  const [exclude, prefix = ''] = git('rev-parse', '--git-path', 'info/exclude', '--show-prefix').stdout.split('\n');
-  // The second place outranks a negated pattern anywhere else.
-  for (const [file, line] of [[path.resolve(root, exclude), `/${prefix}${NEW_PATH}`], [path.join(dir, '.gitignore'), `/${INSTRUCTIONS}`]]) {
-    if (ignored(NEW_PATH)) return;
+  const ignored = (file: string) => git('check-ignore', '-q', file).status;
+  const before = ignored(OLD_PATH);
+  if (before === 1 || (before !== 0 && !inRepository(root))) return;
+  // This place needs no git and outranks a negated pattern anywhere else.
+  const places = [[path.join(dir, '.gitignore'), `/${INSTRUCTIONS}`]];
+  if (before === 0) {
+    const [exclude, prefix = ''] = git('rev-parse', '--git-path', 'info/exclude', '--show-prefix').stdout.split('\n');
+    places.unshift([path.resolve(root, exclude), `/${prefix}${NEW_PATH}`]);
+  }
+  for (const [file, line] of places) {
+    if (ignored(NEW_PATH) === 0) return;
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.appendFileSync(file, `\n${line}\n`);
   }
+}
+
+/** Text or a path from a changelog older than the rename, with the name the file has now. */
+export function currentName(dir: string, text: string): string {
+  return exists(path.join(dir, INSTRUCTIONS)) && !exists(path.join(dir, OLD_INSTRUCTIONS)) ? text.replaceAll(OLD_INSTRUCTIONS, INSTRUCTIONS) : text;
 }
 
 /** Both files exist, so neither was touched and only the new one is read. */
@@ -125,10 +140,10 @@ export function renameInstructions(dir: string): void {
   if (exists(from)) {
     carryRules(root, dir, true);
     keepIgnored(root, dir);
-    const link = exists(to) && fs.lstatSync(to).isSymbolicLink();
     // One of the names can be a link to the other. One file stays, under the new name.
-    if (!exists(to) || (link && (!real(to) || real(to) === real(from)))) fs.renameSync(from, to);
-    else if (real(to) === real(from)) fs.unlinkSync(from);
+    const same = real(to) !== null && real(to) === real(from);
+    if (!exists(to) || (same && fs.lstatSync(to).isSymbolicLink())) fs.renameSync(from, to);
+    else if (same) fs.unlinkSync(from);
     else return;
   }
   carryRules(root, dir, false);
