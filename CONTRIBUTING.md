@@ -68,7 +68,7 @@ See [Testing](plugins/hermitd/docs/testing.md) for hook test details, fixtures, 
 ### Branching
 
 - **Default: PR feature branches to `main`.** Use Conventional-Commits prefixes — `fix/<N>-<slug>`, `feat/<N>-<slug>`, or `chore/<slug>` (`<N>` is the GH issue number, omit if no issue; `<slug>` is a short kebab-case descriptor). Examples: `fix/44-self-update-race`, `feat/57-cortex-tagging`, `chore/upgrade-node-24`. Regular merge to `main`.
-- **`main` is safe as staging.** Claude Code's `/plugin update` only fires when `version` in `plugin.json` changes ([docs](https://code.claude.com/docs/en/plugins-reference#version-management)) — and `version` only bumps when a maintainer runs `/release <slug>`. Commits merged to `main` between releases are not pushed to operators on the standard install path. Each plugin's `CHANGELOG.md` accumulates entries under `## [Unreleased]` until release time.
+- **`main` is safe as staging.** Claude Code's `/plugin update` only fires when `version` in `plugin.json` changes ([docs](https://code.claude.com/docs/en/plugins-reference#version-management)) — and `version` only bumps when a maintainer runs `/release <slug>`. Commits merged to `main` between releases are not pushed to operators on the standard install path. Their changelog entries wait in `plugins/<slug>/changelog.d/` until release time.
 - **Exception — plugin-scoped batching branch.** For explicit multi-commit features where `main` HEAD shouldn't sit half-built, branch as `<short-slug>/vX.Y.Z` (e.g. `hermit/v1.0.36`). Most contributions don't need this — when in doubt, target `main`.
 
 ### Steps
@@ -77,13 +77,25 @@ See [Testing](plugins/hermitd/docs/testing.md) for hook test details, fixtures, 
 2. Run `/release-status` for a read-only pipeline snapshot (flags stale `required_core_version`, shows what's awaiting tag)
 3. Make changes — one concern per PR. An unrelated fix riding along turns a clean merge into a conflict resolution.
 4. Run the affected plugin's suite to completion and `bun check` from the repo root. Both green before you push. If you couldn't finish a run, say so in the PR rather than leaving it out.
-5. Add a bullet to the affected plugin's `CHANGELOG.md` under `## [Unreleased]` — the maintainer promotes it to a real version at release time. See [Changelog Entries](#changelog-entries). (If you're using Claude Code with the repo's local skills, `/commit` does this automatically.)
+5. Add your changelog entry as a new file, `plugins/<slug>/changelog.d/<branch without its prefix>.md`. The maintainer combines the files into `CHANGELOG.md` at release time. See [Changelog Entries](#changelog-entries). (If you're using Claude Code with the repo's local skills, `/commit` does this automatically.)
 6. Push — CI runs the same tests
 
 ### Changelog Entries
 
 Terse, like [Claude Code's own CHANGELOG](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md).
 
+Each PR adds its own file, so two open PRs never conflict over the changelog. A PR for `fix/44-self-update-race` adds `plugins/<slug>/changelog.d/44-self-update-race.md`:
+
+```markdown
+### Fixed
+
+- `hermitd update` no longer stops when two updates start together.
+```
+
+- Use only `### Added`, `### Changed`, `### Fixed`, `### Removed`, `### Security` and `### Upgrade Instructions`. Under them write list items, with any further lines indented. `### Upgrade Instructions` also takes `**Operator action required:**` and `**Leftover check:**` lines.
+- Number upgrade steps from 1. The release puts files in name order and renumbers the steps, so keep steps that depend on each other in one file.
+- To change or remove an entry another unreleased PR added, edit or delete its file.
+- Check the result with `bun scripts/changelog.ts show <slug>`. A PR that touches two plugins adds one file in each.
 - Keep the `### Added` / `### Changed` / `### Fixed` headers. The header supplies the category, so the bullet doesn't repeat it — no leading "Fixed", no `- **component:**` prefix.
 - One or two lines, sentence case, describing what changed for an operator. Backticks for commands, paths, and flags.
 - Rationale, debugging notes, and design tradeoffs go in the commit message and PR description, not the bullet. No "Files affected" tables.
