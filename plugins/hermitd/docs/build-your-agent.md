@@ -60,7 +60,7 @@ See [Getting Started](how-to-use.md#operatormd) for the good/bad examples and fo
 
 You don't have to design capabilities upfront. After a few sessions, ask:
 
-- **"Suggest specialized agents for this project."** Your agent reviews its experience and proposes agents based on the kind of work you've been doing. A project heavy on database changes might get a migration specialist. One that keeps hitting CI failures might get a test reviewer.
+- **"What do you do here again and again? Suggest skills for it."** Your agent reviews its experience and proposes [skills](#adding-skills) for the procedures it repeats. A project that ships every week might get a release checklist.
 - **"What would make you more efficient here?"** — Might suggest workflow changes, new skills, or configuration tweaks.
 - **"Create a self-improvement proposal."** — Formalizes its suggestions into a proposal you can accept or reject.
 
@@ -70,7 +70,13 @@ You approve, it creates the files. The specialization emerges from how you actua
 
 ## Adding Agents Manually
 
-For when you know exactly what you want. Create a markdown file in `.claude/agents/` with YAML frontmatter and a system prompt.
+Start with a [skill](#adding-skills) for a repeatable procedure. Add a subagent when work should run in parallel, when long output should stay out of the conversation, when you want a review from a fresh context, or when a job should have fewer tools. Handing the same task to a subagent [does not improve the answer](https://code.claude.com/docs/en/best-practices#what-you-can-stop-doing).
+
+Subagents matter more in an always-on agent, where every chat and, by default, every routine shares one main conversation. Long work in a background subagent keeps that conversation small and free to answer. hermitd already runs [chat assignments](architecture.md#layer-1-channel-surface) this way.
+
+A skill holds how to do the work. A subagent is a separate context to run it in, and it can [follow a skill](https://code.claude.com/docs/en/sub-agents#preload-skills-into-subagents). Write a specialized agent file when the job needs its own tools, model or instructions.
+
+Create a markdown file in `.claude/agents/` with YAML frontmatter and a system prompt.
 
 ```markdown
 ---
@@ -250,6 +256,8 @@ See [Routine Authoring](routine-authoring.md) for plugin routine ids and hatch m
 ### Hook patterns
 
 Follow core's `scripts/` directory as reference. Profile-gate safety hooks to `strict`, quality hooks to `standard,strict`. Fail open (exit 0 on parse errors). Drain stdin. No npm dependencies.
+
+**Where a "done" check belongs.** Keep the check with the work it proves: a step in the skill that runs a script, or a task's `--check` command, which closes the task when it exits 0 unless someone still has to confirm the result ([evidence commands](task-records.md#evidence-commands)). A [`Stop` hook](https://code.claude.com/docs/en/hooks#stop) runs each time the agent finishes responding, and in an always-on agent that includes chat replies, heartbeats and routines. Use one only for something that must be true after every turn.
 
 ### Helper-script output
 

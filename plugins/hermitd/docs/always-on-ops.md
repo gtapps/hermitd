@@ -63,7 +63,7 @@ claude --permission-mode auto
 
 > **Why `--permission-mode auto`?** The default `auto` mode lets a classifier review each action before it runs — safer than `bypassPermissions`, more reviewed than `acceptEdits`. Deny patterns and hooks provide an additional safety layer. **Run `claude` interactively once first** to accept the workspace trust prompt — without this, the agent hangs in tmux.
 >
-> For fully unattended containers/VMs where any pause would stall the agent, set `permission_mode: "bypassPermissions"` in `config.json`. `hermitd-start` maps this to `--dangerously-skip-permissions`. Outside a container it first needs a person to [accept it once](security.md#bypass-mode-on-a-host) at a terminal. See [Always-On Setup](always-on.md) for the Docker workflow and [Permission Modes](https://code.claude.com/docs/en/permission-modes).
+> For fully unattended containers/VMs where any pause would stall the agent, set `permission_mode: "bypassPermissions"` in `config.json`. `hermitd-start` maps this to `--dangerously-skip-permissions`. [Ask rules still prompt](security.md#seeded-permission-rules) in that mode. Outside a container it first needs a person to [accept it once](security.md#bypass-mode-on-a-host) at a terminal. See [Always-On Setup](always-on.md) for the Docker workflow and [Permission Modes](https://code.claude.com/docs/en/permission-modes).
 
 ### Remote access
 

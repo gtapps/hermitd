@@ -25,7 +25,7 @@ Isolation is a spectrum rather than a Docker-or-nothing choice, and Claude Code'
 
 **Either way, "always-on" is bounded by the machine.** Sleep pauses everything, on both paths. Logout depends on the host: a Linux system Docker daemon keeps running, while Docker Desktop, systemd *user* timers, and macOS LaunchAgents stop with your session — on Linux, `loginctl enable-linger` is what keeps a user timer alive across a reboot before anyone logs in. A hermit that has to be up at 4am belongs on a machine that is up at 4am.
 
-Either way, the first launch needs one attended step to clear the trust gate, then subsequent boots are headless. On Docker the default `auto` mode (classifier-reviewed autonomy) requires the same one-time Screen 2 acknowledgement as `bypassPermissions`; both persist in the named volume after you click through once. If your workload cannot tolerate any action-level confirmation at all, opt into `bypassPermissions` via `/hermit-settings permissions`.
+Either way, the first launch needs one attended step to clear the trust gate, then subsequent boots are headless. On Docker the default `auto` mode (classifier-reviewed autonomy) requires the same one-time Screen 2 acknowledgement as `bypassPermissions`; both persist in the named volume after you click through once. If your workload cannot tolerate routine action-level confirmations, opt into `bypassPermissions` via `/hermit-settings permissions`. [Ask rules still prompt](security.md#seeded-permission-rules) in that mode; the Hardened tier blocks those commands instead.
 
 ---
 
@@ -342,7 +342,7 @@ Reasoning cost follows `effort` (session, delegation, per routine and heartbeat)
 | Entrypoint exits after tmux spawns | Entrypoint polls `tmux has-session` to keep PID 1 alive. SIGTERM trap handles graceful close. |
 | `.local` mDNS hostnames don't resolve | Use IP addresses in service URLs, even with `network_mode: host` |
 | Workspace trust prompt on first run | Attach once, press Enter, detach |
-| `permission_mode` shows `bypassPermissions` or `auto` causing unexpected pauses in fully unattended ops | Change via `/hermit-settings permissions` — use `bypassPermissions` for zero-prompt unattended Docker, `auto` for classifier-reviewed autonomy |
+| `permission_mode` shows `bypassPermissions` or `auto` causing unexpected pauses in fully unattended ops | Change via `/hermit-settings permissions`: use `bypassPermissions` for the fewest prompts in unattended Docker ([ask rules still prompt](security.md#seeded-permission-rules)), `auto` for classifier-reviewed autonomy |
 | Windows paths break config | Must run from WSL2 — clone inside WSL2 (`/home/you/project`) |
 | Docker not available | Channels still work — see [Always-On Operations](always-on-ops.md) for bare tmux |
 

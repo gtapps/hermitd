@@ -68,9 +68,11 @@ Hatch Step 9 offers three tiers:
 | --- | --- |
 | **Standard** (default) | `deny` into `permissions.deny`, `ask` into `permissions.ask` |
 | **Hardened** | both arrays into `permissions.deny` (everything hard-blocked: client-facing / prompt-averse) |
-| **Skip** | nothing seeded. Add later by editing the settings file, or run `apply-settings.ts <file> deny standard` from a terminal |
+| **Skip** | nothing seeded. Add later by editing the settings file, or run `bun <plugin-root>/scripts/apply-settings.ts <file> deny standard` from a terminal, where `<plugin-root>` is the installed hermitd plugin folder |
 
-`permission_mode: dontAsk` turns ask entries into denies (Claude Code auto-denies anything that would have prompted). `allowManagedPermissionRulesOnly` (org-managed settings) restricts which permission rules a project file may add; a managed policy that forbids project-local rules will ignore this seed. Under `bypassPermissions` ask entries are not enforced at all; `/hermit-doctor`'s `permission-rules` check warns, and `apply-settings.ts <file> deny hardened` restores hard blocks.
+`permission_mode: dontAsk` turns ask entries into denies (Claude Code auto-denies anything that would have prompted). `allowManagedPermissionRulesOnly` (org-managed settings) restricts which permission rules a project file may add; a managed policy that forbids project-local rules will ignore this seed. Under `bypassPermissions` Claude Code [still enforces ask entries](https://code.claude.com/docs/en/permission-modes#actions-no-mode-auto-approves): a matching call waits for approval, so an unattended agent can stall on it.
+
+In that mode `/hermit-doctor`'s `permission-rules` check warns when a seeded ask entry has no matching deny. The check reads the settings files and does not test whether rules fire, so its message that these rules "never fire" is wrong. If nobody will be there to approve, run the full `deny hardened` command the check prints, from a terminal, to block those commands. Or set [`unattended_prompts`](config-reference.md) to `deny` to refuse every prompt.
 
 Two classes (canonical source: `state-templates/deny-patterns.json`):
 
@@ -451,7 +453,7 @@ Hermit does not probe for or configure Claude Code's native bash sandbox (`sandb
 
 **Enabling or disabling:** entirely the operator's call — run `/sandbox` or edit `sandbox.enabled` in your settings file directly. Hermit never writes this key.
 
-**Credential protection:** Claude Code's default sandbox read policy still allows reads of `~/.aws`, `~/.ssh`, and `~/.gnupg`. If you enable the sandbox, add a `sandbox.credentials` block (or `sandbox.filesystem.denyRead`) to block them — earlier hermit versions wrote these denies for you, but hermit no longer manages `sandbox.*`, so this is now yours to set. See the [sandbox docs](https://code.claude.com/docs/en/sandboxing#protect-credentials).
+**Credential protection:** with the sandbox on, Claude Code 2.1.341 and later [hides common credential locations](https://code.claude.com/docs/en/sandbox-reference#credentials-hidden-by-default) from sandboxed commands, including `~/.aws`, `~/.gnupg` and the private keys in `~/.ssh`. That section also lists the setups where they stay readable. Credentials anywhere else are not hidden, including those for npm, the GitHub CLI, Git over HTTPS, Docker and Kubernetes, and neither are environment variables. Add those you want hidden to [`sandbox.credentials`](https://code.claude.com/docs/en/sandbox-setup#protect-credentials). Both protections cover sandboxed commands only: the Read tool and anything that runs outside the sandbox can still read the files. To stop the Read tool as well, add a deny rule such as `Read(~/.aws/**)`. hermitd does not manage `sandbox.*`, so these settings are yours.
 
 **Custom CA / MITM proxies:** tools that use a corporate proxy with a custom certificate authority may need `"enableWeakerNetworkIsolation": true` in the `sandbox` block. See the [FAQ](faq.md) for details.
 
@@ -462,18 +464,19 @@ Turn the sandbox on with `/sandbox` or [`sandbox.enabled`](https://code.claude.c
 - [`network.allowAllUnixSockets`](https://code.claude.com/docs/en/settings-reference#sandbox-network-allowallunixsockets): the agent's commands call `tmux`, which reaches its server over a Unix socket.
 - [`network.allowedDomains`](https://code.claude.com/docs/en/settings-reference#sandbox-network-alloweddomains): the hosts of enabled channels, remote MCP servers and package registries. A request to a listed host that redirects to an unlisted one is refused, so list redirect targets too.
 - [`filesystem.allowWrite`](https://code.claude.com/docs/en/settings-reference#sandbox-filesystem-allowwrite): tool caches outside the project, such as `~/.npm`.
-- [`filesystem.denyWrite`](https://code.claude.com/docs/en/settings-reference#sandbox-filesystem-denywrite): `.hermit/bin`. Its wrappers run outside the sandbox, and Claude Code's [protected paths](https://code.claude.com/docs/en/sandboxing#protected-paths) do not include them.
-- [`credentials`](https://code.claude.com/docs/en/sandboxing#protect-credentials): see Credential protection above, and Claude Code's [Mask credentials](https://code.claude.com/docs/en/sandboxing#mask-credentials).
+- [`filesystem.denyWrite`](https://code.claude.com/docs/en/settings-reference#sandbox-filesystem-denywrite): `.hermit/bin`. Its wrappers run outside the sandbox, and Claude Code's [protected paths](https://code.claude.com/docs/en/sandbox-reference#protected-paths) do not include them.
+- [`credentials`](https://code.claude.com/docs/en/sandbox-setup#protect-credentials): see Credential protection above, and Claude Code's [credential masking](https://code.claude.com/docs/en/settings-reference#sandbox-credentials-files).
 - [`excludedCommands`](https://code.claude.com/docs/en/settings-reference#sandbox-excludedcommands): `bun */scripts/browser-agent.ts *` and `.hermit/bin/hermitd-run browser-agent *`, so the managed browser keeps Chrome's own sandbox. Take over links also need `bun */scripts/browser.ts link *`. The pattern matches the command as typed, so it covers `.hermit/bin/hermitd-run browser-agent` run from the project root, not the wrapper called by an absolute path.
 
 Limits:
 
 - `.hermit/config.json` stays writable from shell commands, because the agent's settings scripts write it through Bash. The settings gate covers the edits it recognizes, not arbitrary shell writes.
-- Plugin installs and updates write under Claude Code's config folder, which the sandbox denies. They need the [unsandboxed retry](https://code.claude.com/docs/en/sandboxing#the-unsandboxed-retry-escape-hatch) or an operator terminal.
-- Hooks, MCP servers, plugin monitors and channel plugins [run outside the sandbox](https://code.claude.com/docs/en/sandboxing#what-runs-outside-the-sandbox).
+- Claude can ask to run a command again outside the sandbox, for example after the sandbox blocks it. In auto mode Claude Code's classifier can approve [that retry](https://code.claude.com/docs/en/sandbox-setup#the-unsandboxed-retry-escape-hatch) without asking you, and so can a matching allow rule or `bypassPermissions`. To turn retries off, set [`allowUnsandboxedCommands`](https://code.claude.com/docs/en/settings-reference#sandbox-allowunsandboxedcommands) to `false`. Commands in `excludedCommands` still run outside the sandbox.
+- Plugin installs and updates write under Claude Code's config folder, which the sandbox denies. They need the retry or an operator terminal, so with retries off, run them from a terminal. Writes to other files Claude Code protects, such as `.claude` settings files, can fail the same way.
+- Hooks, MCP servers, plugin monitors and channel plugins [run outside the sandbox](https://code.claude.com/docs/en/sandbox-reference#what-runs-outside-the-sandbox).
 - From a sandboxed command the agent's session is in another PID namespace. Locks, `hermitd status` and doctor account for that; for an interactive session, `status` reports `unknown` there instead of `down`.
 
-To lock these settings for every Claude Code session on the machine, use a [managed settings file](https://code.claude.com/docs/en/sandboxing#enforce-sandboxing-with-managed-settings), which needs `sudo`. [`failIfUnavailable`](https://code.claude.com/docs/en/settings-reference#sandbox-failifunavailable) checks only at startup: in testing, Claude Code started with it on and then refused every command, which leaves an unattended agent with no shell until an operator fixes the host.
+To lock these settings for every Claude Code session on the machine, use a [managed settings file](https://code.claude.com/docs/en/sandbox-admin-config#enforce-sandboxing-with-managed-settings), which needs `sudo`. [`failIfUnavailable`](https://code.claude.com/docs/en/settings-reference#sandbox-failifunavailable) checks only at startup: in testing, Claude Code started with it on and then refused every command, which leaves an unattended agent with no shell until an operator fixes the host.
 
 ---
 
@@ -482,7 +485,10 @@ To lock these settings for every Claude Code session on the machine, use a [mana
 On a host, each agent gets the values in its own project's `.env` and no other agent's through the shared tmux server ([how they are delivered](config-reference.md#values-from-the-project-env), with the few names tmux itself takes). That keeps identities apart. It is not a wall:
 
 - Agents under one OS user can read each other's files, `.env` included. Give an agent its own OS user or use Docker when that matters.
-- An agent can read every value in its own `.env`. To keep a credential out of its reach, use the [credential proxy](docker-security.md#credential-proxy) in Docker, or Claude Code's [Mask credentials](https://code.claude.com/docs/en/sandboxing#mask-credentials) on a host.
+- An agent can read every value in its own `.env`. To keep a credential out of its reach, keep it out of `.env` and every other place the agent's OS user can read:
+  - **In Docker,** the opt-in [credential proxy](docker-security.md#credential-proxy) holds the credentials you map to a host outside the agent's container. Remove each one from `.env` after mapping it. The agent can still use the credential on that host, and a service that echoes request headers can reveal it. Any credential left inside the container stays readable.
+  - **On a host,** hermitd has no equivalent. Store the credential under another OS user, in a file the agent's user cannot read or reach through `sudo`. If the agent needs to use it, give the agent a [scoped credential of its own](#recommendations) that you can revoke.
+  - **Claude Code's [credential masking](https://code.claude.com/docs/en/settings-reference#sandbox-credentials) is not enough on its own.** At best it hides the value from sandboxed commands: Claude Code ignores masking entries in project settings files, and by default a pattern that matches nothing leaves the real value readable. The Read tool, hooks, MCP servers and commands that run outside the sandbox can still read it.
 - A start leaves out the `.env` names that change how the agent starts or loosen Claude Code's permission checks ([the list](config-reference.md#values-from-the-project-env)). That is a safeguard, not a boundary: an agent runs commands as your OS user.
 
 ## Helper accounts
@@ -578,7 +584,7 @@ Beyond the always-on baseline above, `/hermitd:docker-security` is an opt-in adv
 
 ## Recommendations
 
-- **Hardened permission tier** (`deny hardened`) for always-on agents, mandatory under `bypassPermissions`
+- **Hardened permission tier** (`deny hardened`) for always-on agents, strongly recommended under `bypassPermissions`, where [most tool calls run unreviewed](https://code.claude.com/docs/en/permission-modes#skip-all-checks-with-bypasspermissions-mode)
 - **Session budget** of $5-10 for overnight sessions
 - **Heartbeat** for 24/7 monitoring — detects stalled agents, changed conditions, rate limits
 - **Network:** allow only `api.anthropic.com`, your channel API, and `github.com` when possible
