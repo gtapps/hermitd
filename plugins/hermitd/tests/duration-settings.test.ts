@@ -56,7 +56,7 @@ for (const dotted of durationPaths(TABLE)) {
   });
 }
 
-test('min_interval refuses null, like the other durations that cannot be turned off', () => {
+test('min_interval refuses null', () => {
   expect(refused('context_hygiene.compact.min_interval', null)).toBe(true);
 });
 

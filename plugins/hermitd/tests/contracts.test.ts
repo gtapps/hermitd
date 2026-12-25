@@ -810,7 +810,7 @@ describe('context_hygiene validation', () => {
 
   test('compact.min_interval that cannot be read is an error', () => {
     const out = runValidate({ context_hygiene: { compact: { min_interval: 4 } } });
-    expect(out.errors.some((e: string) => e.includes('min_interval: must be a number with s, m, h or d'))).toBe(true);
+    expect(out.errors.some((e: string) => e.includes('min_interval: 4 must be a number with s, m, h or d'))).toBe(true);
   });
 
   test('context_hygiene without compact key produces no errors', () => {
