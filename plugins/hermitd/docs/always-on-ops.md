@@ -63,7 +63,7 @@ claude --permission-mode auto
 
 > **Why `--permission-mode auto`?** The default `auto` mode lets a classifier review each action before it runs — safer than `bypassPermissions`, more reviewed than `acceptEdits`. Deny patterns and hooks provide an additional safety layer. **Run `claude` interactively once first** to accept the workspace trust prompt — without this, the agent hangs in tmux.
 >
-> For fully unattended containers/VMs where any pause would stall the agent, set `permission_mode: "bypassPermissions"` in `config.json`. `hermitd-start` maps this to `--dangerously-skip-permissions`. Outside a container it first needs a person to [accept it once](security.md#bypass-mode-on-a-host) at a terminal. See [Always-On Setup](always-on.md) for the Docker workflow and [Permission Modes](https://code.claude.com/docs/en/permission-modes).
+> For fully unattended containers/VMs where any pause would stall the agent, set `permission_mode: "bypassPermissions"` in `config.json`. `hermitd-start` maps this to `--dangerously-skip-permissions`. [Ask rules still prompt](security.md#seeded-permission-rules) in that mode. Outside a container it first needs a person to [accept it once](security.md#bypass-mode-on-a-host) at a terminal. See [Always-On Setup](always-on.md) for the Docker workflow and [Permission Modes](https://code.claude.com/docs/en/permission-modes).
 
 ### Remote access
 
@@ -261,11 +261,50 @@ Use the session model when the routine needs to produce chat or transcript outpu
 
 The `sonnet` and `opus` aliases resolve to Sonnet 5.6 and Opus 5.6 on most providers:
 
-- **Lower effort:** `config.effort: "low"` on Sonnet 5.6 costs less than the default `medium` and suits routine work. Raise it again if answers look shallow.
+- **Lower effort:** `config.effort: "low"` on Sonnet 5.6 suits routine chat work at about the same cost as the default `medium`. Long work was not tested. Raise it again if answers look shallow.
 - **Stay on Sonnet 5.5:** set `config.model: "claude-sonnet-5-5"`. The alias follows new releases; a full model ID does not.
 - **Zero data retention:** Opus 5.6 needs 30-day data retention unless Anthropic has approved your organization for zero retention. Otherwise set `ANTHROPIC_DEFAULT_OPUS_MODEL` to `claude-opus-5-5` in `config.env`, so `opus` resolves to it.
 
 All three apply at the agent's next restart. See also [Model and Effort](how-to-use.md#model-and-effort).
+
+### Move to a new model and back
+
+The `sonnet` and `opus` aliases move to new versions without a change on your side. To test a new version before your agents run it, hold the alias on the old one, then let go when you are ready. These steps assume `config.model` is an alias: `sonnet` (the default) or `opus`. A full model ID there already stays on one version, and the hold does not change it.
+
+1. **Hold the old version.** Send the agent a chat message, then find the full model ID in its cost log. Run this in the project folder:
+
+   ```bash
+   grep -a '"source":"channel:' .claude/cost-log.jsonl | grep -Ev '"(subagent|guest|source_inherited)":true' | tail -n 5 | grep -Eo '"(timestamp|source|model)":"[^"]*"'
+   ```
+
+   This lists the agent's last five chat turns, newest last. If the alias has already moved, look further back for the old ID. On a cloud provider such as Amazon Bedrock, use [the ID your provider expects](https://code.claude.com/docs/en/model-config#pin-models-for-third-party-deployments). Add the ID to `env` in `.hermit/config.json`, under `ANTHROPIC_DEFAULT_SONNET_MODEL` for `sonnet` or `ANTHROPIC_DEFAULT_OPUS_MODEL` for `opus`:
+
+   ```json
+   "env": { "ANTHROPIC_DEFAULT_SONNET_MODEL": "<old full model ID>" }
+   ```
+
+   Keep the other keys in `env`. Then run `hermitd restart` from a terminal outside the agent; a restart from inside it can keep an earlier value. If the same variable is set in the project `.env`, the shell you start from, the compose file or managed settings, that value wins over `config.env`. Check that the hold works as in step 4 before you rely on it.
+2. **Run your evals on both versions.** Decide first what counts as a pass. Then run [your suite](agent-evals.md) once per full model ID, with the same cases, number of runs, judge and effort:
+
+   ```bash
+   CLAUDE_CODE_EFFORT_LEVEL=<effort> claude plugin eval agent-evals --scaffold --model <full model ID> --judge-model <judge model ID>
+   ```
+
+   Each run costs model usage.
+3. **Try one lower effort (optional).** Run the new version again one effort level down. If it still passes, you can set that level in `config.effort`.
+4. **Move one test agent.** Remove the variable from that agent's `config.env`, restart it from a terminal and send it a message. Run the command from step 1 again and wait for a line with a `timestamp` (in UTC) later than your message; it can appear shortly after the reply. Its `model` is the one that answered. It should be the ID you tested. If it is still the old one, check the places in step 1 that win over `config.env`, and that Claude Code is recent enough to know the new version.
+5. **Release the rest.** When the test agent has done its normal work well for a while, remove the variable from the other agents and restart them.
+6. **To go back,** put the variable back with the old ID and restart. This works only while your account and provider still offer the old version. See [Anthropic's retirement dates](https://platform.claude.com/docs/en/about-claude/model-deprecations); a cloud provider can have its own.
+
+**What the hold covers:** everything the agent runs under that alias. That is its own conversation and routines without a `model`, plus subagents, routines, the heartbeat check and new background helpers whose model is set to the alias.
+
+**What it does not cover:**
+
+- Other aliases. The heartbeat check and some built-in subagents use `haiku` by default, which has its own variable, `ANTHROPIC_DEFAULT_HAIKU_MODEL`.
+- Anything set to a full model ID.
+- A helper in a folder whose Claude Code settings set the same variable. That value wins there.
+- Helpers that were already running, cloud sessions, and a `claude` you start yourself in the same folder.
+- Automatic fallback. When the held model cannot take a request, Claude Code can answer with [another model](https://code.claude.com/docs/en/model-config#fallback-model-chains), for one turn or longer. Run the command from step 1 now and then to check.
 
 ---
 

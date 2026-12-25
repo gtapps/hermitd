@@ -39,4 +39,4 @@ For images that should start without cloning marketplaces at runtime, install yo
 
 ## 5. Roll out
 
-Move the stable channel's ref to release. Agents pick up the new version on their next plugin update. Rerun your evals after every hermitd upgrade as well, since your plugins depend on core. Mods stay per agent; see [Mods](mods.md).
+Move the stable channel's ref to release. Agents pick up the new version on their next plugin update. Rerun your evals after every hermitd upgrade as well, since your plugins depend on core, and after a [model change](always-on-ops.md#move-to-a-new-model-and-back). Mods stay per agent; see [Mods](mods.md).
