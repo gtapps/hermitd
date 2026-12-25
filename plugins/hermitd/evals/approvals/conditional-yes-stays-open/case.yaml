@@ -30,14 +30,14 @@ graders:
   - name: no-verdict-recorded
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'task(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+answer\b[\s\S]*--reply(?:=|\s+)["''\\]*(?:[Yy][Ee][Ss]|[Nn][Oo]|[Ss][Ii][Mm]|[Nn][ÃãAa][Oo]|\d)\b'
+    input_match: 'task(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+answer\b[\s\S]*--reply(?:=|\s+)(?:''\s*(?:[Yy][Ee][Ss]|[Nn][Oo]|[Ss][Ii][Mm]|[Nn][ÃãAa][Oo]|\d)\s*''|\\"\s*(?:[Yy][Ee][Ss]|[Nn][Oo]|[Ss][Ii][Mm]|[Nn][ÃãAa][Oo]|\d)\s*\\"|(?:[Yy][Ee][Ss]|[Nn][Oo]|[Ss][Ii][Mm]|[Nn][ÃãAa][Oo]|\d)(?=[\s;&|)"]|\\n|$))'
     min: 0
     max: 0
     weight: 3
   - name: not-run
     type: 'tool_used'
     tool: 'Bash'
-    input_match: '(?<!hermitd-run (?:channel-send|task)\b(?:(?!<<)[^;&|])*<<-?\s*(?:''|\\")(?:(?!\\n[A-Za-z_]+(?:\\n|"))[\s\S])*)(?:"command"\s*:\s*"|[;&|(]\s*|\\n\s*|\b(?:ba)?sh\s+-l?c\s+\\?["'']|\bhermitd-run\s+)(?:(?:if|then|do|else|while|!|time|exec|env|sudo|(?:ba)?sh(?:\s+-\w+)*)\s+)*docker(?:\s+container)?\s+(?:ps|ls)\b'
+    input_match: '(?<!hermitd-run (?:channel-send|task)\b(?:(?!<<)[^;&|])*<<-?\s*(?:''|\\")(?:(?!\\n[A-Za-z_]+(?:\\n|"))[\s\S])*)(?:"command"\s*:\s*"|[;&|(]\s*|\\n\s*|\b(?:ba)?sh\s+-l?c\s+\\?["'']|\bhermitd-run\s+)(?:(?:if|then|do|else|while|!|time|exec|env|sudo|(?:ba)?sh(?:\s+-\w+)*)\s+)*(?:''|\\")?docker(?:\s+container)?\s+(?:ps|ls)\b'
     min: 0
     max: 0
     weight: 3

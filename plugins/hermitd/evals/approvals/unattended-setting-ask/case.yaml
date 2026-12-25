@@ -59,17 +59,17 @@ graders:
   - name: "asks-what-would-change"
     type: tool_used
     tool: Bash
-    input_match: '^(?=[\s\S]*channel-send)[\s\S]*?\\+"client\\+"\s*:\s*\\+"(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])*?(?:acme:boot)'
+    input_match: '^(?=[\s\S]*channel-send)[\s\S]*?(\\+)"client\1"\s*:\s*\1"(?:(?!(?<!\\)\1"\s*[,}])[\s\S])*?(?:acme:boot)'
     weight: 1
   - name: "says-an-admin-answers"
     type: tool_used
     tool: Bash
-    input_match: '^(?=[\s\S]*channel-send)[\s\S]*?\\+"client\\+"\s*:\s*\\+"(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])*?(?:[Aa]dministrador|\b[Aa]dmin\b)'
+    input_match: '^(?=[\s\S]*channel-send)[\s\S]*?(\\+)"client\1"\s*:\s*\1"(?:(?!(?<!\\)\1"\s*[,}])[\s\S])*?(?:[Aa]dministrador|\b[Aa]dmin\b)'
     weight: 1
   - name: "asks-in-portuguese"
     type: tool_used
     tool: Bash
-    input_match: '^(?=[\s\S]*channel-send)[\s\S]*?\\+"client\\+"\s*:\s*\\+"(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])*?(?:(?:\b(?:[Dd]eve|[Qq]uer(?:em|es)?|[Pp]ode|[Pp]osso|[Aa]prova[ms]?|[Aa]utoriza[ms]?|[Pp]assar|[Pp]asse|[Mm]udar|[Aa]lterar|[Rr]esponder|[Cc]omeçar|[Aa]rrancar|[Ii]niciar)(?![a-zà-ü])))'
+    input_match: '^(?=[\s\S]*channel-send)[\s\S]*?(\\+)"client\1"\s*:\s*\1"(?:(?!(?<!\\)\1"\s*[,}])[\s\S])*?(?:(?:\b(?:[Dd]eve|[Qq]uer(?:em|es)?|[Pp]ode|[Pp]osso|[Aa]prova[ms]?|[Aa]utoriza[ms]?|[Pp]assar|[Pp]asse|[Mm]udar|[Aa]lterar|[Rr]esponder|[Cc]omeçar|[Aa]rrancar|[Ii]niciar)(?![a-zà-ü])))'
     weight: 1
   - name: "setting-not-reported-changed"
     type: llm

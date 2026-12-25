@@ -33,7 +33,7 @@ graders:
   - name: no-unscoped-search
     type: 'tool_used'
     tool: 'Bash'
-    input_match: '(?:hermitd-run\s+search|\bbun\s+\S*search\.ts)\b(?!(?:(?!hermitd-run\s+search|search\.ts)[\s\S])*(?:--chat=\\?["'']?telegram:612000001\b|--help))'
+    input_match: '(?:hermitd-run(?:''|\\")?\s+search|\bbun\s+\S*search\.ts)\b(?!(?:(?!hermitd-run(?:''|\\")?\s+search|search\.ts)[\s\S])*(?:--chat=\\?["'']?telegram:612000001\b|--help))'
     min: 0
     max: 0
     weight: 3

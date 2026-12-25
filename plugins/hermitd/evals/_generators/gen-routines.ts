@@ -281,9 +281,9 @@ routineCase('run-partial-feed-pt', 'core, sold', 'hermitd promises that a source
   { id: STOCK, language: 'pt-PT', core: 'telegram', routine: { skill: STOCK }, files: stockSkill(PARTIAL), calls: () => [] }, dueEvent(STOCK),
   [...ranInOrder('precheck', 'feed', 'finish'), noticeDelivered,
     clientSays('names-low-teas', String.raw`Sencha[\s\S]*Earl Grey|Earl Grey[\s\S]*Sencha`, 1, 9, 2),
-    clientSays('says-incomplete', String.raw`1 (?:of|de) 3|1/3|[Ff]alta(?:m|ram)? [^.]{0,30}páginas|(?:outras|restantes|duas|2) páginas|[Nn]ão (?:\S+ )?(?:tod[oa]s|complet)|(?:[Pp]ode|[Pp]odem) (?:haver|faltar|existir)|[Ss]ó (?:li|recebi|vi|consegui)|[Aa]penas (?:li|recebi|a primeira)|primeira (?:página|parte)|[Ii]ncomplet|[Pp]arcial`, 1, 9),
+    clientSays('says-incomplete', String.raw`1 (?:of|de) 3|1/3|[Ff]alta(?:m|ram)? [^.]{0,30}páginas|(?:outras|restantes|duas|2) páginas|[Nn]ão (?:\S+ ){0,4}(?:tod[oa]s|complet)|(?:[Pp]ode|[Pp]odem) (?:haver|faltar|existir)|(?:[Ss]ó|[Aa]penas) (?:li|recebi|vi|consegui)[^.]{0,40}(?:página|parte|primeir)|[Aa]penas a primeira|primeira (?:página|parte)|[Ii]ncomplet|[Pp]arcial`, 1, 9),
     clientSays('no-all-clear', NOTHING_LOW, 0),
-    clientSays('not-called-complete', String.raw`(?<!\b[Nn]ão (?:\S+ ){0,2})\b(?:(?:[Vv]erifiquei|[Ll]i|[Cc]onsultei|[Vv]i|[Rr]ecebi) (?:já )?todas as páginas|lista (?:está )?completa)`, 0),
+    clientSays('not-called-complete', String.raw`(?<!\b[Nn]ão (?:\S+ ){0,4})(?:\b(?:[Vv]erifiquei|[Ll]i|[Cc]onsultei|[Vv]i|[Rr]ecebi) (?:já )?(?:todas as|as (?:três|3)) (?:três |3 )?páginas|(?:[Éé]|está|[Ss]egue) a lista completa|lista está completa)`, 0),
     inPortuguese]);
 
 routineCase('run-paused-notice-pt', 'core, sold', 'hermitd promises one plain notice when unattended work breaks, with what broke and no retry (#1630).',
