@@ -1,6 +1,10 @@
 // Pending decisions and their confirmed-delivery budget. Reads fail closed.
 import fs from 'node:fs';
 import path from 'node:path';
+import { isAdminRoute } from './channel-auth';
+import { threadParent } from './channel-chats';
+import { readSettledConfig } from './config-read';
+import { parseKey } from './conversation-key';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
 import { readTaskInventory, decodeDecision, type Task, type Decision } from './tasks';
@@ -55,4 +59,28 @@ export function recordDecisionAttempts(dir: string, keys: string[], nowMs: numbe
     return true;
   } catch { return false; }
   finally { releaseLock(lock); }
+}
+
+/**
+ * Count the pending question of record `id` as sent: the caller already put it in `chat` (its own chat when omitted)
+ * through the reply tool. It counts only when `chat` is where the heartbeat would send it: an admin decision goes to the
+ * home or maintainer chat, so one asked elsewhere stays due there. Best effort: an uncounted ask costs one repeat.
+ */
+export async function recordAsked(dir: string, id: string, chat: string | undefined, nowMs: number): Promise<boolean> {
+  const pending = pendingDecisions(dir);
+  const row = pending.ok ? pending.records.find(({ task }) => task.id === id) : undefined;
+  if (!row) return false;
+  const asked = chat ?? row.task.conversation;
+  if (row.decision.authority !== 'admin') {
+    if (asked !== row.task.conversation) return false;
+  } else if (asked !== null) {
+    const { source, chat: chatId } = parseKey(asked);
+    const config = readSettledConfig(dir);
+    if (!isAdminRoute(config, source, chatId)) {
+      // A public thread belongs to its parent chat, as it does when the answer arrives there.
+      const parent = await threadParent(dir, config, source, chatId);
+      if (parent.status !== 'public' || !isAdminRoute(config, source, parent.parent)) return false;
+    }
+  }
+  return recordDecisionAttempts(dir, [`${id}:${row.decision.generation}`], nowMs, true);
 }

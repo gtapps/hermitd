@@ -47,8 +47,9 @@ const REDIRECT_REASON =
   'No interactive operator on this surface (always-on channel session). Do not retry AskUserQuestion. ' +
   'Send the question through the channel reply tool, then persist it with `bun ' + taskPath +
   ' open .hermit --title "<question>" --done "Answer recorded" --requester agent --conversation "<chat>" ' +
-  '--waiting-on admin --decision \'{"purpose":"input","authority":"admin","generation":1,"resume":"<owning procedure>"}\'`. ' +
-  'For an existing task use task block --waiting-on --decision with its status and next step. ' +
+  '--waiting-on admin --decision \'{"purpose":"input","authority":"admin","generation":1,"resume":"<owning procedure>"}\' --asked`. ' +
+  '--asked records that the question was sent; leave it out when the reply failed. ' +
+  'For an existing task use task block --waiting-on --decision --asked with its status and next step. ' +
   'Answers go through task answer --chat --user; continue other work while waiting. ' +
   'An attending terminal operator may relaunch with HERMIT_ASK_GATE=off for that session.';
 

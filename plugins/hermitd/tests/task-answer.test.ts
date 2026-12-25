@@ -2,7 +2,7 @@ import { test, expect } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { closeAnsweredTask, decodeTask, mutateTask, isRunnable, type TaskFlags } from '../scripts/lib/tasks';
-import { pendingDecisions } from '../scripts/lib/decisions';
+import { pendingDecisions, recordAsked } from '../scripts/lib/decisions';
 import { verbCreate } from '../scripts/proposal';
 import { runPinnedScript } from './helpers/run';
 import { taskFixture } from './helpers/tasks';
@@ -724,5 +724,46 @@ test('an offline close cannot consume a replacement answer at the same result re
     f.put('state/task-turn.json', { task_ids: [] });
     mutateTask(f.dir, 'close', other, { by: 'confirmed', actor: 'hermit' }, 'Done');
     expect(JSON.parse(fs.readFileSync(binding, 'utf8')).task_ids).toEqual([other]);
+  } finally { f.cleanup(); }
+});
+
+test('--asked counts only a pending question that reached its decider', async () => {
+  const f = fixture(); try {
+    f.put('state/channel-chats.json', { discord: { chats: {
+      thread: { type: 11, parent_id: 'home', guild_id: 'g', fetched_at: '2026-01-01T00:00:00Z' },
+      private: { type: 12, parent_id: 'home', guild_id: 'g', fetched_at: '2026-01-01T00:00:00Z' },
+    } } });
+    const ask = async (authority: string, conversation: string | undefined, extra = {}) => {
+      const opened = mutateTask(f.dir, 'open', undefined, {
+      requester: 'agent', title: 'Question', done: 'Answered', ...(conversation === undefined ? {} : { conversation }),
+      'waiting-on': authority === 'approver' ? 'admin' : authority, decision: JSON.stringify({ purpose: 'input', authority, generation: 1 }), ...extra,
+      }, '') as { id: string; created: boolean };
+      return { ...opened, asked: await recordAsked(f.dir, opened.id, conversation, Date.now()) };
+    };
+    const delivered = (id: string) => { const p = pendingDecisions(f.dir); return p.ok && p.records.find(row => row.task.id === id)?.delivered; };
+    for (const [authority, conversation, counted] of [
+      ['admin', chat, true], ['admin', 'discord:thread', true], ['admin', 'discord:home~7', true], ['admin', undefined, true],
+      ['admin', 'discord:team', false], ['admin', 'discord:private', false], ['admin', 'telegram:home', false],
+      ['chat', 'discord:team', true], ['approver', 'discord:team', true],
+    ] as const) {
+      const opened = await ask(authority, conversation);
+      expect([authority, conversation, opened.asked]).toEqual([authority, conversation, counted]);
+      expect(delivered(opened.id)).toBe(Number(counted));
+    }
+
+    // A question already saved under its key counts each ask, up to the two deliveries.
+    const key = { 'dedupe-key': 'question:vendor:x' };
+    const first = await ask('admin', 'discord:team', key);
+    expect(first).toMatchObject({ created: true, asked: false });
+    expect(await ask('admin', chat, key)).toMatchObject({ id: first.id, created: false, asked: true });
+    expect(delivered(first.id)).toBe(1);
+    expect(await ask('admin', 'discord:team', key)).toMatchObject({ id: first.id, asked: false });
+    expect(delivered(first.id)).toBe(1);
+
+    // An answered question keeps its decision on the record but is no longer pending.
+    f.answer(first.id);
+    expect(await ask('admin', chat, key)).toMatchObject({ id: first.id, asked: false });
+    mutateTask(f.dir, 'block', first.id, { 'waiting-on': 'requester', 'status-line': 'Waiting', next: 'Reply' }, '');
+    expect(await recordAsked(f.dir, first.id, undefined, Date.now())).toBe(false);
   } finally { f.cleanup(); }
 });
