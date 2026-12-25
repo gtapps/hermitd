@@ -64,7 +64,8 @@ describe.skipIf(!TMUX || isContainer())('starts', () => {
     const pane = 'operator';
     const vars = Object.entries(extra).map(([k, v]) => `${k}=${v} `).join('');
     fs.rmSync(path.join(root, 'exit'), { force: true });
-    tmux('new-session', '-d', '-s', pane, '-x', '200', '-y', '60', '-c', root, 'sh');
+    // Ending the only session also ends the tmux server, which refuses a new session until it is gone.
+    await until(() => tmux('new-session', '-d', '-s', pane, '-x', '200', '-y', '60', '-c', root, 'sh').status === 0);
     tmux('send-keys', '-t', pane, '-l', `${vars}${exec('hermitd-start').map(a => `'${a}'`).join(' ')}; echo $? > exit.tmp; mv exit.tmp exit`);
     tmux('send-keys', '-t', pane, 'Enter');
     const screen = () => tmux('capture-pane', '-p', '-S', '-200', '-t', pane).stdout;
