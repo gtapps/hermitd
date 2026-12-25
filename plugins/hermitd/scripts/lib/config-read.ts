@@ -160,8 +160,8 @@ export const TABLE: Record<string, Spec> = {
   }),
   channel_recovery: shape({ enabled: bool(true), max_age: str('6h', { pattern: 'duration' }) }),
   context_hygiene: shape({
-    clear: shape({ enabled: bool(true), quiet: str('1h'), max_age: str('24h'), min_tokens: num(20000) }),
-    compact: shape({ enabled: bool(true), min_context_tokens: num(100000), min_interval: str('4h') }),
+    clear: shape({ enabled: bool(true), quiet: str('1h', { pattern: 'duration' }), max_age: str('24h', { pattern: 'duration' }), min_tokens: num(20000) }),
+    compact: shape({ enabled: bool(true), min_context_tokens: num(100000), min_interval: str('4h', { pattern: 'duration' }) }),
     keep_alive: shape({ enabled: bool(true), idle_budget: str('8h', { pattern: 'duration' }) }),
   }),
   skills: shape({ learning: bool(true), notify: str('on', { enum: ['off', 'on', 'verbose'] }) }),
