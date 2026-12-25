@@ -877,7 +877,9 @@ if (import.meta.main) {
             after = config;
             // Removing a list entry moves the later ones up, so an error they already had names a new position.
             const list = op === 'unset' ? rest[0].match(/^(.+)\.\d+$/)?.[1] : undefined;
-            if (list) priorErrors.push(...validate(config).errors.filter(e => e.startsWith(`${list}[`)));
+            if (list && Array.isArray(getPath(config, list))) {
+              priorErrors.push(...validate(config).errors.filter(e => e.startsWith(`${list}[`) || e.startsWith(`${list}.`)));
+            }
             return {
               after: config,
               actor: outcome.actor,

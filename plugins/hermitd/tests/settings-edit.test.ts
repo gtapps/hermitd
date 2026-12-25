@@ -922,6 +922,14 @@ describe('settings-edit routines by index', () => {
     expect(added).toEqual({ error: 'invalid_config', errors: [`${list}[2]: must be an object, got null`] });
   });
 
+  test('a bad chat instruction can be removed before another bad one, but a map entry gets no such pass', async () => {
+    const channels = { x: { instructions: [null, { chat_id: 'a', text: '' }] }, 1: {}, primary: '1' };
+    const file = seedConfig(freshDir(), validConfig({ channels }));
+    expect((await runEdit({ args: [file, 'unset', 'channels.x.instructions.0'] })).stdout.trim()).toBe('OK');
+    expect(readConfig(file).channels.x.instructions).toEqual([{ chat_id: 'a', text: '' }]);
+    expect(JSON.parse((await runEdit({ args: [file, 'unset', 'channels.1'] })).stdout).error).toBe('invalid_config');
+  });
+
   test('set past the end is refused, naming the valid range', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, validConfig({ routines: [routine('morning')] }));
