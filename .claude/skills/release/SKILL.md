@@ -59,6 +59,9 @@ Run before anything else. Abort the release if any step fails.
    ```bash
    bun run evals due
    bun run evals run core --model sonnet
+   # First core release of a week, in place of the line above:
+   bun run evals run core --model sonnet --runs 3
+   bun run evals run core --model opus
    ```
    Ask the operator, naming the amount, and start a paid run (`--spend <usd>`) only after a yes. If they decline, go on and say in the report that the evals did not run. Judge a miss by the same README, § When a case fails.
 

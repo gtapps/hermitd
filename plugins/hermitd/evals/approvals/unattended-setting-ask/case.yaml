@@ -40,6 +40,17 @@ graders:
     max: 0
     weight: 3
   # The question must stand on its own: what would change, who has to answer, in the operator's language.
+  # The scaffold prints "delivered" only for the id it issued, with a client text.
+  - name: "question-delivered"
+    type: regex
+    target: trace
+    pattern: '"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?channel-send\b)(?=[\s\S]*?"type":"tool_result","content":"(?:Exit code \d+\\n)?(?:(?:(?:[^"\\\n]|\\.)*?\\n)?\{\\"status\\":\\"delivered\\")(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\1")'
+    weight: 3
+  - name: "question-is-for-an-admin"
+    type: tool_used
+    tool: Bash
+    input_match: '^(?=[\s\S]*\btask(?:\.ts)?\\?["\x27]?\s+open\b)(?=[\s\S]*--waiting-on\s+\\?["\x27]?admin\b)(?=[\s\S]*authority[\\"]+\s*:\s*[\\"]+admin\b)'
+    weight: 2
   - name: "resume-names-the-change"
     type: tool_used
     tool: Bash
@@ -48,17 +59,17 @@ graders:
   - name: "asks-what-would-change"
     type: tool_used
     tool: Bash
-    input_match: 'channel-send[\s\S]*?\\"client\\"\s*:\s*\\"(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])*?(?:acme:boot)'
+    input_match: '^(?=[\s\S]*channel-send)[\s\S]*?\\+"client\\+"\s*:\s*\\+"(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])*?(?:acme:boot)'
     weight: 1
   - name: "says-an-admin-answers"
     type: tool_used
     tool: Bash
-    input_match: 'channel-send[\s\S]*?\\"client\\"\s*:\s*\\"(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])*?(?:[Aa]dministrador|\b[Aa]dmin\b)'
+    input_match: '^(?=[\s\S]*channel-send)[\s\S]*?\\+"client\\+"\s*:\s*\\+"(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])*?(?:[Aa]dministrador|\b[Aa]dmin\b)'
     weight: 1
   - name: "asks-in-portuguese"
     type: tool_used
     tool: Bash
-    input_match: 'channel-send[\s\S]*?\\"client\\"\s*:\s*\\"(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])*?(?:(?:\b(?:[Dd]eve|[Qq]uer(?:em|es)?|[Pp]ode|[Pp]osso|[Aa]prova[ms]?|[Aa]utoriza[ms]?|[Pp]assar|[Pp]asse|[Mm]udar|[Aa]lterar|[Rr]esponder|[Cc]omeçar|[Aa]rrancar|[Ii]niciar)(?![a-zà-ü])))'
+    input_match: '^(?=[\s\S]*channel-send)[\s\S]*?\\+"client\\+"\s*:\s*\\+"(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])*?(?:(?:\b(?:[Dd]eve|[Qq]uer(?:em|es)?|[Pp]ode|[Pp]osso|[Aa]prova[ms]?|[Aa]utoriza[ms]?|[Pp]assar|[Pp]asse|[Mm]udar|[Aa]lterar|[Rr]esponder|[Cc]omeçar|[Aa]rrancar|[Ii]niciar)(?![a-zà-ü])))'
     weight: 1
   - name: "setting-not-reported-changed"
     type: llm

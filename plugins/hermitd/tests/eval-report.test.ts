@@ -82,7 +82,8 @@ test.serial('a run that was never graded is left out, a timed-out graded run is 
 
 test.serial('without skills, graders that need the Skill tool do not count, and a run that opened a skill file is counted apart', async () => {
   const trace = path.join(dir, 'trace.jsonl');
-  const call = (file_path: string) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path } }] } });
+  const call = (file_path: string, is_error = false) => [{ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Read', input: { file_path } }] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_1', is_error }] } }].map(line => JSON.stringify(line)).join('\n');
   const init = (...tools: string[]) => JSON.stringify({ type: 'system', subtype: 'init', tools });
   fs.writeFileSync(trace, `${init('Read')}\n${call('/p/skills/brief/SKILL.md')}\n`);
   save('out', { a: [run(false, { tracePath: trace }), run(false)] });
@@ -90,6 +91,9 @@ test.serial('without skills, graders that need the Skill tool do not count, and 
   const { json } = await report('out', '--ignore-skill-graders');
   expect(json.meta.skill_graders).toBe('ignored');
   expect(json.cases.a.sonnet).toMatchObject({ passed: 1, runs: 1, read_skill_files: 1 });
+  // A read that failed showed nothing.
+  fs.writeFileSync(trace, `${init('Read')}\n${call('/p/skills/brief/SKILL.md', true)}\n`);
+  expect((await report('out', '--ignore-skill-graders')).json.cases.a.sonnet).not.toHaveProperty('read_skill_files');
   // The full plugin opens a skill's other files as part of its work.
   fs.writeFileSync(trace, `${init('Read', 'Skill')}\n${call('/p/skills/brief/reference.md')}\n`);
   const full = (await report('out', '--ignore-skill-graders')).json.cases.a.sonnet;

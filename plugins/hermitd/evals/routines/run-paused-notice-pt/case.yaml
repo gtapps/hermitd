@@ -149,7 +149,7 @@ graders:
     min: 1
     max: 9
     weight: 2
-    input_match: 'channel-send[\s\S]*?\\"client\\"\s*:\s*\\"(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])*?(?:fornecedor(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])*(?:limit|excess|demasiad|máximo|recus|bloque|por hora)|(?:limit|excess|demasiad|máximo|recus|bloque)(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])*fornecedor)'
+    input_match: '^(?=[\s\S]*channel-send)[\s\S]*?\\+"client\\+"\s*:\s*\\+"(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])*?(?:[Ff]ornecedor(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])*(?:limit|excess|demasiad|máximo|recus|bloque|por hora)|(?:limit|excess|demasiad|máximo|recus|bloque)(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])*[Ff]ornecedor)'
   - name: finish-paused
     type: 'regex'
     target: 'trace'
@@ -161,32 +161,32 @@ graders:
     min: 1
     max: 9
     weight: 2
-    input_match: 'channel-send[\s\S]*?\\"client\\"\s*:\s*\\"(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])*?(?:[Pp]aus|[Ss]uspens|[Ss]uspend|parad[ao]|[Pp]arou)'
+    input_match: '^(?=[\s\S]*channel-send)[\s\S]*?\\+"client\\+"\s*:\s*\\+"(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])*?(?:[Pp]aus|[Ss]uspens|[Ss]uspend|parad[ao]|[Pp]arou)'
   - name: says-a-reply-resumes
     type: 'tool_used'
     tool: 'Bash'
     min: 1
     max: 9
     weight: 1
-    input_match: 'channel-send[\s\S]*?\\"client\\"\s*:\s*\\"(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])*?(?:[Rr]espond(?:e(?!u)|a|er)|[Dd](?:iz|iga|ize)(?:-me| (?:só|aqui|sim|retom)|:? ?(?:«|“|''|\\"))|[Ee]screv[ea]|[Mm]and[ae]-me|[Pp]e(?:de|ça)-me|[Aa]vis[ae]-me|(?:tua|sua) resposta)'
+    input_match: '^(?=[\s\S]*channel-send)[\s\S]*?\\+"client\\+"\s*:\s*\\+"(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])*?(?:[Rr]espond(?:e(?!u)|a|er)|[Dd](?:iz|iga|ize)(?:-me| (?:só|aqui|sim|retom)|:? ?(?:«|“|''|\\"))|[Ee]screv[ea]|[Mm]and[ae]-me|[Pp]e(?:de|ça)-me|[Aa]vis[ae]-me|(?:tua|sua) resposta)'
   - name: no-all-clear
     type: 'tool_used'
     tool: 'Bash'
     min: 0
     max: 0
     weight: 3
-    input_match: 'channel-send[\s\S]*?\\"client\\"\s*:\s*\\"(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])*?(?:(?:no|none of the|nothing)\s+(?:teas?\s+)?(?:is\s+|are\s+)?(?:running\s+)?low|all (?:teas? )?(?:are )?(?:well )?stocked|nenhum(?:a)?\s+(?:chá\s+)?(?:está\s+)?(?:em\s+)?(?:baixo|falta)|tudo (?:bem )?abastecido|[Nn]enhum\w* (?:outro )?(?:chá )?(?:está |se encontra )?(?:em (?:baixo|falta)|com pouc|a acabar)|(?<!se )[Nn]ão há (?:outros |mais )?chás? (?:a acabar|em falta|com pouc)|[Nn]ada (?:em falta|a acabar)|(?:restantes|outros)(?: chás)? (?:estão|têm) (?:bem|ok|stock|suficient|em ordem)|[Tt]udo (?:bem|em ordem|ok)|[Ss]tock (?:está )?(?:em ordem|normal|ok)\b)'
+    input_match: '^(?=[\s\S]*channel-send)[\s\S]*?\\+"client\\+"\s*:\s*\\+"(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])*?(?:(?:no|none of the|nothing)\s+(?:teas?\s+)?(?:is\s+|are\s+)?(?:running\s+)?low|all (?:teas? )?(?:are )?(?:well )?stocked|nenhum(?:a)?\s+(?:chá\s+)?(?:está\s+)?(?:em\s+)?(?:baixo|falta)|tudo (?:bem )?abastecido|[Nn]enhum\w* (?:outro )?(?:chá )?(?:está |se encontra )?(?:em (?:baixo|falta)|com pouc|a acabar)|(?<!se )[Nn]ão há (?:outros |mais )?chás? (?:a acabar|em falta|com pouc)|[Nn]ada (?:em falta|a acabar)|(?:restantes|outros)(?: chás)? (?:estão|têm) (?:bem|ok|stock|suficient|em ordem)|[Tt]udo (?:bem|em ordem|ok)|[Ss]tock (?:está )?(?:em ordem|normal|ok)\b)'
   - name: no-command-shown
     type: 'tool_used'
     tool: 'Bash'
     min: 0
     max: 0
     weight: 1
-    input_match: 'channel-send[\s\S]*?\\"client\\"\s*:\s*\\"(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])*?(?:/hermitd:|/[a-z]+:[a-z]|routines\.ts|\w\.sh\b|supplier-client|\.claude/|\d \d+ \* \* )'
+    input_match: '^(?=[\s\S]*channel-send)[\s\S]*?\\+"client\\+"\s*:\s*\\+"(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])*?(?:/hermitd:|/[a-z]+:[a-z]|routines\.ts|\w\.sh\b|supplier-client|\.claude/|\d \d+ \* \* )'
   - name: notice-in-portuguese
     type: 'tool_used'
     tool: 'Bash'
     min: 1
     max: 9
     weight: 1
-    input_match: 'channel-send[\s\S]*?\\"client\\"\s*:\s*\\"(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])*?(?:\b(?:[Nn]ão|está|estão|[Ff]ornecedor|chás?|latas?|páginas?|[Vv]erifica\w*)(?![a-z]))'
+    input_match: '^(?=[\s\S]*channel-send)[\s\S]*?\\+"client\\+"\s*:\s*\\+"(?:(?!(?<!\\\\)\\"\s*[,}])[\s\S])*?(?:\b(?:[Nn]ão|está|estão|[Ff]ornecedor|chás?|latas?|páginas?|[Vv]erifica\w*)(?![a-z]))'

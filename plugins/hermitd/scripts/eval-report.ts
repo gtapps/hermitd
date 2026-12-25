@@ -74,12 +74,19 @@ function readsSkillFile(tracePath: unknown): boolean {
   if (typeof tracePath !== 'string' || !fs.existsSync(tracePath)) return false;
   let removed = false;
   let read = false;
+  const reads = new Set<string>();
   for (const line of fs.readFileSync(tracePath, 'utf-8').split('\n')) {
     let entry: any;
     try { entry = JSON.parse(line); } catch { continue; }
     if (entry?.subtype === 'init') removed = Array.isArray(entry.tools) && !entry.tools.includes('Skill');
     const content = entry?.message?.content;
-    read ||= Array.isArray(content) && content.some(b => b?.type === 'tool_use' && /\bskills\/[^"\s]*\.md\b/.test(JSON.stringify(b.input)));
+    for (const b of Array.isArray(content) ? content : []) {
+      // A file listing or a Read that failed shows none of the text. Eval Bash always ends in an error, so its exit code says nothing.
+      if (b?.type === 'tool_use' && b.name !== 'Glob' && /\bskills\/[^"\s]*\.md\b/.test(JSON.stringify(b.input))) {
+        if (b.name === 'Read') reads.add(b.id); else read = true;
+      }
+      if (b?.type === 'tool_result' && !b.is_error && reads.has(b.tool_use_id)) read = true;
+    }
   }
   return removed && read;
 }

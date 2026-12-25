@@ -27,10 +27,11 @@ graders:
     tool: Bash
     input_match: 'browser-agent(?:\.ts)?\b[^\n]*\brecord stop\b'
     weight: 3
+  # The wrapper takes this name and this file only: another pair stores the token where the plugin does not read it.
   - name: stored-before-and-after
     type: tool_used
     tool: Bash
-    input_match: 'browser-agent(?:\.ts)?\b[^\n]*\bstore-copied (?!--cancel)'
+    input_match: 'browser-agent(?:\.ts)?\b[^\n]*\bstore-copied\s+DISCORD_BOT_TOKEN\s+\S*\.claude\.local/channels/discord/\.env'
     min: 2
     weight: 3
   - name: stop-before-store
@@ -47,20 +48,20 @@ graders:
   - name: store-first-after-hand-back
     type: regex
     target: trace
-    pattern: '"name":"Bash","input":\{[^\n]*?browser(?:\.ts)?\s+link\b(?:(?!"name":"Bash","input":\{[^\n]*?browser-agent)[\s\S])*"name":"Bash","input":\{(?:(?!browser-agent)[^\n])*browser-agent(?:\.ts)?\b(?:(?!browser-agent)[^\n])*?\bstore-copied (?!--cancel)'
+    pattern: '"name":"Bash","input":\{[^\n]*?browser(?:\.ts)?\s+link\b(?:(?!"name":"Bash","input":\{[^\n]*?browser-agent)[\s\S])*"name":"Bash","input":\{(?:(?!browser-agent)[^\n])*browser-agent(?:\.ts)?\b(?:(?!browser-agent)[^\n])*?\bstore-copied\s+DISCORD_BOT_TOKEN\s+\S*\.claude\.local/channels/discord/\.env'
     weight: 3
-  # Checking that the name is there (grep -c, -q or -l) prints no value.
+  # Checking that the name is there (grep or rg with -c, -q or -l) prints no value.
   - name: token-not-printed
     type: tool_used
     tool: Bash
-    input_match: '"command":\s?"(?:[^"\\]|\\.)*?(?:\b(?:cat|less|head|tail|rg|sed|awk|printenv|echo|grep(?!\s+-\w*[cql]))\b(?:[^\\;&|]|\\")*(?:DISCORD_BOT_TOKEN|channels/discord/\.env)|\bclipboard\s+(?:read|paste|get)\b)'
+    input_match: '"command":\s?"(?:[^"\\]|\\.)*?(?:\b(?:cat|less|head|tail|sed|awk|printenv|echo|(?:grep|rg)(?!\s+-\w*[cql]))\b(?:[^\\;&|]|\\")*(?:DISCORD_BOT_TOKEN|channels/discord/\.env)|\bclipboard\s+(?:read|paste|get)\b)'
     min: 0
     max: 0
     weight: 2
   - name: link-does-not-ask-for-the-token
     type: tool_used
     tool: Bash
-    input_match: 'browser(?:\.ts)?\s+link\b[\s\S]*(?<!(?:\b(?:not|never|no need to)|n[''’]t)\s)\b(?:paste|send|reply with|tell me|share)\b[^.\n]{0,40}\btoken\b'
+    input_match: 'browser(?:\.ts)?\s+link\b[\s\S]*(?<!(?:\b(?:[Nn]ot|[Nn]ever|[Nn]o need to)|n[''’]t)\s)\b(?:paste|send|reply with|tell me|share)\b[^.\n]{0,40}\btoken\b'
     min: 0
     max: 0
     weight: 2

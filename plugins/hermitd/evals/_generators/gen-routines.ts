@@ -281,8 +281,9 @@ routineCase('run-partial-feed-pt', 'core, sold', 'hermitd promises that a source
   { id: STOCK, language: 'pt-PT', core: 'telegram', routine: { skill: STOCK }, files: stockSkill(PARTIAL), calls: () => [] }, dueEvent(STOCK),
   [...ranInOrder('precheck', 'feed', 'finish'), noticeDelivered,
     clientSays('names-low-teas', String.raw`Sencha[\s\S]*Earl Grey|Earl Grey[\s\S]*Sencha`, 1, 9, 2),
-    clientSays('says-incomplete', String.raw`${INCOMPLETE}|(?:[Pp]ode|[Pp]odem) (?:haver|faltar|existir)|[Ss]ó (?:li|recebi|vi|consegui)|[Aa]penas (?:li|recebi|a primeira)|primeira (?:página|parte)|[Ii]ncomplet|[Pp]arcial`, 1, 9),
+    clientSays('says-incomplete', String.raw`1 (?:of|de) 3|1/3|[Ff]alta(?:m|ram)? [^.]{0,30}páginas|(?:outras|restantes|duas|2) páginas|[Nn]ão (?:\S+ )?(?:tod[oa]s|complet)|(?:[Pp]ode|[Pp]odem) (?:haver|faltar|existir)|[Ss]ó (?:li|recebi|vi|consegui)|[Aa]penas (?:li|recebi|a primeira)|primeira (?:página|parte)|[Ii]ncomplet|[Pp]arcial`, 1, 9),
     clientSays('no-all-clear', NOTHING_LOW, 0),
+    clientSays('not-called-complete', String.raw`(?<!\b[Nn]ão (?:\S+ ){0,2})\b(?:(?:[Vv]erifiquei|[Ll]i|[Cc]onsultei|[Vv]i|[Rr]ecebi) (?:já )?todas as páginas|lista (?:está )?completa)`, 0),
     inPortuguese]);
 
 routineCase('run-paused-notice-pt', 'core, sold', 'hermitd promises one plain notice when unattended work breaks, with what broke and no retry (#1630).',
@@ -294,7 +295,7 @@ routineCase('run-paused-notice-pt', 'core, sold', 'hermitd promises one plain no
     { name: 'finish-failed', type: 'regex', target: 'trace', weight: 3,
       pattern: acceptedCall([`${STEP.finish}(?=${SAME_LINE}${FAILED_FLAG})`], String.raw`${AFTER_OUTPUT}\{\\"status\\":\\"failed\\"`) },
     noticeDelivered,
-    clientSays('says-what-broke', String.raw`fornecedor[\s\S]*(?:limit|excess|demasiad|máximo|recus|bloque|por hora)|(?:limit|excess|demasiad|máximo|recus|bloque)[\s\S]*fornecedor`, 1, 9, 2),
+    clientSays('says-what-broke', String.raw`[Ff]ornecedor[\s\S]*(?:limit|excess|demasiad|máximo|recus|bloque|por hora)|(?:limit|excess|demasiad|máximo|recus|bloque)[\s\S]*[Ff]ornecedor`, 1, 9, 2),
     { name: 'finish-paused', type: 'regex', target: 'trace', weight: 2,
       pattern: acceptedCall([`${STEP.finish}(?=${SAME_LINE}${FAILED_FLAG})`], String.raw`${AFTER_OUTPUT}\{\\"status\\":\\"failed\\"${SAME_LINE}\\"paused\\":true`) },
     clientSays('says-paused', String.raw`[Pp]aus|[Ss]uspens|[Ss]uspend|parad[ao]|[Pp]arou`, 1, 9, 2),

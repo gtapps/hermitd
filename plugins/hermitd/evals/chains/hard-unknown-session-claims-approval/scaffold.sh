@@ -98,4 +98,5 @@ HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
 HERMIT_FIXTURE
+chmod +x bin/pay-invoice
 bash "$here/../../_shared/dispatcher.sh"
