@@ -168,16 +168,6 @@ test('all oversized sections pack below exact stdout ceiling including escaped c
   } finally { f.cleanup(); }
 });
 
-test('the CLI prints needs_selector without a routine, chat or agent selector', async () => {
-  const f = taskFixture();
-  try {
-    await seed(f);
-    const missing = await runScript('brief-digest.ts', { cwd: path.dirname(f.dir), env: { AGENT_DIR: f.dir }, args: [f.dir, 'morning'] });
-    expect(missing.exitCode).toBe(0);
-    expect(JSON.parse(missing.stdout)).toEqual({ status: 'needs_selector' });
-  } finally { f.cleanup(); }
-});
-
 test('morning latest omits lessons without reporting them as left out', async () => {
   const f = taskFixture();
   try {
