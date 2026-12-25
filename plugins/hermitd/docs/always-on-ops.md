@@ -261,7 +261,7 @@ Use the session model when the routine needs to produce chat or transcript outpu
 
 The `sonnet` and `opus` aliases resolve to Sonnet 5.6 and Opus 5.6 on most providers:
 
-- **Lower effort:** `config.effort: "low"` on Sonnet 5.6 costs less than the default `medium` and suits routine work. Raise it again if answers look shallow.
+- **Lower effort:** `config.effort: "low"` on Sonnet 5.6 suits routine chat work at about the same cost as the default `medium`. Long work was not tested. Raise it again if answers look shallow.
 - **Stay on Sonnet 5.5:** set `config.model: "claude-sonnet-5-5"`. The alias follows new releases; a full model ID does not.
 - **Zero data retention:** Opus 5.6 needs 30-day data retention unless Anthropic has approved your organization for zero retention. Otherwise set `ANTHROPIC_DEFAULT_OPUS_MODEL` to `claude-opus-5-5` in `config.env`, so `opus` resolves to it.
 
@@ -271,13 +271,13 @@ All three apply at the agent's next restart. See also [Model and Effort](how-to-
 
 The `sonnet` and `opus` aliases move to new versions without a change on your side. To test a new version before your agents run it, hold the alias on the old one, then let go when you are ready. These steps assume `config.model` is an alias: `sonnet` (the default) or `opus`. A full model ID there already stays on one version, and the hold does not change it.
 
-1. **Hold the old version.** Find the full model ID in the agent's cost log. Run this in the project folder:
+1. **Hold the old version.** Send the agent a chat message, then find the full model ID in its cost log. Run this in the project folder:
 
    ```bash
-   grep -Ev '"(subagent|guest)":true' .claude/cost-log.jsonl | tail -n 5 | grep -Eo '"(timestamp|source|model)":"[^"]*"'
+   grep '"source":"channel:' .claude/cost-log.jsonl | grep -Ev '"(subagent|guest)":true' | tail -n 5 | grep -Eo '"(timestamp|source|model)":"[^"]*"'
    ```
 
-   This lists the agent's own last five turns, newest last, and leaves out subagents and other sessions. If the alias has already moved, look further back for the old ID. On a cloud provider such as Amazon Bedrock, use [the ID your provider expects](https://code.claude.com/docs/en/model-config#pin-models-for-third-party-deployments). Add the ID to `env` in `.hermit/config.json`, under `ANTHROPIC_DEFAULT_SONNET_MODEL` for `sonnet` or `ANTHROPIC_DEFAULT_OPUS_MODEL` for `opus`:
+   This lists the agent's last five chat turns, newest last. If the alias has already moved, look further back for the old ID. On a cloud provider such as Amazon Bedrock, use [the ID your provider expects](https://code.claude.com/docs/en/model-config#pin-models-for-third-party-deployments). Add the ID to `env` in `.hermit/config.json`, under `ANTHROPIC_DEFAULT_SONNET_MODEL` for `sonnet` or `ANTHROPIC_DEFAULT_OPUS_MODEL` for `opus`:
 
    ```json
    "env": { "ANTHROPIC_DEFAULT_SONNET_MODEL": "<old full model ID>" }
@@ -292,7 +292,7 @@ The `sonnet` and `opus` aliases move to new versions without a change on your si
 
    Each run costs model usage.
 3. **Try one lower effort (optional).** Run the new version again one effort level down. If it still passes, you can set that level in `config.effort`.
-4. **Move one test agent.** Remove the variable from that agent's `config.env`, restart it from a terminal and send it a message. When it has answered, run the command from step 1 again: the last `model` whose `source` is the chat you wrote in is the model that ran. It should be the ID you tested. If it is still the old one, check the places in step 1 that win over `config.env`, and that Claude Code is recent enough to know the new version.
+4. **Move one test agent.** Remove the variable from that agent's `config.env`, restart it from a terminal and send it a message. Run the command from step 1 again and wait for a line with a `timestamp` (in UTC) later than your message; it can appear shortly after the reply. Its `model` is the one that answered. It should be the ID you tested. If it is still the old one, check the places in step 1 that win over `config.env`, and that Claude Code is recent enough to know the new version.
 5. **Release the rest.** When the test agent has done its normal work well for a while, remove the variable from the other agents and restart them.
 6. **To go back,** put the variable back with the old ID and restart. This works only while your account and provider still offer the old version. See [Anthropic's retirement dates](https://platform.claude.com/docs/en/about-claude/model-deprecations); a cloud provider can have its own.
 
@@ -303,7 +303,7 @@ The `sonnet` and `opus` aliases move to new versions without a change on your si
 - Other aliases. The heartbeat check and some built-in subagents use `haiku` by default, which has its own variable, `ANTHROPIC_DEFAULT_HAIKU_MODEL`.
 - Anything set to a full model ID.
 - Helpers that were already running, cloud sessions, and a `claude` you start yourself in the same folder.
-- Automatic fallback. Claude Code can switch to another model when a request is [flagged](https://code.claude.com/docs/en/model-config#automatic-model-fallback) or when [the held model is not available to your account](https://code.claude.com/docs/en/model-config#when-a-model-is-not-available-to-your-account), and the session can stay on that model. Run the command from step 1 now and then to check.
+- Automatic fallback. When the held model cannot take a request, Claude Code can answer with [another model](https://code.claude.com/docs/en/model-config#fallback-model-chains), for one turn or longer. Run the command from step 1 now and then to check.
 
 ---
 
