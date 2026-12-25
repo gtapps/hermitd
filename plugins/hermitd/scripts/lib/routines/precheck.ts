@@ -15,7 +15,7 @@
 // Side effect: stamps skipped-paused | skipped-auto-paused | skipped-precheck |
 // skipped-held | held | released | precheck-error | started via logRoutineEvent().
 // `unknown_id` is a routine removed from config after its fire was sent; it stamps nothing.
-// An id that is in neither config nor the agent's records is a mistyped command:
+// An id that was never a routine is a mistyped command:
 // {"error":"unknown_routine:<id> (...)"} with exit 1.
 // Otherwise exit 0: fail-open to proceed on any read error (a malformed runtime.json must
 // never silently kill a routine). An unreadable config.json proceeds without the
@@ -33,7 +33,7 @@ import { isPaused } from '../pause';
 import { applyGateOutcome, isHold, markHoldNotice, pauseFor, readPauses, type RoutinePause } from './failure-pause';
 import { composeHoldNotice } from './hold-notice';
 import { logRoutineEvent } from './event';
-import { routineEverRan } from './history';
+import { wasDispatched } from './history';
 import { clearRunRecord, readRunRecord, resolveArtifactPath, statIdentity, validateExpectArtifact, writeRunRecord } from './run-record';
 import { utcISOStamp } from '../time';
 import { announceGateApproval, BUILTIN_REFLECT, readReflectGate, runGate } from './gate';
@@ -199,13 +199,13 @@ function captureArtifactBaseline(): void {
 }
 
 /**
- * Whether this agent knew the id before. Each delivery leaves a record before it runs precheck:
- * `due` stamps `dispatched`, a retry has its unfinished entry, a fallback cron is in the registry.
+ * Whether the id was a routine when this fire was sent. A fallback prompt is built from config, so its
+ * id was one; `due` stamps `dispatched` before it wakes the session, and a retry has its unfinished entry.
  */
 function wasRoutine(): boolean {
-  return routineEverRan(path.join(HERMIT_ROOT, 'state', 'routine-metrics.jsonl'), id)
-    || Object.values(readUnfinished(HERMIT_ROOT)).some(entry => entry?.routine_id === id)
-    || Object.hasOwn(readJson(path.join(HERMIT_ROOT, 'state', 'cron-registry.json'))?.routines ?? {}, id);
+  return args.includes('cron-create')
+    || wasDispatched(path.join(HERMIT_ROOT, 'state', 'routine-metrics.jsonl'), id)
+    || Object.values(readUnfinished(HERMIT_ROOT)).some(entry => entry?.routine_id === id);
 }
 
 // A due id removed from config: no fire opens, so nothing is stamped.

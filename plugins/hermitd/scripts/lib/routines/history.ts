@@ -384,10 +384,10 @@ export function lastRoutineEvent(metricsPath: string, routineId: string): string
     (deliveryNote(e) ? undefined : typeof e.event === 'string' ? e.event : null));
 }
 
-/** Whether the ledger holds a dispatch or start of the routine. Terminals do not count: `finish` writes them for any name. */
-export function routineEverRan(metricsPath: string, routineId: string): boolean {
+/** Whether the monitor ever dispatched the routine. Other rows do not count: the session can write them for any name. */
+export function wasDispatched(metricsPath: string, routineId: string): boolean {
   return lastMatching(metricsPath, routineId, (e) =>
-    (e.event === 'dispatched' || e.event === 'started' ? e.event : undefined)) !== null;
+    (e.event === 'dispatched' ? e.event : undefined)) !== null;
 }
 
 /**

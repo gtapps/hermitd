@@ -145,27 +145,24 @@ describe('routine-precheck', () => {
     expect(readMetricsRows(dir)).toHaveLength(0);
   }));
 
-  const removedIn: Record<string, (dir: string) => void> = {
-    'a dispatched row': (dir) => fs.writeFileSync(metricsPath(dir), JSON.stringify({ ts: '2026-11-14T10:00:00Z', routine_id: 'old-report', event: 'dispatched', delivery: 'monitor' }) + '\n'),
-    'the fallback cron registry': (dir) => fs.writeFileSync(hermit(dir, 'state', 'cron-registry.json'), JSON.stringify({ boot_id: null, routines: { 'old-report': { prompt_hash: 'x', registered_at: 1 } } })),
-  };
-  for (const [record, seed] of Object.entries(removedIn)) {
-    test(`a removed routine known only from ${record} still skips quietly`, withDir(async (dir) => {
+  for (const delivery of ['monitor', 'cron-create']) {
+    test(`a removed routine without a pending dispatch still skips quietly (${delivery})`, withDir(async (dir) => {
       fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ routines: [] }));
-      seed(dir);
-      const r = await run('old-report', dir);
+      // The monitor leaves its row; a fallback prompt fires with no record at all.
+      if (delivery === 'monitor') fs.writeFileSync(metricsPath(dir), JSON.stringify({ ts: '2026-11-14T10:00:00Z', routine_id: 'old-report', event: 'dispatched', delivery }) + '\n');
+      const r = await runScript('routines.ts', { args: ['precheck', 'old-report', delivery], cwd: dir });
       expect(r.exitCode).toBe(0);
       expect(r.stdout.trim()).toBe('{"status":"skip","reason":"unknown_id"}');
     }));
   }
 
-  test('an id that was never a routine is an error, also after a finish under that name', withDir(async (dir) => {
+  test('an id that was never a routine is an error, also after rows the session wrote under that name', withDir(async (dir) => {
     fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ routines: [{ id: 'stock-check', schedule: '0 9 * * *', skill: 'x:y', enabled: true }] }));
-    fs.writeFileSync(metricsPath(dir), JSON.stringify({ ts: '2026-11-14T10:00:00Z', routine_id: '.hermit', event: 'fired', delivery: 'monitor' }) + '\n');
+    fs.writeFileSync(metricsPath(dir), ['started', 'fired'].map(event => JSON.stringify({ ts: '2026-11-14T10:00:00Z', routine_id: '.hermit', event, delivery: 'monitor' }) + '\n').join(''));
     const r = await runScript('routines.ts', { args: ['precheck', '.hermit', 'stock-check', 'monitor'], cwd: dir });
     expect(r.exitCode).toBe(1);
     expect(JSON.parse(r.stdout).error).toStartWith('unknown_routine:.hermit ');
-    expect(readMetricsRows(dir)).toHaveLength(1);
+    expect(readMetricsRows(dir)).toHaveLength(2);
   }));
 
   test('unreadable config.json → fail-open PROCEED without dispatch fields', withDir(async (dir) => {
