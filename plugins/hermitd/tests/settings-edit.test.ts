@@ -1180,7 +1180,7 @@ describe('migrate explicit-nulls', () => {
       backup: { enabled: true, push: null, schedule: null },
       browser: { chrome: null, engine: null, viewport: null },
       context_hygiene: { clear: { my_lab: [1], enabled: null }, compact: { min_context_tokens: null }, keep_alive: { enabled: null } },
-      tasks: { queue_nudge_minutes: null }, knowledge: { compiled_budget_chars: null },
+      tasks: { queue_nudge_minutes: null, duties_open_records: null }, skills: { notify: null }, knowledge: { compiled_budget_chars: null },
       telemetry_export: { enabled: true, destination: null },
       quality_gate: 'off',
     }));
@@ -1193,7 +1193,7 @@ describe('migrate explicit-nulls', () => {
       'chrome', 'context_hygiene.clear.enabled', 'context_hygiene.compact.min_context_tokens', 'heartbeat.every',
       'scheduled_checks', 'telemetry_export.destination', 'voice',
     ]);
-    expect(out.left.sort()).toEqual(['backup.schedule', 'browser.engine', 'knowledge.compiled_budget_chars', 'tasks.queue_nudge_minutes']);
+    expect(out.left.sort()).toEqual(['backup.schedule', 'browser.engine', 'knowledge.compiled_budget_chars', 'skills.notify', 'tasks.duties_open_records', 'tasks.queue_nudge_minutes']);
     const saved = readConfig(file);
     expect(saved).toMatchObject({
       my_lab: null, remote: null, quality_gate: 'off', heartbeat: { model: null, my_lab: null },
@@ -1202,7 +1202,7 @@ describe('migrate explicit-nulls', () => {
     });
     const bytes = fs.readFileSync(file, 'utf8');
     const again = JSON.parse((await migrate(file)).stdout);
-    expect([again.changed, again.removed, again.left.length]).toEqual([undefined, undefined, 4]);
+    expect([again.changed, again.removed, again.left.length]).toEqual([undefined, undefined, 6]);
     expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
   });
 

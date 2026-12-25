@@ -45,6 +45,20 @@ test('sparse telemetry and backup blocks validate against their defaults', () =>
   expect(validate({ backup: { enabled: true } }).errors.filter(e => e.startsWith('backup'))).toEqual([]);
 });
 
+test('a check across keys adds no second message for a value its row refuses', () => {
+  const errors = (config: object, key: string) => validate(JSON.parse(JSON.stringify(config))).errors.filter(e => e.startsWith(key));
+  const telemetry = (destination: unknown) => errors({ telemetry_export: { enabled: true, destination } }, 'telemetry_export');
+  for (const destination of [undefined, {}, { url: null }, { url: ' ' }, { url: 42 }, 'x', []]) expect(telemetry(destination)).toHaveLength(1);
+  const voice = (prose: unknown) => errors({ voice: { style: 'custom', prose } }, 'voice');
+  for (const prose of [undefined, null, ' ', 42, []]) expect(voice(prose)).toHaveLength(1);
+});
+
+test('a channel must be an object, not a list', () => {
+  for (const channel of [[], null, 'on']) {
+    expect(validate({ channels: { discord: channel } }).errors.filter(e => e.startsWith('channels.discord'))).toEqual(['channels.discord: must be an object']);
+  }
+});
+
 test('remote environment names and IDs validate', () => {
   const errors = (environments: unknown) =>
     validate({ remote_environments: environments }).errors.filter(error => error.startsWith('remote_environments'));

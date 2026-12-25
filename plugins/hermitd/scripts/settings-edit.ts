@@ -68,8 +68,9 @@ const SHIPPED_ENV_DEFAULTS: [key: string, value: string, note: string][] = [
 ];
 // Saved nulls that read as something other than the default, with the value that reads the same.
 const NULL_MEANS_OFF = ['backup.push', 'context_hygiene.compact.enabled', 'context_hygiene.keep_alive.enabled', 'push_notifications'];
-// No accepted value reads the same as null here, so the operator picks one.
-const NULL_HAS_NO_EQUAL = ['backup.schedule', 'tasks.queue_nudge_minutes', 'browser.engine', 'knowledge.compiled_budget_chars'];
+// No accepted value reads the same as null here, so the operator picks one. The last two are read by
+// skills: null opens a record for a watch but not for a heartbeat finding, and matches no notify level.
+const NULL_HAS_NO_EQUAL = ['backup.schedule', 'tasks.queue_nudge_minutes', 'browser.engine', 'knowledge.compiled_budget_chars', 'tasks.duties_open_records', 'skills.notify'];
 
 const migrations: Record<string, Migration> = {
   'doctor-modes': noArgs(config => {

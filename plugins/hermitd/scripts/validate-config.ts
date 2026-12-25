@@ -132,6 +132,9 @@ function gotType(value: Json): string {
   return value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
 }
 
+/** Unset, null or an empty string. A wrong type is not blank: its row already reports it. */
+const isBlank = (value: Json): boolean => value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
+
 /** The one problem a value has under its row, or null. */
 function rowProblem(dotted: string, spec: Spec, value: Json): string | null {
   if (value === null && acceptsNull(spec)) return null;
@@ -222,7 +225,7 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
   // boot, where an exit 1 is a warning line nobody reads.
   if (isPlainObject(config.voice)) {
     const { style, prose } = config.voice;
-    if (style === 'custom' && (typeof prose !== 'string' || prose.trim() === '')) {
+    if (style === 'custom' && isBlank(prose)) {
       errors.push('voice.style: "custom" needs voice.prose: set the prose first, then the style');
     }
   }
@@ -399,7 +402,7 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
       // channel-config object. Skip object-shape validation here; the primary-specific
       // checks below handle it.
       if (name === 'primary') continue;
-      if (typeof ch !== 'object' || ch === null) {
+      if (!isPlainObject(ch)) {
         errors.push(`channels.${name}: must be an object`);
         continue;
       }
@@ -611,7 +614,9 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
     if (typeof dest.bearer_env === 'string' && !ENV_VAR_RE.test(dest.bearer_env)) {
       warnings.push('telemetry_export.destination.bearer_env: should look like an env var name (e.g. "HERMIT_TELEMETRY_TOKEN")');
     }
-    if (telemetry.enabled === true && (typeof dest.url !== 'string' || !dest.url.trim())) {
+    // A null destination has no address either. Saying so here keeps this error in the saved file's own
+    // list, so `migrate explicit-nulls` can remove that null without its write being refused.
+    if (telemetry.enabled === true && (telemetry.destination == null || isPlainObject(telemetry.destination)) && isBlank(dest.url)) {
       errors.push('telemetry_export.destination.url: required (non-empty string) when telemetry_export.enabled is true');
     }
   }
