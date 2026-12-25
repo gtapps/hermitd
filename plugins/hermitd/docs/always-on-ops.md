@@ -274,10 +274,10 @@ The `sonnet` and `opus` aliases move to new versions without a change on your si
 1. **Hold the old version.** Find the full model ID in the agent's cost log. Run this in the project folder:
 
    ```bash
-   tail -n 5 .claude/cost-log.jsonl | grep -Eo '"(timestamp|source|model)":"[^"]*"'
+   grep -Ev '"(subagent|guest)":true' .claude/cost-log.jsonl | tail -n 5 | grep -Eo '"(timestamp|source|model)":"[^"]*"'
    ```
 
-   If the alias has already moved, look further back for the old ID. On a cloud provider such as Amazon Bedrock, use [the ID your provider expects](https://code.claude.com/docs/en/model-config#pin-models-for-third-party-deployments). Add the ID to `env` in `.hermit/config.json`, under `ANTHROPIC_DEFAULT_SONNET_MODEL` for `sonnet` or `ANTHROPIC_DEFAULT_OPUS_MODEL` for `opus`:
+   This lists the agent's own last five turns, newest last, and leaves out subagents and other sessions. If the alias has already moved, look further back for the old ID. On a cloud provider such as Amazon Bedrock, use [the ID your provider expects](https://code.claude.com/docs/en/model-config#pin-models-for-third-party-deployments). Add the ID to `env` in `.hermit/config.json`, under `ANTHROPIC_DEFAULT_SONNET_MODEL` for `sonnet` or `ANTHROPIC_DEFAULT_OPUS_MODEL` for `opus`:
 
    ```json
    "env": { "ANTHROPIC_DEFAULT_SONNET_MODEL": "<old full model ID>" }
@@ -292,9 +292,9 @@ The `sonnet` and `opus` aliases move to new versions without a change on your si
 
    Each run costs model usage.
 3. **Try one lower effort (optional).** Run the new version again one effort level down. If it still passes, you can set that level in `config.effort`.
-4. **Move one test agent.** Remove the variable from that agent's `config.env`, restart it from a terminal and send it a message. When it has answered, run the command from step 1 again: `model` on the newest line for your message is the model that ran. It should be the ID you tested. If it is still the old one, check the places in step 1 that win over `config.env`, and that Claude Code is recent enough to know the new version.
+4. **Move one test agent.** Remove the variable from that agent's `config.env`, restart it from a terminal and send it a message. When it has answered, run the command from step 1 again: the last `model` whose `source` is the chat you wrote in is the model that ran. It should be the ID you tested. If it is still the old one, check the places in step 1 that win over `config.env`, and that Claude Code is recent enough to know the new version.
 5. **Release the rest.** When the test agent has done its normal work well for a while, remove the variable from the other agents and restart them.
-6. **To go back,** put the variable back with the old ID and restart. This works until Anthropic [retires the old version](https://platform.claude.com/docs/en/about-claude/model-deprecations).
+6. **To go back,** put the variable back with the old ID and restart. This works only while your account and provider still offer the old version. See [Anthropic's retirement dates](https://platform.claude.com/docs/en/about-claude/model-deprecations); a cloud provider can have its own.
 
 **What the hold covers:** everything the agent runs under that alias. That is its own conversation and routines without a `model`, plus subagents, routines, the heartbeat check and new background helpers whose model is set to the alias.
 
@@ -303,7 +303,7 @@ The `sonnet` and `opus` aliases move to new versions without a change on your si
 - Other aliases. The heartbeat check and some built-in subagents use `haiku` by default, which has its own variable, `ANTHROPIC_DEFAULT_HAIKU_MODEL`.
 - Anything set to a full model ID.
 - Helpers that were already running, cloud sessions, and a `claude` you start yourself in the same folder.
-- [Automatic fallback](https://code.claude.com/docs/en/model-config#automatic-model-fallback), where Claude Code answers a flagged request with another model.
+- Automatic fallback. Claude Code can switch to another model when a request is [flagged](https://code.claude.com/docs/en/model-config#automatic-model-fallback) or when [the held model is not available to your account](https://code.claude.com/docs/en/model-config#when-a-model-is-not-available-to-your-account), and the session can stay on that model. Run the command from step 1 now and then to check.
 
 ---
 
