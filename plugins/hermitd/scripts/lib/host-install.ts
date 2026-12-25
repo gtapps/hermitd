@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { registryDir, registerInMarketplace } from './host-registry';
 import { writeFileAtomic } from './md-write';
+import { appliesTo, SCOPE_RANK } from './plugin-install';
 
 export function hostPlugins(project: string): any[] {
   const result = spawnSync('claude', ['plugin', 'list', '--json'], { cwd: project, encoding: 'utf8', timeout: 10000 });
@@ -15,13 +16,10 @@ export function hostPlugins(project: string): any[] {
 }
 
 export function hostInstall(project: string, list = hostPlugins(project)) {
-  // `project` is a realpath; compare Claude Code's projectPath the same way (macOS /var -> /private/var, symlinked folders).
-  const canonical = (p: unknown) => { if (typeof p !== 'string') return p; try { return fs.realpathSync(p); } catch { return p; } };
-  const resolved = resolvePlugin(list.map(p => ({ ...p, projectPath: canonical(p?.projectPath) })), 'hermitd', project);
+  const resolved = resolvePlugin(list, 'hermitd', project);
   if (isResolveError(resolved)) throw new Error(resolved.message);
-  const ranks = ['local', 'project', 'user'];
   const entry = list.filter(p => p.enabled === true && p.id?.startsWith('hermitd@') && p.installPath === resolved.installPath
-    && (p.scope === 'user' || canonical(p.projectPath) === project)).sort((a, b) => ranks.indexOf(a.scope) - ranks.indexOf(b.scope))[0];
+    && appliesTo(p, project)).sort((a, b) => SCOPE_RANK[a.scope] - SCOPE_RANK[b.scope])[0];
   if (!entry) throw new Error('Core installation binding is unavailable');
   return { id: entry.id as string, scope: entry.scope as string, projectPath: entry.projectPath as string | undefined, installPath: resolved.installPath };
 }

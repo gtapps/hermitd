@@ -10,6 +10,14 @@ Help me diagnose my agent using https://github.com/gtapps/hermitd/blob/main/plug
 - If the agent answers locally but a chat is silent, check [inbound messages](#channel-messages-not-arriving). If replies work but alerts are missing, check [outbound routing](#channel-sends-not-working).
 - For a sign-in failure, [identify the credential in use](#hermit-went-dark--authentication-errors) before renewing it.
 
+## Project folder reached through a link
+
+`hermitd` commands find the agent from the real folder and from a link to it. Docker names the agent's container and its saved login, plugins and memory after the folder path you started it from, and later commands keep that path.
+
+- **"More than one Docker agent exists for this folder":** the agent was started once from each path. Keep the one with your login. Go to the folder the message names for the other one and run `hermitd stop`.
+- **The agent asks for a login after you started it from another path:** Docker made a new, empty agent under that path. Run `hermitd stop`, then `hermitd start` from the path you used before. Its data is still there.
+- **`hermitd update` says "Nothing to update", or finds no running Docker agent:** the installed version is too old to follow the link. In the real folder (`cd -P .`), run `claude plugin update hermitd@hermitd --scope <scope>` with the scope `claude plugin list` shows, then `hermitd update`.
+
 ## `hermit` runs a different tool
 
 Use `~/.local/bin/hermit` or adjust PATH so `~/.local/bin` comes before the other tool. The installer reports both paths and never overwrites a foreign `~/.local/bin/hermit`.

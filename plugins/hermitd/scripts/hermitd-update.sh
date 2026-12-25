@@ -80,5 +80,5 @@ UPDATE_ARGS=()
 [ "$DRY_RUN" = false ] || UPDATE_ARGS+=(--dry-run)
 [ "$ASSUME_YES" = false ] || UPDATE_ARGS+=(--yes)
 [ "$CC_UPDATE" = true ] || UPDATE_ARGS+=(--no-cc-update)
-exec bun "$HOST_SCRIPTS/lib/update-sequence.ts" host "$PROJECT_DIR" ${UPDATE_ARGS[@]+"${UPDATE_ARGS[@]}"}
+exec bun "$HOST_SCRIPTS/lib/update-sequence.ts" host "$(cd "$PROJECT_DIR" && pwd -P)" ${UPDATE_ARGS[@]+"${UPDATE_ARGS[@]}"}
 

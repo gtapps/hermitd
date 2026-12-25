@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PLUGIN_ROOT, SCRIPTS_DIR, runBash } from './helpers/run';
 import { setupWorkdir, hermit, write, readJson } from './helpers/workdir';
+import { mint, readReceipt } from '../scripts/lib/upgrade-attempt';
 import { doctorPassStub, listDuplicateScopes, runInterruptedBash } from './helpers/plugin-update';
 
 describe('static file checks', () => {
@@ -344,6 +345,31 @@ printf 'printf "bootstrapped\\n"\\n' > "$HERMIT_PLUGIN_ROOT/scripts/hermitd-upda
     try {
       await runBash(hermit(f.proj, 'bin', 'hermitd-update'), { args: ['--dry-run'], cwd: f.proj, env: f.env });
       expect(fs.existsSync(f.recFile)).toBe(false);
+    } finally { f.wd.cleanup(); }
+  });
+
+  test('from a link to the project it updates the plugins recorded under the real path', async () => {
+    const f = fixture({ listJson: proj => listThreeScopes(fs.realpathSync(proj)) });
+    const link = `${f.proj}-link`;
+    fs.symlinkSync(f.proj, link);
+    try {
+      const r = await runBash(path.join(SCRIPTS_DIR, 'hermitd-update.sh'), { args: ['--yes'], cwd: link, env: { ...f.env, PWD: link } });
+      expect(r.stdout).not.toContain('Nothing to update');
+      expect(fs.readFileSync(f.recFile, 'utf8')).toContain('hermitd@hermitd --scope local');
+    } finally { fs.unlinkSync(link); f.wd.cleanup(); }
+  });
+
+  test('an unreadable plugin list fails an update the caller already opened', async () => {
+    const f = fixture({ listJson: () => '[]' });
+    try {
+      const run = (env: Record<string, string>) =>
+        runBash(path.join(SCRIPTS_DIR, 'hermitd-update.sh'), { args: ['--yes'], cwd: f.proj, env: { ...f.env, ...env } });
+      const id = mint(hermit(f.proj), { source: 'update', targets: [] }).attempt_id;
+      const r = await run({ HERMIT_UPGRADE_ATTEMPT: id });
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr).toContain('Could not read the installed plugins');
+      expect(readReceipt(hermit(f.proj), id).at(-1)).toMatchObject({ event: 'failed', reason: 'plugin_list_unavailable' });
+      expect(await run({ HERMIT_UPGRADE_ATTEMPT: '' })).toMatchObject({ exitCode: 0, stdout: expect.stringContaining('Nothing to update.') });
     } finally { f.wd.cleanup(); }
   });
 

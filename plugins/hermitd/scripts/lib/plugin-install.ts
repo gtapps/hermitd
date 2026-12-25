@@ -18,15 +18,25 @@ function isDirectory(p: string): boolean {
   try { return fs.statSync(p).isDirectory(); } catch { return false; }
 }
 
-function real(p: string): string {
+/** The path with links resolved; a missing one is only made absolute. */
+export function realOr(p: string): string {
   try { return fs.realpathSync(p); } catch { return path.resolve(p); }
+}
+
+/**
+ * Whether an install applies to this project: user scope, or the same folder however either path
+ * is spelled. Claude Code records the real path; callers often hold the shell's, which keeps a symlink.
+ */
+export function appliesTo(entry: any, project: string): boolean {
+  return entry?.scope === 'user'
+    || (typeof entry?.projectPath === 'string' && entry.projectPath !== '' && realOr(entry.projectPath) === realOr(project));
 }
 
 /** Install records `matches` picks (by plugin id and raw record) that apply to this project: its own scopes and user scope. */
 export function installPins(hermitDir: string, matches: (id: string, entry: any) => boolean): InstallPin[] {
   const runtime = readRuntimeJson(path.join(hermitDir, 'state'));
   const configDir = typeof runtime?.config_dir === 'string' && runtime.config_dir ? runtime.config_dir : defaultConfigDir();
-  const project = real(path.dirname(path.resolve(hermitDir)));
+  const project = path.dirname(path.resolve(hermitDir));
   let plugins: Record<string, unknown> = {};
   try {
     plugins = JSON.parse(fs.readFileSync(path.join(configDir, 'plugins', 'installed_plugins.json'), 'utf8'))?.plugins ?? {};
@@ -36,7 +46,7 @@ export function installPins(hermitDir: string, matches: (id: string, entry: any)
     if (!Array.isArray(entries)) continue;
     for (const entry of entries) {
       if (typeof entry?.installPath !== 'string' || !matches(id, entry)) continue;
-      if (entry.scope === 'user' || (typeof entry.projectPath === 'string' && real(entry.projectPath) === project)) {
+      if (appliesTo(entry, project)) {
         pins.push({ version: entry.version, scope: entry.scope, installPath: path.resolve(entry.installPath) });
       }
     }

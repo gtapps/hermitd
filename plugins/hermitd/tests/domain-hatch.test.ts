@@ -92,6 +92,17 @@ describe('resolvePlugin', () => {
     expect(feed.installPath).toBe(s.install);
   });
 
+  test('a project root reached through a link finds installs recorded under the real path', () => {
+    const s = scaffold();
+    const link = `${s.root}-link`;
+    fs.symlinkSync(s.root, link);
+    try {
+      const r = resolvePlugin(JSON.parse(s.stdinJson), PLUGIN, link);
+      if (isResolveError(r)) throw new Error(r.error);
+      expect(r.installPath).toBe(s.install);
+    } finally { fs.unlinkSync(link); }
+  });
+
   test('empty list without a matching checkout dir is plugin_list_unavailable', () => {
     const s = scaffold();
     const r = resolvePlugin([], 'no-such-hermit', s.root, s.coreRoot);

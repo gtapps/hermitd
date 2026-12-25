@@ -19,9 +19,9 @@ export type Transport = 'up' | 'down' | 'unknown';
 export function inspect(command: string, args: string[], cwd: string) {
   return spawnSync(command, args, { cwd, env: { ...process.env }, encoding: 'utf8', timeout: 10000 });
 }
-export function dockerTransport(project: string, docker = isDockerProject(project), onError?: (message: string) => void): Transport {
+export function dockerTransport(project: string, docker = isDockerProject(project), onError?: (message: string) => void, folder?: string): Transport {
   if (!docker) return 'down';
-  const files = composeFiles(project);
+  const files = composeFiles(project, folder);
   if (files[0] === '-f' && !fs.existsSync(files[1])) return 'down';
   const args = ['compose', ...files];
   const result = inspect('docker', [...args, 'ps', '--status', 'running', '--format', '{{.Service}}'], project);

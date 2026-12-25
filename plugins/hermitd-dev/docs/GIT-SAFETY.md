@@ -54,6 +54,7 @@ A `PreToolUse` hook on `Edit`/`Write` for the `claude --worktree` workflow. When
 
 - **Detection is the gate, not a profile.** It runs `git rev-parse` to compare the session's git dir against the common git dir; outside a linked worktree it exits 0 immediately. It ships **always-on** (no `AGENT_HOOK_PROFILE` gate) — a `claude --worktree` launch that omits the strict profile won't silently skip it.
 - **Carve-out:** writes under the main checkout's `.hermit/` are allowed: a worktree session's hermit state (tasks/, state/) intentionally resolves up to that gitignored directory.
+- **Symlinks:** a path outside the worktree is followed to where the write lands, so a link into the main checkout is blocked. A path typed inside the worktree is allowed even when a link there points to main, so a worktree can share a file such as `.env`.
 - **Escape hatch:** set `WORKTREE_GUARD=off` to disable without editing code.
 - **Scope:** `Bash` command-string parsing (`cd`/`git -C` into main) is deliberately not handled — `Edit`/`Write` are the actual file-mutation path and always carry an absolute `file_path`. `NotebookEdit` is not covered (its path field differs).
 

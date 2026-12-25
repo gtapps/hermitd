@@ -31,9 +31,8 @@ describe('docker-preflight.ts', () => {
     expect(out.is_wsl).toBe(false);
     expect(out.existing).toEqual({ dockerfile: false, entrypoint: false, compose: false });
     expect(typeof out.gitconfig_exists).toBe('boolean');
-    // path key is derived from the project root passed in — keyed off the supplied
-    // logical path, not a resolved one — using CC's scheme via cc-compat.
-    expect(out.memory.path_key).toBe(transcriptPathKey(dir));
+    // path key follows the project root's real path, using CC's scheme via cc-compat.
+    expect(out.memory.path_key).toBe(transcriptPathKey(fs.realpathSync(dir)));
     expect(typeof out.memory.seed_exists).toBe('boolean');
   });
 
@@ -128,18 +127,21 @@ describe('docker-preflight.ts', () => {
     fs.mkdirSync(dir, { recursive: true });
 
     const out = await run(dir);
-    expect(out.memory.path_key).toBe(transcriptPathKey(dir));
+    expect(out.memory.path_key).toBe(transcriptPathKey(fs.realpathSync(dir)));
     expect(out.memory.path_key).not.toContain('.');
   });
 
-  test('the seed probe follows CLAUDE_CONFIG_DIR, not ~/.claude', async () => {
+  test('the seed probe follows CLAUDE_CONFIG_DIR, not ~/.claude, and the real path of a linked project', async () => {
     const dir = freshDir();
     const configDir = freshDir();
-    const seedDir = path.join(configDir, 'projects', transcriptPathKey(dir), 'memory');
+    const seedDir = path.join(configDir, 'projects', transcriptPathKey(fs.realpathSync(dir)), 'memory');
     fs.mkdirSync(seedDir, { recursive: true });
     fs.writeFileSync(path.join(seedDir, 'MEMORY.md'), '# seed\n');
 
     expect((await run(dir, { CLAUDE_CONFIG_DIR: configDir })).memory.seed_exists).toBe(true);
     expect((await run(dir)).memory.seed_exists).toBe(false); // blanked: falls back to ~/.claude
+    const link = path.join(freshDir(), 'link');
+    fs.symlinkSync(dir, link);
+    expect((await run(link, { CLAUDE_CONFIG_DIR: configDir })).memory).toEqual({ path_key: transcriptPathKey(fs.realpathSync(dir)), seed_exists: true });
   });
 });

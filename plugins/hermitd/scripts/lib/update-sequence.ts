@@ -17,7 +17,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { SCOPE_RANK } from './core-pin';
+import { appliesTo, SCOPE_RANK } from './plugin-install';
 import { utcISOStamp } from './time';
 import { appendEvent, join, mint, parseActor, type Attempt, type ReceiptEvent } from './upgrade-attempt';
 import { UPDATE_PROMPT_TIMEOUT_MS } from './terminal-prompt';
@@ -198,7 +198,7 @@ export function classifyPlugins(list: unknown, projectDir: string, includeUserSc
   for (const p of Array.isArray(list) ? list : []) {
     if (p?.enabled !== true || !p.id) continue;
     const row = { id: String(p.id), scope: String(p.scope ?? ''), version: String(p.version ?? '') };
-    if ((p.scope === 'project' || p.scope === 'local') && p.projectPath === projectDir) update.push(row);
+    if ((p.scope === 'project' || p.scope === 'local') && appliesTo(p, projectDir)) update.push(row);
     else if (p.scope === 'user') (includeUserScope ? update : skipped).push(row);
   }
   update.sort((a, b) => isCore(a) - isCore(b));
@@ -209,8 +209,7 @@ export function classifyPlugins(list: unknown, projectDir: string, includeUserSc
 /** The installed core's directory: the enabled core install closest to this project. */
 export function coreInstallPath(list: unknown, projectDir: string): string {
   const core = (Array.isArray(list) ? list : [])
-    .filter(p => p?.enabled === true && String(p.id).startsWith('hermitd@') && p.installPath
-      && (p.scope === 'user' || p.projectPath === projectDir))
+    .filter(p => p?.enabled === true && String(p.id).startsWith('hermitd@') && p.installPath && appliesTo(p, projectDir))
     .sort((a, b) => (SCOPE_RANK[a.scope] ?? 3) - (SCOPE_RANK[b.scope] ?? 3))[0];
   return core ? String(core.installPath) : '';
 }
@@ -220,7 +219,7 @@ export function pluginErrors(list: unknown, projectDir: string): Map<string, str
   const m = new Map<string, string>();
   for (const p of Array.isArray(list) ? list : []) {
     if (!p?.id) continue;
-    const inProj = (p.scope === 'project' || p.scope === 'local') && p.projectPath === projectDir;
+    const inProj = (p.scope === 'project' || p.scope === 'local') && appliesTo(p, projectDir);
     if (!inProj && p.scope !== 'user') continue;
     if (!Array.isArray(p.errors) || p.errors.length === 0) continue;
     const errs = p.errors.map((e: any) => typeof e === 'string' ? e : (e.code || e.message || JSON.stringify(e))).join(';');
@@ -376,14 +375,17 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
     target.printPlan(rows, skipped);
 
     if (opts.dryRun) { out('[hermit] --dry-run: no changes made.'); return 0; }
-    if ((target.needsPlugins || target.mode === 'plugins-only') && rows.length === 0) {
-      out('[hermit] Nothing to update.');
-      return 0;
-    }
     const id = process.env.HERMIT_UPGRADE_ATTEMPT;
+    const nothing = (target.needsPlugins || target.mode === 'plugins-only') && rows.length === 0;
+    if (nothing && !id) { out('[hermit] Nothing to update.'); return 0; }
     if (id) {
       attempt = join(dir, id);
       if (!attempt) throw new UpdateExit(1, false, 'unknown_attempt');
+      if (nothing) {
+        // The caller opened this attempt from a list that had plugins, so an empty one was not readable.
+        err('[hermit] Could not read the installed plugins, so nothing was updated. Run: hermitd doctor');
+        throw new UpdateExit(1, false, 'plugin_list_unavailable');
+      }
     } else {
       const actor = parseActor(process.env.HERMIT_UPGRADE_ACTOR ?? (process.stdin.isTTY ? 'operator:terminal' : 'cli'));
       attempt = mint(dir, {

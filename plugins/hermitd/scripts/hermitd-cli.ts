@@ -12,6 +12,7 @@ export { hostInstall } from './lib/host-install';
 import { isDockerProject, marketplace, readRegistry, registerProject, prune } from './lib/host-registry';
 import { dockerTransport, tmuxTransport, readRuntime, projectStatus, renderStatus, inspect } from './lib/hermit-status';
 import { deploymentState, HOST_BEHIND, newerSnapshot, rendererCheck } from './lib/approval';
+import { dockerFolder, recordFolder, runningAgents } from './lib/docker-folder';
 import { readProjectEnv } from './lib/project-env';
 import { cmpSemver } from './lib/semver';
 import { checkDockerApproval, resolvePaths, hostDriftRow, verdictLine } from './doctor-check';
@@ -96,6 +97,15 @@ function hostVersion(host: Host): string {
   return JSON.parse(fs.readFileSync(path.join(host.installPath, '.claude-plugin/plugin.json'), 'utf8')).version;
 }
 
+/** Run every Docker child below in the spelling the agent was started with; the lifecycle script reads PWD. */
+function enterDockerFolder(project: string, typed?: string): string | undefined {
+  const folder = dockerFolder(project, typed);
+  if (folder) {
+    recordFolder(project, folder);
+    process.env.PWD = folder;
+  }
+  return folder;
+}
 function dockerScript(project: string, args: string[], host: Host, env: Record<string, string> = {}): number {
   return execute('bash', [path.join(host.installPath, 'scripts/hermitd-docker.sh'), ...args], project,
     { ...env, HERMIT_HOST_REMEDY: hostRemedy(host) });
@@ -104,15 +114,12 @@ function dockerScript(project: string, args: string[], host: Host, env: Record<s
 function dockerInstalledRows(project: string, ccOnly: boolean): PluginRow[] {
   // Read the running container by its Docker labels. Loading a pending Compose
   // file just to show the plan would read inputs before terminal approval.
-  const listing = inspect('docker', [
-    'ps', '--filter', 'label=com.docker.compose.service=hermit',
-    '--filter', `label=com.docker.compose.project.working_dir=${project}`, '--format', '{{.ID}}',
-  ], project);
-  const ids = listing.stdout.trim().split(/\s+/).filter(Boolean);
-  if (listing.status !== 0 || ids.length !== 1 || !/^[0-9a-f]{12,64}$/.test(ids[0])) {
+  const agents = runningAgents(project);
+  if (agents?.length !== 1 || !/^[0-9a-f]{12,64}$/.test(agents[0].id)) {
     throw new Error('The project needs one running Docker agent to plan the update. Run: hermitd doctor');
   }
-  const result = inspect('docker', ['exec', '--workdir', project, ids[0], 'claude', 'plugin', 'list', '--json'], project);
+  const [{ id, dir }] = agents;
+  const result = inspect('docker', ['exec', '--workdir', dir, id, 'claude', 'plugin', 'list', '--json'], project);
   let list: unknown;
   if (result.status === 0) {
     try { list = JSON.parse(result.stdout); } catch { /* handled below */ }
@@ -556,6 +563,7 @@ function auditProject(project: string, args: string[], root: string): number {
   const settings = auditSettings(project);
   const capture = { cwd: project, encoding: 'utf8' as const, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit'] as any };
   if (isDockerProject(project, root)) {
+    enterDockerFolder(project);
     const dockerArgs = ['audit', '--days', String(options.days), ...(options.json ? ['--json'] : []),
       ...(options.model ? ['--model', options.model] : []), ...(options.effort ? ['--effort', options.effort] : []),
       '--settings', settings];
@@ -725,6 +733,8 @@ export async function main(argv = process.argv.slice(2), cwd = process.cwd(), ro
     && !fs.existsSync(path.join(project, 'docker-compose.hermit.yml'))) {
     throw new Error(`No docker-compose.hermit.yml found in ${project}`);
   }
+  const stopping = verb === 'stop' || (verb === 'docker' && args[0] === 'down');
+  const folder = (useDocker && !hostStore ? enterDockerFolder(project, stopping ? process.env.PWD : undefined) : undefined) ?? project;
   if (verb === 'run' && !hostStore) {
     if (runScript === 'hermitd-cli') throw new Error('hermitd run refuses recursive hermitd-cli dispatch');
     if (useDocker && runScript === 'browser-host') {
@@ -751,7 +761,7 @@ export async function main(argv = process.argv.slice(2), cwd = process.cwd(), ro
   }
   if (verb === 'docker') return args[0] === 'update' ? updateProject(project, args.slice(1), true, timeoutMs) : dockerScript(project, args, hostInstall(project));
   let dockerError = '';
-  const docker = dockerTransport(project, useDocker, message => { dockerError = message; });
+  const docker = dockerTransport(project, useDocker, message => { dockerError = message; }, folder);
   // A live conflict still deserves a diagnostic; Docker routing never falls back to tmux.
   const runtime = !useDocker || docker === 'up' ? readRuntime(project) : {};
   const tmux = tmuxTransport(project, runtime.tmux_session);

@@ -62,6 +62,15 @@ describe('resolve-siblings.ts', () => {
     expect(out).toEqual({ core_scope: 'local', target: 'local' });
   });
 
+  test('a project root reached through a link matches installs recorded under the real path', async () => {
+    const real = freshDir();
+    const link = path.join(freshDir(), 'link');
+    fs.symlinkSync(real, link);
+    const list = JSON.stringify(FIXTURE.map(entry => ({ ...entry, projectPath: entry.projectPath === ROOT ? fs.realpathSync(real) : entry.projectPath })));
+    expect((await run([link, '--role', 'siblings'], list)).map((e: any) => e.plugin).sort()).toEqual(['hermitd-dev', 'hermitd-scribe']);
+    expect((await run([link, '--role', 'core-scope'], list)).core_scope).toBe('local');
+  });
+
   test('role core-scope: project scope → target committed', async () => {
     const list = [
       { id: 'hermitd@hermitd', scope: 'project', enabled: true, projectPath: ROOT, installPath: '/i/core' },

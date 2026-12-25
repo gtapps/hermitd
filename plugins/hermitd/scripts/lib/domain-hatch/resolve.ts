@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { readJson } from '../cli';
+import { appliesTo } from '../plugin-install';
 
 type Json = any;
 
@@ -72,7 +73,7 @@ function loadResolved(pluginId: string, installPath: string): ResolvedPlugin {
 // only if that directory's plugin.json name matches.
 function candidatesFor(list: Json[], pluginId: string, projectRoot: string): Json[] {
   const enabled = list.filter((e) => splitId(e?.id ?? '') === pluginId && e?.enabled === true);
-  const here = enabled.filter((e) => e?.projectPath === projectRoot);
+  const here = enabled.filter((e) => appliesTo(e, projectRoot));
   const byScope = (pool: Json[], s: string) => pool.filter((e) => e?.scope === s);
   const local = byScope(here, 'local');
   const project = byScope(here, 'project');

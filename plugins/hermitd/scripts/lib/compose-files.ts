@@ -4,17 +4,22 @@ import { spawnSync } from 'node:child_process';
 import { appliedSet, approveProject, composeNames, contextsName } from './approval';
 import { printJson } from './cli';
 import { isContainer } from './container';
+import { dockerFolder } from './docker-folder';
 import { UPDATE_PROMPT_TIMEOUT_MS } from './terminal-prompt';
 
-/** Select the stack in precedence order; operator overrides win. */
-export function composeFiles(projectRoot: string, set = isContainer() ? undefined : appliedSet(projectRoot)): string[] {
-  const source = set ?? projectRoot;
+/**
+ * Select the stack in precedence order; operator overrides win. `folder` is the spelling Docker
+ * knows the project by; leave it out unless the caller already holds it.
+ */
+export function composeFiles(projectRoot: string, folder = dockerFolder(projectRoot) ?? projectRoot,
+  set = isContainer() ? undefined : appliedSet(projectRoot)): string[] {
+  const source = set ?? folder;
   const [base, ...overlays] = composeNames;
   const optional = overlays.map(file => path.join(source, file)).filter(full => fs.existsSync(full));
   const files = [path.join(source, base), ...optional];
   if (set) files.push(path.join(set, contextsName));
   const args = files.flatMap(full => ['-f', full]);
-  return set ? ['--project-directory', projectRoot, '--env-file', path.join(set, '.env'), ...args] : args;
+  return set ? ['--project-directory', folder, '--env-file', path.join(set, '.env'), ...args] : args;
 }
 
 /** The approved set a host call runs against: the pinned one, else the applied one. Containers have none. */
@@ -29,7 +34,7 @@ export function composeInvocation(project: string, pinned: string | undefined, a
   const set = findSet(project, pinned);
   const config = JSON.parse(fs.readFileSync(path.join(set ?? project, '.hermit/config.json'), 'utf8'));
   return {
-    argv: ['docker', 'compose', ...composeFiles(project, set), ...args],
+    argv: ['docker', 'compose', ...composeFiles(project, project, set), ...args],
     env: {
       HERMIT_BROWSER: config.browser?.enabled === false ? '0' : '1',
       HERMIT_TRANSCRIPTION: config.transcription?.enabled === false ? '0' : '1',

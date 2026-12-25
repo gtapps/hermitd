@@ -91,6 +91,20 @@ try {
   assert('edit to an unrelated path outside the repo is allowed', runEdit(path.join(tmp, 'elsewhere', 'note.txt'), wt), 0);
   assert('WORKTREE_GUARD=off disables the guard', runEdit(path.join(mainRepo, 'plugins', 'x.js'), wt, { WORKTREE_GUARD: 'off' }), 0);
 
+  console.log('\nPaths through a link:');
+  const link = path.join(tmp, 'link');
+  fs.symlinkSync(mainRepo, link);
+  fs.symlinkSync(wt, path.join(tmp, 'wt-link'));
+  fs.symlinkSync(path.join(wt, 'README.md'), path.join(mainRepo, 'to-worktree'));
+  fs.writeFileSync(path.join(mainRepo, '.env'), 'x');
+  fs.symlinkSync(path.join(mainRepo, '.env'), path.join(wt, '.env'));
+  assert('a file in main reached through a link is blocked', runEdit(path.join(link, 'README.md'), wt), 2);
+  assert('a new file in main reached through a link is blocked', runEdit(path.join(link, 'new', 'x.js'), wt), 2);
+  assert('main .hermit/ through a link is allowed', runEdit(path.join(link, '.hermit', 'state', 'x.json'), wt), 0);
+  assert('the worktree through a link is allowed', runEdit(path.join(tmp, 'wt-link', 'src', 'a.js'), wt), 0);
+  assert('a link in main that lands in the worktree is allowed', runEdit(path.join(mainRepo, 'to-worktree'), wt), 0);
+  assert('a link typed inside the worktree stays allowed when it leads to main', runEdit(path.join(wt, '.env'), wt), 0);
+
   console.log('\nMain session (guard inert):');
   assert('edit in the main checkout is allowed from main', runEdit(path.join(mainRepo, 'plugins', 'x.js'), mainRepo), 0);
 

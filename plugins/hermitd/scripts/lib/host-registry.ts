@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { storeName } from './credproxy';
+import { projectContainers } from './docker-folder';
+import { realOr } from './plugin-install';
 import { isLink } from './security-files';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
@@ -73,18 +74,9 @@ export function hostStores(project: string, home = os.homedir()): string[] {
   return ['approvals', 'credproxy'].map(kind => path.join(home, '.claude', 'hermitd', kind, name));
 }
 
-/**
- * Running containers of a Compose project, by its working-dir label; null when Docker cannot answer.
- * The label holds the folder as the lifecycle named it, which may pass through a link, so it is
- * compared by real path.
- */
+/** Running containers of a Compose project; null when Docker cannot answer. */
 function runningContainers(project: string): string | null {
-  const result = spawnSync('docker', ['ps', '--format', '{{.ID}}\t{{.Label "com.docker.compose.project.working_dir"}}'], { encoding: 'utf8' });
-  if (result.error || result.status !== 0) return null;
-  return result.stdout.split('\n').flatMap(line => {
-    const [id, dir] = line.split('\t');
-    return id && dir && (dir === project || realOr(dir) === project) ? [id] : [];
-  }).join('\n');
+  return projectContainers(project)?.map(container => container.id).join('\n') ?? null;
 }
 
 /** Remove a project's stores; the reason it kept them, or null once both are gone. */
@@ -126,8 +118,4 @@ export function prune(mp: string, name?: string, options: { home?: string; runni
   }
   if (result.removed.length) update(mp, current => current.filter(row => !result.removed.includes(row.project_dir)));
   return result;
-}
-
-function realOr(file: string): string {
-  try { return fs.realpathSync(file); } catch { return path.resolve(file); }
 }

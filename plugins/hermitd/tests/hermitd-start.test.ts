@@ -296,12 +296,12 @@ async function runBuildClaudeCommand(
  * PATH — the docker probe uses spawnSync, which resolves from the launch PATH
  * (see the buildClaudeCommand harness note), so it can't be faked in-process.
  */
-async function runShouldRefuseBoot(bootMode: string, dockerServiceRunning: boolean, forceBoot = ''): Promise<string[] | null> {
+async function runShouldRefuseBoot(bootMode: string, dockerServiceRunning: boolean, forceBoot = '', startedFrom = tmpdir): Promise<string[] | null> {
   const bin = path.join(tmpdir, 'stub-bin');
   fs.mkdirSync(bin, { recursive: true });
   fs.writeFileSync(
     path.join(bin, 'docker'),
-    `#!/usr/bin/env bash\nif [ "$1" = "compose" ]; then ${dockerServiceRunning ? 'echo hermit' : 'true'}; fi\nexit 0\n`,
+    `#!/usr/bin/env bash\nif [ "$1" = "ps" ]; then ${dockerServiceRunning ? `printf 'aabbccddeeff\\t%s\\n' "${startedFrom}"` : 'true'}; fi\nexit 0\n`,
   );
   fs.chmodSync(path.join(bin, 'docker'), 0o755);
   fs.writeFileSync('docker-compose.hermit.yml', 'services:\n  hermit: {}\n');
@@ -337,6 +337,13 @@ describe.if(!IN_CONTAINER)('boot singleton guard', () => {
     const reason = await runShouldRefuseBoot('tmux', true);
     expect(reason).not.toBeNull();
     expect(reason!.join(' ')).toContain('Docker hermit is running');
+  });
+
+  test('docker hermit started through a link to this folder → refuse', async () => {
+    const link = `${tmpdir}-link`;
+    fs.symlinkSync(tmpdir, link);
+    try { expect((await runShouldRefuseBoot('tmux', true, '', link))!.join(' ')).toContain('Docker hermit is running'); }
+    finally { fs.unlinkSync(link); }
   });
 
   test('docker hermit running → refuse (--no-tmux / interactive boot too)', async () => {
