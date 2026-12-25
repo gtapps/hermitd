@@ -36,7 +36,7 @@ import { writeFileAtomic } from './lib/md-write';
 import { readJson } from './lib/cli';
 import { exportCredproxyEnv } from './lib/credproxy-env';
 import { loadedCoreUnpinned } from './lib/core-pin';
-import { INSTRUCTIONS, OLD_INSTRUCTIONS, renameInstructions } from './lib/instructions-file';
+import { INSTRUCTIONS, renameInstructions } from './lib/instructions-file';
 
 type Json = any;
 
@@ -369,28 +369,27 @@ function cut(text: string, max: number, full = text): string {
 }
 
 function readOperatorContext(): string {
+  const file = path.resolve(AGENT_DIR, INSTRUCTIONS);
   try {
     renameInstructions(AGENT_DIR);
   } catch (error) {
-    // Nothing here can fix a read-only folder or a settings file that is not JSON, so say it instead
-    // of starting without the instructions and without a word.
-    if (!fs.existsSync(path.resolve(AGENT_DIR, INSTRUCTIONS))) {
-      return `Not loaded: .hermit/${OLD_INSTRUCTIONS} could not be renamed to ${INSTRUCTIONS} (${safe(error instanceof Error ? error.message : String(error))}). `
-        + `Before any other work, read .hermit/${OLD_INSTRUCTIONS} and follow it, and tell the operator what stopped the rename. The next start tries again.`;
-    }
+    if (!fs.existsSync(file)) return instructionsMissing(error);
   }
   try {
-    const text = fs.readFileSync(path.resolve(AGENT_DIR, INSTRUCTIONS), 'utf8').trimEnd();
+    const text = fs.readFileSync(file, 'utf8').trimEnd();
     const lines = text.split('\n').slice(0, 50).join('\n');
     return lines.trim() ? guarded(INSTRUCTIONS, cut(lines, BUDGETS.operator, text)) : '';
-  } catch {
-    return '';
+  } catch (error) {
+    return fs.lstatSync(file, { throwIfNoEntry: false }) ? instructionsMissing(error) : '';
   }
 }
 
-// Post-compaction path: bounded operator instructions plus a delta capsule. The native
-// summary carries the narrative; full sections would re-inject up to HARD_CAP
-// chars of state the session just paid to summarize.
+// Only a folder the agent cannot write or read gets here. It must not work as if it had no instructions.
+function instructionsMissing(error: unknown): string {
+  return `Not loaded: ${safe(error instanceof Error ? error.message : String(error))}. This agent has instructions, and this session does not have them. `
+    + 'Do no work and run no routine. Answer every message only by telling the operator what stopped them from loading, and that a restart after the fix loads them.';
+}
+
 function emitCompactCapsule(): void {
   try {
     let openTasks = '';

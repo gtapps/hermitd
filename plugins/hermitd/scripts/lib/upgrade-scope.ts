@@ -5,13 +5,14 @@ import { sha256 } from './hash';
 import { writeFileAtomic } from './md-write';
 import { appendEvent, attemptDir, join, readReceipt, withLock } from './upgrade-attempt';
 import { latestLedgerRows, recordLedgerRow } from './upgrade-ledger';
-import { NEW_PATH, OLD_PATH } from './instructions-file';
+import { carrySettings, NEW_PATH, OLD_PATH } from './instructions-file';
 import { OPERATOR_OWNED_FILES } from './upgrade-steps';
 
 const REFRESH_MS = 30_000;
 // Only the native Edit prompt changes the agent's standing instructions.
 const STANDING = [NEW_PATH, OLD_PATH];
 const CONFIG = '.hermit/config.json';
+const SETTINGS = '.hermit/claude-settings.json';
 
 type FileState = { hash: string; mode: number };
 export type FileHashes = Record<string, FileState>;
@@ -88,6 +89,12 @@ function followRename(root: string, folder: string): void {
     if (fs.existsSync(saved)) fs.renameSync(saved, path.join(folder, copies, NEW_PATH));
     hashes[NEW_PATH] = hashes[OLD_PATH];
     delete hashes[OLD_PATH];
+    // The rename also carried the permission rules in this file. A file no step changed has only its first copy.
+    const settings = [copies, 'before'].map(name => path.join(folder, name, SETTINGS)).find(file => fs.existsSync(file));
+    if (hashes[SETTINGS] && settings) {
+      carrySettings(settings, root);
+      hashes[SETTINGS].hash = sha256(fs.readFileSync(settings));
+    }
     save(folder, manifest, JSON.stringify(hashes) + '\n');
   }
 }

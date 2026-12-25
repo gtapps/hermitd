@@ -101,7 +101,10 @@ test('ignore files keep other bytes, links and the line for a backup that still 
     Buffer.concat([Buffer.from([0xe9, 0xff, 0x0a]), Buffer.from(`.hermit/${NEW}\r\n.hermit/${OLD}.bak\n.hermit/${NEW}.bak\n`)]));
 }));
 
-for (const [where, pattern] of [['a bare name in .gitignore', 'OPERATOR.md\n'], ['the repository above the project', '/agent/.hermit/OPERATOR.*\n']] as const) {
+for (const [where, pattern] of [
+  ['a bare name in .gitignore', 'OPERATOR.md\n'], ['the repository above the project', '/agent/.hermit/OPERATOR.*\n'],
+  ['a pattern with an exception for the new name', 'OPERATOR.md\n!INSTRUCTIONS.md\n'],
+] as const) {
   test(`a file ignored through ${where} is still ignored after the rename`, withDir(cwd => {
     const above = where.startsWith('the repository');
     const root = above ? path.join(cwd, 'agent') : cwd;
@@ -116,6 +119,15 @@ for (const [where, pattern] of [['a bare name in .gitignore', 'OPERATOR.md\n'], 
     expect(p.has(`.hermit/${NEW}`)).toBe(true);
   }));
 }
+
+test('the exclude file that other worktrees share keeps its old line', withDir(cwd => {
+  const p = project(cwd);
+  fs.writeFileSync(path.join(cwd, '.gitignore'), '');
+  Bun.spawnSync(['git', 'init', '-q', cwd]);
+  p.put('.git/info/exclude', `.hermit/${OLD}\n`);
+  renameInstructions(p.dir);
+  expect(p.read('.git/info/exclude')).toBe(`.hermit/${OLD}\n\n/.hermit/${NEW}\n`);
+}));
 
 // Runs the real rename in a child that dies as a file is moved over `target`.
 async function dieAt(dir: string, target: string, moment: 'before' | 'after') {
@@ -148,17 +160,56 @@ for (const [target, moment] of [
   expect(p.read('.gitignore')).not.toContain(`/.hermit/${OLD}`);
 }));
 
-test('a rule that cannot be carried over stops the rename, and the agent is told where its instructions are', withDir(async cwd => {
+test('settings that are not valid JSON, which protect nothing, do not hold up the rename', withDir(async cwd => {
   const p = project(cwd);
   p.put('.claude/settings.local.json', `{ "permissions": { "ask": ["Edit(*.hermit/${OLD})"], } }`);
-  for (const source of ['startup', 'compact']) {
-    const { stdout } = await p.start(source);
-    expect(stdout).toContain(`read .hermit/${OLD} and follow it`);
-    expect(p.has(`.hermit/${NEW}`)).toBe(false);
-    expect(p.read(`.hermit/${OLD}`)).toBe(TEXT);
-  }
-  p.put('.claude/settings.local.json', JSON.stringify({ permissions: { ask: [`Edit(*.hermit/${OLD})`] } }));
   expect((await p.start('startup')).stdout).toContain(TEXT);
+  expect(p.read('.claude/settings.local.json')).toBe(`{ "permissions": { "ask": ["Edit(*.hermit/${NEW})"], } }`);
+}));
+
+test.skipIf(process.getuid?.() === 0)('a session that cannot get its instructions is told to do no work until they load', withDir(async cwd => {
+  const p = project(cwd);
+  fs.chmodSync(path.join(cwd, '.claude'), 0o555);
+  try {
+    for (const source of ['startup', 'clear', 'compact']) {
+      const { stdout } = await p.start(source);
+      expect(stdout).toContain('Do no work and run no routine.');
+      expect(p.read(`.hermit/${OLD}`)).toBe(TEXT);
+    }
+  } finally { fs.chmodSync(path.join(cwd, '.claude'), 0o755); }
+  expect((await p.start('startup')).stdout).toContain(TEXT);
+  fs.rmSync(path.join(p.dir, NEW));
+  fs.symlinkSync('gone.md', path.join(p.dir, NEW));
+  expect((await p.start('compact')).stdout).toContain('Do no work and run no routine.');
+}));
+
+for (const [link, target] of [[NEW, OLD], [OLD, NEW]]) test(`${link} as a link to ${target} ends as one file with the text`, withDir(async cwd => {
+  const p = project(cwd);
+  if (target === NEW) fs.renameSync(path.join(p.dir, OLD), path.join(p.dir, NEW));
+  fs.symlinkSync(target, path.join(p.dir, link));
+  expect((await p.start('startup')).stdout).toContain(TEXT);
+  expect(p.has(`.hermit/${OLD}`)).toBe(false);
+  expect(fs.lstatSync(path.join(p.dir, NEW)).isFile()).toBe(true);
+}));
+
+test('a rule set only in the launch override moves too, also in the copy this session was launched with', withDir(cwd => {
+  const p = project(cwd, null);
+  const files = ['.hermit/claude-settings.json', '.hermit/state/claude-settings.overlay.json'];
+  for (const file of files) p.put(file, JSON.stringify({ model: 'opus', permissions: { deny: [`Edit(*.hermit/${OLD})`] } }));
+  const { attempt_id: id } = mint(p.dir, { source: 'evolve' });
+  snapshotOperatorFiles(p.dir, id);
+  renameInstructions(p.dir);
+  for (const file of files) expect(JSON.parse(p.read(file))).toEqual({ model: 'opus', permissions: { deny: [`Edit(*.hermit/${NEW})`] } });
+  expect(auditScope(p.dir, id, 'hermitd@1.4.69#2', [], 'prose')).toMatchObject({ files: [] });
+}));
+
+test('lines and rules for another project keep its old name covered', withDir(cwd => {
+  const p = project(cwd);
+  p.put('.gitignore', `/.hermit/${OLD}\nother/.hermit/${OLD}\n`);
+  p.put('.claude/settings.local.json', JSON.stringify({ permissions: { deny: [`Edit(${cwd}/.hermit/${OLD})`, `Edit(/srv/other/.hermit/${OLD})`] } }));
+  renameInstructions(p.dir);
+  expect(p.read('.gitignore')).toBe(`/.hermit/${NEW}\nother/.hermit/${OLD}\nother/.hermit/${NEW}\n`);
+  expect(p.rules().deny).toEqual([`Edit(${cwd}/.hermit/${NEW})`, `Edit(/srv/other/.hermit/${OLD})`, `Edit(/srv/other/.hermit/${NEW})`]);
 }));
 
 const step: PendingStep = {
