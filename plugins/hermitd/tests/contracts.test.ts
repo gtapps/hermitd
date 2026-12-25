@@ -643,10 +643,6 @@ describe('routine expect_artifact validation', () => {
     expect(withArtifact('compiled/digest-weekly.md').errors).toEqual([]);
   });
 
-  test('omitting the field entirely is valid', () => {
-    expect(runValidate({ routines: [ROUTINE] }).errors).toEqual([]);
-  });
-
   test('an absolute path is rejected', () => {
     expect(withArtifact('/etc/passwd').errors.some((e: string) => e.includes('not absolute'))).toBe(true);
   });

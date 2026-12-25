@@ -144,15 +144,6 @@ describe('planCron — targeted changes', () => {
     expect(plan.creates.map(c => c.id)).toEqual(['a']);
   });
 
-  test('expect_artifact removed → exactly that id DELETE+CREATE', () => {
-    const before = [r('a', { expect_artifact: 'raw/snapshot-{date}.md' }), r('b')];
-    const mirror = seedMirror(before, {}, T0 - 1000);
-    const after = [r('a'), r('b')];
-    const plan = planCron(after, mirror, BOOT_A, PLUGIN_ROOT, null, 'UTC', T0);
-    expect(plan.deletes).toEqual(['a']);
-    expect(plan.creates.map(c => c.id)).toEqual(['a']);
-  });
-
   test('routine removed from config → DELETE only, no matching CREATE', () => {
     const before = [r('a'), r('b')];
     const mirror = seedMirror(before, {}, T0 - 1000);

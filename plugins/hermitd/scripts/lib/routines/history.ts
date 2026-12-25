@@ -384,6 +384,12 @@ export function lastRoutineEvent(metricsPath: string, routineId: string): string
     (deliveryNote(e) ? undefined : typeof e.event === 'string' ? e.event : null));
 }
 
+/** Whether the monitor ever dispatched the routine. Other rows do not count: the session can write them for any name. */
+export function wasDispatched(metricsPath: string, routineId: string): boolean {
+  return lastMatching(metricsPath, routineId, (e) =>
+    (e.event === 'dispatched' && e.delivery === 'monitor' ? e.event : undefined)) !== null;
+}
+
 /**
  * Health of a routine from its most recent event name: a fire or a precheck
  * skip is healthy even though a skip leaves last_woke unchanged, a failed fire

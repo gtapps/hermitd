@@ -7,6 +7,7 @@ import path from 'node:path';
 import { acceptBypass, bypassAccepted } from '../scripts/lib/bypass-acceptance';
 import { isContainer } from '../scripts/lib/container';
 import { startHttpStub, type Stub } from './helpers/http-stub';
+import { shortStartWait } from './helpers/short-start-wait';
 import { freshDirFactory, readJson } from './helpers/workdir';
 
 // The starts share the fixture below, so the runner's --concurrent must not mix them.
@@ -63,7 +64,8 @@ describe.skipIf(!TMUX || isContainer())('starts', () => {
     const pane = 'operator';
     const vars = Object.entries(extra).map(([k, v]) => `${k}=${v} `).join('');
     fs.rmSync(path.join(root, 'exit'), { force: true });
-    tmux('new-session', '-d', '-s', pane, '-x', '200', '-y', '60', '-c', root, 'sh');
+    // Ending the only session also ends the tmux server, which refuses a new session until it is gone.
+    await until(() => tmux('new-session', '-d', '-s', pane, '-x', '200', '-y', '60', '-c', root, 'sh').status === 0);
     tmux('send-keys', '-t', pane, '-l', `${vars}${exec('hermitd-start').map(a => `'${a}'`).join(' ')}; echo $? > exit.tmp; mv exit.tmp exit`);
     tmux('send-keys', '-t', pane, 'Enter');
     const screen = () => tmux('capture-pane', '-p', '-S', '-200', '-t', pane).stdout;
@@ -94,9 +96,11 @@ describe.skipIf(!TMUX || isContainer())('starts', () => {
 case "$1" in --version) echo '2.1.357 (Claude Code)'; exit 0;; plugin|auth|mcp) echo '[]'; exit 0;; esac
 echo "$@" >> '${root}/launches'
 [ -n "$HERMIT_MANAGED" ] && where=managed || where=foreground
-if [ -f "${root}/die-$where" ]; then sh "${root}/die-$where"; echo 'made-up startup error'; exit 7; fi
+if [ -f "${root}/die-$where" ]; then sh "${root}/die-$where"; echo 'made-up startup error'; : > "${root}/settled-$where"; exit 7; fi
+: > "${root}/settled-$where"
 exec sleep 120
 `, { mode: 0o755 });
+    shortStartWait(bin, 'settled-managed');
     // A socket path has a short limit, which the default temp folder on macOS can exceed.
     sockets = fs.mkdtempSync('/tmp/h2163-');
     session = `h2163-${process.pid}-${path.basename(sockets)}`;
@@ -163,7 +167,10 @@ exec sleep 120
 
   test('a malformed settings file is not an acceptance', async () => {
     fs.writeFileSync(settings(), `{"${KEY}": true`);
+    fs.rmSync(path.join(root, 'bin/bun')); // This start keeps the shipped 3 s wait.
+    const began = performance.now();
     expect((await run(exec('hermitd-start'))).code).toBe(0);
+    expect(performance.now() - began).toBeGreaterThanOrEqual(3000);
     expect(launches()[0]).toContain('--permission-mode auto');
   });
 

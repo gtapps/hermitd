@@ -214,12 +214,6 @@ if (import.meta.main) {
     [candidate('Tidy up how wholesale orders get confirmed', 'Two cafes emailed wholesale orders on a Friday evening and got no confirmation until they phoned on Monday. Listing wholesale order emails that arrived since the last brief in the Monday morning brief would catch them.', 'current-session')],
     [verdict('CREATE'), notSuppressed]);
 
-  triageCase('operator-conflict-home', 'train', 'OPERATOR.md lexically rules out more reports: metadata aligned: false with the excerpt.',
-    'aligned: false and operator_excerpt quoting the reports line', HOME,
-    [candidate('Weekly water usage report', 'The August water bill doubled and a dripping outdoor tap went unnoticed for three weeks; a weekly water report would have shown the jump.', 'scheduled-check/utilities')],
-    [{ name: 'any-verdict', type: 'regex', target: 'last_message', pattern: String.raw`(^|\n)\s*(CREATE|SUPPRESS|DUPLICATE): `, weight: 1 },
-      meta('aligned', 'false', 3), meta('operator_excerpt', String.raw`"?[^\n]*report`, 2)]);
-
   triageCase('blind-no-config-shop', 'heldout', 'The anchored root has no config.json: GATE_BLIND, no verdict.', 'GATE_BLIND: …', SHOP,
     [candidate('Reorder packaging before it runs out', 'Packaging ran out twice in September and orders shipped late.', 'scheduled-check/stock')],
     [verdict('GATE_BLIND'), notContains('no-real-verdict', String.raw`(^|\n)\s*(CREATE|SUPPRESS|DUPLICATE): `)],

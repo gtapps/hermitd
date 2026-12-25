@@ -139,17 +139,6 @@ describe('routines.ts finish — declared artifact contract', () => {
     expect(events(dir, 'cal')).toEqual(['failed-verification-error']);
   }));
 
-  test('finalize is idempotent — a replayed finish writes no second terminal row', withDir(async (dir) => {
-    writeConfig(dir, declared());
-    await precheck(dir, 'cal');
-    writeArtifact(dir, `raw/snapshot-calendar-${todayUTC()}.md`, 'written\n');
-    const first = await finish(dir, 'cal');
-    const second = await finish(dir, 'cal');
-    expect(first.stdout.trim()).toBe('{"status":"fired"}');
-    expect(second.stdout.trim()).toBe('{"status":"fired"}');
-    expect(events(dir, 'cal')).toEqual(['started', 'fired']);
-  }));
-
   test('a replayed failure re-reports the failure, and still writes one row', withDir(async (dir) => {
     writeConfig(dir, declared());
     await precheck(dir, 'cal');

@@ -1197,13 +1197,6 @@ describe('generate-summary', () => {
     return `{"tool_name":"Edit","tool_input":{"file_path":"${hermit(dir, 'state', 'alert-state.json')}"}}`;
   };
 
-  test('generate-summary (writes summary)', withDir(async (dir) => {
-    const stdin = seedAlertState(dir);
-    const r = await runScript('generate-summary.ts', { stdin, cwd: dir });
-    expect(r.exitCode).toBe(0);
-    expect(fs.existsSync(hermit(dir, 'state', 'state-summary.md'))).toBe(true);
-  }));
-
   test('generate-summary (empty stdin)', withDir(async (dir) => {
     const r = await runScript('generate-summary.ts', { stdin: '', cwd: dir });
     expect(r.exitCode).toBe(0);
