@@ -56,10 +56,14 @@ function armElicitation(dir: string, result: unknown): void {
 
 // Claude Code's Bash tool can leave stdin as a socket that never sends or closes (seen when an earlier line of the
 // same command holds a heredoc). A shell pipe, heredoc or redirect is never a socket, so only a socket gets a deadline,
-// and only for its first byte: a program that spawned this one writes its text at once.
+// and only until its text starts: a program that spawned this one writes at once. A silent pipe looks like a slow one,
+// so it is still waited for.
 const SILENT_SOCKET_MS = 3000;
 const NO_TEXT_NEXT = "Nothing was saved. Pipe the text in: printf '%s' '<text>' | task <verb> ... For a note that only sets flags, add < /dev/null.";
 async function readText(): Promise<string> {
+  // A TTY emits no end of input without Ctrl-D, so an interactive call fails on the empty value
+  // instead of waiting for one.
+  if (process.stdin.isTTY) return '';
   if (!fs.fstatSync(0).isSocket()) return Bun.stdin.text();
   const deadline = setTimeout(() => emitJson({ error: 'no_text_on_stdin', next: NO_TEXT_NEXT }), SILENT_SOCKET_MS);
   process.stdin.once('data', () => clearTimeout(deadline));
@@ -151,9 +155,7 @@ async function main(): Promise<void> {
     if (typeof flags.reason === 'string' && flags['reason-stdin']) throw new Error('conflicting_reason');
     const inline = typeof flags.reason === 'string' ? flags.reason : undefined;
     const reads = inline === undefined && ((STDIN_VERBS.has(verb) && !(verb === 'close' && flags.by === 'check')) || flags['note-stdin'] || flags['body-stdin'] || flags['result-stdin']);
-    // A TTY emits no end of input without Ctrl-D, so an interactive call fails on the empty value
-    // instead of waiting for one.
-    const input = inline ?? (reads && !process.stdin.isTTY ? await readText() : '');
+    const input = inline ?? (reads ? await readText() : '');
     let threadConversation = false;
     const routedChat = verb === 'open' ? flags.conversation : verb === 'answer' && !id && !flags.local ? flags.chat : undefined;
     if (isKey(routedChat)) {
