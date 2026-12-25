@@ -26,7 +26,7 @@ Don't ask the operator what they want yet — most of the answer is already on d
 - `.hermit/knowledge-schema.md` — the per-hermit contract for what it produces and when. The single most useful file here.
 - `.hermit/compiled/` — durable outputs (listing + frontmatter of the interesting ones). These are display-ready markdown and make excellent dashboard sections. Each page's `audience` says who may read it. List pages from `state.compiled_index`, which is already filtered for the page's reader, as are the questions and tasks in `state`, and on a client-facing install (`operator_profile: "non-technical"`) render a page's body only when its `audience` is `shared`.
 - `.hermit/state/` and fixed-name files in `.hermit/raw/` — machine state: baselines, snapshots, digests. Rich, but usually JSON that needs shaping.
-- `.hermit/OPERATOR.md` — what the operator cares about, in their words.
+- `.hermit/INSTRUCTIONS.md` — what the operator cares about, in their words.
 - `.hermit/config.json` — identity, language, what routines run (so you know what will be fresh and what won't).
 - Installed sibling hermit plugins (scan `${CLAUDE_PLUGIN_ROOT}/../*/.claude-plugin/`) — a domain hermit's own docs say what its data means.
 

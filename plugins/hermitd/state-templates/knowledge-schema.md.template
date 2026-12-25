@@ -3,7 +3,7 @@
 
 <!-- Co-evolve this file with your operator over time.
      Defines what this hermit produces — plumbing, not policy.
-     Quality judgments and attention priorities belong in OPERATOR.md or auto-memory. -->
+     Quality judgments and attention priorities belong in INSTRUCTIONS.md or auto-memory. -->
 
 ## Work Products
 <!-- What domain outputs does this hermit produce?

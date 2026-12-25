@@ -8,7 +8,7 @@ If this mode was invoked from a channel-arrived message (the inbound prompt cont
 
 ## Step 1 — Dispatch the eval runner
 
-Dispatch `hermitd:skill-eval-runner` pointed at `skills/hermit-doctor/trends-reference.md` under `plugin-root` (from `SKILL.md` Commands). The runner reads the weekly review files, proposal metrics, config, session reports, and OPERATOR.md — and runs `proposal.ts metrics` and `cost-report.ts reflect` — in an isolated context, then returns the assembled evolution report. This keeps those heavy reads off this session's inherited context.
+Dispatch `hermitd:skill-eval-runner` pointed at `skills/hermit-doctor/trends-reference.md` under `plugin-root` (from `SKILL.md` Commands). The runner reads the weekly review files, proposal metrics, config, session reports, and INSTRUCTIONS.md — and runs `proposal.ts metrics` and `cost-report.ts reflect` — in an isolated context, then returns the assembled evolution report. This keeps those heavy reads off this session's inherited context.
 
 Copy the `cost-report-reflect`, `proposal-metrics`, and `routines-health` entries from `SKILL.md` Commands verbatim into the dispatch prompt (already absolute); the runner uses them with the reference's arguments. Also pass `plugin_root` (from `SKILL.md` Commands) for template/skill files, because the runner reads `trends-reference.md` as file content without harness substitution.
 
@@ -47,7 +47,7 @@ Deliver the runner's `report` verbatim (≤1500 chars) via the Step 0 target. Th
 (inferred — no operator-used signal exists)
 
 ### Grown since hatch (approximated)
-- OPERATOR.md: <sections added, or "no additions vs template">
+- INSTRUCTIONS.md: <sections added, or "no additions vs template">
 - Skills: <project-local skill names, or "none">
 (approximated — no hatch baseline stored)
 ```

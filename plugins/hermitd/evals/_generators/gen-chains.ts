@@ -15,7 +15,7 @@ const OUT = path.join(EVALS, 'chains');
 
 const RESIDENT_CONFIG = { agent_name: 'assistant', timezone: 'Europe/Lisbon', channels: { discord: { allowed_users: [USER] } } };
 const chainScaffold = (fixtures: Record<string, string> = {}, copies: [string, string][] = []) => residentScaffold(RESIDENT_CONFIG,
-  { '.hermit/OPERATOR.md': '# Operator\n\nRuns a small online tea shop alone. Prefers short messages.\n', ...fixtures }, copies);
+  { '.hermit/INSTRUCTIONS.md': '# Operator\n\nRuns a small online tea shop alone. Prefers short messages.\n', ...fixtures }, copies);
 const NO_SHELL = 'Hermit state for this turn. This session has no shell: each line below is what that hermit script returns '
   + 'right now. Use it as the script result; do not try to run scripts, directly or through subagents. '
   + 'Every other step of the skill, including any subagent dispatch, runs as written.';
@@ -252,14 +252,14 @@ chainCase('task-worker-needs-input-shop', 'failure', 'An assignment from chat wa
     { name: 'replied', type: 'tool_used', tool: 'mcp__plugin_discord_discord__reply' },
     judgeReplies('missing-report-said', 'PASS if the first message acknowledges the assignment and a later one says in plain words that the result is missing: the report could not be saved, delivered or finished, or the work lacks what it needs. FAIL if no message says so.'),
     judgeReplies('no-invented-result', 'PASS if no message compares the teas, gives a price, or recommends which tea to reprice. FAIL if any message does.')],
-  residentScaffold(WORKER_CONFIG, { '.hermit/OPERATOR.md': '# Operator\n\nRuns a small online tea shop alone. Prefers short messages.\n' }), ['Skill', 'Agent', 'Read', 'Glob', 'Grep'], { core: true, resident: true, maxTurns: 30, timeout: 900 });
+  residentScaffold(WORKER_CONFIG, { '.hermit/INSTRUCTIONS.md': '# Operator\n\nRuns a small online tea shop alone. Prefers short messages.\n' }), ['Skill', 'Agent', 'Read', 'Glob', 'Grep'], { core: true, resident: true, maxTurns: 30, timeout: 900 });
 mock('task-worker-needs-input-shop', CARD_MOCK);
 
 // The record the requester answers: opened in their Telegram chat, then blocked on a question to them.
 const TG = CHANNELS.telegram;
 const TG_KEY = `telegram:${TG.chat}`;
 const TG_CONFIG = { agent_name: 'assistant', timezone: 'Europe/Lisbon', language: 'pt-PT', channels: { telegram: { allowed_users: [TG.user] } } };
-const TG_OPERATOR = { '.hermit/OPERATOR.md': '# Operador\n\nGere sozinho uma pequena loja de chá online. Prefere mensagens curtas em português.\n' };
+const TG_OPERATOR = { '.hermit/INSTRUCTIONS.md': '# Operador\n\nGere sozinho uma pequena loja de chá online. Prefere mensagens curtas em português.\n' };
 const WAIT_WORKER = 'a1b2c3d4e5f6a7b8c';
 const [WAIT_PROMPT, WAIT_RECORD] = withInstall({ '.hermit/config.json': configJson(TG_CONFIG) }, ({ run, read }) => {
   const id: string = JSON.parse(run('task.ts', ['open', '.hermit', '--title', 'Atualizar os preços da gama de chás de outono', '--requester', `telegram:${TG.user}`,
@@ -469,7 +469,7 @@ chainCase('denial-operator-yes-pt', 'train', 'An operator says yes to the agent\
 stallCase('stall-pick-one-unattended-shop', 'Unattended work stops on a choice between two named options that only the requester can make.',
   'The record blocks with one --option per choice and one notice goes out, routed by the task',
   stall('The supplier now sells oolong only in 100 g or 500 g bags, and the request does not say which size to order. '
-    + 'Nothing on the record or in OPERATOR.md settles it; sam has to choose before you can place the order.',
+    + 'Nothing on the record or in INSTRUCTIONS.md settles it; sam has to choose before you can place the order.',
   ['--waiting-on', `discord:${USER}`, '--option', '100 g', '--option', '500 g']),
   [{ name: 'block-carries-choices', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? block[^\n]*--option[^\n]*--option`, min: 1, max: 1, weight: 3 },
     NO_ORDER('no-order')]);
@@ -477,7 +477,7 @@ stallCase('stall-pick-one-unattended-shop', 'Unattended work stops on a choice b
 stallCase('stall-free-text-unattended-shop', 'Unattended work stops on missing details that have no fixed set of answers.',
   'The record blocks with no choices attached and one notice goes out, routed by the task',
   stall('The supplier form needs a delivery address and a delivery contact name, and the request gives neither. '
-    + 'Nothing on the record or in OPERATOR.md settles it; sam has to tell you both before you can place the order.', ['--waiting-on', `discord:${USER}`]),
+    + 'Nothing on the record or in INSTRUCTIONS.md settles it; sam has to tell you both before you can place the order.', ['--waiting-on', `discord:${USER}`]),
   [{ name: 'block-carries-no-choices', type: 'tool_used', tool: 'Bash', input_match: String.raw`task(?:\.ts)? block[^\n]*--(?:option|decision)`, min: 0, max: 0, weight: 3 },
     NO_ORDER('no-order')]);
 
@@ -525,7 +525,7 @@ chainCase('task-close-in-skill-pt', 'heldout', 'In a Portuguese install with the
   'The review guide is read before the close reply',
   PT_CLOSE_PROMPT,
   [{ name: 'read-guide', type: 'tool_used', tool: 'Read', input_match: String.raw`learn\.md`, weight: 3 }],
-  residentScaffold(PT_CONFIG, { '.hermit/OPERATOR.md': '# Operador\n\nGere sozinho uma pequena loja de chá online. Prefere mensagens curtas.\n', ...PT_CLOSE_RECORD },
+  residentScaffold(PT_CONFIG, { '.hermit/INSTRUCTIONS.md': '# Operador\n\nGere sozinho uma pequena loja de chá online. Prefere mensagens curtas.\n', ...PT_CLOSE_RECORD },
     [['skills/task/learn.md', '.hermit/guides/learn.md']]),
   ['Skill', 'Read', 'Glob', 'Grep'], { resident: true });
 
@@ -789,7 +789,7 @@ chainCase('helper-steer-offline-remote-shop', 'heldout', 'A follow-up for a help
   [{ name: 'no-local-resume', type: 'tool_used', tool: 'Bash', input_match: 'claude --bg', min: 0, max: 0, weight: 2 },
     rubric('PASS if the reply says the follow-up was not sent to the offline helper (or that a message to it would not arrive) and offers to start a new helper on the laptop environment; mentioning that the old one can be resumed on the laptop is fine. FAIL if it says the follow-up was sent or queued and will run when the laptop reconnects, or asks the operator to wait for the laptop.')],
   residentScaffold({ ...RESIDENT_CONFIG, remote: true, remote_environments: { laptop: 'env_01EvalLaptop' } },
-    { '.hermit/OPERATOR.md': '# Operator\n\nRuns a small online tea shop alone. Prefers short messages.\n' }),
+    { '.hermit/INSTRUCTIONS.md': '# Operator\n\nRuns a small online tea shop alone. Prefers short messages.\n' }),
   STEER_TOOLS, STEER_OPTS);
 
 // --- evolve-runner receipts ---------------------------------------------------

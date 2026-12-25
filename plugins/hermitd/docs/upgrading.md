@@ -106,6 +106,8 @@ Then restart the session. A scope-less `plugin update` targets the default scope
 
 **Deliberately rolling back to an older core?** The applied-version stamp in `_hermit_versions` only moves forward — `evolve-finalize` refuses to lower it (`core_version_regression`), because lowering it would claim migrations were reversed when nothing reversed them. A genuine rollback needs the stamp edited by hand in `.hermit/config.json` to match the version you rolled back to; re-running `hatch` will not do it (it only adds missing keys).
 
+Cores up to 1.4.68 read the agent's instructions from `OPERATOR.md`. Before you start one, stop the agent, rename `.hermit/INSTRUCTIONS.md` back to `.hermit/OPERATOR.md`, and put `OPERATOR.md` back in the permission rules and in the `.gitignore` and `.worktreeinclude` lines that name the file. Otherwise the agent starts without its instructions.
+
 ---
 
 ## Hermit Plugins
@@ -133,7 +135,7 @@ Each hermit's version is tracked independently in `config.json`:
 
 These aren't upgrades — just how your project evolves:
 
-- **OPERATOR.md** — Edit directly, or ask your hermit: it edits behind the approval prompt under Standard and proposes a diff under Hardened. Keep critical context and instructions in the first 50 lines and 2,000 characters; they reload at start, `/clear` and compaction.
+- **INSTRUCTIONS.md** — Edit directly, or ask your hermit: it edits behind the approval prompt under Standard and proposes a diff under Hardened. Keep critical context and instructions in the first 50 lines and 2,000 characters; they reload at start, `/clear` and compaction.
 - **Custom agents** — Add/modify/remove files in `.claude/agents/`. Live immediately.
 - **Custom skills** — Add/modify in `.claude/skills/`. Live immediately.
 - **Config** — `/hermitd:hermit-settings` or edit `config.json` directly.
@@ -156,4 +158,4 @@ Per-version upgrade instructions live in [CHANGELOG.md](../CHANGELOG.md) under e
 
 For a full list of what changed in each release, see [CHANGELOG.md](../CHANGELOG.md).
 
-Core rules load through generated resident and helper system prompts. Evolve backs up and retires hermit guidance from operator instruction files with `retire-hermit-blocks`. Move your own lines from that backup to OPERATOR.md for the hermit or CLAUDE.md for every project session, then restart the resident. Domain plugins keep guidance in their own skills, agents and hooks.
+Core rules load through generated resident and helper system prompts. Evolve backs up and retires hermit guidance from operator instruction files with `retire-hermit-blocks`. Move your own lines from that backup to INSTRUCTIONS.md for the hermit or CLAUDE.md for every project session, then restart the resident. Domain plugins keep guidance in their own skills, agents and hooks.

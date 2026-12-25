@@ -36,6 +36,7 @@ import { writeFileAtomic } from './lib/md-write';
 import { readJson } from './lib/cli';
 import { exportCredproxyEnv } from './lib/credproxy-env';
 import { loadedCoreUnpinned } from './lib/core-pin';
+import { INSTRUCTIONS, OLD_INSTRUCTIONS, renameInstructions } from './lib/instructions-file';
 
 type Json = any;
 
@@ -150,7 +151,7 @@ function channelFormatHints(config: ReturnType<typeof readSettledConfig>): strin
 }
 
 // Build the post-compaction delta capsule: the ONLY injection on
-// source === "compact" alongside OPERATOR.md. Carries hermit lifecycle state (never assumed
+// source === "compact" alongside INSTRUCTIONS.md. Carries hermit lifecycle state (never assumed
 // preserved by the native summary — its quality varies) plus file pointers;
 // bodies, catalog, cost, and upgrade status stay out — they are not
 // continuity state. Fail-open per-field — one missing/malformed
@@ -369,9 +370,19 @@ function cut(text: string, max: number, full = text): string {
 
 function readOperatorContext(): string {
   try {
-    const text = fs.readFileSync(path.resolve(AGENT_DIR, 'OPERATOR.md'), 'utf8').trimEnd();
+    renameInstructions(AGENT_DIR);
+  } catch (error) {
+    // Nothing here can fix a read-only folder or a settings file that is not JSON, so say it instead
+    // of starting without the instructions and without a word.
+    if (!fs.existsSync(path.resolve(AGENT_DIR, INSTRUCTIONS))) {
+      return `Not loaded: .hermit/${OLD_INSTRUCTIONS} could not be renamed to ${INSTRUCTIONS} (${safe(error instanceof Error ? error.message : String(error))}). `
+        + `Before any other work, read .hermit/${OLD_INSTRUCTIONS} and follow it, and tell the operator what stopped the rename. The next start tries again.`;
+    }
+  }
+  try {
+    const text = fs.readFileSync(path.resolve(AGENT_DIR, INSTRUCTIONS), 'utf8').trimEnd();
     const lines = text.split('\n').slice(0, 50).join('\n');
-    return lines.trim() ? guarded('OPERATOR.md', cut(lines, BUDGETS.operator, text)) : '';
+    return lines.trim() ? guarded(INSTRUCTIONS, cut(lines, BUDGETS.operator, text)) : '';
   } catch {
     return '';
   }
@@ -404,7 +415,7 @@ function emitCompactCapsule(): void {
     // fail-open — a broken capsule must never block startup
   } finally {
     const operator = readOperatorContext();
-    if (operator) process.stdout.write(`---Operator Instructions (OPERATOR.md)---\n${operator}\n`);
+    if (operator) process.stdout.write(`---Agent Instructions (INSTRUCTIONS.md)---\n${operator}\n`);
   }
 }
 
@@ -440,7 +451,7 @@ function emitFullContext(source: string | null) {
   // 1. Operator context (priority 1, budget 2000)
   // -------------------------------------------------------
   const operator = readOperatorContext();
-  if (operator) emit('Operator Instructions (OPERATOR.md)', operator);
+  if (operator) emit('Agent Instructions (INSTRUCTIONS.md)', operator);
 
   try {
     const policy = fs.readFileSync(path.resolve(AGENT_DIR, 'TASKS.md'), 'utf8');
@@ -626,7 +637,7 @@ function emitFullContext(source: string | null) {
 // empty hits legitimately clear a prior warning. The compact path only scanned
 // the delta capsule (task/progress), so it MERGES with the existing record
 // rather than overwriting: a compaction must never clear a warning a prior full
-// scan recorded for OPERATOR.md/compiled/report. The next full start re-scans
+// scan recorded for INSTRUCTIONS.md/compiled/report. The next full start re-scans
 // comprehensively and overwrites, self-healing any stale merged hit.
 function persistScanRecord(source: string | null): void {
   try {

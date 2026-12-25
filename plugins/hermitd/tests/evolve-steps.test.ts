@@ -112,9 +112,9 @@ for (const choice of ['Keep changes', 'Revert changes'] as const) {
   }));
 }
 
-test('reverting OPERATOR.md requires a separate Edit before resolving the step', withDir(cwd => {
+test('reverting INSTRUCTIONS.md requires a separate Edit before resolving the step', withDir(cwd => {
   const { dir, id, step } = fixture(cwd);
-  const file = hermit(cwd, 'OPERATOR.md');
+  const file = hermit(cwd, 'INSTRUCTIONS.md');
   fs.writeFileSync(file, 'standing instructions');
   const prose = { ...step, kind: 'prose' as const };
   nextStep(dir, id, [prose]);
@@ -123,8 +123,8 @@ test('reverting OPERATOR.md requires a separate Edit before resolving the step',
   const task = readTasks(dir)[0];
   expect(mutateTask(dir, 'answer', task.id, { local: true, reply: 'Revert changes' }, '')).toMatchObject({ status: 'match' });
   expect(resumeStep(dir, id, step.id)).toMatchObject({
-    status: 'operator_edit_required', file: '.hermit/OPERATOR.md',
-    source: path.join(attemptDir(dir, id), 'before/.hermit/OPERATOR.md'),
+    status: 'operator_edit_required', file: '.hermit/INSTRUCTIONS.md',
+    source: path.join(attemptDir(dir, id), 'before/.hermit/INSTRUCTIONS.md'),
   });
   expect(fs.readFileSync(file, 'utf8')).toBe('outside scope');
   expect(listTasks(dir).total).toBe(1);
@@ -143,9 +143,9 @@ test('a prose step written before the step grammar records operator edits withou
   const { dir, id, step } = fixture(cwd);
   const legacy: PendingStep = { ...step, kind: 'prose', run: undefined, verify: undefined, legacy_scope: true, text: 'Edit the operator rules' };
   nextStep(dir, id, [legacy]);
-  fs.writeFileSync(hermit(cwd, 'OPERATOR.md'), 'edited by the migration');
+  fs.writeFileSync(hermit(cwd, 'INSTRUCTIONS.md'), 'edited by the migration');
   expect(recordStep(dir, id, legacy, 'done')).toBe('done');
-  expect(readLedger(dir).at(-1)).toMatchObject({ status: 'done', touched: ['.hermit/OPERATOR.md'] });
+  expect(readLedger(dir).at(-1)).toMatchObject({ status: 'done', touched: ['.hermit/INSTRUCTIONS.md'] });
   expect(readReceipt(dir, id).some(event => event.event === 'scope_violation')).toBe(false);
 }));
 
@@ -317,7 +317,7 @@ test('reverting a second audit leaves the first protected restoration open', wit
   const { dir, id: other, step } = fixture(cwd);
   const id = mint(dir, { source: 'evolve' }).attempt_id;
   const prose = { ...step, kind: 'prose' as const };
-  const operator = hermit(cwd, 'OPERATOR.md');
+  const operator = hermit(cwd, 'INSTRUCTIONS.md');
   fs.writeFileSync(operator, 'original');
   function violate(attempt: string, file: string) {
     nextStep(dir, attempt, [prose]);

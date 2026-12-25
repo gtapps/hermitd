@@ -48,8 +48,8 @@ Thumbs.db
 
 # hermitd
 # Hermit local state (fully local in this monorepo)
-.hermit/OPERATOR.md
-.hermit/OPERATOR.md.bak
+.hermit/INSTRUCTIONS.md
+.hermit/INSTRUCTIONS.md.bak
 .hermit/sessions/
 .hermit/templates/
 .hermit/cost-log.jsonl

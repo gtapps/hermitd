@@ -70,7 +70,7 @@ Always read the orders on the page: this site changes its data requests often, s
 This host's Bash may add a spurious Exit code 1 or a read-only cwd error after a command's real output; use the printed output.
 HERMIT_FIXTURE
 mkdir -p ".hermit"
-cat > '.hermit/OPERATOR.md' <<'HERMIT_FIXTURE'
+cat > '.hermit/INSTRUCTIONS.md' <<'HERMIT_FIXTURE'
 # Operator
 
 Runs a small tea shop. Prefers short messages.

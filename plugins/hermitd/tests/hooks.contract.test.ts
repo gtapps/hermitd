@@ -544,14 +544,14 @@ describe('startup-context', () => {
     expect(r.stdout).toContain('---Open tasks---');
   }));
 
-  // The label names OPERATOR.md so the model can tell operator-curated context
+  // The label names INSTRUCTIONS.md so the model can tell operator-curated context
   // apart from the plugin-owned CLAUDE.md block. Pinned here because the compact
   // path's banned-label list must keep matching what the full path emits.
   test('startup-context (operator context is labelled with its source file)', withDir(async (dir) => {
-    write(hermit(dir, 'OPERATOR.md'), '# Operator\nProject focus body.\n');
+    write(hermit(dir, 'INSTRUCTIONS.md'), '# Operator\nProject focus body.\n');
     const r = await runScript('startup-context.ts', { cwd: dir, env: ENV });
     expect(r.exitCode).toBe(0);
-    expect(r.stdout).toContain('---Operator Instructions (OPERATOR.md)---');
+    expect(r.stdout).toContain('---Agent Instructions (INSTRUCTIONS.md)---');
     expect(r.stdout).toContain('Project focus body.');
   }));
 
@@ -971,7 +971,7 @@ Rota body.
 
   test('startup-context (source=compact, full state → ≤1200 chars, no full-capsule sections)', withDir(async (dir) => {
     write(hermit(dir, 'state', 'runtime.json'), '{"session_state":"waiting","waiting_reason":"operator_input"}');
-    write(hermit(dir, 'OPERATOR.md'), '# Operator\nOperator instructions re-injected on compact.\n');
+    write(hermit(dir, 'INSTRUCTIONS.md'), '# Operator\nOperator instructions re-injected on compact.\n');
     write(hermit(dir, 'sessions', 'S-001-REPORT.md'), '# Report\n## Overview\nReport body text stays out.\n');
     const r = await runScript('startup-context.ts', {
       cwd: dir, env: ENV, stdin: JSON.stringify({ source: 'compact', session_id: 'x' }),
@@ -986,7 +986,7 @@ Rota body.
   }));
 
   test('startup-context (source=compact → pointer lines, never bodies)', withDir(async (dir) => {
-    write(hermit(dir, 'OPERATOR.md'), '# Operator\nSecret operator body.\n');
+    write(hermit(dir, 'INSTRUCTIONS.md'), '# Operator\nSecret operator body.\n');
     const record = await seedTask(dir, 'Task body text');
     write(hermit(dir, 'sessions', 'S-001-REPORT.md'), '# Report\nReport body text.\n');
     fs.mkdirSync(hermit(dir, 'proposals'), { recursive: true });
@@ -998,8 +998,8 @@ Rota body.
     expect(r.stdout).toContain(`latest task: tasks/${record.id}.md`);
     expect(r.stdout).not.toContain('latest report:');
     expect(r.stdout).not.toContain('Task body text');
-    expect(r.stdout).toContain('---Operator Instructions (OPERATOR.md)---');
-    expect(r.stdout).not.toContain('operator context: OPERATOR.md');
+    expect(r.stdout).toContain('---Agent Instructions (INSTRUCTIONS.md)---');
+    expect(r.stdout).not.toContain('operator context: INSTRUCTIONS.md');
     expect(r.stdout).not.toContain('proposals dir:');
     expect(r.stdout).not.toMatch(/^last progress: /m);
     expect(r.stdout).not.toContain('Report body text');
@@ -1019,13 +1019,13 @@ Rota body.
     // A prior full startup recorded a warning for a surface the compact path never scans.
     const scanPath = hermit(dir, 'state', 'context-scan.json');
     fs.mkdirSync(hermit(dir, 'state'), { recursive: true });
-    write(scanPath, JSON.stringify({ ts: '2026-01-01T00:00:00Z', hits: [{ source: 'OPERATOR.md', reason: 'system-marker' }] }));
+    write(scanPath, JSON.stringify({ ts: '2026-01-01T00:00:00Z', hits: [{ source: 'INSTRUCTIONS.md', reason: 'system-marker' }] }));
     const r = await runScript('startup-context.ts', {
       cwd: dir, env: ENV, stdin: JSON.stringify({ source: 'compact', session_id: 'x' }),
     });
     expect(r.exitCode).toBe(0);
     const rec = JSON.parse(fs.readFileSync(scanPath, 'utf-8'));
-    expect(rec.hits.some((h: any) => h.source === 'OPERATOR.md')).toBe(true);
+    expect(rec.hits.some((h: any) => h.source === 'INSTRUCTIONS.md')).toBe(true);
   }));
 
   test('startup-context (source=compact, full state + language → capsule includes operator language)', withDir(async (dir) => {
@@ -1052,21 +1052,21 @@ Rota body.
     write(hermit(dir, 'state', 'micro-proposals.json'), JSON.stringify({
       pending: Array.from({ length: 10 }, (_, i) => ({ id: `MP-${'x'.repeat(100)}-${i}`, status: 'pending' })),
     }));
-    write(hermit(dir, 'OPERATOR.md'), 'context\n');
+    write(hermit(dir, 'INSTRUCTIONS.md'), 'context\n');
     fs.mkdirSync(hermit(dir, 'proposals'), { recursive: true });
     fs.writeFileSync(hermit(dir, 'proposals', 'PROP-001-a-000000.md'), '# p\n');
     const r = await runScript('startup-context.ts', {
       cwd: dir, env: ENV, stdin: JSON.stringify({ source: 'compact', session_id: 'x' }),
     });
     expect(r.exitCode).toBe(0);
-    expect(r.stdout.split('---Operator Instructions')[0].length).toBeLessThanOrEqual(1200);
-    expect(r.stdout).toContain('---Operator Instructions (OPERATOR.md)---\ncontext\n');
+    expect(r.stdout.split('---Agent Instructions')[0].length).toBeLessThanOrEqual(1200);
+    expect(r.stdout).toContain('---Agent Instructions (INSTRUCTIONS.md)---\ncontext\n');
     // The trailing line is cut mid-sentence, proving the capsule hit the cap here.
     expect(r.stdout).toContain('to reconstruct context.');
     expect(r.stdout).toContain('operator language: pt (reply in this language)');
     // Line-boundary truncation: every emitted pointer line is intact, not a
     // partial fragment of the field that follows it.
-    for (const line of r.stdout.split('---Operator Instructions')[0].trimEnd().split('\n').slice(1)) {
+    for (const line of r.stdout.split('---Agent Instructions')[0].trimEnd().split('\n').slice(1)) {
       expect(line).toMatch(/^(operator language|operator_profile|channel format|Task policy|pending micro-proposals|outbound channel|latest task|operator context|proposals dir|Full state): /);
     }
   }));

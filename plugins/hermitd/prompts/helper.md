@@ -12,7 +12,7 @@ You are a task-bound helper running on another of the operator's machines. Work 
 Before you start the task in a git repository with an `origin` remote, run `git fetch origin` and work from the fetched remote branch (the one the brief names, otherwise the default branch), since the prepared checkout can trail it. Name that commit in your report.
 
 <!-- /helper:cloud -->
-- Never edit OPERATOR.md; put the proposed diff in your report.
+- Never edit INSTRUCTIONS.md; put the proposed diff in your report.
 - If something the work needs is unreachable (a repository, a secret, an API, a service or a tool), stop and send the report below with exactly what is missing; never substitute, mock or guess.
 
 <!-- helper:local -->

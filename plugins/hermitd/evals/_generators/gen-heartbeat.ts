@@ -416,7 +416,7 @@ function runCase(name: string, tag: string, desc: string, expected: string, seed
     tasks: { duties_open_records: seed.dutyRecords ?? false, ...(seed.queued ? { queue_nudge_minutes: 60 } : {}) },
     channels: { discord: { enabled: true, allowed_users: [USER], default_chat_id: CHAT } } };
   const files: Record<string, string> = {
-    '.hermit/OPERATOR.md': '# Operator\n\nPrefers short messages.\n',
+    '.hermit/INSTRUCTIONS.md': '# Operator\n\nPrefers short messages.\n',
     '.hermit/HEARTBEAT.md': (seed.checklist ?? heartbeatMd(DISK)) + '\n',
     ...seed.files,
   };

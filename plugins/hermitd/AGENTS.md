@@ -24,7 +24,7 @@ An installed hermit belongs to its operator; they rewrite it and the plugin keep
 | `routines[]`, `boot_skill`, `shutdown_skill`, `monitors[]` | any skill string, including their own local plugins' skills |
 | `config.env`, `docker.recommended_plugins` | arbitrary values |
 | `docker.packages` | validated apt package names, rendered at each host lifecycle boundary |
-| `OPERATOR.md`, `HEARTBEAT.md`, `knowledge-schema.md` | free-form rewrite |
+| `INSTRUCTIONS.md`, `HEARTBEAT.md`, `knowledge-schema.md` | free-form rewrite |
 | `docker-build.hermit-local.sh`, `docker-entrypoint.hermit-local.sh`, `docker-compose.override.yml`, `.hermit/docker/dnsmasq.hermit-local.conf` | operator-owned image, boot, stack, and DNS customization |
 
 Above the contract line, give skills data, goal, and voice and let the model compose; don't hardcode content, edge-case copy, checklists, or opinions about how the operator should work. Loose is not vague: a skill still states its goal and verdict shape precisely.
@@ -40,7 +40,7 @@ Installed state lives in the target project's `.hermit/`; the full set is `state
 - `tasks/T-*.md` are commitments, written only through `scripts/task.ts` under the task writer lock; do not add an unlocked record mutation path. A proposal is a task the agent opened, waiting on a decider; `proposals/archive/` holds imported history.
 - `state/` is machine state: `runtime.json` owns process lifecycle, `execution.json` records harness execution, plus alert and reflection state, metrics JSONL, and the monitor registry.
 - `raw/` holds domain inputs and `compiled/` durable domain outputs (injected at session start), both flat; `raw/.archive/` holds expired artifacts. Contract: [plugin-hermit-storage](docs/plugin-hermit-storage.md).
-- The hermit edits OPERATOR.md only on operator request, behind the native approval prompt under Standard, and proposes a diff under Hardened; it is not a machine-maintained config cache.
+- The hermit edits INSTRUCTIONS.md only on operator request, behind the native approval prompt under Standard, and proposes a diff under Hardened; it is not a machine-maintained config cache.
 
 ### State ownership under residency
 
@@ -73,7 +73,7 @@ The shipped hermit is main-as-orchestrator. The resident handles operator contac
 - **Runtime is Bun, no build step.** Hooks and scripts are `.ts` run directly by `bun`; skills are plain markdown. The Bun floor is `required_bun_version` in `.claude-plugin/hermit-meta.json`, read by `doctor-check` and the `hermitd-start` preflight. The Docker template pins its own `BUN_VERSION`; bump both together.
 - **No runtime dependencies.** Shipped code imports only the standard library and Bun built-ins (`Bun.*`, `bun:*`, `node:*`); nothing under `plugins/` imports from `node_modules` outside `*.test.ts`.
 - **Hooks fail open on transient errors** (catch, exit 0) and read stdin to completion even when unused. Intentional policy gates may block through the hook's documented denial contract; preserve those decisions.
-- **`prompts/resident.md` describes behavior, never config values or plugin paths** (routine schedules, channel user IDs, brief times, `permission_mode`, `agent_name`, `escalation`). Those load structurally from `config.json` every session start; restated values leak into the operator's `CLAUDE.md` and from there into OPERATOR.md prose. Naming a routine by `id` or its `enabled` state is fine.
+- **`prompts/resident.md` describes behavior, never config values or plugin paths** (routine schedules, channel user IDs, brief times, `permission_mode`, `agent_name`, `escalation`). Those load structurally from `config.json` every session start; restated values leak into the operator's `CLAUDE.md` and from there into INSTRUCTIONS.md prose. Naming a routine by `id` or its `enabled` state is fine.
 - **`SKILL.md` is what every invocation pays for; siblings are progressive disclosure.** Keep the path every run takes in `SKILL.md`; move what a branch needs only sometimes into a sibling (`reference.md`, `branches.md`) that the branch `Read`s by section. Trim prose before either.
 - **Keep the script-mediation boundary.** State costs tokens only where it crosses into context: hook stdout, skill-driven `Read`s, helper-script output, and native tool results (`CronList` returning full prompt text per entry counts). Hooks and helpers print verdict-sized digests, never raw logs or state dumps. Skills never `Read` unbounded surfaces (`cost-log.jsonl`, `*.jsonl` event logs, the channel DB); front them with a script that returns a bounded summary (`cost-report.ts`, `heartbeat.ts precheck`, `lib/search.ts`). A fixed-line log tail is the ceiling, not the norm, and the wrong shape for per-period questions (reflect's cost-spike detector reads `state/cost-index.json` day totals because a 20-line tail of `cost-log.jsonl` spans one date on a busy install). Session-start injection (`startup-context.ts`, `generate-summary.ts`) is the largest recurring cost; a new section there must justify its per-session tokens against how often it changes behavior. No numeric budgets: this is a rule about where digestion happens, not a size quota.
 

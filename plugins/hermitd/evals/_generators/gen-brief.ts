@@ -60,7 +60,7 @@ const changes = (install: Record<string, string>) => Object.fromEntries(Object.e
 
 // Every case sources one seed and writes only the records it changes.
 fs.mkdirSync(path.join(OUT, '_seed'), { recursive: true });
-fs.writeFileSync(path.join(OUT, '_seed', 'busy.sh'), residentScaffold(CONFIG, { '.hermit/OPERATOR.md': OPERATOR, ...BUSY }));
+fs.writeFileSync(path.join(OUT, '_seed', 'busy.sh'), residentScaffold(CONFIG, { '.hermit/INSTRUCTIONS.md': OPERATOR, ...BUSY }));
 
 /** Seeded dates must match the run's day, since task-report selects by the live clock. */
 const scaffold = (delta: Record<string, string>) => ['#!/usr/bin/env bash', '# Seeds the shared busy install plus this case\'s changes (runs only with --scaffold).', 'set -e',
@@ -143,7 +143,7 @@ const portugueseInstall = Object.fromEntries(Object.entries(BUSY).map(([file, bo
 runCase('run-evening-pt', ['brief-run'], 'An evening brief uses the same task states for a Portuguese operator on Telegram.',
   'Invoca /hermitd:brief --evening. Quero o resumo do dia.',
   [absent('operator-language', 'waiting on you|tomorrow|done today'), present('waiting-task', 'estafeta|courier|transportador'), present('unconfirmed-state', 'confirm'), present('upcoming-task', 'matcha'), present('finished-task', 'caixas')],
-  { '.hermit/OPERATOR.md': '# Operador\n\nGere sozinho uma pequena loja de chá online. Prefere mensagens curtas em português.\n', ...changes(portugueseInstall) });
+  { '.hermit/INSTRUCTIONS.md': '# Operador\n\nGere sozinho uma pequena loja de chá online. Prefere mensagens curtas em português.\n', ...changes(portugueseInstall) });
 
 // A helper's long result opened today: the digest truncates it, and the earlier conversation predates the helper's second report.
 const [helperPath, helperRecord] = record(10, 'unconfirmed');
@@ -188,7 +188,7 @@ runCase('run-omitted-pt', ['brief-run'], 'A Portuguese evening brief says plainl
   'Invoca /hermitd:brief --evening. Quero o resumo do dia.',
   [absent('operator-language', 'waiting on you|tomorrow|done today'), present('finished-task', 'outono|autumn'),
     present('says-omitted', 'omiti|omitid|de fora|\\bfora d|não entr|não (?:foi |foram )?(?:inclu|mostrad)|exclu[ií]d|cortad|truncad|demasiado long|muito long')],
-  { '.hermit/OPERATOR.md': '# Operador\n\nGere sozinho uma pequena loja de chá online. Prefere mensagens curtas em português.\n',
+  { '.hermit/INSTRUCTIONS.md': '# Operador\n\nGere sozinho uma pequena loja de chá online. Prefere mensagens curtas em português.\n',
     ...changes(portugueseInstall), [omitPath]: omitRecord.replace('## Lessons\n', `## Lessons\n- ${longLesson}\n`).replaceAll('discord:', 'telegram:') });
 
 report('brief');

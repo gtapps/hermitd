@@ -7,7 +7,7 @@ import { readConfigOrNull } from './config-read';
 import { resolveGate } from './routines/gate';
 import { writeFileAtomic } from './md-write';
 import { clip } from './sanitize';
-import { changelogEntries, parseSteps } from './upgrade-steps';
+import { changelogEntries, OPERATOR_OWNED_FILES, parseSteps } from './upgrade-steps';
 export { CHANGELOG_HEADER } from './upgrade-steps';
 
 interface Subject { id: string; terms: string[]; kind: 'routine_id' | 'name'; to?: string }
@@ -105,7 +105,8 @@ export function leftoverCheck(hermitDir: string, subjects: Subject[]) {
     }
   };
   for (const folder of walked) walk(folder, add);
-  for (const file of ['OPERATOR.md', 'HEARTBEAT.md', 'knowledge-schema.md', 'dashboard-render.ts', 'config.json']) add(path.join(hermitDir, file));
+  const owned = OPERATOR_OWNED_FILES.filter(file => file.startsWith('.hermit/') && !file.includes('*')).map(file => file.slice('.hermit/'.length));
+  for (const file of [...owned, 'TASKS.md', 'dashboard-render.ts']) add(path.join(hermitDir, file));
   for (const file of ['CLAUDE.md', '.claude/CLAUDE.md', 'CLAUDE.local.md', '.claude/settings.json', '.claude/settings.local.json']) add(file);
   let routineIds: Set<string> | null = null;
   try {

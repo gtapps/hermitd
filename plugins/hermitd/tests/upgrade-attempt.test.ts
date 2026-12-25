@@ -226,7 +226,7 @@ test('summary JSON reports the latest bounded stop and clears a failure after fi
 test('restore keeps newer edits, protects the config and lists the operator rules for Edit', withDir(async cwd => {
   const dir = hermit(cwd);
   const { attempt_id: id } = mint(dir, { source: 'evolve' });
-  const fixtures = ['resident-prompt.md', 'helper-prompt.md', 'OPERATOR.md', 'config.json'];
+  const fixtures = ['resident-prompt.md', 'helper-prompt.md', 'INSTRUCTIONS.md', 'config.json'];
   for (const name of fixtures) fs.writeFileSync(hermit(cwd, name), 'before');
   snapshotOperatorFiles(dir, id);
   for (const name of fixtures) fs.writeFileSync(hermit(cwd, name), 'upgraded');
@@ -240,12 +240,12 @@ test('restore keeps newer edits, protects the config and lists the operator rule
   expect(result.exitCode).toBe(0);
   expect(JSON.parse(result.stdout)).toMatchObject({
     files: ['.hermit/resident-prompt.md'], skipped: ['.hermit/helper-prompt.md'],
-    operator_edits: [{ file: '.hermit/OPERATOR.md', source: path.join(attemptDir(dir, id), 'before/.hermit/OPERATOR.md') }],
+    operator_edits: [{ file: '.hermit/INSTRUCTIONS.md', source: path.join(attemptDir(dir, id), 'before/.hermit/INSTRUCTIONS.md') }],
   });
   const read = (file: string) => fs.readFileSync(hermit(cwd, file), 'utf8');
   expect(read('resident-prompt.md')).toBe('before');
   expect(read('helper-prompt.md')).toBe('new operator edit');
-  expect(read('OPERATOR.md')).toBe('upgraded');
+  expect(read('INSTRUCTIONS.md')).toBe('upgraded');
   expect(read('config.json')).toBe('upgraded');
   expect(readLedger(dir).at(-1)?.status).toBe('reverted');
   expect(join(dir, id)?.state).toBe('restored');
@@ -277,10 +277,10 @@ test('a project under a symlinked parent folder records and snapshots, but a sym
   fs.mkdirSync(path.join(real, 'project', '.hermit', 'state'), { recursive: true });
   fs.symlinkSync(real, path.join(cwd, 'linked'));
   const dir = path.join(cwd, 'linked', 'project', '.hermit');
-  fs.writeFileSync(path.join(dir, 'OPERATOR.md'), 'operator rules');
+  fs.writeFileSync(path.join(dir, 'INSTRUCTIONS.md'), 'operator rules');
   const { attempt_id: id } = mint(dir, { source: 'evolve' });
   const manifest = JSON.parse(fs.readFileSync(path.join(snapshotOperatorFiles(dir, id), 'manifest.json'), 'utf8'));
-  expect(Object.keys(manifest)).toContain('.hermit/OPERATOR.md');
+  expect(Object.keys(manifest)).toContain('.hermit/INSTRUCTIONS.md');
 
   fs.mkdirSync(path.join(cwd, 'elsewhere', 'state'), { recursive: true });
   fs.mkdirSync(path.join(cwd, 'other'));

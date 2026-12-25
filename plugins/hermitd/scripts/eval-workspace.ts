@@ -126,7 +126,7 @@ function channelContext(envelope: string): string[] {
   try {
     const dir = path.join(tmp, '.hermit');
     for (const sub of ['state', 'sessions']) fs.mkdirSync(path.join(dir, sub), { recursive: true });
-    fs.writeFileSync(path.join(dir, 'OPERATOR.md'), '');
+    fs.writeFileSync(path.join(dir, 'INSTRUCTIONS.md'), '');
     fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ channels: CHANNELS }));
     const { CLAUDE_PROJECT_DIR: _p, HERMIT_RESIDENT: _r, ...env } = process.env;
     const r = spawnSync(process.execPath, [path.join(import.meta.dir, 'user-prompt-pipeline.ts')], {

@@ -18,7 +18,7 @@ If `config.always_on` is `true`, deliver all operator-facing output per `prompts
 
 1. Build `<selector>`: when told `This is routine <id>.`, use `--routine <id>`; otherwise, when asked in a chat, use `--chat <source>:<chat_id>` from that message's conversation key, including its `~<thread>` suffix when the channel maps threads; otherwise, from the terminal or Remote Control, use `--agent`.
 2. Resolve the active flag (`--morning`, `--evening`, "brief today"/"daily summary"/"what happened today", or no flag).
-3. Read `bun ${CLAUDE_PLUGIN_ROOT}/scripts/brief-digest.ts .hermit <mode> <selector>` once, with `morning`, `evening` or `daily` as the mode (`morning` for a no-flag brief), and compose the brief from it in this session. Its `scope` says which records the brief covers. When its `agent_steps` is `false`, skip agent-wide admin decisions, duties, the upgrade check, `last-brief.json` writes, dashboard refresh and `OPERATOR.md` priorities. Deliver to the answering chat; a routine uses the digest's `destination`. For a morning brief with `agent_steps: true`, also read `.hermit/OPERATOR.md` if present, for operator priorities.
+3. Read `bun ${CLAUDE_PLUGIN_ROOT}/scripts/brief-digest.ts .hermit <mode> <selector>` once, with `morning`, `evening` or `daily` as the mode (`morning` for a no-flag brief), and compose the brief from it in this session. Its `scope` says which records the brief covers. When its `agent_steps` is `false`, skip agent-wide admin decisions, duties, the upgrade check, `last-brief.json` writes, dashboard refresh and `INSTRUCTIONS.md` priorities. Deliver to the answering chat; a routine uses the digest's `destination`. For a morning brief with `agent_steps: true`, also read `.hermit/INSTRUCTIONS.md` if present, for operator priorities.
 
 Read the digest fresh each turn and keep the project root as the working directory. It is the only task, duty and decision data a brief reads: never open task files, proposal archives, caches or frozen session archives to supplement it, and never recover left-out items with more reads. It already applies `agent_steps` and chat scope to `decisions_pending`; never age a queue or make a separate decision read.
 
@@ -41,7 +41,7 @@ Read the digest fresh each turn and keep the project root as the working directo
 
 Emphasize forward-looking content. Compose from the morning digest:
 - **Waiting decisions:** `decisions_pending`
-- **Operator priorities:** `OPERATOR.md`, only with `agent_steps: true`
+- **Operator priorities:** `INSTRUCTIONS.md`, only with `agent_steps: true`
 - **Queued work:** runnable `open` rows
 - **Waiting:** the Waiting line from `open`; omit the line when it is empty
 - **Duties:** `duties`

@@ -10,7 +10,7 @@ hermitd is built on Claude Code, so Claude Code's own [skills](https://code.clau
 
 | Point | Use it when | Where it is documented |
 |---|---|---|
-| `OPERATOR.md` and prompt replacement | You want different standing instructions, or a different resident or helper prompt | [OPERATOR.md](how-to-use.md#operatormd), [Replacing the resident prompt](how-to-use.md#replacing-the-resident-prompt) |
+| `INSTRUCTIONS.md` and prompt replacement | You want different standing instructions, or a different resident or helper prompt | [INSTRUCTIONS.md](how-to-use.md#instructionsmd), [Replacing the resident prompt](how-to-use.md#replacing-the-resident-prompt) |
 | Skills, subagents and plugins | The agent needs a new procedure, a specialist or a packaged set of both | [Build your agent](build-your-agent.md), [Claude Code skills](https://code.claude.com/docs/en/skills) |
 | Hooks and hook profiles | Something must happen, or be refused, on every tool call or session event | [Hook profiles](how-to-use.md#hook-profiles), [Hook patterns](build-your-agent.md#hook-patterns), [Claude Code hooks](https://code.claude.com/docs/en/hooks) |
 | MCP servers | The agent needs a tool from an outside system | [MCP servers](always-on.md#mcp-servers), [Claude Code MCP](https://code.claude.com/docs/en/mcp) |

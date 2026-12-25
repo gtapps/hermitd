@@ -67,7 +67,7 @@ export const SHOP: Universe = {
   compiled: { 'topic-wholesale-pipeline.md': '---\ntitle: Wholesale pipeline\ntype: topic\ncreated: 2026-09-10T09:00:00+01:00\ntags: [wholesale]\n---\n\nFour cafes ordering monthly.\n' },
 };
 
-/** scaffold.sh seeding a hermit state dir (config, proposals, index, OPERATOR.md, compiled/) and a memory/ dir. */
+/** scaffold.sh seeding a hermit state dir (config, proposals, index, INSTRUCTIONS.md, compiled/) and a memory/ dir. */
 export function scaffold(universe: Universe, withConfig = true): string {
   const files: Record<string, string> = {};
   const root = '.hermit';
@@ -79,7 +79,7 @@ export function scaffold(universe: Universe, withConfig = true): string {
   }
 
   files[`${root}/state/proposal-digest.json`] = JSON.stringify({ total: universe.proposals.length, omitted: 0, proposals: entries }) + '\n';
-  files[`${root}/OPERATOR.md`] = universe.operator;
+  files[`${root}/INSTRUCTIONS.md`] = universe.operator;
   const field = (body: string, key: string) => body.split('\n').find(l => l.startsWith(`${key}:`))!.split(/:(.*)/s)[1].trim();
   const idx: string[] = [];
   for (const [fname, body] of Object.entries(universe.memory)) {

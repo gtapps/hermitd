@@ -109,14 +109,14 @@ Two classes (canonical source: `state-templates/deny-patterns.json`):
       "Bash(*${CLAUDE_CODE_OAUTH_TOKEN*)",
       "Bash(*$HERMIT_TELEMETRY_TOKEN*)",
       "Bash(*${HERMIT_TELEMETRY_TOKEN*)",
-      "Bash(*> *.hermit/OPERATOR.md*)",
+      "Bash(*> *.hermit/INSTRUCTIONS.md*)",
       "Bash(*> *.hermit/state/helper-system-prompt.md*)",
       "Bash(*> *.hermit/state/helper-settings.json*)",
       "Bash(*> *.hermit/state/resident-system-prompt.md*)",
       "Bash(*> *.hermit/resident-prompt.md*)",
       "Bash(*> *.hermit/helper-prompt.md*)",
       "Bash(*> *.hermit/claude-settings.json*)",
-      "Bash(*>.hermit/OPERATOR.md*)",
+      "Bash(*>.hermit/INSTRUCTIONS.md*)",
       "Bash(*>.hermit/state/helper-system-prompt.md*)",
       "Bash(*>.hermit/state/helper-settings.json*)",
       "Bash(*>.hermit/state/resident-system-prompt.md*)",
@@ -197,7 +197,7 @@ Standard seeds these as approval prompts. Hardened writes them into `permissions
       "Edit(*.claude/settings.json)",
       "Edit(*.claude/settings.local.json)",
       "Edit(*.hermit/config.json)",
-      "Edit(*.hermit/OPERATOR.md)",
+      "Edit(*.hermit/INSTRUCTIONS.md)",
       "Edit(*.hermit/state/helper-system-prompt.md)",
       "Edit(*.hermit/state/helper-settings.json)",
       "Edit(*.hermit/state/resident-system-prompt.md)",
@@ -218,7 +218,7 @@ turn is skill policy, not a permission-engine boundary. To undo the trust,
 remove `projects["<key>"]` from Claude Code's `.claude.json` state file and run
 `claude mcp reset-project-choices` in the repository.
 
-**The `config.json` / settings / OPERATOR.md / voice-file guards are policy guards, not a filesystem boundary.** They keep an unattended session's *tool* writes (`Edit`, and Write via Edit coverage) on the `settings-edit` / `hatch-config` / `evolve-finalize` paths, which validate the whole config and record every change in the settings ledger. Redirects (`>`, `cp`, `tee`, `sed -i`) and a script writing through `fs` are not covered by these Edit rules; they are classifier-watched side channels, not a second permission engine. One deliberate exception: the redirect globs in the deny list above stay hard denies. There is no sanctioned shell-redirect path into those files, so nothing legitimate is lost by refusing outright. Every path glob needs its leading `*` so an absolute `file_path` matches.
+**The `config.json` / settings / INSTRUCTIONS.md / voice-file guards are policy guards, not a filesystem boundary.** They keep an unattended session's *tool* writes (`Edit`, and Write via Edit coverage) on the `settings-edit` / `hatch-config` / `evolve-finalize` paths, which validate the whole config and record every change in the settings ledger. Redirects (`>`, `cp`, `tee`, `sed -i`) and a script writing through `fs` are not covered by these Edit rules; they are classifier-watched side channels, not a second permission engine. One deliberate exception: the redirect globs in the deny list above stay hard denies. There is no sanctioned shell-redirect path into those files, so nothing legitimate is lost by refusing outright. Every path glob needs its leading `*` so an absolute `file_path` matches.
 
 Existing installs that hatched Hardened (or the older hardened extras) keep those five git/npm/`--no-verify` strings in `permissions.deny` until the operator edits `permissions.deny` by hand. `deny standard` is purely additive and never removes an existing deny, so no seeding path (hatch, docker-setup, evolve) can demote a Hardened install. Deny outranks ask, so that is stricter than the new default, never wider without consent.
 
@@ -251,7 +251,7 @@ For tmux, the operator may use `sudo` to create the same root-owned, mode 644 fi
 
 ---
 
-`hermitd run upgrade-attempt restore <id>` uses the attempt's saved copies for operator-owned files whose upgrade-time contents still match. It reports an `OPERATOR.md` copy for the agent to apply through Edit, where the normal approval rule applies. The upgrade stamp and plugin pins stay in place.
+`hermitd run upgrade-attempt restore <id>` uses the attempt's saved copies for operator-owned files whose upgrade-time contents still match. It reports a changed `INSTRUCTIONS.md` with its saved copy for the agent to apply through Edit, where the normal approval rule applies. The upgrade stamp and plugin pins stay in place.
 
 ## Defense in Depth
 
@@ -270,9 +270,9 @@ Thread history handed to a replacement worker is background content and cannot g
 | Container isolation | Docker/VM       | Mechanical            |
 | Container hardening | docker-compose.hermit.yml | Kernel-enforced (defense in depth — `no-new-privileges` is load-bearing; cap drops + PID cap are incremental) |
 | Advanced hardening (opt-in) | docker-compose.security.yml | Kernel-enforced (LAN block + DNS policy, resource bounds, sysctls — opt-in via `/docker-security`; LAN containment is the load-bearing layer here) |
-| OPERATOR.md         | OPERATOR.md     | Instruction-following |
+| INSTRUCTIONS.md     | INSTRUCTIONS.md | Instruction-following |
 
-*\* **Deny rule caveat:** There are reported bugs where `Edit`/`Write` deny rules in `settings.json` are not always enforced — Claude Code has been observed editing files that match a deny pattern. Deny rules are the correct approach and best available option, but can't be treated as airtight today. For OPERATOR.md specifically, Claude Code's built-in `.claude/` directory protection adds a second layer. Combined, OPERATOR.md modification is unlikely but not impossible until Anthropic fixes deny rule enforcement.*
+*\* **Deny rule caveat:** There are reported bugs where `Edit`/`Write` deny rules in `settings.json` are not always enforced — Claude Code has been observed editing files that match a deny pattern. Deny rules are the correct approach and best available option, but can't be treated as airtight today. For INSTRUCTIONS.md specifically, Claude Code's built-in `.claude/` directory protection adds a second layer. Combined, INSTRUCTIONS.md modification is unlikely but not impossible until Anthropic fixes deny rule enforcement.*
 
 ---
 
@@ -673,7 +673,7 @@ Beyond the always-on baseline above, `/hermitd:docker-security` is an opt-in adv
 - [ ] Hardened permission tier (`deny hardened`)
 - [ ] Session budget set
 - [ ] Heartbeat enabled
-- [ ] OPERATOR.md includes approval constraints and hard rules
+- [ ] INSTRUCTIONS.md includes approval constraints and hard rules
 - [ ] Session reports reviewed before pushing
 - [ ] `state/` directory gitignored (contains runtime observations, not config; also holds `channel-log.sqlite` if the episodic channel-log tier is enabled). Workspace-mode `backup` is the sanctioned exception: it un-ignores `state/` so the snapshot can include it, keeps `channel-log.sqlite*` ignored and refused, and requires a private remote
 - [ ] Only trusted marketplaces in `docker.recommended_plugins` (review entries periodically via `/hermit-settings docker`)

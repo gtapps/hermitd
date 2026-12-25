@@ -3679,8 +3679,8 @@ describe('worktree state-dir template contract', () => {
   const block = read(path.join(TEMPLATES, 'WORKTREEINCLUDE-APPEND.txt'));
   const CONFIG_LINE = '.hermit/config.json';
 
-  test('managed block carries OPERATOR.md, config.json and compiled/, in that order', () => {
-    const operator = block.indexOf('.hermit/OPERATOR.md');
+  test('managed block carries INSTRUCTIONS.md, config.json and compiled/, in that order', () => {
+    const operator = block.indexOf('.hermit/INSTRUCTIONS.md');
     const config = block.indexOf(CONFIG_LINE);
     const compiled = block.indexOf('.hermit/compiled/');
     expect(operator).toBeGreaterThan(-1);

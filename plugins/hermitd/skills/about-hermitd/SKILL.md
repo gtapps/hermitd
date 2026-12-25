@@ -35,7 +35,7 @@ Answer just the question in plain words in the operator's language. Name the sou
 | `backup.md` | Backups and restore |
 | `voice-notes.md`, `connector.md`, `remote-endpoint.md`, `external-control-surface.md`, `opentelemetry.md` | Voice, the connector, remote and external control, telemetry |
 | `agent-evals.md` | Testing your own skills with `claude plugin eval` before shipping them |
-| `build-your-agent.md` | Customize `OPERATOR.md`, add agents or skills, build a reusable plugin |
+| `build-your-agent.md` | Customize `INSTRUCTIONS.md`, add agents or skills, build a reusable plugin |
 | `extension-contract.md`, `frontmatter-contract.md` | Stable extension points and metadata conventions |
 | `mods.md`, `recommended-plugins.md` | Mods and companion plugins |
 | `package-for-a-lab.md`, `plugin-hermit-storage.md` | Package an agent for a lab or choose where a plugin stores data |

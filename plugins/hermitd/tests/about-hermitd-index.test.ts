@@ -22,7 +22,7 @@ test('the index lists every docs page and nothing else', () => {
 
 test('customization has its own route apart from repository internals', () => {
   const builder = skill.split('\n').find(row => row.startsWith('| `build-your-agent.md`'));
-  expect(builder).toContain('OPERATOR.md');
+  expect(builder).toContain('INSTRUCTIONS.md');
   expect(builder).toMatch(/skills/i);
   expect(builder).not.toContain('architecture.md');
 });

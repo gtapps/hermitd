@@ -62,21 +62,23 @@ claude plugin install hermitd --marketplace gtapps/hermitd --scope local
 /hermitd:hatch
 ```
 
-Quick asks four core questions covering setup mode, deployment, chat and who the agent serves, then applies the settings and reports the defaults. It leaves the name unset and stores the machine's timezone. Advanced offers identity, [autonomy level](config-reference.md#escalation-levels) and other operational preferences. The wizard scans your folder and generates `OPERATOR.md`, your rulebook. On a fresh always-on install, the first plain operator message receives a one-time introduction, time check and invitation to name ongoing work; the agent handles your request first. Language stays unset until chosen or learned in that conversation.
+Quick asks four core questions covering setup mode, deployment, chat and who the agent serves, then applies the settings and reports the defaults. It leaves the name unset and stores the machine's timezone. Advanced offers identity, [autonomy level](config-reference.md#escalation-levels) and other operational preferences. The wizard scans your folder and generates `INSTRUCTIONS.md`, the agent's instructions. On a fresh always-on install, the first plain operator message receives a one-time introduction, time check and invitation to name ongoing work; the agent handles your request first. Language stays unset until chosen or learned in that conversation.
 
-### OPERATOR.md
+### INSTRUCTIONS.md
 
-Hermit reads this at startup, `/clear` and after compaction. The more precise you are, the better it performs.
+The agent's instructions: they hold in every chat and belong to its operators. (Instructions for one chat are a [channel setting](config-reference.md#channels-keys).) The agent reads the file at startup, `/clear` and after compaction. The more precise you are, the better it performs.
 
 Good:
 
 ```markdown
 # Your Standing Instructions
 
-You serve me as an assistant for my inventory business.
-Focus your unattended time on finding ways to reduce manual order handling.
-Never spend money or make purchases on your own.
-Ask me before contacting suppliers or customers.
+You handle supplier orders for Norte Foods, a wholesaler with 40 staff.
+You serve the purchasing team. The warehouse may ask you about deliveries.
+In your own time, compare open orders with stock and point out what will run short.
+Never place or cancel an order, and never share a supplier's prices outside purchasing.
+Ask purchasing before you write to a supplier.
+When stuck: Rita for prices and contracts, Paulo for deliveries, IT for access.
 ```
 
 Not useful:
@@ -89,13 +91,13 @@ A web app. Be careful.
 
 Code rules such as "Never modify migrations/" belong in CLAUDE.md.
 
-The first 50 lines, up to 2,000 characters, load at startup, `/clear` and after compaction. The same section also reaches the hermit's own subagents when they compact. Keep essential instructions within this limit. Edit OPERATOR.md yourself, or ask the hermit: under Standard it makes the edit behind Claude Code's approval prompt, and under Hardened it proposes a diff for you to apply.
+The first 50 lines, up to 2,000 characters, load at startup, `/clear` and after compaction. The same section also reaches the hermit's own subagents when they compact. Keep essential instructions within this limit. Edit INSTRUCTIONS.md yourself, or ask the hermit: under Standard it makes the edit behind Claude Code's approval prompt, and under Hardened it proposes a diff for you to apply.
 
-Rule of thumb: `CLAUDE.md` is read by every session in the project, helpers and subagents included; `OPERATOR.md` holds standing instructions only the resident agent needs. See [the FAQ](faq.md#operatormd-vs-claudemd--where-does-it-go).
+Rule of thumb: `CLAUDE.md` is read by every session in the project, helpers and subagents included; `INSTRUCTIONS.md` holds standing instructions only the resident agent needs. See [the FAQ](faq.md#instructionsmd-vs-claudemd--where-does-it-go).
 
 ### Replacing the resident prompt
 
-The hermit's built-in behavior rules come from the plugin's resident prompt. OPERATOR.md and memory already take precedence over those rules; to replace the rules themselves, create `.hermit/resident-prompt.md`. At every start the hermit then uses that file as its whole resident prompt instead of the shipped one. Claude Code's own system prompt stays underneath, and spawned helper sessions keep their own prompt (see [Replacing the helper prompt](#replacing-the-helper-prompt)). Empty or delete the file to go back to the shipped prompt. Changes take effect at the next restart, and a write by the hermit to this file asks for your approval first.
+The hermit's built-in behavior rules come from the plugin's resident prompt. INSTRUCTIONS.md and memory already take precedence over those rules; to replace the rules themselves, create `.hermit/resident-prompt.md`. At every start the hermit then uses that file as its whole resident prompt instead of the shipped one. Claude Code's own system prompt stays underneath, and spawned helper sessions keep their own prompt (see [Replacing the helper prompt](#replacing-the-helper-prompt)). Empty or delete the file to go back to the shipped prompt. Changes take effect at the next restart, and a write by the hermit to this file asks for your approval first.
 
 Start from a copy of the prompt the hermit runs today:
 
@@ -350,13 +352,13 @@ To turn links off, clear both settings. A link that is open closes too. See [wha
 │   └── .archive/              <- expired raw artifacts
 ├── compiled/                  <- durable domain outputs (briefings, decisions, review-weekly-YYYY-Www.md)
 ├── knowledge-schema.md        <- what this hermit produces and when
-├── OPERATOR.md                <- your rulebook
+├── INSTRUCTIONS.md            <- the agent's instructions
 ├── TASKS.md                   <- your task-record policy
 ├── HEARTBEAT.md               <- background checklist
 └── config.json                <- settings
 ```
 
-> Files in `state/` are managed by the plugin at runtime; do not edit them manually. Files you own and can edit: `config.json`, `OPERATOR.md`, `TASKS.md`, `HEARTBEAT.md`, and the optional `resident-prompt.md` and `helper-prompt.md`. Task files are script-owned; ask the hermit to update them.
+> Files in `state/` are managed by the plugin at runtime; do not edit them manually. Files you own and can edit: `config.json`, `INSTRUCTIONS.md`, `TASKS.md`, `HEARTBEAT.md`, and the optional `resident-prompt.md` and `helper-prompt.md`. Task files are script-owned; ask the hermit to update them.
 
 ---
 
@@ -400,7 +402,7 @@ The value is process-scoped: it reaches the managed session through the tmux env
 
 ## Safety Rails
 
-Hermit seeds native Claude Code permission rules. Standard (the `/hatch` default) hard-blocks `rm -rf`, `chmod 777`, casual credential dumps and more in `permissions.deny`, and puts risky-but-legitimate operations (`ssh`, `docker`, `kubectl`, `npm publish`, `git push --force`, `--no-verify`, settings and OPERATOR.md edits) behind an approval prompt in `permissions.ask`. Hardened puts both classes in `permissions.deny`. The deny entries hold in every permission mode, `bypassPermissions` included; ask entries still prompt under `bypassPermissions`, while `dontAsk` turns them into denies.
+Hermit seeds native Claude Code permission rules. Standard (the `/hatch` default) hard-blocks `rm -rf`, `chmod 777`, casual credential dumps and more in `permissions.deny`, and puts risky-but-legitimate operations (`ssh`, `docker`, `kubectl`, `npm publish`, `git push --force`, `--no-verify`, settings and INSTRUCTIONS.md edits) behind an approval prompt in `permissions.ask`. Hardened puts both classes in `permissions.deny`. The deny entries hold in every permission mode, `bypassPermissions` included; ask entries still prompt under `bypassPermissions`, while `dontAsk` turns them into denies.
 
 See [Security](security.md) for the full rule list and defense-in-depth model.
 

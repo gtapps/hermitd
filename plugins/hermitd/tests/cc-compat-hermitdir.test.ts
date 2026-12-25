@@ -195,13 +195,13 @@ describe('hermitDir()', () => {
     });
 
     it.serial('walks past a config-less decoy to the real project above it', () => {
-      // A partially-populated `.hermit/` — OPERATOR.md but no
+      // A partially-populated `.hermit/` — INSTRUCTIONS.md but no
       // config.json — must not capture the walk.
       const root = makeTmpHermit();
       try {
         const worktree = path.join(root, '.claude', 'worktrees', 'wt');
         fs.mkdirSync(path.join(worktree, '.hermit'), { recursive: true });
-        fs.writeFileSync(path.join(worktree, '.hermit', 'OPERATOR.md'), '');
+        fs.writeFileSync(path.join(worktree, '.hermit', 'INSTRUCTIONS.md'), '');
         expect(findHermitDir(worktree)).toBe(path.join(root, '.hermit'));
       } finally {
         fs.rmSync(root, { recursive: true, force: true });
@@ -210,14 +210,14 @@ describe('hermitDir()', () => {
 
     it.serial('walks past a worktree projection to the main checkout above it', () => {
       // The real `claude --worktree` shape: `.worktreeinclude`'s managed block
-      // copies OPERATOR.md, config.json and compiled/ in, but never state/.
+      // copies INSTRUCTIONS.md, config.json and compiled/ in, but never state/.
       // The config.json sentinel alone would capture the walk here and route
       // every ledger read and write into a state dir that does not exist.
       const root = makeTmpHermit();
       try {
         const wt = path.join(root, '.claude', 'worktrees', 'wt', '.hermit');
         fs.mkdirSync(path.join(wt, 'compiled'), { recursive: true });
-        fs.writeFileSync(path.join(wt, 'OPERATOR.md'), '');
+        fs.writeFileSync(path.join(wt, 'INSTRUCTIONS.md'), '');
         fs.writeFileSync(path.join(wt, 'config.json'), '{}');
         expect(findHermitDir(path.dirname(wt))).toBe(path.join(root, '.hermit'));
       } finally {

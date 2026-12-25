@@ -145,9 +145,9 @@ describe('update-reflection-state: state-dir pin', () => {
   // Containment against the hermit root alone was not enough: every write path
   // here parses with a fallback to {} and then rewrites the file whole, so an
   // in-project but non-state target is destroyed, not merged into.
-  test('refuses an in-project file outside state/ (OPERATOR.md is not a counters blob)', withTmp(async (myStateFile) => {
+  test('refuses an in-project file outside state/ (INSTRUCTIONS.md is not a counters blob)', withTmp(async (myStateFile) => {
     const root = rootOf(myStateFile);
-    const operatorMd = path.join(root, 'OPERATOR.md');
+    const operatorMd = path.join(root, 'INSTRUCTIONS.md');
     const before = '# Operator\n\nHand-curated context.\n';
     fs.writeFileSync(operatorMd, before);
     const r = await runScript('update-reflection-state.ts', {

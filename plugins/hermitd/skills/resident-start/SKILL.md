@@ -6,7 +6,7 @@ description: Orient a resident after boot or resume, reconcile recovery and repo
 
 ## Inputs and goal
 
-Use the startup hook context, `.hermit/config.json`, `state/runtime.json`, `state/execution.json`, and open task records to establish resident readiness. OPERATOR.md and TASKS.md are injected by SessionStart; use their policy and read them only when absent from context. Startup does not select a task or ask what to work on next.
+Use the startup hook context, `.hermit/config.json`, `state/runtime.json`, `state/execution.json`, and open task records to establish resident readiness. INSTRUCTIONS.md and TASKS.md are injected by SessionStart; use their policy and read them only when absent from context. Startup does not select a task or ask what to work on next.
 
 ## Workflow
 

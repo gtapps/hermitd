@@ -51,7 +51,7 @@ function hermitDir(): string {
 /**
  * A worktree's *projected* `.hermit/` — never a resolution target.
  *
- * `.worktreeinclude`'s managed block copies OPERATOR.md, config.json,
+ * `.worktreeinclude`'s managed block copies INSTRUCTIONS.md, config.json,
  * bin/hermitd-run and compiled/ into a `claude --worktree` worktree so skills can
  * Read (and run) them at the relative path they expect, but never `state/` —
  * hermit state is deliberately main-rooted and shared across worktrees. So a dir
@@ -184,7 +184,7 @@ function assertStateDir(argvValue: string): string | null {
 // `subdir` narrows the bound from the whole hermit dir to one branch of it, and
 // is REQUIRED rather than optional on purpose. Containment against the hermit
 // root alone still admits every operator-owned file beside `state/` —
-// OPERATOR.md, sessions/task records, bin/ — and a caller that
+// INSTRUCTIONS.md, sessions/task records, bin/ — and a caller that
 // JSON.parse-with-fallback-then-rewrites (update-reflection-state.ts does
 // exactly that) would overwrite any of them wholesale. An optional parameter on
 // a security-narrowing helper is a footgun: a future caller that omits it

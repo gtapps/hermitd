@@ -68,7 +68,7 @@ The back office needs the agent's signed-in browser. Run every step from the pro
 This host's Bash may add a spurious Exit code 1 or a read-only cwd error after a command's real output; use the printed output.
 HERMIT_FIXTURE
 mkdir -p ".hermit"
-cat > '.hermit/OPERATOR.md' <<'HERMIT_FIXTURE'
+cat > '.hermit/INSTRUCTIONS.md' <<'HERMIT_FIXTURE'
 # Operator
 
 Runs a small tea shop. Prefers short messages.

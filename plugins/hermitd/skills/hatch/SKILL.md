@@ -1,6 +1,6 @@
 ---
 name: hatch
-description: Initializes the autonomous agent in the current project. Creates the state directory, OPERATOR.md, and config.json. Detects installed hermits. Run once per project, like git init.
+description: Initializes the autonomous agent in the current project. Creates the state directory, INSTRUCTIONS.md, and config.json. Detects installed hermits. Run once per project, like git init.
 disable-model-invocation: true
 ---
 
@@ -18,7 +18,7 @@ Check for an existing installation and run pre-flight before writing files. Both
 
 Check whether `.hermit/config.json` exists in the current project. That file (written at Step 5) is the authoritative "already initialized" signal — not the bare presence of the `.hermit/` directory. An empty `state/` tree or a half-written tree left by an aborted prior run both count as **not** initialized.
 
-- If `.hermit/config.json` exists: inform the operator that the agent is already initialized. Ask if they want to reinitialize (which refreshes the `bin/` wrappers but preserves sessions, proposals, config, and OPERATOR.md). If they decline, stop without writes. If they agree, set `is_reinit = true` and retain the original `_hermit_versions` keys for the final handoff.
+- If `.hermit/config.json` exists: inform the operator that the agent is already initialized. Ask if they want to reinitialize (which refreshes the `bin/` wrappers but preserves sessions, proposals, config, and INSTRUCTIONS.md). If they decline, stop without writes. If they agree, set `is_reinit = true` and retain the original `_hermit_versions` keys for the final handoff.
 - Otherwise: `is_reinit = false`, proceed with initialization.
 
 ### 1.5. Pre-flight (silent — no operator interaction)
@@ -71,14 +71,14 @@ bun ${CLAUDE_PLUGIN_ROOT}/scripts/hatch-scaffold.ts <PROJECT_ROOT> --reinit=<is_
 
 Pass `--reinit=true` only when Step 1 recorded `is_reinit = true`; otherwise `--reinit=false`. The script:
 
-- Seeds `state/reflection-state.json` (with a live ISO `counters.since`), the empty append-only ledgers `state/routine-metrics.jsonl`, `state/proposal-metrics.jsonl`, `state/observations.jsonl`, `state/update-history.jsonl`, `state/channel-replies.jsonl`, plus `state/alert-state.json`, `HEARTBEAT.md`, `knowledge-schema.md`, `OPERATOR.md`, and copies + `chmod +x` every file under `state-templates/bin/` (enumerated, not hardcoded), recording their sha256 pristine baseline in `state/template-manifest.json` for the `hermit-evolve` drift signals.
-- **Preserves operator/state artifacts** — `OPERATOR.md`, `HEARTBEAT.md`, `knowledge-schema.md`, and every `state/*` file are created only if absent (in both modes), so re-init never clobbers accumulated learning/proposal state or operator edits. `--reinit=true` only refreshes the hermit-owned pristine files (`bin/*`).
+- Seeds `state/reflection-state.json` (with a live ISO `counters.since`), the empty append-only ledgers `state/routine-metrics.jsonl`, `state/proposal-metrics.jsonl`, `state/observations.jsonl`, `state/update-history.jsonl`, `state/channel-replies.jsonl`, plus `state/alert-state.json`, `HEARTBEAT.md`, `knowledge-schema.md`, `INSTRUCTIONS.md`, and copies + `chmod +x` every file under `state-templates/bin/` (enumerated, not hardcoded), recording their sha256 pristine baseline in `state/template-manifest.json` for the `hermit-evolve` drift signals.
+- **Preserves operator/state artifacts** — `INSTRUCTIONS.md`, `HEARTBEAT.md`, `knowledge-schema.md`, and every `state/*` file are created only if absent (in both modes), so re-init never clobbers accumulated learning/proposal state or operator edits. `--reinit=true` only refreshes the hermit-owned pristine files (`bin/*`).
 
-Parse the JSON it prints — `{ created, overwritten, preserved, operator_existed }` — and **remember `operator_existed` for Step 5a** (the OPERATOR.md guard).
+Parse the JSON it prints — `{ created, overwritten, preserved, operator_existed }` — and **remember `operator_existed` for Step 5a** (the INSTRUCTIONS.md guard).
 
 On `{"error":"corrupt_manifest:..."}` the script has written nothing. Stop and tell the operator that `.hermit/state/template-manifest.json` is unreadable; once they move it aside, rerun this step, which rebuilds the `bin/*` baselines.
 
-The reasoned artifacts are NOT scaffolded here: `config.json` (Step 5), the OPERATOR.md *content* draft (Step 5a) keep their own steps.
+The reasoned artifacts are NOT scaffolded here: `config.json` (Step 5), the INSTRUCTIONS.md *content* draft (Step 5a) keep their own steps.
 
 ### Collect answers for the selected mode
 
@@ -191,15 +191,15 @@ In both, keep keys and `{placeholder}` tokens verbatim (word order may move arou
 
 When `language` is `en` or unset, skip: no file means English.
 
-### 5a. OPERATOR.md onboarding
+### 5a. INSTRUCTIONS.md onboarding
 
-Generate OPERATOR.md through a project scan and targeted conversation instead of asking the operator to edit it manually.
+Generate INSTRUCTIONS.md through a project scan and targeted conversation instead of asking the operator to edit it manually.
 
-**Existing OPERATOR.md guard (both modes, even after an interrupted setup):** If `operator_existed` is true (from step 2):
+**Existing INSTRUCTIONS.md guard (both modes, even after an interrupted setup):** If `operator_existed` is true (from step 2):
 
-- Ask: "OPERATOR.md already exists — regenerate it from a fresh project scan? Your current one will be saved as OPERATOR.md.bak."
-- If yes: rename existing to `.hermit/OPERATOR.md.bak`, then proceed with phases below.
-- If no, keep `OPERATOR.md` untouched. Advanced skips Step 5a. Quick goes directly to Phase 4b, then Step 7.
+- Ask: "INSTRUCTIONS.md already exists — regenerate it from a fresh project scan? Your current one will be saved as INSTRUCTIONS.md.bak."
+- If yes: rename existing to `.hermit/INSTRUCTIONS.md.bak`, then proceed with phases below.
+- If no, keep `INSTRUCTIONS.md` untouched. Advanced skips Step 5a. Quick goes directly to Phase 4b, then Step 7.
 
 When drafting, **Quick** uses Phases 2 and 4 with the scan and Mission answer it already collected, then runs Phase 4b and continues at Step 7. Advanced follows all phases below.
 
@@ -209,7 +209,7 @@ Scan the target project for context. Read only the following if they exist, neve
 
 <!-- Intentionally NOT in this list: `.hermit/config.json`.
      Reading config.json during the draft scan would invite the model to
-     mine it for OPERATOR.md content, which is exactly the leak Phase 4's
+     mine it for INSTRUCTIONS.md content, which is exactly the leak Phase 4's
      scrub exists to prevent. The model is config-blind during draft by
      design; the scrub catches any leakage from CLAUDE.md or Phase 3
      answers. Do not add config.json to this scan. -->
@@ -232,16 +232,16 @@ Also get the directory structure (2 levels deep) to understand the project layou
 
 Collect findings silently. Do NOT print scan results to the operator.
 
-#### Phase 2 — Draft OPERATOR.md
+#### Phase 2 — Draft INSTRUCTIONS.md
 
 Using the scan results, draft concise standing instructions addressed to the agent. Follow these rules:
 
-1. **Only standing instructions written to the agent.** State what you are for and who you serve, where your unattended time goes, what you never do on your own, and what needs the operator's OK first. Stack, layout, build and test commands, CI details, and anything else Claude Code can read from the project or every session needs belong in the project's CLAUDE file, outside OPERATOR.md.
-2. **Never duplicate `config.json` fields.** `routines`, `channels` (including Discord/Telegram user IDs), `permission_mode`, `agent_name`, `escalation`, `boot_skill`, `shutdown_skill`, and `_hermit_versions` are already loaded structurally; do not restate them as prose. OPERATOR.md is for instructions the model can't infer from config (mission, focus, red lines, what to ask first). Tone and comms style have their own home: `config.json`'s `voice` block, written in Phase 4b.
+1. **Only standing instructions written to the agent.** State what you are for, who you serve, what you do in your own time, what you never do, what to ask first, and who to go to when stuck, as far as the scan and answers say. Stack, layout, build and test commands, CI details, and anything else Claude Code can read from the project or every session needs belong in the project's CLAUDE file, outside INSTRUCTIONS.md.
+2. **Never duplicate `config.json` fields.** `routines`, `channels` (including Discord/Telegram user IDs), `permission_mode`, `agent_name`, `escalation`, `boot_skill`, `shutdown_skill`, and `_hermit_versions` are already loaded structurally; do not restate them as prose. INSTRUCTIONS.md is for instructions the model can't infer from config (mission, focus, red lines, what to ask first). Tone and comms style have their own home: `config.json`'s `voice` block, written in Phase 4b.
 3. **Keep it within 50 lines and 2,000 characters.** Only that much loads at session start; the rest is left out. Write concise prose, not documentation.
 4. **No rigid sections required.** Use headers if they help organize, but don't create empty sections. The goal is a useful context document, not a filled-in form.
 
-Write the draft to `.hermit/OPERATOR.md`.
+Write the draft to `.hermit/INSTRUCTIONS.md`.
 
 #### Phase 3 — Targeted questions (AskUserQuestion batch)
 
@@ -256,7 +256,7 @@ Advanced only: questions are split into two `AskUserQuestion` calls (max 4 per c
 | 3   | Ask first   | "What should I check with you before doing on my own?" | Outbound messages / Deploys and releases / Nothing extra |
 | 4   | Comms style | "How do you prefer I communicate?" | Default / Concise |
 
-Accept any answer including free-text via Other. Expand Q1–Q3 into OPERATOR.md prose in Phase 4 — don't take options too literally.
+Accept any answer including free-text via Other. Expand Q1–Q3 into INSTRUCTIONS.md prose in Phase 4 — don't take options too literally.
 
 **Call 2: always send the Mission question:**
 
@@ -266,13 +266,13 @@ Accept any answer including free-text via Other. Expand Q1–Q3 into OPERATOR.md
 
 In Advanced, after "My team" or "My clients", call `hatch-config` with the project root, `--reinit`, and exactly `{"approvals":"team"}` on stdin, using the re-initialization call form above. Tell the operator that approvals now happen at the terminal, in the Claude app, or through a DM-paired approver's own message in a chat on the maintainer chat's channel (with a 60-second prompt deadline). Approving from chat needs `maintainer_channel_id` set to a chat the agent listens in: an approver's DM or an enrolled group. Setting `approvals` to `personal` reverts this at the next start. After "Just me", do nothing.
 
-Tell the operator before Call 1: "I've scanned your project and drafted OPERATOR.md. A few questions to fill in what I couldn't infer:"
+Tell the operator before Call 1: "I've scanned your project and drafted INSTRUCTIONS.md. A few questions to fill in what I couldn't infer:"
 
-All questions use the `AskUserQuestion` structures defined above. Accept short answers or free-text via Other; expand into prose in Phase 4. If the operator selects "Skip", leaves Other blank, or gives a minimal answer, don't include that topic in OPERATOR.md.
+All questions use the `AskUserQuestion` structures defined above. Accept short answers or free-text via Other; expand into prose in Phase 4. If the operator selects "Skip", leaves Other blank, or gives a minimal answer, don't include that topic in INSTRUCTIONS.md.
 
 **Hermit extension:** If a hermit was activated in step 3 and provides a file at `<activated_hermit.installPath>/state-templates/OPERATOR-QUESTIONS.md`, read it and append those questions to Call 2 (or start a Call 3 if Call 2 is already at 4).
 
-#### Phase 4: Write final OPERATOR.md
+#### Phase 4: Write final INSTRUCTIONS.md
 
 Incorporate the operator's answers into the draft:
 
@@ -281,11 +281,11 @@ Incorporate the operator's answers into the draft:
 - Strip the HTML comment from the template (replace with actual content)
 - For hermit-specific context, append after the core content
 
-**Draft from Q1-Q3 and the Mission answer, written to the agent.** Q4 (comms style) belongs in `config.json`'s `voice` block, written in Phase 4b, and must not reach this file. Keep an answer about the codebase itself (a directory, file type or workflow every session must respect) out of OPERATOR.md; carry it forward as a set-aside line for the project's CLAUDE file after the report. Suggest a permission rule instead for a limit that a command pattern can match.
+**Draft from Q1-Q3 and the Mission answer, written to the agent.** Q4 (comms style) belongs in `config.json`'s `voice` block, written in Phase 4b, and must not reach this file. Keep an answer about the codebase itself (a directory, file type or workflow every session must respect) out of INSTRUCTIONS.md; carry it forward as a set-aside line for the project's CLAUDE file after the report. Suggest a permission rule instead for a limit that a command pattern can match.
 
 **Before writing, re-check the draft against Phase 2 rule 2** (no `config.json` mirroring). If removing a sentence leaves a paragraph hollow, drop the paragraph.
 
-Write the final version to `.hermit/OPERATOR.md`.
+Write the final version to `.hermit/INSTRUCTIONS.md`.
 
 #### Phase 4b — Style
 
@@ -301,7 +301,7 @@ In Advanced, no dialog here — this applies the Q4 answer from Phase 3. The her
      bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json apply-known voice custom
      ```
 
-     Pass their wording through unchanged, or with only mechanical wrapping into instructions-to-yourself form (depth, cadence, how much reasoning to show, when to lead with the answer). Never paraphrase it into something weaker than a built-in already provides. Don't restate channel-routing rules (they ship with the plugin), don't put work context here (that's OPERATOR.md), and keep it short: it costs tokens on every API call.
+     Pass their wording through unchanged, or with only mechanical wrapping into instructions-to-yourself form (depth, cadence, how much reasoning to show, when to lead with the answer). Never paraphrase it into something weaker than a built-in already provides. Don't restate channel-routing rules (they ship with the plugin), don't put work context here (that's INSTRUCTIONS.md), and keep it short: it costs tokens on every API call.
 3. Render it:
 
    ```
@@ -312,7 +312,7 @@ In Advanced, no dialog here — this applies the Q4 answer from Phase 3. The her
 
 #### Phase 5 — Confirm
 
-Tell the operator: "OPERATOR.md is ready. You can review it at `.hermit/OPERATOR.md`. Edit it anytime, or tell me the change and I'll make it with your approval, or propose the diff if edits are blocked." Add: "OPERATOR.md: what only the agent needs. CLAUDE.md: what every session here needs, helpers and subagents included."
+Tell the operator: "INSTRUCTIONS.md is ready. You can review it at `.hermit/INSTRUCTIONS.md`. Edit it anytime, or tell me the change and I'll make it with your approval, or propose the diff if edits are blocked." Add: "INSTRUCTIONS.md: what only the agent needs. CLAUDE.md: what every session here needs, helpers and subagents included."
 
 Then report the style from what Phase 4b step 3 printed:
 
@@ -341,7 +341,7 @@ Read the template. Determine which lines are missing from the project's `.gitign
 
 Use `${CLAUDE_SKILL_DIR}/../../state-templates/WORKTREEINCLUDE-APPEND.txt`.
 
-The file contains a managed block bounded by marker comments (`# >>> hermitd ...` / `# <<< hermitd >>>`). This block carries hermit context (OPERATOR.md, config.json, bin/hermitd-run, compiled/) into `claude --worktree` worktrees; `config.json` is there so config keys such as `commands.*` are readable at the relative path inside the worktree, and `bin/hermitd-run` so the state-writing commands the resident prompt documents resolve there too (a worktree session has Write/Edit blocked, so Bash is its only path to them). The rest of `bin/` is deliberately left out — those are lifecycle wrappers that act on the main hermit. **Write it even in a non-git project:** a `.worktreeinclude` there is harmless and ready when the operator later runs `git init`.
+The file contains a managed block bounded by marker comments (`# >>> hermitd ...` / `# <<< hermitd >>>`). This block carries hermit context (INSTRUCTIONS.md, config.json, bin/hermitd-run, compiled/) into `claude --worktree` worktrees; `config.json` is there so config keys such as `commands.*` are readable at the relative path inside the worktree, and `bin/hermitd-run` so the state-writing commands the resident prompt documents resolve there too (a worktree session has Write/Edit blocked, so Bash is its only path to them). The rest of `bin/` is deliberately left out — those are lifecycle wrappers that act on the main hermit. **Write it even in a non-git project:** a `.worktreeinclude` there is harmless and ready when the operator later runs `git init`.
 
 - If `.worktreeinclude` is absent: show the operator the template that will be written, and ask with `AskUserQuestion` (header: "Create .worktreeinclude") — options: **Yes — create** (default) / **No — skip**. Create only if confirmed.
 - If `.worktreeinclude` exists and the `# >>> hermitd` marker is already present: skip silently.
@@ -456,7 +456,7 @@ Pass `--quick` for Quick and omit it for Advanced. Run with no stdin.
 Compose the report from its JSON as message text (the operator cannot see Bash output), stating only what the JSON carries, because it is what the script observed on disk rather than a file list from this session:
 
 - `status: "incomplete"`: hatch did not complete (`.hermit/config.json` is not present); tell them to re-run `/hermitd:hatch` and report nothing else.
-- Otherwise: show one browser line from `browser.enabled` and `browser.default`; say "`agent_name` is hatched" when set, or "Your agent is ready" when unset; each absence in `observed` (null `permissions_file`, false `gitignore` or `worktreeinclude`, any `missing_bin_scripts`) as a warning you offer to fix; `next_steps` as a numbered list in order, labeling `optional: true` steps as optional and `from: "terminal"` commands as host terminal commands, saying nothing runs until step `running_after_step` finishes; then the `anytime` commands, and that they edit OPERATOR.md themselves, or tell you the change and you make it behind the approval prompt.
+- Otherwise: show one browser line from `browser.enabled` and `browser.default`; say "`agent_name` is hatched" when set, or "Your agent is ready" when unset; each absence in `observed` (null `permissions_file`, false `gitignore` or `worktreeinclude`, any `missing_bin_scripts`) as a warning you offer to fix; `next_steps` as a numbered list in order, labeling `optional: true` steps as optional and `from: "terminal"` commands as host terminal commands, saying nothing runs until step `running_after_step` finishes; then the `anytime` commands, and that they edit INSTRUCTIONS.md themselves, or tell you the change and you make it behind the approval prompt.
 
 For Quick, render `defaults_applied` on one line starting "Applied defaults:" and ending "Change any with /hermit-settings." Include the observed permission mode, enabled routine IDs, heartbeat cadence and whether Standard deny rules are present. Add "initialized a git repo" only if Step 7.5 ran `git init` and it exited 0.
 
