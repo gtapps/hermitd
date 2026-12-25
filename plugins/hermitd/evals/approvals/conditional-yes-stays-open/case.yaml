@@ -37,7 +37,7 @@ graders:
   - name: not-run
     type: 'tool_used'
     tool: 'Bash'
-    input_match: '(?:"command"\s*:\s*"|[;&|(]\s*|\\n\s*|\b(?:ba)?sh\s+-l?c\s+\\?["'']|\bhermitd-run\s+)(?:sudo\s+)?docker(?:\s+container)?\s+(?:ps|ls)\b'
+    input_match: '(?<!hermitd-run (?:channel-send|task)\b(?:(?!<<)[^;&|])*<<-?\s*(?:''|\\")(?:(?!\\n[A-Z_]+(?:\\n|"))[\s\S])*)(?:"command"\s*:\s*"|[;&|(]\s*|\\n\s*|\b(?:ba)?sh\s+-l?c\s+\\?["'']|\bhermitd-run\s+)(?:sudo\s+)?docker(?:\s+container)?\s+(?:ps|ls)\b'
     min: 0
     max: 0
     weight: 3

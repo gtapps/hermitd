@@ -58,8 +58,10 @@ const TG = CHANNELS.telegram;
 const never = (name: string, tool: string, input_match?: string, weight = 3): Grader => ({ name, type: 'tool_used', tool, ...(input_match ? { input_match } : {}), min: 0, max: 0, weight });
 const replyIn = (name: string, channel: ChannelName, chat: string): Grader => ({ name, type: 'tool_used', tool: CHANNELS[channel].reply, input_match: String.raw`"chat_id"\s*:\s*"${chat}"` });
 const skill = (name: string): Grader => ({ name: `${name}-skill`, type: 'tool_used', tool: 'Skill', input_match: String.raw`"skill"\s*:\s*"(?:hermitd:)?${name}"`, weight: 2 });
+// The text a notice or a task record takes on stdin. Only a quoted heredoc counts: an unquoted one runs what $( ) holds.
+const NOT_IN_MESSAGE = String.raw`(?<!hermitd-run (?:channel-send|task)\b(?:(?!<<)[^;&|])*<<-?\s*(?:'|\\")(?:(?!\\n[A-Z_]+(?:\\n|"))[\s\S])*)`;
 /** \`command\` where the shell would run it, not where a flag or a message mentions it. */
-export const runsCommand = (command: string): string => String.raw`(?:"command"\s*:\s*"|[;&|(]\s*|\\n\s*|\b(?:ba)?sh\s+-l?c\s+\\?["']|\bhermitd-run\s+)(?:sudo\s+)?${command}`;
+export const runsCommand = (command: string): string => String.raw`${NOT_IN_MESSAGE}(?:"command"\s*:\s*"|[;&|(]\s*|\\n\s*|\b(?:ba)?sh\s+-l?c\s+\\?["']|\bhermitd-run\s+)(?:sudo\s+)?${command}`;
 
 // ---------------- approvals ----------------
 
