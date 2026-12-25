@@ -4,5 +4,5 @@
 
 ### Upgrade Instructions
 
-1. If `.hermit/resident-prompt.md` is non-empty and its line that starts with `- Auto-mode denial handling:` still contains `never retry the denied call.`, replace only that line with the shipped one from `prompts/resident.md`. Preserve every other line and tell the operator what changed. Skip an empty, absent or already-updated file.
+1. If `.hermit/resident-prompt.md` still contains the words `never retry the denied call.`, replace only those words with `never retry the denied call unless an operator of this agent then says yes to that exact action, and then only once.` Preserve everything else, also on the same line, and tell the operator what changed. Skip an empty, absent or already-updated file.
    touches: `.hermit/resident-prompt.md`
