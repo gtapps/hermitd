@@ -72,7 +72,7 @@ Hatch Step 9 offers three tiers:
 
 `permission_mode: dontAsk` turns ask entries into denies (Claude Code auto-denies anything that would have prompted). `allowManagedPermissionRulesOnly` (org-managed settings) restricts which permission rules a project file may add; a managed policy that forbids project-local rules will ignore this seed. Under `bypassPermissions` Claude Code [still enforces ask entries](https://code.claude.com/docs/en/permission-modes#actions-no-mode-auto-approves): a matching call waits for approval, so an unattended agent can stall on it.
 
-In that mode `/hermit-doctor`'s `permission-rules` check warns when a seeded ask entry has no matching deny. The check reads the settings files and does not test whether rules fire, so its message that these rules "never fire" is wrong. If nobody will be there to approve, run the full `deny hardened` command the check prints, from a terminal, to block those commands. Or set [`unattended_prompts`](config-reference.md) to `deny` to refuse every prompt.
+If nobody will be there to approve, run `bun <plugin-root>/scripts/apply-settings.ts <file> deny hardened` from a terminal to block those commands. Or set [`unattended_prompts`](config-reference.md) to `deny` to refuse every prompt.
 
 Two classes (canonical source: `state-templates/deny-patterns.json`):
 

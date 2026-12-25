@@ -14,6 +14,8 @@
   - `context_hygiene.clear.quiet` and `context_hygiene.clear.max_age` in days or with a decimal, such as `1d` or `1.5h`, were ignored, and the context was cleared after the default 1 hour of quiet or 24 hours. A context can now last longer, which can cost more tokens. `clear.quiet` still clears a quiet context before a longer `clear.max_age` does.
 - A time setting the watchdog cannot read uses its default instead of zero. This includes a quoted number without a unit, such as `"900"`, which the watchdog read as seconds.
 - A watch with an interval over about 24.8 days ran its check nonstop. That interval is now refused.
+- `/hermitd:hermit-doctor` no longer says ask rules never fire under `bypassPermissions`, or suggests `deny hardened` for it. Those rules still ask first.
+- `/hermitd:hermit-doctor` names a `.claude/settings.json` or `.claude/settings.local.json` that is not valid JSON in every permission mode, not only `bypassPermissions`. An empty file is fine.
 
 ## [1.4.68] - 2026-12-24
 
