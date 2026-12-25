@@ -33,7 +33,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { ESCALATION, OPERATOR_PROFILE, AUTH_MODE, QUALITY_GATE_TIER, BUDGET_ACTION, VOICE_STYLE, EFFORT, ROUTINE_MODEL } from './settings/enums';
+import { ESCALATION, OPERATOR_PROFILE, AUTH_MODE, QUALITY_GATE_TIER, BUDGET_ACTION, VOICE_STYLE, EFFORT, ROUTINE_MODEL, TELEMETRY_DEST, BACKUP_MODE } from './settings/enums';
 import { CHROME_BUILDS } from './browser-pins';
 
 type Json = any;
@@ -42,17 +42,21 @@ type Json = any;
 // access throughout the codebase; the reader's contract is behavioral.
 export type SettledConfig = Json;
 
+// A row states the rules its value follows and validate-config.ts enforces them, adding only
+// parsed formats (cron, push remotes), list and map entries, and checks across keys. `nullable`: null is a value of its own, not another way to write the
+// default. `above`: an exclusive minimum. `warn`: a wrong value warns instead of refusing the write.
 export type Spec =
   | { kind: 'string'; def: string | null; enum?: readonly string[]; pattern?: 'duration' | 'time' | 'timezone' | 'viewport' | 'https_origin'; nullable?: boolean }
-  | { kind: 'boolean'; def: boolean | null }
-  | { kind: 'number'; def: number | null; range?: [number, number]; nullable?: boolean }
+  | { kind: 'boolean'; def: boolean | null; nullable?: boolean; warn?: boolean }
+  | { kind: 'number'; def: number | null; range?: [number, number]; above?: number; integer?: boolean; nullable?: boolean; warn?: boolean }
   | { kind: 'array'; def?: readonly string[] }
   | { kind: 'map' }
   | { kind: 'shape'; sub: Record<string, Spec> };
 
 const str = (def: string | null, facts: Omit<Extract<Spec, { kind: 'string' }>, 'kind' | 'def'> = {}): Spec => ({ kind: 'string', def, nullable: def === null, ...facts });
-const bool = (def: boolean | null): Spec => ({ kind: 'boolean', def });
+const bool = (def: boolean | null, facts: Omit<Extract<Spec, { kind: 'boolean' }>, 'kind' | 'def'> = {}): Spec => ({ kind: 'boolean', def, nullable: def === null, ...facts });
 const num = (def: number | null, facts: Omit<Extract<Spec, { kind: 'number' }>, 'kind' | 'def'> = {}): Spec => ({ kind: 'number', def, nullable: def === null, ...facts });
+const count = (def: number | null, min = 1, max = Infinity): Spec => num(def, { range: [min, max], integer: true });
 const arr: Spec = { kind: 'array' };
 const map: Spec = { kind: 'map' };
 const shape = (sub: Record<string, Spec>): Spec => ({ kind: 'shape', sub });
@@ -67,28 +71,29 @@ export const TABLE: Record<string, Spec> = {
   operator_profile: str('technical', { enum: OPERATOR_PROFILE }),
   voice: shape({ style: str(null, { enum: VOICE_STYLE }), prose: str(null) }),
   channels: map,
-  remote: bool(true),
+  remote: bool(true, { nullable: true }),
   remote_environments: map,
   accounts: map,
   auth_mode: str(null, { enum: AUTH_MODE }),
   model: str('sonnet', { nullable: true }),
   effort: str(null),
   delegation: shape({ model: str(null, { enum: ROUTINE_MODEL }), effort: str(null, { enum: EFFORT }) }),
-  permission_mode: str('auto'),
+  // Claude Code owns the set of modes, so any string passes; null passes no mode at launch.
+  permission_mode: str('auto', { nullable: true }),
   tmux_session_name: str('hermit-{project_name}'),
-  auto_session: bool(true),
+  auto_session: bool(true, { nullable: true }),
   always_on: bool(false),
   chrome: bool(false),
   push_notifications: bool(true),
   ask_gate: bool(true),
   worktree_gate: bool(true),
   channel_mcp_gate: bool(true),
-  approvals: str('personal'),
+  approvals: str('personal', { enum: ['personal', 'team'] }),
   approval_chats: str('any', { enum: ['any', 'console'] }),
   enroll_chats: str('admin', { enum: ['admin', 'prompt'] }),
   unattended_prompts: str('ask', { enum: ['ask', 'deny'] }),
   notices: shape({ prompt_waiting: bool(true) }),
-  routine_max_lateness_minutes: num(60),
+  routine_max_lateness_minutes: count(60, 1, 1440),
   // Headless review of a changed gate or send script (lib/script-review.ts).
   script_review: shape({ enabled: bool(true), model: str(null), timeout_s: num(120, { range: [10, 240] }) }),
   routines: arr,
@@ -99,55 +104,55 @@ export const TABLE: Record<string, Spec> = {
   shutdown_skill: str(null),
   scheduled_checks: arr, // Session-triggered checks; preserve operator-authored entry fields.
   docker: shape({ packages: arr, recommended_plugins: arr, fleet_mesh: bool(false), git_identity_mount: bool(true) }),
-  browser: shape({ enabled: bool(true), default: str('agent-browser', { enum: ['agent-browser', 'chrome'] }), use_when_fetch_fails: bool(true), admins: arr, port: num(null, { range: [1, 65535] }), host: str(null), temporary_links: bool(false), link_url: str(null, { pattern: 'https_origin' }), link_port: num(null, { range: [1, 65535] }), inactivity_timeout: num(900, { range: [0, Infinity] }), viewport: str(null, { pattern: 'viewport' }), saved_logins: bool(true), software_webgl: bool(true), chrome_args: arr, executable_path: str(null), chrome: str('chrome', { enum: CHROME_BUILDS }), engine: str('chrome', { enum: ['chrome', 'firefox', 'lightpanda', 'obscura'] }), engine_path: str(null), default_args: bool(true), unsafe: arr, options: map }),
+  browser: shape({ enabled: bool(true, { nullable: true }), default: str('agent-browser', { enum: ['agent-browser', 'chrome'] }), use_when_fetch_fails: bool(true), admins: arr, port: count(null, 1, 65535), host: str(null), temporary_links: bool(false), link_url: str(null, { pattern: 'https_origin' }), link_port: count(null, 1, 65535), inactivity_timeout: num(900, { range: [0, Infinity], nullable: true }), viewport: str(null, { pattern: 'viewport' }), saved_logins: bool(true, { nullable: true }), software_webgl: bool(true, { nullable: true }), chrome_args: arr, executable_path: str(null), chrome: str('chrome', { enum: CHROME_BUILDS }), engine: str('chrome', { enum: ['chrome', 'firefox', 'lightpanda', 'obscura'] }), engine_path: str(null), default_args: bool(true, { nullable: true }), unsafe: arr, options: map }),
   transcription: shape({ enabled: bool(true), echo: bool(true) }),
   // Apply procedures whose proposals the home or maintainer chat may consent to (lib/tasks.ts chatDecidable).
   tasks: shape({ duties_open_records: bool(true), queue_nudge_minutes: num(30, { range: [1, Infinity] }), chat_decided_proposals: { kind: 'array', def: ['/hermitd:make-me-proactive apply'] } }),
   heartbeat: shape({
-    enabled: bool(true),
+    enabled: bool(true, { nullable: true, warn: true }),
     every: str('30m', { pattern: 'duration' }),
-    active_hours: shape({ start: str('08:00', { pattern: 'time' }), end: str('23:00', { pattern: 'time' }) }),
+    active_hours: shape({ start: str('08:00', { pattern: 'time', nullable: true }), end: str('23:00', { pattern: 'time', nullable: true }) }),
     stale_threshold: str('2h', { pattern: 'duration' }),
     waiting_timeout: str(null, { pattern: 'duration' }),
     clean_recheck_cooldown: str('6h', { pattern: 'duration', nullable: true }),
-    model: str('haiku'),
-    effort: str('high', { enum: EFFORT }),
+    model: str('haiku', { enum: ROUTINE_MODEL, nullable: true }),
+    effort: str('high', { enum: EFFORT, nullable: true }),
   }),
   quality_gate: shape({ tier: str('budget', { enum: QUALITY_GATE_TIER }) }),
   knowledge: shape({
-    raw_retention_days: num(14),
-    compiled_budget_chars: num(2500),
-    working_set_warn: num(20),
-    usage_stale_days: num(30),
-    usage_auto_archive: bool(true),
-    archive_retention_days: num(null),
+    raw_retention_days: count(14),
+    compiled_budget_chars: count(2500, 500, 6000),
+    working_set_warn: count(20),
+    usage_stale_days: count(30),
+    usage_auto_archive: bool(true, { nullable: true }),
+    archive_retention_days: count(null),
     channel_log_enabled: bool(true),
-    channel_log_retention_days: num(90),
-    dream_max_budget_usd: num(10),
+    channel_log_retention_days: count(90),
+    dream_max_budget_usd: num(10, { above: 0 }),
   }),
   watchdog: shape({
-    enabled: bool(false),
-    scheduler_enabled: bool(true),
-    stale_factor: num(2),
+    enabled: bool(false, { warn: true }),
+    scheduler_enabled: bool(true, { warn: true }),
+    stale_factor: num(2, { above: 0, warn: true }),
     wedge_floor: str('4h', { pattern: 'duration' }),
-    escalate_after: num(3),
+    escalate_after: count(3),
     operator_grace: str('15m', { pattern: 'duration' }),
   }),
   budget: shape({
-    daily_usd: num(null),
-    weekly_usd: num(null),
-    monthly_usd: num(null),
+    daily_usd: num(null, { above: 0 }),
+    weekly_usd: num(null, { above: 0 }),
+    monthly_usd: num(null, { above: 0 }),
     action: str('alert', { enum: BUDGET_ACTION }),
   }),
   telemetry_export: shape({
     enabled: bool(false),
-    destination: shape({ type: str('webhook'), url: str(null), bearer_env: str('HERMIT_TELEMETRY_TOKEN') }),
-    interval_hours: num(24),
+    destination: shape({ type: str('webhook', { enum: TELEMETRY_DEST }), url: str(null), bearer_env: str('HERMIT_TELEMETRY_TOKEN', { nullable: true }) }),
+    interval_hours: num(24, { above: 0 }),
     redact_operator_text: bool(true),
   }),
   backup: shape({
     enabled: bool(false),
-    mode: str('workspace'),
+    mode: str('workspace', { enum: BACKUP_MODE }),
     schedule: str('0 3 * * *'),
     remote: str(null),
     push: bool(true),
@@ -160,12 +165,12 @@ export const TABLE: Record<string, Spec> = {
   }),
   channel_recovery: shape({ enabled: bool(true), max_age: str('6h', { pattern: 'duration' }) }),
   context_hygiene: shape({
-    clear: shape({ enabled: bool(true), quiet: str('1h', { pattern: 'duration' }), max_age: str('24h', { pattern: 'duration' }), min_tokens: num(20000) }),
-    compact: shape({ enabled: bool(true), min_context_tokens: num(100000), min_interval: str('4h', { pattern: 'duration' }) }),
+    clear: shape({ enabled: bool(true), quiet: str('1h', { pattern: 'duration' }), max_age: str('24h', { pattern: 'duration' }), min_tokens: num(20000, { above: 0 }) }),
+    compact: shape({ enabled: bool(true), min_context_tokens: num(100000, { above: 0 }), min_interval: str('4h', { pattern: 'duration' }) }),
     keep_alive: shape({ enabled: bool(true), idle_budget: str('8h', { pattern: 'duration' }) }),
   }),
-  skills: shape({ learning: bool(true), notify: str('on', { enum: ['off', 'on', 'verbose'] }) }),
-  reflection: shape({ graduation_min_sessions: num(1) }),
+  skills: shape({ learning: bool(true, { nullable: true }), notify: str('on', { enum: ['off', 'on', 'verbose'] }) }),
+  reflection: shape({ graduation_min_sessions: count(1) }),
   routine_wake_lint: shape({ max_windows: num(6, { range: [1, 48] }) }),
   doctor: shape({ routine_cost_floor_usd: num(2, { range: [0, Infinity] }), checks: arr }),
   storage_drift: shape({ ignore: arr }),
@@ -183,7 +188,13 @@ export function specAt(dotted: string): Spec | undefined {
   return undefined;
 }
 
+/** Whether null is a value of its own on this row, not another way to write the default. */
+export const acceptsNull = (spec: Spec): boolean => 'nullable' in spec && spec.nullable === true;
+
 export const SETTLED_KEYS = Object.keys(TABLE);
+
+/** Keys every config file must hold. */
+export const REQUIRED_KEYS: readonly string[] = ['agent_name', 'language', 'timezone', 'escalation', 'channels', 'env', 'routines'];
 
 // Paths the file always holds: identity and machine stamps, hatch answers, and
 // the lists and maps the operator authors. Every other TABLE leaf is a sparse
@@ -206,7 +217,9 @@ export function isPlainObject(v: unknown): v is Record<string, Json> {
 function settleValue(spec: Spec, raw: Json): Json {
   // Explicit null on a scalar is a deliberate operator value (disable
   // semantics, e.g. heartbeat.clean_recheck_cooldown: null turns the damper
-  // off) — preserve it; only wrong types and "" settle to the default.
+  // off). Preserve it; only wrong types and "" settle to the default. That holds
+  // on rows that are not `nullable` too: the validator refuses a new null there, and
+  // one saved earlier keeps its meaning until `settings-edit migrate explicit-nulls`.
   if (raw === null && spec.kind !== 'shape' && spec.kind !== 'map' && spec.kind !== 'array') return null;
   switch (spec.kind) {
     case 'string':

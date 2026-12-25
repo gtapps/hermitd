@@ -442,7 +442,7 @@ describe('monitors validation', () => {
 
   test('monitors must be an array — non-array value is an error', () => {
     const out = runValidate({ monitors: 'bad' });
-    expect(out.errors.some((e: string) => e.includes('monitors: must be an array'))).toBe(true);
+    expect(out.errors.some((e: string) => e.includes('monitors: expected array'))).toBe(true);
   });
 
   test('monitor without id is an error', () => {
@@ -785,27 +785,27 @@ describe('context_hygiene validation', () => {
 
   test('context_hygiene must be an object — non-object value is an error', () => {
     const out = runValidate({ context_hygiene: 'bad' });
-    expect(out.errors.some((e: string) => e.includes('context_hygiene: must be an object'))).toBe(true);
+    expect(out.errors.some((e: string) => e.includes('context_hygiene: expected object'))).toBe(true);
   });
 
   test('context_hygiene.compact must be an object — non-object value is an error', () => {
     const out = runValidate({ context_hygiene: { compact: 'bad' } });
-    expect(out.errors.some((e: string) => e.includes('context_hygiene.compact: must be an object'))).toBe(true);
+    expect(out.errors.some((e: string) => e.includes('context_hygiene.compact: expected object'))).toBe(true);
   });
 
   test('compact.enabled non-boolean is an error', () => {
     const out = runValidate({ context_hygiene: { compact: { enabled: 'yes' } } });
-    expect(out.errors.some((e: string) => e.includes('context_hygiene.compact.enabled: must be a boolean'))).toBe(true);
+    expect(out.errors.some((e: string) => e.includes('context_hygiene.compact.enabled: expected boolean'))).toBe(true);
   });
 
   test('compact.min_context_tokens non-positive is an error', () => {
     const out = runValidate({ context_hygiene: { compact: { min_context_tokens: 0 } } });
-    expect(out.errors.some((e: string) => e.includes('min_context_tokens: must be a positive number'))).toBe(true);
+    expect(out.errors.some((e: string) => e.includes('min_context_tokens: 0 must be a number above 0'))).toBe(true);
   });
 
   test('compact.min_context_tokens non-number is an error', () => {
     const out = runValidate({ context_hygiene: { compact: { min_context_tokens: '150000' } } });
-    expect(out.errors.some((e: string) => e.includes('min_context_tokens: must be a positive number'))).toBe(true);
+    expect(out.errors.some((e: string) => e.includes('min_context_tokens: expected number'))).toBe(true);
   });
 
   test('compact.min_interval that cannot be read is an error', () => {
@@ -836,12 +836,12 @@ describe('doctor config validation', () => {
 
   test('negative routine_cost_floor_usd is an error', () => {
     const out = runValidate({ doctor: { routine_cost_floor_usd: -1 } });
-    expect(out.errors.some((e: string) => e.includes('routine_cost_floor_usd: expected non-negative number'))).toBe(true);
+    expect(out.errors.some((e: string) => e.includes('routine_cost_floor_usd: -1 must be a number of at least 0'))).toBe(true);
   });
 
   test('non-number routine_cost_floor_usd is an error', () => {
     const out = runValidate({ doctor: { routine_cost_floor_usd: '5' } });
-    expect(out.errors.some((e: string) => e.includes('routine_cost_floor_usd: expected non-negative number'))).toBe(true);
+    expect(out.errors.some((e: string) => e.includes('routine_cost_floor_usd: expected number'))).toBe(true);
   });
 
   test('absent doctor block produces no errors', () => {
@@ -872,17 +872,17 @@ describe('budget validation', () => {
 
   test('negative daily_usd is an error', () => {
     const out = runValidate({ budget: { daily_usd: -5 } });
-    expect(out.errors.some((e: string) => e.includes('budget.daily_usd: must be a positive number or null'))).toBe(true);
+    expect(out.errors.some((e: string) => e.includes('budget.daily_usd: -5 must be a number above 0'))).toBe(true);
   });
 
   test('zero weekly_usd is an error', () => {
     const out = runValidate({ budget: { weekly_usd: 0 } });
-    expect(out.errors.some((e: string) => e.includes('budget.weekly_usd: must be a positive number or null'))).toBe(true);
+    expect(out.errors.some((e: string) => e.includes('budget.weekly_usd: 0 must be a number above 0'))).toBe(true);
   });
 
   test('non-number monthly_usd is an error', () => {
     const out = runValidate({ budget: { monthly_usd: '100' } });
-    expect(out.errors.some((e: string) => e.includes('budget.monthly_usd: must be a positive number or null'))).toBe(true);
+    expect(out.errors.some((e: string) => e.includes('budget.monthly_usd: expected number'))).toBe(true);
   });
 
   test('invalid action is an error', () => {
@@ -909,12 +909,12 @@ describe('artifacts validation', () => {
 
   test('non-object artifacts is an error', () => {
     const out = runValidate({ artifacts: 'bad' });
-    expect(out.errors.some((e: string) => e.includes('artifacts: must be an object'))).toBe(true);
+    expect(out.errors.some((e: string) => e.includes('artifacts: expected object'))).toBe(true);
   });
 
   test('non-boolean artifacts.dashboard is an error', () => {
     const out = runValidate({ artifacts: { dashboard: 'yes' } });
-    expect(out.errors.some((e: string) => e.includes('artifacts.dashboard: must be a boolean'))).toBe(true);
+    expect(out.errors.some((e: string) => e.includes('artifacts.dashboard: expected boolean'))).toBe(true);
   });
 
   test('non-boolean artifacts.proposals is an error', () => {
@@ -931,7 +931,7 @@ describe('artifacts validation', () => {
 
   test('non-boolean, non-null artifacts.publish_authorized is an error', () => {
     const out = runValidate({ artifacts: { publish_authorized: 'yes' } });
-    expect(out.errors.some((e: string) => e.includes('artifacts.publish_authorized: must be a boolean or null'))).toBe(true);
+    expect(out.errors.some((e: string) => e.includes('artifacts.publish_authorized: expected boolean'))).toBe(true);
   });
 
   test('artifacts.backend accepts the default and an MCP server name', () => {
@@ -944,7 +944,7 @@ describe('artifacts validation', () => {
   test('non-string artifacts.backend is an error', () => {
     for (const value of [true, 3, null, ['a']]) {
       const out = runValidate({ artifacts: { backend: value } });
-      expect(out.errors.some((e: string) => e.includes('artifacts.backend: must be a string'))).toBe(true);
+      expect(out.errors.some((e: string) => e.includes('artifacts.backend: '))).toBe(true);
     }
   });
 

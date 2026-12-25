@@ -6,6 +6,7 @@ import path from 'node:path';
 import { maybeContextCompact, standaloneClearEligibility, tick } from '../scripts/hermitd-watchdog';
 import { validate } from '../scripts/validate-config';
 import { TABLE, settleConfig, type Spec } from '../scripts/lib/config-read';
+import { applyEdit } from '../scripts/settings-edit';
 import { heartbeatInterval } from '../scripts/lib/heartbeat/monitor-cmd';
 import { costLogPath } from '../scripts/lib/cc-compat';
 import { parseDuration } from '../scripts/lib/time';
@@ -130,6 +131,40 @@ describe('each reader follows the setting, and its default when it cannot read i
     for (const value of ['soon', '900', null, undefined]) {
       expect(run(value, 3 * HOUR)).toBe('skip:interval-cooldown');
       expect(run(value, 5 * HOUR)).toBe('fired');
+    }
+  });
+
+  test('a null that stops compaction or the keep-alive stops it after explicit-nulls too', async () => {
+    const outcome = async (context_hygiene: any, kind: 'compact' | 'keep_alive') => {
+      const f = watchdogWorld();
+      try {
+        const at = new Date(f.now - (kind === 'compact' ? MINUTE : 9 * HOUR)).toISOString();
+        const log = costLogPath(f.world.paths.hermitRoot);
+        f.world.paths.costLog = log;
+        fs.mkdirSync(path.dirname(log), { recursive: true });
+        fs.writeFileSync(log, JSON.stringify({
+          cc_session_id: 'resident', timestamp: at, observed_at: at, cache_ttl: '1h', last_call_prompt_tokens: 300_000, max_prompt_tokens: 300_000,
+        }) + '\n');
+        const config = { context_hygiene: { clear: { enabled: false }, ...context_hygiene }, backup: { enabled: false } };
+        if (kind === 'compact') return maybeContextCompact(settleConfig(config), f.world);
+        f.put('config.json', config);
+        await tick(f.world);
+        return f.world.files.readJson(path.join(f.world.paths.stateDir, 'watchdog-state.json'))?.last_hygiene_eval?.keep_alive?.outcome ?? null;
+      } finally { f.cleanup(); }
+    };
+    const compactOff = { compact: { enabled: false } };
+    expect(await outcome({}, 'compact')).toBe('fired');
+    expect(await outcome(compactOff, 'keep_alive')).toBe('skip:idle-budget');
+    for (const [saved, kind] of [
+      [{ compact: { enabled: null } }, 'compact'], [{ compact: { min_context_tokens: null } }, 'compact'],
+      [{ ...compactOff, keep_alive: { enabled: null } }, 'keep_alive'],
+    ] as const) {
+      const before = await outcome(saved, kind);
+      const config: any = { context_hygiene: structuredClone(saved) };
+      applyEdit(config, 'migrate', ['explicit-nulls'], '/nonexistent/.hermit');
+      expect(JSON.stringify(config)).not.toContain('null');
+      expect([before, await outcome(config.context_hygiene, kind)]).toEqual([
+        kind === 'compact' ? null : 'skip:disabled', kind === 'compact' ? null : 'skip:disabled']);
     }
   });
 

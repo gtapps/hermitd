@@ -2,7 +2,7 @@ import { isChatCommandAllow } from './lib/chat-commands';
 import fs from 'node:fs';
 import { CHANNEL_FORMATS } from './lib/channel-format';
 import { linkHost } from './lib/browser-link';
-import { TABLE, specAt, isPlainObject, type Spec } from './lib/config-read';
+import { TABLE, specAt, acceptsNull, isPlainObject, REQUIRED_KEYS, type Spec } from './lib/config-read';
 import { parseDuration, isUsableTimeZone } from './lib/time';
 import path from 'node:path';
 import { safeForLLM } from './lib/sanitize';
@@ -30,22 +30,10 @@ const MAX_CHAT_INSTRUCTION_LENGTH = 2000;
 const bearerSpec = specAt('telemetry_export.destination.bearer_env');
 const DEFAULT_BEARER_ENV = bearerSpec?.kind === 'string' ? bearerSpec.def : null;
 
-const REQUIRED_KEYS: Record<string, string[]> = {
-  'agent_name': ['string', 'null'],
-  'language': ['string', 'null'],
-  'timezone': ['string', 'null'],
-  'escalation': ['string'],
-  'channels': ['object'],
-  'env': ['object'],
-  'routines': ['array'],
-};
-
 // Enum value sets live in lib/settings/enums.ts so this hook and the
 // `/hermit-settings` registry cannot drift apart on what a valid value is.
 const VALID_ROUTINE_MODEL = ENUM.ROUTINE_MODEL;
 const VALID_EFFORT: readonly string[] = ENUM.EFFORT;
-const VALID_TELEMETRY_DEST = ENUM.TELEMETRY_DEST;
-const VALID_BACKUP_MODE: readonly string[] = ENUM.BACKUP_MODE;
 const VALID_BACKUP_INCLUDE: readonly string[] = ENUM.BACKUP_INCLUDE;
 const TIME_RE = /^\d{2}:\d{2}$/;
 // Routine ids travel in bracket markers, --ids CSVs, and JSONL output — shared with lib/routines/due.ts.
@@ -140,56 +128,66 @@ function retiredKeyWarning(key: string): string {
   return `${key} is retired and no longer read; type /hermitd:hermit-evolve in a terminal or the Claude app to remove it`;
 }
 
-// Warning-only and specialized grammars retain their existing validation below.
-const LEGACY_OWNED = new Set([
-  'context_hygiene', 'heartbeat.model',
-  'heartbeat.enabled', 'watchdog.enabled', 'watchdog.scheduler_enabled', 'watchdog.stale_factor',
-]);
+function gotType(value: Json): string {
+  return value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
+}
 
-function validateTable(config: Json, rows: Record<string, Spec>, errors: string[], prefix = ''): void {
-  if (!config || typeof config !== 'object' || Array.isArray(config)) return;
+/** The one problem a value has under its row, or null. */
+function rowProblem(dotted: string, spec: Spec, value: Json): string | null {
+  if (value === null && acceptsNull(spec)) return null;
+  // A required key cannot be unset, so its null reads as a wrong type below.
+  if (value === null && !REQUIRED_KEYS.includes(dotted)) {
+    const fallback = 'def' in spec && spec.def !== undefined ? ` (${JSON.stringify(spec.def)})` : '';
+    return `${dotted}: null is not a value here; unset it to use the default${fallback}`;
+  }
+  switch (spec.kind) {
+    case 'shape':
+    case 'map':
+      return isPlainObject(value) ? null : `${dotted}: expected object, got ${gotType(value)}`;
+    case 'array':
+      if (!Array.isArray(value)) return `${dotted}: expected array, got ${gotType(value)}`;
+      return spec.def && value.some((entry: Json) => typeof entry !== 'string') ? `${dotted}: entries must be strings` : null;
+    case 'string':
+      if (spec.pattern === 'duration') return Number.isNaN(parseDuration(value, NaN)) ? durationError(dotted, value) : null;
+      if (typeof value !== 'string') return `${dotted}: expected string, got ${gotType(value)}`;
+      if (spec.enum && !spec.enum.includes(value)) return `${dotted}: "${value}" not in [${spec.enum.join(', ')}]`;
+      if (spec.pattern === 'timezone' && !isUsableTimeZone(value)) return `${dotted}: "${value}" is not a time zone the scheduler can use`;
+      if (spec.pattern === 'time' && !TIME_RE.test(value)) return `${dotted}: invalid time "${value}"`;
+      if (spec.pattern === 'viewport' && !/^[1-9]\d{2,3}x[1-9]\d{2,3}$/.test(value)) return `${dotted}: must be WIDTHxHEIGHT, such as "1280x900"`;
+      if (spec.pattern === 'https_origin' && !linkHost(value)) return `${dotted}: must be https://<name>, with no path, such as "https://agent.example.com"`;
+      return null;
+    case 'boolean':
+      return typeof value === 'boolean' ? null : `${dotted}: expected boolean, got ${gotType(value)}`;
+    case 'number': {
+      if (typeof value !== 'number') return `${dotted}: expected number, got ${gotType(value)}`;
+      const [min, max] = spec.range ?? [-Infinity, Infinity];
+      if (Number.isFinite(value) && value >= min && value <= max && value > (spec.above ?? -Infinity) && (!spec.integer || Number.isInteger(value))) return null;
+      const limits = spec.above !== undefined ? ` above ${spec.above}`
+        : max !== Infinity ? ` from ${min} to ${max}` : min !== -Infinity ? ` of at least ${min}` : '';
+      return `${dotted}: ${value} must be a ${spec.integer ? 'whole ' : ''}number${limits}`;
+    }
+  }
+}
+
+function validateTable(config: Json, rows: Record<string, Spec>, errors: string[], warnings: string[], prefix = ''): void {
+  if (!isPlainObject(config)) return;
   for (const [key, spec] of Object.entries(rows)) {
-    if (!Object.prototype.hasOwnProperty.call(config, key) || config[key] === null) continue;
-    const dotted = prefix ? `${prefix}.${key}` : key;
-    if (LEGACY_OWNED.has(dotted)) continue;
-    const value = config[key];
-    if (spec.kind === 'shape') {
-      validateTable(value, spec.sub, errors, dotted);
-      continue;
-    }
-    if (spec.kind === 'array' || spec.kind === 'map') {
-      const valid = spec.kind === 'array' ? Array.isArray(value) : typeof value === 'object' && !Array.isArray(value);
-      if (!valid) errors.push(`${dotted}: expected ${spec.kind === 'array' ? 'array' : 'object'}, got ${Array.isArray(value) ? 'array' : typeof value}`);
-      else if (spec.kind === 'array' && spec.def && value.some((entry: Json) => typeof entry !== 'string')) errors.push(`${dotted}: entries must be strings`);
-      continue;
-    }
-    if (typeof value !== spec.kind) {
-      errors.push(`${dotted}: expected ${spec.kind}, got ${typeof value}`);
-      continue;
-    }
-    if (spec.kind === 'string') {
-      if (spec.enum && !spec.enum.includes(value)) errors.push(`${dotted}: "${value}" not in [${spec.enum.join(', ')}]`);
-      if (spec.pattern === 'timezone' && !isUsableTimeZone(value)) errors.push(`${dotted}: "${value}" is not a time zone the scheduler can use`);
-      if (spec.pattern === 'duration' && Number.isNaN(parseDuration(value, NaN))) errors.push(durationError(dotted, value));
-      if (spec.pattern === 'time' && !TIME_RE.test(value)) errors.push(`${dotted}: invalid time "${value}"`);
-      if (spec.pattern === 'viewport' && !/^[1-9]\d{2,3}x[1-9]\d{2,3}$/.test(value)) errors.push(`${dotted}: must be WIDTHxHEIGHT, such as "1280x900"`);
-      if (spec.pattern === 'https_origin' && !linkHost(value)) errors.push(`${dotted}: must be https://<name>, with no path, such as "https://agent.example.com"`);
-    }
-    if (spec.kind === 'number' && spec.range && (!Number.isFinite(value) || value < spec.range[0] || value > spec.range[1])) {
-      errors.push(`${dotted}: must be in [${spec.range.join(', ')}]`);
-    }
+    if (!Object.hasOwn(config, key)) continue;
+    const dotted = prefix + key;
+    const problem = rowProblem(dotted, spec, config[key]);
+    if (problem) ('warn' in spec && spec.warn && config[key] !== null ? warnings : errors).push(problem);
+    else if (spec.kind === 'shape') validateTable(config[key], spec.sub, errors, warnings, `${dotted}.`);
   }
 }
 
 function validate(config: Json): { errors: string[]; warnings: string[] } {
   const errors: string[] = [];
-  if (config?.browser?.port != null && (!Number.isInteger(config.browser.port) || config.browser.port < 1 || config.browser.port > 65535)) errors.push('browser.port must be an integer port (1-65535)');
-  if (config?.browser?.link_port != null && (!Number.isInteger(config.browser.link_port) || config.browser.link_port === config.browser.port)) errors.push('browser.link_port must be an integer port other than browser.port');
+  if (config?.browser?.link_port != null && config.browser.link_port === config.browser.port) errors.push('browser.link_port: must differ from browser.port');
   if (config?.browser?.default === 'chrome' && config.chrome !== true) errors.push('browser.default: chrome requires chrome: true; enable chrome or set browser.default to agent-browser');
   const admins = config?.browser?.admins;
-  if (admins !== undefined && (!Array.isArray(admins) || admins.some((admin: Json) => !isDict(admin)
+  if (Array.isArray(admins) && admins.some((admin: Json) => !isDict(admin)
     || typeof admin.login !== 'string' || !admin.login.trim() || !isDict(admin.mentions)
-    || Object.entries(admin.mentions).some(([channel, mention]) => !channel.trim() || typeof mention !== 'string' || !mention.trim())))) {
+    || Object.entries(admin.mentions).some(([channel, mention]) => !channel.trim() || typeof mention !== 'string' || !mention.trim()))) {
     errors.push('browser.admins must contain login and a channel-to-mention map');
   }
   const warnings: string[] = [];
@@ -211,56 +209,21 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
     }
   }
 
-  validateTable(config, TABLE, errors);
-  if (config.tasks !== undefined && (!config.tasks || typeof config.tasks !== 'object' || Array.isArray(config.tasks))) {
-    errors.push('tasks: expected object');
-  }
-
-  for (const [key, types] of Object.entries(REQUIRED_KEYS)) {
-    if (!(key in config)) {
-      errors.push(`Missing required key: ${key}`);
-      continue;
-    }
-    const val = config[key];
-    const actualType = val === null ? 'null' : Array.isArray(val) ? 'array' : typeof val;
-    if (!types.includes(actualType)) {
-      errors.push(`${key}: expected ${types.join('|')}, got ${actualType}`);
-    }
-  }
+  validateTable(config, TABLE, errors, warnings);
+  for (const key of REQUIRED_KEYS) if (!(key in config)) errors.push(`Missing required key: ${key}`);
 
   if (config.settings_permissions !== undefined) {
     warnings.push(retiredKeyWarning('settings_permissions'));
-  }
-
-  // permission_mode's valid set is Claude Code's, not the hermit's — hermitd-start.ts
-  // warns-and-falls-back on unknown values at runtime rather than hard-failing, so
-  // only type-check here; an enum would reject values Claude Code adds later.
-  if (config.permission_mode !== undefined && config.permission_mode !== null) {
-    if (typeof config.permission_mode !== 'string') {
-      errors.push(`permission_mode: expected string, got ${typeof config.permission_mode}`);
-    }
   }
 
   // `voice.style` decides what apply-settings' voice-render op writes; `custom`
   // additionally names voice.prose as the body it renders. A `custom` with no prose
   // is refused here rather than at render time: the render runs unattended at every
   // boot, where an exit 1 is a warning line nobody reads.
-  if (config.voice !== undefined && config.voice !== null) {
-    if (typeof config.voice !== 'object' || Array.isArray(config.voice)) {
-      errors.push(`voice: expected object, got ${Array.isArray(config.voice) ? 'array' : typeof config.voice}`);
-    } else {
-      const style = config.voice.style;
-      const prose = config.voice.prose;
-      if (style === 'custom' && (typeof prose !== 'string' || prose.trim() === '')) {
-        errors.push('voice.style: "custom" needs voice.prose — set the prose first, then the style');
-      }
-    }
-  }
-
-  if (config.routine_max_lateness_minutes !== undefined && config.routine_max_lateness_minutes !== null) {
-    const minutes = config.routine_max_lateness_minutes;
-    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
-      errors.push('routine_max_lateness_minutes must be an integer from 1 to 1440');
+  if (isPlainObject(config.voice)) {
+    const { style, prose } = config.voice;
+    if (style === 'custom' && (typeof prose !== 'string' || prose.trim() === '')) {
+      errors.push('voice.style: "custom" needs voice.prose: set the prose first, then the style');
     }
   }
 
@@ -378,9 +341,7 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
   }
 
   // Session checks share routine id grammar for markers and JSONL.
-  if (config.scheduled_checks !== undefined && !Array.isArray(config.scheduled_checks)) {
-    errors.push(`scheduled_checks: expected array, got ${config.scheduled_checks === null ? 'null' : typeof config.scheduled_checks}`);
-  } else if (Array.isArray(config.scheduled_checks)) {
+  if (Array.isArray(config.scheduled_checks)) {
     const checkIds = new Set();
     config.scheduled_checks.forEach((c: Json, i: number) => {
       if (!c || typeof c !== 'object' || Array.isArray(c)) {
@@ -424,20 +385,15 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
   // _hermit_versions is the applied-migration record hermit-evolve reads to
   // compute the upgrade gap. A non-string value there makes that comparison
   // meaningless, and the failure would only surface at upgrade time.
-  if (config._hermit_versions !== undefined) {
-    const hv = config._hermit_versions;
-    if (!hv || typeof hv !== 'object' || Array.isArray(hv)) {
-      errors.push(`_hermit_versions: expected object, got ${hv === null ? 'null' : Array.isArray(hv) ? 'array' : typeof hv}`);
-    } else {
-      for (const [plugin, v] of Object.entries(hv)) {
-        if (typeof v !== 'string') {
-          errors.push(`_hermit_versions.${plugin}: expected string version, got ${v === null ? 'null' : typeof v}`);
-        }
+  if (isPlainObject(config._hermit_versions)) {
+    for (const [plugin, v] of Object.entries(config._hermit_versions)) {
+      if (typeof v !== 'string') {
+        errors.push(`_hermit_versions.${plugin}: expected string version, got ${gotType(v)}`);
       }
     }
   }
 
-  if (config.channels && typeof config.channels === 'object') {
+  if (isPlainObject(config.channels)) {
     for (const [name, ch] of Object.entries<Json>(config.channels)) {
       // channels.primary is a magic string key (preferred-channel pointer), not a
       // channel-config object. Skip object-shape validation here; the primary-specific
@@ -602,25 +558,8 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
     }
   }
 
-  if (config.heartbeat && typeof config.heartbeat === 'object') {
-    const hb = config.heartbeat;
-    if (hb.enabled !== undefined && typeof hb.enabled !== 'boolean') {
-      warnings.push('heartbeat.enabled: should be boolean');
-    }
-    if (hb.model !== undefined && hb.model !== null) {
-      if (typeof hb.model !== 'string' || !VALID_ROUTINE_MODEL.includes(hb.model)) {
-        errors.push(`heartbeat.model: "${hb.model}" not in [${VALID_ROUTINE_MODEL.join(', ')}] (omit for haiku default; set null to use session model)`);
-      }
-    }
-  }
-
-  if (config.doctor && typeof config.doctor === 'object') {
-    const floor = config.doctor.routine_cost_floor_usd;
-    if (floor !== undefined && (typeof floor !== 'number' || floor < 0)) {
-      errors.push(`doctor.routine_cost_floor_usd: expected non-negative number, got ${JSON.stringify(floor)}`);
-    }
+  if (isPlainObject(config.doctor)) {
     const checks = config.doctor.checks;
-    // A non-list is reported by the TABLE type check.
     if (Array.isArray(checks)) {
       const ids = new Set<string>();
       checks.forEach((c: any, i: number) => {
@@ -654,157 +593,41 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
     }
   }
 
-  if (config.watchdog && typeof config.watchdog === 'object') {
-    const wd = config.watchdog;
-    if (wd.enabled !== undefined && typeof wd.enabled !== 'boolean') {
-      warnings.push('watchdog.enabled: should be boolean');
-    }
-    if (wd.scheduler_enabled !== undefined && typeof wd.scheduler_enabled !== 'boolean') {
-      warnings.push('watchdog.scheduler_enabled: should be boolean');
-    }
-    if (wd.stale_factor !== undefined) {
-      if (typeof wd.stale_factor !== 'number' || wd.stale_factor <= 0) {
-        warnings.push('watchdog.stale_factor: should be a positive number');
-      }
-    }
-    if (wd.escalate_after !== undefined) {
-      if (!Number.isInteger(wd.escalate_after) || wd.escalate_after < 1) {
-        errors.push('watchdog.escalate_after: must be a positive integer');
-      }
-    }
-  }
-
-  if (config.budget && typeof config.budget === 'object') {
-    const b = config.budget;
-    for (const capKey of ['daily_usd', 'weekly_usd', 'monthly_usd']) {
-      if (b[capKey] !== undefined && b[capKey] !== null) {
-        if (typeof b[capKey] !== 'number' || b[capKey] <= 0) {
-          errors.push(`budget.${capKey}: must be a positive number or null (null disables that cap)`);
-        }
-      }
-    }
-  }
-
-  if (config.context_hygiene !== undefined) {
-    if (typeof config.context_hygiene !== 'object' || config.context_hygiene === null) {
-      errors.push('context_hygiene: must be an object');
-    } else if (config.context_hygiene.compact !== undefined) {
-      const c = config.context_hygiene.compact;
-      if (typeof c !== 'object' || c === null) {
-        errors.push('context_hygiene.compact: must be an object');
+  const telemetry = config.telemetry_export;
+  if (isPlainObject(telemetry)) {
+    const dest: Json = isPlainObject(telemetry.destination) ? telemetry.destination : {};
+    if (typeof dest.url === 'string' && dest.url.trim() && !dest.url.startsWith('https://')) {
+      // A plaintext http:// endpoint would leak the bearer token in the clear. Hard-fail
+      // that combination for non-loopback hosts; http:// stays a warning for local receivers.
+      // An absent bearer_env reads as its default, which names a token.
+      const bearer = dest.bearer_env === undefined ? DEFAULT_BEARER_ENV : dest.bearer_env;
+      const hasBearer = typeof bearer === 'string' && bearer.length > 0;
+      if (hasBearer && !isLoopbackUrl(dest.url)) {
+        errors.push('telemetry_export.destination.url: must be https:// when destination.bearer_env is set; a plaintext http:// endpoint would leak the token (http:// is allowed only for loopback receivers)');
       } else {
-        if (c.enabled !== undefined && typeof c.enabled !== 'boolean') {
-          errors.push('context_hygiene.compact.enabled: must be a boolean');
-        }
-        if (c.min_context_tokens !== undefined) {
-          if (typeof c.min_context_tokens !== 'number' || c.min_context_tokens <= 0) {
-            errors.push('context_hygiene.compact.min_context_tokens: must be a positive number');
-          }
-        }
-        if (c.min_interval !== undefined && Number.isNaN(parseDuration(c.min_interval, NaN))) {
-          errors.push(durationError('context_hygiene.compact.min_interval', c.min_interval));
-        }
+        warnings.push('telemetry_export.destination.url: should be an https:// URL');
       }
+    }
+    if (typeof dest.bearer_env === 'string' && !ENV_VAR_RE.test(dest.bearer_env)) {
+      warnings.push('telemetry_export.destination.bearer_env: should look like an env var name (e.g. "HERMIT_TELEMETRY_TOKEN")');
+    }
+    if (telemetry.enabled === true && (typeof dest.url !== 'string' || !dest.url.trim())) {
+      errors.push('telemetry_export.destination.url: required (non-empty string) when telemetry_export.enabled is true');
     }
   }
 
-  if (config.telemetry_export !== undefined) {
-    if (typeof config.telemetry_export !== 'object' || config.telemetry_export === null || Array.isArray(config.telemetry_export)) {
-      errors.push('telemetry_export: must be an object');
-    } else {
-      const t = config.telemetry_export;
-      if (t.enabled !== undefined && typeof t.enabled !== 'boolean') {
-        errors.push('telemetry_export.enabled: must be a boolean');
-      }
-      if (t.redact_operator_text !== undefined && typeof t.redact_operator_text !== 'boolean') {
-        errors.push('telemetry_export.redact_operator_text: must be a boolean');
-      }
-      if (t.interval_hours !== undefined) {
-        if (typeof t.interval_hours !== 'number' || t.interval_hours <= 0) {
-          errors.push('telemetry_export.interval_hours: must be a positive number');
-        }
-      }
-      const dest = t.destination;
-      if (dest !== undefined) {
-        if (typeof dest !== 'object' || dest === null || Array.isArray(dest)) {
-          errors.push('telemetry_export.destination: must be an object');
-        } else {
-          if (dest.type !== undefined && !VALID_TELEMETRY_DEST.includes(dest.type)) {
-            errors.push(`telemetry_export.destination.type: "${dest.type}" not in [${VALID_TELEMETRY_DEST.join(', ')}]`);
-          }
-          if (dest.url !== undefined && dest.url !== null && typeof dest.url !== 'string') {
-            errors.push('telemetry_export.destination.url: must be a string or null');
-          }
-          if (typeof dest.url === 'string' && dest.url.trim() && !dest.url.startsWith('https://')) {
-            // A plaintext http:// endpoint would leak the bearer token in the clear. Hard-fail
-            // that combination for non-loopback hosts; http:// stays a warning for local receivers.
-            // An absent bearer_env reads as its default, which names a token.
-            const bearer = dest.bearer_env === undefined ? DEFAULT_BEARER_ENV : dest.bearer_env;
-            const hasBearer = typeof bearer === 'string' && bearer.length > 0;
-            if (hasBearer && !isLoopbackUrl(dest.url)) {
-              errors.push('telemetry_export.destination.url: must be https:// when destination.bearer_env is set — a plaintext http:// endpoint would leak the token (http:// is allowed only for loopback receivers)');
-            } else {
-              warnings.push('telemetry_export.destination.url: should be an https:// URL');
-            }
-          }
-          if (dest.bearer_env !== undefined && dest.bearer_env !== null) {
-            if (typeof dest.bearer_env !== 'string') {
-              errors.push('telemetry_export.destination.bearer_env: must be a string or null');
-            } else if (!ENV_VAR_RE.test(dest.bearer_env)) {
-              warnings.push('telemetry_export.destination.bearer_env: should look like an env var name (e.g. "HERMIT_TELEMETRY_TOKEN")');
-            }
-          }
-        }
-        if (t.enabled === true && (typeof dest?.url !== 'string' || !dest.url.trim())) {
-          errors.push('telemetry_export.destination.url: required (non-empty string) when telemetry_export.enabled is true');
-        }
-      } else if (t.enabled === true) {
-        errors.push('telemetry_export.destination: required when telemetry_export.enabled is true');
-      }
+  const backup = config.backup;
+  if (isPlainObject(backup)) {
+    if (typeof backup.schedule === 'string') {
+      const err = validateCronSchedule(backup.schedule);
+      if (err) errors.push(`backup.schedule: invalid "${backup.schedule}": ${err}`);
+      else if (neverFires(backup.schedule)) warnings.push(`backup.schedule: "${backup.schedule}" never fires: no date matches it`);
     }
-  }
-
-  if (config.backup !== undefined) {
-    if (typeof config.backup !== 'object' || config.backup === null || Array.isArray(config.backup)) {
-      errors.push('backup: must be an object');
-    } else {
-      const b = config.backup;
-      if (b.enabled !== undefined && typeof b.enabled !== 'boolean') {
-        errors.push('backup.enabled: must be a boolean');
-      }
-      if (b.push !== undefined && typeof b.push !== 'boolean') {
-        errors.push('backup.push: must be a boolean');
-      }
-      if (b.mode !== undefined && !VALID_BACKUP_MODE.includes(b.mode)) {
-        errors.push(`backup.mode: "${b.mode}" not in [${VALID_BACKUP_MODE.join(', ')}]`);
-      }
-      if (b.schedule !== undefined) {
-        if (typeof b.schedule !== 'string') {
-          errors.push('backup.schedule: must be a string');
-        } else {
-          const err = validateCronSchedule(b.schedule);
-          if (err) errors.push(`backup.schedule: invalid "${b.schedule}" — ${err}`);
-          else if (neverFires(b.schedule)) warnings.push(`backup.schedule: "${b.schedule}" never fires — no date matches it`);
-        }
-      }
-      if (b.remote !== undefined && b.remote !== null) {
-        if (typeof b.remote !== 'string') {
-          errors.push('backup.remote: must be a string or null');
-        } else if (b.remote.trim() && !toPushUrl(b.remote)) {
-          errors.push(`backup.remote: "${b.remote}" is not a pushable remote — use https://, git@host:path, ssh://, file:// or an absolute path`);
-        }
-      }
-      if (b.include !== undefined) {
-        if (!Array.isArray(b.include)) {
-          errors.push('backup.include: must be an array');
-        } else {
-          for (const v of b.include) {
-            if (!VALID_BACKUP_INCLUDE.includes(v)) {
-              errors.push(`backup.include: "${v}" not in [${VALID_BACKUP_INCLUDE.join(', ')}]`);
-            }
-          }
-        }
-      }
+    if (typeof backup.remote === 'string' && backup.remote.trim() && !toPushUrl(backup.remote)) {
+      errors.push(`backup.remote: "${backup.remote}" is not a pushable remote; use https://, git@host:path, ssh://, file:// or an absolute path`);
+    }
+    for (const v of Array.isArray(backup.include) ? backup.include : []) {
+      if (!VALID_BACKUP_INCLUDE.includes(v)) errors.push(`backup.include: "${v}" not in [${VALID_BACKUP_INCLUDE.join(', ')}]`);
     }
   }
 
@@ -820,9 +643,9 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
     }
   }
 
-  errors.push(...accountErrors(config.accounts));
+  if (isPlainObject(config.accounts)) errors.push(...accountErrors(config.accounts));
 
-  if (config.env && typeof config.env === 'object') {
+  if (isPlainObject(config.env)) {
     for (const [k, v] of Object.entries(config.env)) {
       // A name the launch shell cannot read stops the start or runs as shell code.
       if (!SHELL_NAME_RE.test(k)) errors.push(`env: invalid variable name ${JSON.stringify(k)}`);
@@ -832,67 +655,7 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
     }
   }
 
-  if (config.knowledge !== undefined) {
-    if (typeof config.knowledge !== 'object' || config.knowledge === null) {
-      errors.push('knowledge: must be an object');
-    } else {
-      const k = config.knowledge;
-      if (k.raw_retention_days !== undefined) {
-        if (!Number.isInteger(k.raw_retention_days) || k.raw_retention_days <= 0) {
-          errors.push('knowledge.raw_retention_days: must be a positive integer');
-        }
-      }
-      if (k.compiled_budget_chars !== undefined) {
-        if (!Number.isInteger(k.compiled_budget_chars) || k.compiled_budget_chars < 500 || k.compiled_budget_chars > 6000) {
-          errors.push('knowledge.compiled_budget_chars: must be an integer between 500 and 6000');
-        }
-      }
-      if (k.working_set_warn !== undefined) {
-        if (!Number.isInteger(k.working_set_warn) || k.working_set_warn <= 0) {
-          errors.push('knowledge.working_set_warn: must be a positive integer');
-        }
-      }
-      if (k.usage_stale_days !== undefined) {
-        if (!Number.isInteger(k.usage_stale_days) || k.usage_stale_days <= 0) {
-          errors.push('knowledge.usage_stale_days: must be a positive integer');
-        }
-      }
-      if (k.usage_auto_archive !== undefined) {
-        // A string "false" would settle back to the `true` default and archive
-        // the docs the operator was trying to protect — flag it rather than
-        // silently coerce.
-        if (k.usage_auto_archive !== null && typeof k.usage_auto_archive !== 'boolean') {
-          errors.push('knowledge.usage_auto_archive: must be a boolean or null');
-        }
-      }
-      if (k.archive_retention_days !== undefined) {
-        if (k.archive_retention_days !== null && (!Number.isInteger(k.archive_retention_days) || k.archive_retention_days <= 0)) {
-          errors.push('knowledge.archive_retention_days: must be a positive integer or null');
-        }
-      }
-      if (k.channel_log_enabled !== undefined) {
-        if (typeof k.channel_log_enabled !== 'boolean') {
-          errors.push('knowledge.channel_log_enabled: must be a boolean');
-        }
-      }
-      if (k.channel_log_retention_days !== undefined) {
-        if (!Number.isInteger(k.channel_log_retention_days) || k.channel_log_retention_days <= 0) {
-          errors.push('knowledge.channel_log_retention_days: must be a positive integer');
-        }
-      }
-      if (k.dream_max_budget_usd !== undefined) {
-        // The table already reports a wrong type; null and non-positive numbers are ours.
-        const v = k.dream_max_budget_usd;
-        if (typeof v === 'number' ? !(Number.isFinite(v) && v > 0) : v === null) {
-          errors.push('knowledge.dream_max_budget_usd: must be a positive number');
-        }
-      }
-    }
-  }
-
-  if (config.chat_commands !== undefined && !isPlainObject(config.chat_commands)) {
-    errors.push('chat_commands: must be an object');
-  } else if (isPlainObject(config.chat_commands)) {
+  if (isPlainObject(config.chat_commands)) {
     const commands = config.chat_commands;
     for (const [name, entry] of Object.entries(commands)) {
       const key = `chat_commands.${name}`;
@@ -935,9 +698,7 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
     }
   }
 
-  if (config.monitors !== undefined && !Array.isArray(config.monitors)) {
-    errors.push('monitors: must be an array');
-  } else if (Array.isArray(config.monitors)) {
+  if (Array.isArray(config.monitors)) {
     const ids = new Set();
     config.monitors.forEach((m: Json, i: number) => {
       validateChat(m.chat, `monitors[${i}]`, 'watch');
@@ -954,102 +715,17 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
     });
   }
 
-  if (config.push_notifications !== undefined && typeof config.push_notifications !== 'boolean') {
-    errors.push('push_notifications: must be a boolean');
-  }
-
-  if (config.approvals !== undefined && !['personal', 'team'].includes(config.approvals)) {
-    errors.push('approvals: must be personal or team');
-  }
-
-  if (config.approval_chats !== undefined && !['any', 'console'].includes(config.approval_chats)) {
-    errors.push('approval_chats: must be any or console');
-  }
-  if (config.enroll_chats !== undefined && !['admin', 'prompt'].includes(config.enroll_chats)) {
-    errors.push('enroll_chats: must be admin or prompt');
-  }
-
-  if (config.unattended_prompts !== undefined && !['ask', 'deny'].includes(config.unattended_prompts)) {
-    errors.push('unattended_prompts: must be ask or deny');
-  }
-
-
-  if (config.ask_gate !== undefined && typeof config.ask_gate !== 'boolean') {
-    errors.push('ask_gate: must be a boolean');
-  }
-
-  if (config.worktree_gate !== undefined && typeof config.worktree_gate !== 'boolean') {
-    errors.push('worktree_gate: must be a boolean');
-  }
-
-  if (config.channel_mcp_gate !== undefined && typeof config.channel_mcp_gate !== 'boolean') {
-    errors.push('channel_mcp_gate: must be a boolean');
-  }
-
   if (config.settings_from_chat !== undefined) {
     warnings.push(retiredKeyWarning('settings_from_chat'));
   }
 
-  if (config.artifacts !== undefined) {
-    if (typeof config.artifacts !== 'object' || config.artifacts === null || Array.isArray(config.artifacts)) {
-      errors.push('artifacts: must be an object');
-    } else {
-      if (config.artifacts.dashboard !== undefined && typeof config.artifacts.dashboard !== 'boolean') {
-        errors.push('artifacts.dashboard: must be a boolean');
-      }
-
-      if (
-        config.artifacts.publish_authorized !== undefined &&
-        config.artifacts.publish_authorized !== null &&
-        typeof config.artifacts.publish_authorized !== 'boolean'
-      ) {
-        errors.push('artifacts.publish_authorized: must be a boolean or null');
-      }
-      // Backstop, not the primary guard: settings-edit.ts refuses an empty value at
-      // write time, but it writes through fs and so never trips the validate-config
-      // PostToolUse hook — a hand-edited config.json would otherwise reach the publish
-      // path with an empty string as the backend name.
-      if (config.artifacts.backend !== undefined) {
-        if (typeof config.artifacts.backend !== 'string') {
-          errors.push('artifacts.backend: must be a string');
-        } else if (config.artifacts.backend.trim() === '') {
-          errors.push('artifacts.backend: must not be empty or whitespace-only');
-        }
-      }
-    }
-  }
-
-  if (config.reflection !== undefined) {
-    if (typeof config.reflection !== 'object' || config.reflection === null) {
-      errors.push('reflection: must be an object');
-    } else if (config.reflection.graduation_min_sessions !== undefined &&
-        (!Number.isInteger(config.reflection.graduation_min_sessions) || config.reflection.graduation_min_sessions < 1)) {
-      errors.push('reflection.graduation_min_sessions: must be a positive integer (≥1)');
-    }
-  }
-
-  const clear = config.context_hygiene?.clear;
-  if (clear !== undefined) {
-    if (!clear || typeof clear !== 'object' || Array.isArray(clear)) errors.push('context_hygiene.clear: must be an object');
-    else {
-      if (clear.enabled !== undefined && typeof clear.enabled !== 'boolean') errors.push('context_hygiene.clear.enabled: must be a boolean');
-      if (clear.min_tokens !== undefined && (typeof clear.min_tokens !== 'number' || !Number.isFinite(clear.min_tokens) || clear.min_tokens <= 0)) errors.push('context_hygiene.clear.min_tokens: must be a positive number');
-      for (const key of ['quiet', 'max_age']) {
-        if (clear[key] !== undefined && Number.isNaN(parseDuration(clear[key], NaN))) errors.push(durationError(`context_hygiene.clear.${key}`, clear[key]));
-      }
-    }
-  }
-
-  // validateTable skips context_hygiene (LEGACY_OWNED), so the block is checked here.
-  const keepAlive = config.context_hygiene?.keep_alive;
-  if (keepAlive !== undefined) {
-    if (!keepAlive || typeof keepAlive !== 'object' || Array.isArray(keepAlive)) errors.push('context_hygiene.keep_alive: must be an object');
-    else {
-      if (keepAlive.enabled !== undefined && typeof keepAlive.enabled !== 'boolean') errors.push('context_hygiene.keep_alive.enabled: must be a boolean');
-      if (keepAlive.idle_budget !== undefined && Number.isNaN(parseDuration(keepAlive.idle_budget, NaN))) {
-        errors.push(durationError('context_hygiene.keep_alive.idle_budget', keepAlive.idle_budget));
-      }
-    }
+  // Backstop, not the primary guard: settings-edit.ts refuses an empty value at
+  // write time, but it writes through fs and so never trips the validate-config
+  // PostToolUse hook; a hand-edited config.json would otherwise reach the publish
+  // path with an empty string as the backend name.
+  const backend = config.artifacts?.backend;
+  if (typeof backend === 'string' && backend.trim() === '') {
+    errors.push('artifacts.backend: must not be empty or whitespace-only');
   }
 
   return { errors, warnings };

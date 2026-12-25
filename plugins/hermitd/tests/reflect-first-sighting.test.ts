@@ -420,12 +420,6 @@ describe('graduation_min_sessions: config wiring', () => {
     expect(ref).toContain('graduation_min_sessions');
     expect(ref).toContain('reflection');
   });
-
-  test('validate-config.ts validates reflection.graduation_min_sessions as positive integer', () => {
-    const validateContent = fs.readFileSync(path.join(PLUGIN_ROOT, 'scripts', 'validate-config.ts'), 'utf-8');
-    expect(validateContent).toContain('graduation_min_sessions');
-    expect(validateContent).toContain('positive integer');
-  });
 });
 
 // ── Section 5: step 3b origin aggregation ───────────────────────────────────

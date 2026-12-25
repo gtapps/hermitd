@@ -33,14 +33,14 @@ import { auditConfigChange, readHistory } from './lib/config-audit';
 import { sha256 } from './lib/hash';
 import { persistConfig } from './lib/config-write';
 import { validate, ROUTINE_ID_RE } from './validate-config';
-import { foreignArtifactBackend, specAt, settleConfig, isWrittenPath, dropDefaults, isPlainObject } from './lib/config-read';
+import { foreignArtifactBackend, specAt, settleConfig, isWrittenPath, dropDefaults, isPlainObject, acceptsNull, TABLE, REQUIRED_KEYS, type Spec } from './lib/config-read';
 import { flagValue, flagEq, emit, emitJson, exitError, failJson, readJson, isHelp, printUsage } from './lib/cli';
 import { safeForLLM } from './lib/sanitize';
 import { resolveGate, projectRootOf } from './lib/routines/gate';
 import { renameCursors } from './lib/routines/schedule';
 import { chromeAuthNote } from './lib/credential-probe';
 import { isUsableTimeZone } from './lib/time';
-import { dockerfileHasOwnBrowser } from './lib/browser-runtime';
+import { browserDeployment, dockerfileHasOwnBrowser } from './lib/browser-runtime';
 
 type Json = any;
 
@@ -66,6 +66,11 @@ const SHIPPED_ENV_DEFAULTS: [key: string, value: string, note: string][] = [
   ['CLAUDE_AUTOCOMPACT_PCT_OVERRIDE', '65', 'The shipped auto-compact percentage was removed from the agent\'s settings, so the agent compacts at the window Claude Code tunes for its model. '
     + 'To change that window, run /autocompact, or set CLAUDE_CODE_AUTO_COMPACT_WINDOW with /hermitd:hermit-settings env.'],
 ];
+// Saved nulls that read as something other than the default, with the value that reads the same.
+const NULL_MEANS_OFF = ['backup.push', 'context_hygiene.compact.enabled', 'context_hygiene.keep_alive.enabled', 'push_notifications'];
+// No accepted value reads the same as null here, so the operator picks one.
+const NULL_HAS_NO_EQUAL = ['backup.schedule', 'tasks.queue_nudge_minutes', 'browser.engine', 'knowledge.compiled_budget_chars'];
+
 const migrations: Record<string, Migration> = {
   'doctor-modes': noArgs(config => {
     if (!Array.isArray(config.routines)) return;
@@ -268,6 +273,41 @@ const migrations: Record<string, Migration> = {
     config.browser.options = { ...options, capture: ['flow'] };
     return { changed: 'browser.options.capture', note: 'Routines that read the same page now save and reuse a browser flow. To turn that off, set `"capture": []` in `browser.options`.' };
   }),
+  // The validator refuses null where a row is not `nullable`. Give each saved one the value it
+  // already reads as, so no agent changes behavior: explicit where that is not the default.
+  'explicit-nulls': {
+    run: (config, ctx) => {
+      const changed: Record<string, Json> = {};
+      const removed: string[] = [];
+      const left: string[] = [];
+      const walk = (block: Json, rows: Record<string, Spec>, prefix: string) => {
+        for (const [key, spec] of Object.entries(rows)) {
+          const dotted = prefix + key;
+          if (spec.kind === 'shape' && isPlainObject(block[key])) walk(block[key], spec.sub, `${dotted}.`);
+          if (block[key] !== null || acceptsNull(spec)) continue;
+          if (NULL_MEANS_OFF.includes(dotted)) changed[dotted] = block[key] = false;
+          else if (dotted === 'browser.chrome') {
+            changed[dotted] = block[key] = browserDeployment(ctx.hermitDir) === 'host' ? 'chrome-for-testing' : 'chrome';
+          } else if (NULL_HAS_NO_EQUAL.includes(dotted) || REQUIRED_KEYS.includes(dotted)) left.push(dotted);
+          else {
+            // Without a threshold the agent never compacts.
+            if (dotted === 'context_hygiene.compact.min_context_tokens' && block.enabled !== false) {
+              changed['context_hygiene.compact.enabled'] = block.enabled = false;
+            }
+            delete block[key];
+            removed.push(dotted);
+          }
+        }
+      };
+      walk(config, TABLE, '');
+      const report = {
+        ...(Object.keys(changed).length ? { changed } : {}), ...(removed.length ? { removed } : {}), ...(left.length ? { left } : {}),
+      };
+      if (!Object.keys(report).length) return;
+      return { ...report, note: 'Nothing works differently.'
+        + (left.length ? ' The settings in `left` still hold null because no other value means the same. The health check names them until each gets a value.' : '') };
+    },
+  },
   // The file keeps only what the operator changed: strip tunables still at their default.
   'drop-defaults': noArgs(config => {
     const removed = dropDefaults(config);
