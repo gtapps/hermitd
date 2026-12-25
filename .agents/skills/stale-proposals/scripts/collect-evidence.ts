@@ -24,6 +24,7 @@ import { basename, join, resolve } from 'node:path';
 import { execSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { unreleased as unreleasedEntries } from '../../../../scripts/changelog';
 import { readTaskInventory } from '../../../../plugins/hermitd/scripts/lib/tasks';
 import { readTaskReports } from '../../../../plugins/hermitd/scripts/lib/task-report';
 
@@ -136,7 +137,8 @@ for (const dir of readdirSync(join(repoRoot, 'plugins')).sort()) {
 
   let current: Entry | null = null;
   let kind = '';
-  for (const line of readFileSync(path, 'utf8').split('\n')) {
+  const changelog = `## [Unreleased]\n${unreleasedEntries(dir)}\n${readFileSync(path, 'utf8')}`;
+  for (const line of changelog.split('\n')) {
     const header = line.match(
       /^## \[([^\]]+)\](?:\s*-\s*(\d{4}-\d{2}-\d{2}))?/,
     );

@@ -44,18 +44,10 @@ function lastTagVersion(slug: string): string | null {
   return versions.length ? versions[versions.length - 1] : null;
 }
 
-// Non-empty [Unreleased] section (any content line before the next ## heading).
-function hasUnreleased(changelogPath: string): boolean {
-  let text: string;
-  try { text = fs.readFileSync(changelogPath, 'utf-8'); } catch { return false; }
-  const lines = text.split('\n');
-  let inSection = false;
-  for (const line of lines) {
-    if (/^## \[Unreleased\]/.test(line)) { inSection = true; continue; }
-    if (inSection && /^## \[/.test(line)) break;
-    if (inSection && line.trim()) return true;
-  }
-  return false;
+// Unreleased entries are one file per PR in changelog.d/.
+function hasUnreleased(slug: string): boolean {
+  const dir = path.join('plugins', slug, 'changelog.d');
+  return fs.existsSync(dir) && fs.readdirSync(dir).some((name) => name.endsWith('.md'));
 }
 
 type Plugin = {
@@ -84,7 +76,7 @@ function collectPlugins(): Plugin[] {
     const tag = lastTagVersion(slug);
     const base = tag ? `${slug}--v${tag}` : 'HEAD';
     const ahead = Number(git(['rev-list', `${base}..HEAD`, '--count', '--', `plugins/${slug}/`]) || '0');
-    const unreleased = hasUnreleased(path.join('plugins', slug, 'CHANGELOG.md'));
+    const unreleased = hasUnreleased(slug);
 
     let status: Plugin['status'];
     if (!version || !tag) status = 'unstructured';

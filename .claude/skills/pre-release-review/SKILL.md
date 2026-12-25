@@ -80,36 +80,35 @@ Then read the full diffs for the files that actually matter to an operator — d
 - **Contract surfaces** (highest priority): `skills/`, `agents/`, `hooks/hooks.json` and referenced scripts, `commands/`, MCP config, `state-templates/`, `.claude-plugin/plugin.json`, `.claude-plugin/hermit-meta.json` (`required_core_version`, `requires`, `dependencies`), and any `config.json` schema the plugin reads.
 - **Source / logic** changes under the plugin.
 - **Tests** that were added or changed (or conspicuously *not* changed alongside a behavior change).
-- The plugin's **`CHANGELOG.md`** — specifically its `[Unreleased]` section.
+- The plugin's **unreleased entries**, one file per PR in `changelog.d/`, combined by `bun scripts/changelog.ts show <slug>`.
 - The **root `CHANGELOG.md` / release notes** if the repo has one, plus any root-level change in the window (these ship to nobody but can still explain the diff).
 
 Keep the collected context organized per plugin — the audit in Step 3 compares it against that plugin's changelog.
 
 ## Step 3 — Audit each changelog against reality
 
-This is the core value of the skill. For every in-scope plugin, compare what the `[Unreleased]` changelog *claims* against what the diff *did*. Produce a verdict per plugin.
+This is the core value of the skill. For every in-scope plugin, compare what the unreleased entries *claim* against what the diff *did*. Produce a verdict per plugin.
 
 **Mechanical checks (run these first — they're deterministic, reused from `/release-status`):**
 
 ```bash
-# (a) Was the changelog even touched in this window?
-git diff "$base"..HEAD --name-only -- plugins/<slug>/CHANGELOG.md | grep -q . \
-  && echo "changelog touched" || echo "CHANGELOG NOT UPDATED"
+# (a) Were changelog entries added in this window?
+git diff "$base"..HEAD --name-only -- plugins/<slug>/changelog.d/ | grep -q . \
+  && echo "entries added" || echo "NO CHANGELOG ENTRIES"
 
-# (b) Fragmented [Unreleased] — duplicate '### <header>' from parallel-worktree merges
-awk '/^## \[Unreleased\]/{f=1; next} /^## \[/{f=0} f && /^### /' \
-  plugins/<slug>/CHANGELOG.md | sort | uniq -d
+# (b) Do the entries parse and combine?
+bun scripts/changelog.ts show <slug>
 
-# (c) Merges that touched the plugin but not its CHANGELOG (likely a missing entry)
+# (c) Merges that touched the plugin but added no entry (likely a missing one)
 git log --merges --format=%H "$base"..HEAD -- plugins/<slug>/ | while read m; do
-  git diff --name-only "$m^1" "$m" -- plugins/<slug>/CHANGELOG.md | grep -q . \
+  git diff --name-only "$m^1" "$m" -- plugins/<slug>/changelog.d/ | grep -q . \
     || git log -1 --format='%h %s' "$m"
 done
 ```
 
 **Judgment checks (this is where you reason over the diff, not just grep):**
 
-Walk the `[Unreleased]` bullets against the collected diff and flag, with a file/line citation for each:
+Walk the unreleased bullets against the collected diff and flag, with a file/line citation for each:
 
 - **Missing entry** — an operator-visible change in the diff with no changelog bullet. "Operator-visible" = anything that changes how a downstream operator experiences the plugin: a skill's behavior or trigger, a slash command added/removed/renamed, a hook's matcher or effect, MCP behavior, an agent's contract, a `config.json` key, a template, or a `required_core_version` bump. Pure internal refactors and test-only changes are *not* operator-visible — note them as "correctly omitted" rather than flagging.
 - **Overstated** — a bullet that claims more than the code delivers (a feature described as done that the diff only stubs).
@@ -133,7 +132,7 @@ grep -l -e '#<issue>' -e '<branch-slug>' .hermit/proposals/PROP-*.md
 
 The proposal match is loose (frontmatter has no issue field); "no proposal" is a valid answer, never guess one. Commits that landed without a PR are reviewed from their commit messages. PROP ids may appear in this report (terminal-only) but never travel into a follow-up PR, commit, or CHANGELOG.
 
-**Delegate the pass.** Dispatch one `general-purpose` subagent per in-scope plugin with: the slug, base/HEAD, the PR/issue/proposal text, and the `[Unreleased]` section. The subagent inherits the root `CLAUDE.md`, reads `plugins/AGENTS.md`, and reviews against their conventions (mechanism not policy, token discipline, one-way dependency, `hermit-evolve` survival, `/plugin update` semantics, downstream operators as the audience), naming the convention each finding rests on. It loads `/delta-diagrams` before drawing and returns only the report section below; main never reads the PR bodies itself.
+**Delegate the pass.** Dispatch one `general-purpose` subagent per in-scope plugin with: the slug, base/HEAD, the PR/issue/proposal text, and the unreleased entries. The subagent inherits the root `CLAUDE.md`, reads `plugins/AGENTS.md`, and reviews against their conventions (mechanism not policy, token discipline, one-way dependency, `hermit-evolve` survival, `/plugin update` semantics, downstream operators as the audience), naming the convention each finding rests on. It loads `/delta-diagrams` before drawing and returns only the report section below; main never reads the PR bodies itself.
 
 Per change, with `file:line` evidence:
 
@@ -168,7 +167,7 @@ Run it with the `$review_base` computed in Step 1:
 Notes:
 - The **Step 1–3 per-plugin boundary + changelog audit remains the authoritative "what's shipping."** `/code-review` is the correctness engine over the union window. Because `$review_base` is the *oldest* in-scope tag, the range may re-review already-released commits of a plugin whose own tag is newer — harmless, and useful for catching cross-plugin interactions.
 - **Cost:** `/code-review high` is the expensive step (multi-agent, minutes, real tokens). Steps 1–3 are cheap; Step 3D costs one subagent per plugin plus the `gh` reads.
-- `--fix` mutates the working tree *after* the Step 3 audit, so the audit won't reflect the fixes. After it completes, note that fixes were applied and still need a CHANGELOG line and a `/commit`. **Never push**: that's the operator's explicit call (`/release`).
+- `--fix` mutates the working tree *after* the Step 3 audit, so the audit won't reflect the fixes. After it completes, note that fixes were applied and still need a `changelog.d/` entry and a `/commit`. **Never push**: that's the operator's explicit call (`/release`).
 
 ## Report structure
 
@@ -209,7 +208,7 @@ Next: `/grill-me` to turn each recommendation into a decision.
 ## Deep review (/code-review high --fix <review_base>...HEAD)  (mode 2 only)
 <review_base> = <oldest in-scope tag>   (window: <review_base>..HEAD)
 <findings summary>
-<fixes applied to working tree → need CHANGELOG line + /commit; not pushed>
+<fixes applied to working tree → need a changelog.d/ entry + /commit; not pushed>
 
 ## Verdict
 Ready to tag[ for <objective>]: <slugs>  |  Fix first: <slugs + one-line reason each>
