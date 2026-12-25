@@ -6,7 +6,7 @@
 // Usage as lib:   import { lint } from './knowledge-lint' — lint(hermitDir) => { findings, counts }
 //
 // findings: array of { type, file, age?, detail }
-//   type: 'unreferenced' | 'stale' | 'missing_type' | 'oversized' | 'working_set' | 'stale_compiled' | 'line_limit' | 'tag_variant' | 'undeclared_type' | 'unused_declaration' | 'topic_missing_updated' | 'schema_missing' | 'schema_empty' | 'audience_missing'
+//   type: 'unreferenced' | 'stale' | 'missing_type' | 'oversized' | 'working_set' | 'stale_compiled' | 'line_limit' | 'tag_variant' | 'undeclared_type' | 'unused_declaration' | 'topic_missing_updated' | 'schema_missing' | 'schema_empty' | 'audience_missing' | 'subfolder'
 //   age: whole days since the file's created/updated date, omitted where it does not apply
 // counts: { raw, compiled, archived }
 // options: { verbose: false } — unused_declaration findings only included when verbose=true
@@ -120,6 +120,22 @@ function lint(hermitDir: string, options: Json = {}): { findings: Json[]; counts
       .map(f => ({ file: f, fm: readFrontmatter(path.join(rawDir, f)) }))
       .filter(r => r.fm);
   } catch {}
+
+  // Startup, retention and the checks below read only the top level, so a page in a subfolder never loads or expires.
+  for (const dir of ['raw', 'compiled']) {
+    let entries: fs.Dirent[] = [];
+    try { entries = fs.readdirSync(path.join(hermitDir, dir), { withFileTypes: true }); } catch {}
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name === '.archive') continue;
+      let pages = 0;
+      try { pages = fs.readdirSync(path.join(hermitDir, dir, entry.name), { recursive: true, encoding: 'utf8' }).filter(f => (dir === 'raw' ? /\.(md|json)$/ : /\.md$/).test(f)).length; } catch {}
+      if (pages > 0) findings.push({
+        type: 'subfolder',
+        file: `${dir}/${entry.name}/`,
+        detail: `${pages} page(s) in a subfolder, which session start, retention and these checks skip. Move them up into \`${dir}/\`.`
+      });
+    }
+  }
 
   // --- Schema presence check — only when artifacts exist (no-op on empty hermit) ---
   if (rawFiles.length > 0 || compiledArtifacts.length > 0) {

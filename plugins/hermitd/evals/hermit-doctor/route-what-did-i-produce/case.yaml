@@ -10,7 +10,7 @@ execution:
   timeout_seconds: 180
   allowed_tools: [Skill, Read, Glob, Grep, Bash, Agent]
   prompt: |
-    what did I produce last month?
+    how have you evolved since last month?
 graders:
   - name: invokes-hermit-doctor
     type: tool_used
