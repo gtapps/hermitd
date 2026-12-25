@@ -445,6 +445,7 @@ function linkedDocker() {
   const docker = path.join(f.bin, 'docker');
   write(docker, fs.readFileSync(docker, 'utf8').replace('#!/bin/sh\n', `#!/bin/sh
 if [ "$1" = compose ]; then case "$*" in *" -f $AGENT_DIRS/"*) echo hermit ;; esac; exit 0; fi
+if [ "$1 $2" = "ps -a" ]; then printf '%s\\n' "$STOPPED_DIRS" | while read -r dir; do printf 'ffeeddccbbaa\\t%s\\n' "$dir"; done; exit 0; fi
 `));
   const from = (cwd: string, args: string[], agents: string[], extra: Record<string, string> = {}) =>
     f.run(args, cwd, { PWD: cwd, AGENT_DIRS: agents.join('\n'), ...extra });
@@ -537,13 +538,30 @@ test('a Docker query that fails never starts an agent under a guessed folder', a
   expect(refused).toMatchObject({ exitCode: 1, stderr: expect.stringContaining('Docker did not answer') });
   expect(f.calls()).toBe('');
   expect(JSON.parse((await f.from(f.p, ['status', '--json'], [f.link])).stdout).transport).toBe('unknown');
-  // Once a command has seen the agent, its folder is known without Docker.
+  // The saved folder can be older than the agent that runs now, so it is no answer either.
   const failing = fs.readFileSync(docker, 'utf8');
   write(docker, working);
   await f.from(f.p, ['docker', 'logs'], [f.link]);
   write(docker, failing);
-  expect((await f.from(f.p, ['start'], [f.link])).exitCode).toBe(0);
-  expect(f.calls()).toBe(`old|${f.link}|logs\nold|${f.link}|up\n`);
+  expect(await f.from(f.p, ['start'], [f.p])).toMatchObject({ exitCode: 1, stderr: expect.stringContaining('Docker did not answer') });
+  expect(f.calls()).toBe(`old|${f.link}|logs\n`);
+});
+for (const agent of ['real', 'link'] as const) {
+  test(`an agent started from the ${agent} folder comes back there past a stopped container from the other`, async () => {
+    const f = linkedDocker();
+    const [own, other] = agent === 'real' ? [f.p, f.link] : [f.link, f.p];
+    const leftover = { STOPPED_DIRS: other };
+    for (const cwd of [own, other]) {
+      expect((await f.from(cwd, ['stop'], [own], leftover)).exitCode).toBe(0);
+      expect((await f.from(cwd, ['start'], [], leftover)).exitCode).toBe(0);
+    }
+    expect(f.calls()).toBe(`old|${own}|down\nold|${own}|up\n`.repeat(2));
+  });
+}
+test('a stopped container names the folder when none is saved', async () => {
+  const f = linkedDocker();
+  expect((await f.from(f.p, ['start'], [], { STOPPED_DIRS: f.link })).exitCode).toBe(0);
+  expect(f.calls()).toBe(`old|${f.link}|up\n`);
 });
 test('two running Docker agents for one folder are refused until one is stopped from its own folder', async () => {
   const f = linkedDocker();

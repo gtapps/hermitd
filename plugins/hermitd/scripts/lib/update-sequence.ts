@@ -329,12 +329,13 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
   }
 
   const run = (argv: string[], o?: RunOptions) => target.run(argv, o);
-  const listPlugins = async (): Promise<unknown[]> => {
+  // Undefined when the list could not be read, which is not the same as no plugins.
+  const listPlugins = async (): Promise<unknown[] | undefined> => {
     const r = await run(['claude', 'plugin', 'list', '--json']);
     try {
       const list = JSON.parse(r.out);
-      return Array.isArray(list) ? list : [];
-    } catch { return []; }
+      return Array.isArray(list) ? list : undefined;
+    } catch { return; }
   };
   // The first stamp must land; a restamp around a wait is best effort, as in the shell.
   const stampMarker = (required: boolean) => {
@@ -368,7 +369,12 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
   };
 
   try {
-    const listBefore = target.updatesPlugins ? await listPlugins() : [];
+    const read = target.updatesPlugins ? await listPlugins() : [];
+    if (!read && opts.dryRun) {
+      err('[hermit] Could not read the installed plugins, so there is no plan to show. Run: hermitd doctor');
+      return 1;
+    }
+    const listBefore = read ?? [];
     await target.prepare?.(listBefore);
     let skipped: PluginRow[];
     ({ update: rows, skipped } = classifyPlugins(listBefore, projectDir, target.includeUserScope));
@@ -418,7 +424,7 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
     let listAfter: unknown[] = [];
     const readPinsAfter = async () => {
       // The pin moves at update time, before any reload, so this read is reliable.
-      listAfter = await listPlugins();
+      listAfter = await listPlugins() ?? [];
       rowsAfter = classifyPlugins(listAfter, projectDir, target.includeUserScope).update;
       errorsAfter = pluginErrors(listAfter, projectDir);
       // A failed or unparseable list reads as empty, which verifies nothing.

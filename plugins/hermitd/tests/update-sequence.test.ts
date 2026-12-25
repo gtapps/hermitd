@@ -332,6 +332,23 @@ describe('update sequence order (host shape)', () => {
     expect(r.calls).toEqual(['claude plugin list --json', 'plan']);
     expect(r.history).toBeNull();
   });
+
+  for (const docker of [false, true]) {
+    test(`--dry-run fails without a plan when the ${docker ? 'Docker' : 'host'} plugin list cannot be read`, async () => {
+      const wd = setupWorkdir();
+      try {
+        write(hermit(wd.dir, 'config.json'), '{}');
+        const { target, calls } = recorder(wd.dir, { docker });
+        const dryRun = (reply: { code: number; out: string }) =>
+          runUpdate({ ...target, run: () => Promise.resolve(reply) }, { projectDir: wd.dir, dryRun: true, assumeYes: true });
+        expect(await dryRun({ code: 1, out: '' })).toBe(1);
+        expect(calls).toEqual([]);
+        // No plugins is an answer.
+        expect(await dryRun({ code: 0, out: '[]' })).toBe(0);
+        expect(calls).toEqual(['plan']);
+      } finally { wd.cleanup(); }
+    });
+  }
 });
 
 describe('update sequence order (Docker shape)', () => {

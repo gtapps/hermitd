@@ -59,28 +59,26 @@ function recordFolder(project: string, dir: string): void {
 }
 
 /**
- * The folder to name to Docker: the running agent's, else a stopped container's, else the recorded
- * one. Undefined for an agent Docker has not seen. Two running agents share one state folder, so a
- * command refuses to guess; `typed` lets a stop pick the one whose folder it was run from.
+ * The folder to name to Docker: the running agent's, else the recorded one, else a stopped
+ * container's, which can be a leftover from the other spelling. Undefined for an agent Docker has
+ * not seen. Throws when Docker cannot answer, because the record may be older than the running
+ * agent. Two running agents share one state folder, so a command refuses to guess; `typed` lets a
+ * stop pick the one whose folder it was run from.
  */
 export function dockerFolder(project: string, typed?: string): string | undefined {
   if (isContainer()) return;
-  let found: { dir: string }[];
-  try {
-    found = runningAgents(project);
-    if (!found.length) found = projectContainers(project, ['-a', ...AGENT]);
-  } catch (error) {
-    // With no record, a guess could start an empty agent.
+  let found = runningAgents(project);
+  if (!found.length) {
     const recorded = recordedFolder(project);
     if (recorded) return recorded;
-    throw error;
+    found = projectContainers(project, ['-a', ...AGENT]);
   }
   const dirs = [...new Set(found.map(container => container.dir))];
   if (dirs.length > 1) {
     if (typed && dirs.includes(typed)) return typed;
     throw new Error(`More than one Docker agent exists for this folder, started as ${dirs.join(' and ')}. Keep one. In the folder of the other, run: hermitd stop`);
   }
-  if (!dirs.length) return recordedFolder(project);
+  if (!dirs.length) return;
   recordFolder(project, dirs[0]);
   return dirs[0];
 }
