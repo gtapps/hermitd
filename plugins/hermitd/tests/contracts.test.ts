@@ -808,10 +808,9 @@ describe('context_hygiene validation', () => {
     expect(out.errors.some((e: string) => e.includes('min_context_tokens: must be a positive number'))).toBe(true);
   });
 
-  test('compact.min_interval non-string is a warning, not an error', () => {
+  test('compact.min_interval that cannot be read is an error', () => {
     const out = runValidate({ context_hygiene: { compact: { min_interval: 4 } } });
-    expect(out.errors).toEqual([]);
-    expect(out.warnings.some((w: string) => w.includes('min_interval: should be a duration string'))).toBe(true);
+    expect(out.errors.some((e: string) => e.includes('min_interval: 4 must be a number with s, m, h or d'))).toBe(true);
   });
 
   test('context_hygiene without compact key produces no errors', () => {

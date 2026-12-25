@@ -152,9 +152,19 @@ test('state write failure reports once and keeps polling with in-memory state', 
   } finally { await watch.stop(); }
 }));
 
+test('an interval of days runs the check once and waits', () => fixture(async project => {
+  const proc = Bun.spawn(['bun', path.join(SCRIPTS_DIR, 'watch-poll.ts'), 'sample', '--every', '1d', '--', 'echo x >> runs; echo ok'], { cwd: project, stdout: 'pipe', stderr: 'pipe' });
+  try {
+    const { value } = await proc.stdout.getReader().read();
+    expect(new TextDecoder().decode(value)).toBe('initial: ok\n');
+    await Bun.sleep(300);
+    expect(fs.readFileSync(path.join(project, 'runs'), 'utf8')).toBe('x\n');
+  } finally { proc.kill(); await proc.exited; }
+}));
+
 test('invalid arguments fail with JSON on stderr', async () => {
   for (const args of [
-    ['../bad', '--', 'true'], ['ok', '--every', '59s', '--', 'true'],
+    ['../bad', '--', 'true'], ['ok', '--every', '59s', '--', 'true'], ['ok', '--every', '30d', '--', 'true'],
     ['ok', '--timeout', '301', '--', 'true'], ['ok', '--', ''],
   ]) {
     const proc = Bun.spawn(['bun', path.join(SCRIPTS_DIR, 'watch-poll.ts'), ...args], { stdout: 'pipe', stderr: 'pipe' });

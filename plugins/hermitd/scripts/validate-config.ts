@@ -131,6 +131,11 @@ function neverFires(schedule: string): boolean {
   }
 }
 
+// Names the value: a write is refused only for an error text the saved file does not already have.
+function durationError(dotted: string, value: Json): string {
+  return `${dotted}: ${JSON.stringify(value)} must be a number with s, m, h or d, such as "30m", "1.5h" or "7d"`;
+}
+
 function retiredKeyWarning(key: string): string {
   return `${key} is retired and no longer read; type /hermitd:hermit-evolve in a terminal or the Claude app to remove it`;
 }
@@ -165,7 +170,7 @@ function validateTable(config: Json, rows: Record<string, Spec>, errors: string[
     if (spec.kind === 'string') {
       if (spec.enum && !spec.enum.includes(value)) errors.push(`${dotted}: "${value}" not in [${spec.enum.join(', ')}]`);
       if (spec.pattern === 'timezone' && !isUsableTimeZone(value)) errors.push(`${dotted}: "${value}" is not a time zone the scheduler can use`);
-      if (spec.pattern === 'duration' && Number.isNaN(parseDuration(value, NaN))) errors.push(`${dotted}: must be a duration string (e.g. "30m")`);
+      if (spec.pattern === 'duration' && Number.isNaN(parseDuration(value, NaN))) errors.push(durationError(dotted, value));
       if (spec.pattern === 'time' && !TIME_RE.test(value)) errors.push(`${dotted}: invalid time "${value}"`);
       if (spec.pattern === 'viewport' && !/^[1-9]\d{2,3}x[1-9]\d{2,3}$/.test(value)) errors.push(`${dotted}: must be WIDTHxHEIGHT, such as "1280x900"`);
       if (spec.pattern === 'https_origin' && !linkHost(value)) errors.push(`${dotted}: must be https://<name>, with no path, such as "https://agent.example.com"`);
@@ -696,8 +701,8 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
             errors.push('context_hygiene.compact.min_context_tokens: must be a positive number');
           }
         }
-        if (c.min_interval !== undefined && typeof c.min_interval !== 'string') {
-          warnings.push('context_hygiene.compact.min_interval: should be a duration string (e.g. "4h")');
+        if (c.min_interval !== undefined && Number.isNaN(parseDuration(c.min_interval, NaN))) {
+          errors.push(durationError('context_hygiene.compact.min_interval', c.min_interval));
         }
       }
     }
@@ -1030,7 +1035,7 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
       if (clear.enabled !== undefined && typeof clear.enabled !== 'boolean') errors.push('context_hygiene.clear.enabled: must be a boolean');
       if (clear.min_tokens !== undefined && (typeof clear.min_tokens !== 'number' || !Number.isFinite(clear.min_tokens) || clear.min_tokens <= 0)) errors.push('context_hygiene.clear.min_tokens: must be a positive number');
       for (const key of ['quiet', 'max_age']) {
-        if (clear[key] !== undefined && (typeof clear[key] !== 'string' || !/^\d+(?:\.\d+)?[smhd]$/.test(clear[key]))) errors.push(`context_hygiene.clear.${key}: must be a duration string`);
+        if (clear[key] !== undefined && Number.isNaN(parseDuration(clear[key], NaN))) errors.push(durationError(`context_hygiene.clear.${key}`, clear[key]));
       }
     }
   }
@@ -1041,8 +1046,8 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
     if (!keepAlive || typeof keepAlive !== 'object' || Array.isArray(keepAlive)) errors.push('context_hygiene.keep_alive: must be an object');
     else {
       if (keepAlive.enabled !== undefined && typeof keepAlive.enabled !== 'boolean') errors.push('context_hygiene.keep_alive.enabled: must be a boolean');
-      if (keepAlive.idle_budget !== undefined && (typeof keepAlive.idle_budget !== 'string' || Number.isNaN(parseDuration(keepAlive.idle_budget, NaN)))) {
-        errors.push('context_hygiene.keep_alive.idle_budget: must be a duration string (e.g. "8h")');
+      if (keepAlive.idle_budget !== undefined && Number.isNaN(parseDuration(keepAlive.idle_budget, NaN))) {
+        errors.push(durationError('context_hygiene.keep_alive.idle_budget', keepAlive.idle_budget));
       }
     }
   }
