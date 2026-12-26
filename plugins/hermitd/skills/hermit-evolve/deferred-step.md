@@ -10,4 +10,4 @@ Proceed when the output includes the recorded answer for this step's decision ge
 
 If `evolve-steps record` returns `failed` after Retry, run `.hermit/bin/hermitd-run upgrade-run --attempt <attempt-id> --context full` to finalize the failed attempt and renew the question. Read `.hermit/bin/hermitd-run upgrade-attempt summary <attempt-id> --json`. Use [Step 10, Deferrals](SKILL.md#10-report) to deliver only the new decision for this step with its recorded task id, generation and options. If no new decision appears, report the block and leave the task open.
 
-For a scope decision, the command records the outcome after keeping or restoring the audited files. If it returns `operator_edit_required`, use Edit to restore the returned `file` from the saved copy under the usual approval rule, then rerun the same resume command.
+For a scope decision, the command records the outcome after keeping or restoring the audited files. If it returns `operator_edit_required`, use Edit to restore `.hermit/INSTRUCTIONS.md` from the saved copy under the usual approval rule, then rerun the same resume command.

@@ -106,7 +106,9 @@ Then restart the session. A scope-less `plugin update` targets the default scope
 
 **Deliberately rolling back to an older core?** The applied-version stamp in `_hermit_versions` only moves forward — `evolve-finalize` refuses to lower it (`core_version_regression`), because lowering it would claim migrations were reversed when nothing reversed them. A genuine rollback needs the stamp edited by hand in `.hermit/config.json` to match the version you rolled back to; re-running `hatch` will not do it (it only adds missing keys).
 
-Cores up to 1.4.68 read the agent's instructions from `OPERATOR.md`. Before you start one, stop the agent, rename `.hermit/INSTRUCTIONS.md` back to `.hermit/OPERATOR.md`, and put `OPERATOR.md` back in the permission rules and in the `.gitignore` and `.worktreeinclude` lines that name the file. Otherwise the agent starts without its instructions.
+Cores up to 1.4.68 read the agent's instructions from `OPERATOR.md`. Before you start one, stop the agent, rename `.hermit/INSTRUCTIONS.md` back to `.hermit/OPERATOR.md`, and put `OPERATOR.md` back in the permission rules in `.claude/settings.json` or `.claude/settings.local.json`. Otherwise the agent starts without its instructions.
+
+**`INSTRUCTIONS.md` in Git.** The first start after the upgrade from 1.4.68 or older renames `OPERATOR.md` to `INSTRUCTIONS.md` and leaves your ignore files alone. Where `OPERATOR.md` was ignored, `git status` can now list the new file. In a shared or public repository, check what is in it before you commit.
 
 ---
 

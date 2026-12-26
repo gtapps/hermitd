@@ -49,7 +49,7 @@ for (const git of [true, false]) test(`discovery and exclusions, git=${git}`, ()
   write('.claude/CLAUDE.md', 'ha-boot');
   write('.claude/rules/house.md', 'ha-boot');
   write('.claude/settings.local.json', '{"hook":"ha-boot"}');
-  for (const file of ['INSTRUCTIONS.md', 'OPERATOR.md', 'TASKS.md', 'HEARTBEAT.md', 'knowledge-schema.md', 'resident-prompt.md', 'helper-prompt.md', 'claude-settings.json', 'dashboard-render.ts']) write('.hermit/' + file, 'ha-boot');
+  for (const file of ['INSTRUCTIONS.md', 'TASKS.md', 'HEARTBEAT.md', 'knowledge-schema.md', 'resident-prompt.md', 'helper-prompt.md', 'claude-settings.json', 'dashboard-render.ts']) write('.hermit/' + file, 'ha-boot');
   write('custom/.claude-plugin/plugin.json', '{}');
   for (const folder of ['skills', 'commands', 'agents', 'scripts']) write(`custom/${folder}/x`, 'ha-boot');
   write('checks/gate.sh', 'morning-brief');
@@ -67,7 +67,7 @@ for (const git of [true, false]) test(`discovery and exclusions, git=${git}`, ()
   expect(result.exitCode).toBe(0);
   const out = JSON.parse(result.stdout.toString());
   expect(out.git).toBe(git);
-  expect(out.counts).toEqual({ brief: 2, boot: 15, reflect: 1 });
+  expect(out.counts).toEqual({ brief: 2, boot: 14, reflect: 1 });
   expect(out.candidates.some((c: any) => c.file.startsWith('custom/'))).toBe(false);
   expect(out.context_filtered.reflect).toBe(1);
   expect(out.candidates.filter((c: any) => c.subject === 'brief').map((c: any) => c.file).sort()).toEqual(['.claude/skills/house/SKILL.md', 'checks/gate.sh']);

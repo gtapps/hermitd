@@ -5,14 +5,12 @@ import { sha256 } from './hash';
 import { writeFileAtomic } from './md-write';
 import { appendEvent, attemptDir, join, readReceipt, withLock } from './upgrade-attempt';
 import { latestLedgerRows, recordLedgerRow } from './upgrade-ledger';
-import { carrySettings, NEW_PATH, OLD_PATH } from './instructions-file';
+import { NEW_PATH, OLD_PATH } from './instructions-file';
 import { OPERATOR_OWNED_FILES } from './upgrade-steps';
 
 const REFRESH_MS = 30_000;
-// Only the native Edit prompt changes the agent's standing instructions.
-const STANDING = [NEW_PATH, OLD_PATH];
+const OPERATOR = NEW_PATH;
 const CONFIG = '.hermit/config.json';
-const SETTINGS = '.hermit/claude-settings.json';
 
 type FileState = { hash: string; mode: number };
 export type FileHashes = Record<string, FileState>;
@@ -74,31 +72,6 @@ function save(root: string, file: string, bytes: Buffer | string): void {
   writeFileAtomic(full, bytes, 0o600, { enforceMode: true });
 }
 
-/**
- * An upgrade can start before the session start that renames the instructions file. Its copies then follow
- * the rename, so a later audit or restore sees one unchanged file, not one deleted and one created.
- */
-function followRename(root: string, folder: string): void {
-  if (fs.existsSync(path.join(root, OLD_PATH)) || !fs.existsSync(path.join(root, NEW_PATH))) return;
-  const violations = path.join(folder, 'violations');
-  const buckets = fs.existsSync(violations) ? fs.readdirSync(violations).map(name => path.join('violations', name)) : [];
-  for (const [copies, manifest] of [['before', 'before/manifest.json'], ['last', 'hashes.json'], ...buckets.map(name => [name, `${name}/manifest.json`])]) {
-    const hashes = readHashes(path.join(folder, manifest));
-    if (!hashes || !(OLD_PATH in hashes) || NEW_PATH in hashes) continue;
-    const saved = path.join(folder, copies, OLD_PATH);
-    if (fs.existsSync(saved)) fs.renameSync(saved, path.join(folder, copies, NEW_PATH));
-    hashes[NEW_PATH] = hashes[OLD_PATH];
-    delete hashes[OLD_PATH];
-    // The rename also carried the permission rules in this file. A file no step changed has only its first copy.
-    const settings = [copies, 'before'].map(name => path.join(folder, name, SETTINGS)).find(file => fs.existsSync(file));
-    if (hashes[SETTINGS] && settings) {
-      carrySettings(settings, root);
-      hashes[SETTINGS].hash = sha256(fs.readFileSync(settings));
-    }
-    save(folder, manifest, JSON.stringify(hashes) + '\n');
-  }
-}
-
 export function snapshotOperatorFiles(dir: string, id: string): string {
   const snapshot = path.join(attemptDir(dir, id), 'before');
   return withLock(dir, 'snapshot', () => {
@@ -136,11 +109,12 @@ function stateEqual(a: FileState | null, b: FileState | null): boolean {
 export function auditScope(dir: string, id: string, stepId: string, touches: string[], kind: string) {
   return withLock(dir, 'scope_audit', () => {
     const folder = attemptDir(dir, id);
-    followRename(path.dirname(dir), folder);
     const baseline = readHashes(path.join(folder, 'hashes.json'));
     if (!baseline) throw new Error('missing_upgrade_snapshot');
     const live = scan(path.dirname(dir));
     const changes = [...new Set([...Object.keys(baseline), ...live.keys()])].flatMap(file => {
+      // Session start renamed it after the copies were taken. That is not a step's edit, and an undo must not delete the file.
+      if (file === OLD_PATH || (file === NEW_PATH && !baseline[file])) return [];
       const before = baseline[file] ?? null;
       const after = live.get(file) ?? null;
       return stateEqual(before, after?.state ?? null) ? [] : [{ file, before, after }];
@@ -177,7 +151,6 @@ export function resolveScope(dir: string, id: string, stepId: string, keep: bool
   return withLock(dir, 'scope_decision', () => {
     const folder = attemptDir(dir, sourceAttempt);
     const root = path.dirname(dir);
-    followRename(root, folder);
     const found = readHashes(path.join(folder, 'violations', sha256(stepId).slice(0, 20), 'manifest.json'));
     const baseline = readHashes(path.join(folder, 'hashes.json'));
     if (!found || !baseline) throw new Error('missing_upgrade_snapshot');
@@ -195,8 +168,8 @@ export function resolveScope(dir: string, id: string, stepId: string, keep: bool
       track(folder, baseline, changes);
       return { status: 'done' as const, files: changes.map(change => change.file) };
     }
-    const operator = changes.find(change => STANDING.includes(change.file) && !stateEqual(change.before, change.after?.state ?? null));
-    if (operator) return { status: 'operator_edit_required' as const, file: operator.file, source: operator.before && sourceCopy(folder, operator.file, operator.before) };
+    const operator = changes.find(change => change.file === OPERATOR && !stateEqual(change.before, change.after?.state ?? null));
+    if (operator) return { status: 'operator_edit_required' as const, file: OPERATOR, source: operator.before && sourceCopy(folder, OPERATOR, operator.before) };
 
     for (const { file, before, after } of changes) {
       if (stateEqual(before, after?.state ?? null)) continue;
@@ -232,9 +205,8 @@ export function restoreUpgradeFiles(dir: string, id: string) {
     const previous = readReceipt(dir, id).findLast(event => event.event === 'restored');
     if (previous) return { files: previous.files, skipped: previous.skipped, operator_edits: previous.operator_edits };
 
-    const root = path.dirname(dir);
-    followRename(root, attemptDir(dir, id));
     const { before, last, folder } = getUpgradeCopies(dir, id);
+    const root = path.dirname(dir);
     const files: string[] = [];
     const skipped: string[] = [];
     const operator_edits: { file: string; source: string | null }[] = [];
@@ -253,7 +225,7 @@ export function restoreUpgradeFiles(dir: string, id: string) {
       const source = original ? checkedPath(folder, path.join('before', file)) : null;
       const saved = source && capture(folder, path.join('before', file));
       if (original && (!saved || saved.state.hash !== original.hash)) throw new Error('missing_upgrade_copy');
-      if (STANDING.includes(file)) {
+      if (file === OPERATOR) {
         operator_edits.push({ file, source });
         continue;
       }

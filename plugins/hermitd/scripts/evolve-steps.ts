@@ -1,8 +1,8 @@
 import path from 'node:path';
-import { currentName } from './lib/instructions-file';
 import { protectedMutation } from './settings-gate';
 import { buildPlan, resolveChangelogRoot, type ClassifiedFile } from './evolve-plan';
 import { hermitDir } from './lib/cc-compat';
+import { currentName } from './lib/instructions-file';
 import { emitJson, exitError, failJson } from './lib/cli';
 import { closeAnsweredTask, decodeDecision, readTasks } from './lib/tasks';
 import {
@@ -38,7 +38,7 @@ export function pendingStepWork(dir: string, plan: ReturnType<typeof buildPlan>,
 }
 
 type Deferral = { instruction?: string; options: string[]; skipped?: string; task_id?: string; generation?: number };
-type ExecResult = { exit_code: number; output: string; ok: boolean; note?: string };
+type ExecResult = { exit_code: number; output: string; ok: boolean };
 function stepTouches(dir: string, id: string, step: PendingStep): string[] {
   if (step.id.endsWith('#docker-entrypoint')) return [...step.touches, 'docker-entrypoint.hermit-local.sh'];
   if (step.marker !== 'leftover_check') return step.touches.map(file => currentName(dir, file));
@@ -93,13 +93,11 @@ async function execute(dir: string, pluginRoot: string, argv: string[]): Promise
   const [raw, exit_code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
   const output = raw.trim();
   let refused = false;
-  let note: string | undefined;
   try {
     const verdict = JSON.parse(output);
     refused = !!verdict?.error || ['pending', 'refused', 'failed', 'blocked'].includes(verdict?.status);
-    if (typeof verdict?.note === 'string') note = verdict.note;
   } catch { refused = /^(?:FAIL|REFUSED)(?:\s|$)/.test(output); }
-  return { exit_code, output: output.slice(0, 1000), ok: exit_code === 0 && !refused, note };
+  return { exit_code, output: output.slice(0, 1000), ok: exit_code === 0 && !refused };
 }
 
 const unresolved = (row: LedgerRow) => row.status === 'failed' || row.status === 'deferred';
@@ -241,24 +239,19 @@ export async function runScriptStep(dir: string, id: string, step: PendingStep, 
     const previous = readLedger(dir).findLast(row => row.step_id === step.id);
     if (previous && ['done', 'skipped', 'deferred', 'reverted'].includes(previous.status)) return { status: previous.status };
     snapshotOperatorFiles(dir, id);
-    // What a script step has to say reaches the operator with the rest of the upgrade report.
-    const done = (result: ExecResult, note = result.note) => {
-      // An interruption can fall between the note and the ledger row.
-      const noted = readReceipt(dir, id).some(event => event.event === 'note' && event.step_id === step.id);
-      if (note && !noted) appendEvent(dir, id, 'note', { step_id: step.id, source: `${step.plugin}@${step.version}`, text: note, operator_action: false, host_command: false });
-      recordStep(dir, id, step, 'done', { verify: result.output || `exit ${result.exit_code}` });
-      return { status: 'done' as const };
-    };
     const verify = () => execute(dir, pluginRoot, stepArgv(step.verify!));
     if (step.interrupted) {
       const result = await verify();
-      if (result.ok) return done(result);
+      if (result.ok) {
+        recordStep(dir, id, step, 'done', { verify: result.output });
+        return { status: 'done' as const };
+      }
     } else appendEvent(dir, id, 'step_started', { step_id: step.id, kind: step.kind });
     const run = await execute(dir, pluginRoot, stepArgv(step.run!));
     const result = run.ok ? await verify() : run;
-    if (result.ok) return done(result, run.note);
-    recordStep(dir, id, step, 'failed', { verify: result.output || `exit ${result.exit_code}` });
-    return { status: 'failed' as const };
+    const status = result.ok ? 'done' : 'failed';
+    recordStep(dir, id, step, status, { verify: result.output || `exit ${result.exit_code}` });
+    return { status };
   }, { attemptId: id, refreshMs: REFRESH_MS });
 }
 
