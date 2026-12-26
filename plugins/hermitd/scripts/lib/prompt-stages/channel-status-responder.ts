@@ -16,8 +16,8 @@ export { STATUS_COMMANDS } from './command-names';
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { accessPolicy, may } from '../access';
-import { senderRole, channelBotIdentity, isAdminRoute } from '../channel-auth';
+import { accessPolicy, decidesHere, may } from '../access';
+import { channelBotIdentity } from '../channel-auth';
 import { resolveSlashCommand } from '../channel-slash-address';
 import { isPaused, pauseReasonLabel } from '../pause';
 import { resolveTimezone, budgetLine } from '../spend-status';
@@ -280,7 +280,6 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
   if (verdict.access !== 'run') return { context: chatCommandRefusal(name, verdict) };
   const policy = accessPolicy(config);
   const allowed = (action: string) => may(config, policy, sender, action).allowed;
-  const role = senderRole(config, envelope.source, envelope.userId, envelope.chatId);
 
   const chatKey = conversationKey(envelope.sourceKey, envelope.chatId, envelope.thread);
   const scheduled = addressed.command === '/scheduled';
@@ -291,8 +290,8 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
     costs: allowed('see_costs'),
     senderKey: envelope.userId === null ? null : `${envelope.sourceKey}:${envelope.userId}`,
     chatKey,
-    primary: role === 'operator',
-    adminRoute: isAdminRoute(config, envelope.source, envelope.chatId),
+    primary: allowed('decide'),
+    adminRoute: decidesHere(config, policy, conversationKey(envelope.sourceKey, envelope.chatId)),
   });
   // Reply to the chat the request arrived on — not the globally-resolved
   // outbound channel — so a status asked in a group or a non-primary channel is

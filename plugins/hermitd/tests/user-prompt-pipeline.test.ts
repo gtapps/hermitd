@@ -22,6 +22,8 @@ import { seedTask } from './helpers/tasks';
 import { readTasks, encodeTask, mutateTask } from '../scripts/lib/tasks';
 import { assistantEntry } from './helpers/transcript';
 import { markGuest } from '../scripts/lib/guest-marker';
+import { envelopeSender } from '../scripts/lib/chat-commands';
+import { freshAccessRecord } from '../scripts/lib/access';
 import { run as conversationStage } from '../scripts/lib/prompt-stages/conversation';
 import { run as cloudReportStage } from '../scripts/lib/prompt-stages/helper-report';
 import { run as idleNoticeStage } from '../scripts/lib/prompt-stages/idle-notice';
@@ -259,6 +261,9 @@ function openPermissionMode(wd: Workdir): void {
 function threadEnvelope(body: string, user = 'u1'): string {
   return `<channel source="discord" chat_id="thread" user="${user}" user_id="${user}">${body}</channel>`;
 }
+
+/** The conversation stage, with the sender the pipeline would hand it. */
+const stageOn = (ctx: any) => conversationStage({ ...ctx, sender: () => envelopeSender(ctx.dir, ctx.config(), ctx.envelope) });
 
 async function runThread(wd: Workdir, body: string, _stubUrl: string) {
   return pipe({ stdin: JSON.stringify({ prompt: threadEnvelope(body) }), cwd: wd.dir });
@@ -1243,7 +1248,7 @@ describe('shared chat task routing', () => {
     fs.writeFileSync(hermit(wd.dir, 'tasks', `${record.id}.md`), encodeTask(record));
     const context = async (sender: string, config: object) => {
       const prompt = `<channel source="${source}" chat_id="${chat}"${sender}>ok</channel>`;
-      return (await conversationStage({ dir, prompt, envelope: parseChannelEnvelope(prompt), transcriptPath: null,
+      return (await stageOn({ dir, prompt, envelope: parseChannelEnvelope(prompt), transcriptPath: null,
         config: () => ({ channels: { [source]: config } }), runtime: () => ({}) } as any))?.context ?? '';
     };
     const known = await context(` user_id="${user}"`, { allowed_users: [user] });
@@ -1283,14 +1288,14 @@ test('five waiting DM rows cost less than twice the single-record thread context
     fs.writeFileSync(hermit(wd.dir, 'tasks', `${record.id}.md`), encodeTask(record));
   }
   const prompt = threadEnvelope('continue');
-  const ctx = () => ({ dir, prompt, envelope: parseChannelEnvelope(prompt), transcriptPath: null, config: () => ({ channels: { discord: { allowed_users: ['u1'] } } }), sender: async () => null, runtime: () => ({}) });
+  const ctx = () => ({ dir, prompt, envelope: parseChannelEnvelope(prompt), transcriptPath: null, config: () => ({ channels: { discord: { allowed_users: ['u1'] } } }), runtime: () => ({}) });
   fs.writeFileSync(hermit(wd.dir, 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats: { thread: { type: 11, parent_id: 'parent', guild_id: 'guild' } } } }));
   const otherRecords = readTasks(dir).slice(1);
   for (const record of otherRecords) fs.writeFileSync(hermit(wd.dir, 'tasks', `${record.id}.md`), encodeTask({ ...record, conversation: null }));
-  const single = (await conversationStage(ctx()))?.context ?? '';
+  const single = (await stageOn(ctx()))?.context ?? '';
   for (const record of otherRecords) fs.writeFileSync(hermit(wd.dir, 'tasks', `${record.id}.md`), encodeTask(record));
   fs.writeFileSync(hermit(wd.dir, 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats: { thread: { type: 1 } } } }));
-  const shared = (await conversationStage(ctx()))?.context ?? '';
+  const shared = (await stageOn(ctx()))?.context ?? '';
   expect(shared).toContain('total=5 omitted=0');
   expect(shared.length).toBeLessThan(single.length * 2);
   // Measured: single=667 chars, shared-five=1161 chars.
@@ -1310,7 +1315,7 @@ test('a primary sender sees the count of admin decisions including unscoped ones
   const here = ` (asked in this chat: "Question" at ${asked})`;
   const context = async (user: string, channel: object = {}) => {
     const prompt = `<channel source="discord" chat_id="dm" user="${user}" user_id="${user}">hello</channel>`;
-    return (await conversationStage({ dir, prompt, envelope: parseChannelEnvelope(prompt), transcriptPath: null,
+    return (await stageOn({ dir, prompt, envelope: parseChannelEnvelope(prompt), transcriptPath: null,
       config: () => ({ channels: { discord: { operators: ['u1'], allowed_users: ['u1', 'u2'], ...channel } } }), runtime: () => ({}) } as any))?.context ?? '';
   };
   expect(await context('u1')).toContain(`[admin decisions waiting on you: 2${here}; answer with .hermit/bin/hermitd-run task answer .hermit --chat 'discord:dm' --user u1 --reply <token>]`);
@@ -1329,7 +1334,7 @@ test('a waiting proposal is named with its time, only in the chat that was asked
   const asked = readTasks(dir).find(task => task.conversation === 'discord:dm')!.waiting_since;
   for (const user of ['u1', 'u2']) {
     const prompt = `<channel source="discord" chat_id="dm" user="${user}" user_id="${user}">sim</channel>`;
-    const context = (await conversationStage({ dir, prompt, envelope: parseChannelEnvelope(prompt), transcriptPath: null,
+    const context = (await stageOn({ dir, prompt, envelope: parseChannelEnvelope(prompt), transcriptPath: null,
       config: () => ({ channels: { discord: { operators: ['u1'], allowed_users: ['u1', 'u2'], default_chat_id: 'dm' } } }), runtime: () => ({}) } as any))?.context ?? '';
     expect(context).toContain(` (asked in this chat: "Arquivar relatórios" at ${asked}); answer with`);
     expect(context).not.toContain('Private to another chat');
@@ -1530,3 +1535,21 @@ for (const policy of [{ enabled: false }, { allow: [] }]) {
     });
   }
 }
+
+test('where the lab closed new work or steering, the agent is told to refuse it and who may', async () => {
+  const wd = trackedWorkdir();
+  const dir = hermit(wd.dir);
+  fs.writeFileSync(hermit(wd.dir, 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats: { dm: { type: 1 } } } }));
+  mutateTask(dir, 'open', undefined, { requester: 'discord:u1', title: 'Report', done: 'Sent', conversation: 'discord:dm' }, '');
+  const context = async (user: string, chat_grants: object) => {
+    const prompt = `<channel source="discord" chat_id="dm" user="${user}" user_id="${user}">do this instead</channel>`;
+    return (await stageOn({ dir, prompt, envelope: parseChannelEnvelope(prompt), transcriptPath: null, runtime: () => ({}), config: () => ({
+      channels: { discord: { operators: ['u1'] } }, groups: { leads: ['discord:u1'] }, chat_grants, chat_commands: { $access: freshAccessRecord() } }) }))?.context ?? '';
+  };
+  expect(await context('u2', {})).not.toContain('refused');
+  const closed = { 'discord:dm': { work: ['leads'], steer: ['leads'] } };
+  const told = await context('u2', closed);
+  expect(told).toMatch(/New work refused: .*leads/);
+  expect(told).toMatch(/Steering this task refused: .*leads/);
+  expect(await context('u1', closed)).not.toContain('refused');
+});

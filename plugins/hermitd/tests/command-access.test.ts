@@ -7,10 +7,11 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { freshAccessRecord, type Sender } from '../scripts/lib/access';
+import { withoutStaleCommandRules } from '../scripts/lib/chat-commands';
 import { writePendingCommand } from '../scripts/lib/harness-command';
 import { drainHarnessCommand } from '../scripts/lib/harness-drain';
 import { claim, enqueue, QUEUE_PROTOCOL, readOutcome } from '../scripts/lib/harness-mod';
-import { hashText } from '../scripts/lib/script-pins';
+import { configuredScripts, hashText } from '../scripts/lib/script-pins';
 import { decideSettingsGate } from '../scripts/settings-gate';
 import { runScript } from './helpers/run';
 import { freshDirFactory } from './helpers/workdir';
@@ -70,6 +71,17 @@ describe('the saved model and effort follow !model and !effort', () => {
   });
 });
 
+test('a queued harness command takes the right of the chat command it does', () => {
+  const queue = (rest: string) => `.hermit/bin/hermitd-run harness-request ${rest}`;
+  for (const [rest, action] of [['/model haiku', 'model'], ['"/effort" low', 'effort'], ['/clear --then /model haiku', 'clear'], ['/permission-mode auto', 'permission-mode']]) {
+    expect(gate(queue(rest), [from('GUEST')]), rest).toContain(`(${action})`);
+    expect(gate(queue(rest), [terminal]), rest).toBe('silent');
+  }
+  expect(gate(queue('/model haiku'), [from('OWNER')])).toBe('silent');
+  expect(gate(queue('/permission-mode auto'), [from('OWNER')])).toContain('Only the owner can, on the host.');
+  expect(gate(queue('/hermitd:hermit-evolve'), [from('GUEST')])).toBe('silent');
+});
+
 describe('a lab script runs only for whoever its action is open to', () => {
   const run = '.hermit/bin/hermitd-run access .hermit run refund 12';
   const open = lab({ grants: { 'skill:refund': ['support'] } });
@@ -88,6 +100,22 @@ describe('a lab script runs only for whoever its action is open to', () => {
     }
   });
 
+  test('the other launchers and a continued line run the same action', () => {
+    for (const command of ['.hermit/bin/hermitd-run access .hermit \\\n  run refund 12', 'bun /p/scripts/access.ts .hermit run refund', 'bun /p/scripts/access .hermit run refund',
+      '/p/scripts/hermitd-exec.sh access .hermit run refund', 'cd app; bash ../.hermit/skills/refund/run.sh', `timeout 30 ./${REFUND}`,
+      'bun "/my dir/scripts/access.ts" .hermit run refund', `REASON="late delivery" ${REFUND} 12`, `timeout -s KILL 30 ${REFUND}`, `sudo -u x ${REFUND}`, `sudo -n ${REFUND}`, `env -u A -u B ${REFUND}`, `timeout -k 5 -s KILL 30 ${REFUND}`, `until ${REFUND}; do sleep 1; done`,
+      `.hermit/bin/hermitd-run watch-poll x --every 5m -- "${REFUND} 12"`, `bash -c "echo hi && ${REFUND}"`, `echo "$(${REFUND})"`, "# it's\n" + REFUND + " # it's"]) {
+      expect(gate(command, [from('GUEST')], open), command).toContain('(skill:refund)');
+      expect(gate(command, [from('HELPER')], open), command).not.toStartWith('deny');
+    }
+  });
+
+  test('naming the script without running it is no action', () => {
+    for (const command of [`cat ${REFUND}`, 'git add src/run.sh', './src/run.sh', 'grep run.sh docs', 'git diff access.ts run', `git log -- ${REFUND}`, 'bash src/run.sh', 'git commit -m "fix (run.sh) x"', 'echo harness-request /model haiku', 'bash -n src/run.sh', 'grep -c "run.sh" docs', `git grep -c "${REFUND}" file`]) {
+      expect(gate(command, [from('GUEST')], open), command).toBe('silent');
+    }
+  });
+
   test('a forged name, a joined turn and a wake show no one person asking', () => {
     expect(gate(run, [from('HELPER', 'user="HELPER"')], open)).toStartWith('deny');
     expect(gate(run, [from('HELPER'), queued('GUEST')], open)).toStartWith('deny: This turn does not show one person');
@@ -97,7 +125,7 @@ describe('a lab script runs only for whoever its action is open to', () => {
   test('a script nobody declared is no action of its own, and an unknown action is the host\'s', () => {
     expect(gate('.hermit/skills/other/go.sh', [from('GUEST')], open)).toBe('silent');
     expect(gate('.hermit/bin/hermitd-run access .hermit run other', [from('GUEST')], open)).toStartWith('deny');
-    expect(gate('.hermit/bin/hermitd-run access .hermit show slack:C1', [from('GUEST')], open)).toBe('silent');
+    expect(gate('.hermit/bin/hermitd-run access .hermit show slack:C1', [from('OWNER')], open)).toBe('silent');
   });
 });
 
@@ -189,5 +217,24 @@ describe('a chat\'s own command on a converted config', () => {
     expect(first.chat_grants).toEqual({ 'slack:C1': { 'command:weather': ['members'] }, 'slack:C2': {} });
     write({ ...first, chat_grants: { 'slack:C1': { 'command:weather': ['support'] } } });
     expect((await save()).chat_grants).toEqual({ 'slack:C1': { 'command:weather': ['support'] } });
+    // The rule an earlier command left reads the same as the one this command is given.
+    write(lab({ chat_grants: { 'slack:C1': { 'command:weather': ['members'] }, 'slack:C2': { 'command:weather': ['members'] } } }));
+    expect((await save()).chat_grants).toEqual({ 'slack:C1': { 'command:weather': ['members'] }, 'slack:C2': {} });
   });
+
+  test('a converted rule\'s old matching goes with its command or its rule, and stays through an edit', () => {
+    const rows = [{ chat: 'slack:C1', action: 'command:weather', match: 'key' }, { chat: 'slack:C1', action: 'pause', match: 'raw' }];
+    const config = lab({ chat_grants: { 'slack:C1': { 'command:weather': ['members'], pause: ['members'] } } }, { weather: { script: 'w.sh' } });
+    config.chat_commands.$access.legacy_matches = rows;
+    const left = (change: (after: any) => void) => { const after = structuredClone(config); change(after); return withoutStaleCommandRules(config, after).chat_commands.$access.legacy_matches; };
+    expect(left(after => { after.chat_grants['slack:C1'].pause = ['operators']; })).toEqual(rows);
+    expect(left(after => { delete after.chat_commands.weather; })).toEqual([rows[1]]);
+    expect(left(after => { delete after.chat_grants['slack:C1'].pause; })).toEqual([rows[0]]);
+  });
+});
+
+test('a lab script waits for the host like the rest of the lab\'s own keys', () => {
+  const kinds = (config: any) => [...configuredScripts(config, project(config).hermit).values()];
+  expect(kinds(lab())).toEqual(['skill']);
+  expect(kinds({ ...lab(), chat_commands: {} })).toEqual([]);
 });

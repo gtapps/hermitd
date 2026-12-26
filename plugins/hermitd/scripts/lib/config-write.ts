@@ -20,7 +20,7 @@ export function withConfigLock<T>(hermitDir: string, operation: () => T): T {
 export function persistConfig({ hermitDir, actor, mutate, allowEmpty = false, writesAccessRecord = false }: {
   hermitDir: string;
   actor: string;
-  mutate: (config: any, exists: boolean) => { after: any; actor?: string; priorErrors?: string[] } | null;
+  mutate: (config: any, exists: boolean) => { after: any; actor?: string; priorErrors?: string[]; opened?: string } | null;
   allowEmpty?: boolean;
   writesAccessRecord?: boolean;
 }): { newErrors: string[]; keptErrors: string[]; newWarnings: string[] } {
@@ -41,7 +41,7 @@ export function persistConfig({ hermitDir, actor, mutate, allowEmpty = false, wr
     const mutation = mutate(structuredClone(before), raw !== undefined);
     if (!mutation) return { newErrors: [], keptErrors: [], newWarnings: [] };
     if (!writesAccessRecord && !isDeepStrictEqual(accessRecord(before), accessRecord(mutation.after))) throw new Error('access_record_protected');
-    mutation.after = followPrimary(before, withoutStaleCommandRules(before, mutation.after));
+    mutation.after = followPrimary(before, withoutStaleCommandRules(before, mutation.after, mutation.opened));
     const prior = before === undefined ? { errors: [], warnings: [] } : validate(before);
     const acceptedErrors = mutation.priorErrors ?? prior.errors;
     const report = validate(mutation.after);

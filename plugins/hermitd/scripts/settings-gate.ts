@@ -19,7 +19,7 @@
 // chat). What the text does show is judged strictly: a target the shell would
 // expand at run time is asked, because the hook cannot know what it names.
 
-import { ACCESS_RECORD, accessPolicy, accessRecord, may, type Sender } from './lib/access';
+import { ACCESS_RECORD, accessPolicy, accessRecord, ACTIONS, admitted, commandAction, may, membersOnly, openToWords, type AccessPolicy, type Sender, type Verdict } from './lib/access';
 import { chatCommandEntry, chatCommands, isChatCommandAllow } from './lib/chat-commands';
 import { PROTECTED_FILES, PROTECTED_FOLDERS } from './lib/settings/protected-files';
 import { parseDecideArgs, canonicalDecideCommand } from './lib/task-decide-args';
@@ -34,11 +34,11 @@ import { runHook } from './lib/hook-input';
 import { isSecretPath } from './lib/config-audit';
 import { approvalConsole, isApprover } from './lib/approvers';
 import { resolve as resolveOutboundChannel, resolveMaintainerTarget } from './resolve-outbound-channel';
-import { adminRouteSees, senderRole, atLeast } from './lib/channel-auth';
+import { adminRouteSees } from './lib/channel-auth';
 import { cachedChat, cachedParentChat, isThreadChannelType } from './lib/channel-chats';
 import { sha256 } from './lib/hash';
 import { conversationKey, coversChat, isKey, parseKey } from './lib/conversation-key';
-import { parseChannelEnvelope } from './lib/channel-envelope';
+import { parseChannelEnvelope, type ChannelEnvelope } from './lib/channel-envelope';
 import { agentId, hermitDir as resolveHermitDir, resolveProjection, readTurn, readWideTurn, transcriptPath, dispatchIndex, dispatchTool, turnPromptText } from './lib/cc-compat';
 import { notificationKind, wakeOwners } from './lib/trigger-source';
 import { channelStateDirs } from './lib/channel-config';
@@ -197,7 +197,7 @@ export function chatBindingChanged(next: Json[], current: Json[], turn: () => st
 
 /** One gate decision, reset per call so a test process can decide many payloads in-process. */
 export type GateDecision = { decision: 'ask' | 'deny'; reason: string };
-let call: { dir?: string; pluginRoot?: string; decision: GateDecision | null } = { decision: null };
+let call: { dir?: string; pluginRoot?: string; decision: GateDecision | null; access?: { config: Json; policy: AccessPolicy }; refusal?: string } = { decision: null };
 const hermitDir = (): string => call.dir ?? resolveHermitDir();
 
 // One transcript read per hook run: a task command that also writes routines needs both the senders and the origin.
@@ -212,8 +212,8 @@ const isInjected = (payload: Json): boolean => payload?.hook_event_name === 'Pre
 
 type RoutineOrigin = { kind: 'terminal'; proven: boolean }
   | { kind: 'unknown' }
-  | { kind: 'channel'; key: string; primary: boolean; controller: boolean; proven: boolean; requester?: string; user: string | null;
-    /** Who asked and where, for an access decision; none on a wake bound to a chat. */
+  | { kind: 'channel'; key: string; proven: boolean; requester?: string;
+    /** Who asked and where, for an access decision; none on a wake bound to a chat. What they may do is read from the config each time. */
     sender?: Sender;
     /** Read from a wake (a fire, a watch event, a hand-back), not from a message a sender wrote in this turn. */
     wake?: true;
@@ -224,6 +224,146 @@ type TurnPrompt = ReturnType<typeof readTurn>['prompt'];
 const UNLINKED: RoutineOrigin = { kind: 'terminal', proven: false };
 /** Completion notifications followed back to the turn that started the work, at most. */
 const DISPATCH_HOPS = 3;
+
+const senderOf = (env: ChannelEnvelope): Omit<Sender, 'alone'> => ({ source: env.sourceKey,
+  conversation: conversationKey(env.sourceKey, env.chatId, env.thread), chatId: env.chatId,
+  parent: cachedParentChat(hermitDir(), env.sourceKey, env.chatId), user: env.userId, verified: env.verifiedUserId });
+
+/** The config and its access policy, read once per gate decision. */
+function access(): { config: Json; policy: AccessPolicy } {
+  if (call.access) return call.access;
+  const config = readConfigOrNull(hermitDir());
+  return call.access = { config, policy: accessPolicy(config) };
+}
+
+/** What the lab's rules say about the person behind a chat turn; null when no person is. Whether the turn proves they asked is the caller's check. */
+const verdictOf = (o: RoutineOrigin, action: string, { config, policy } = access()): Verdict | null =>
+  o.kind === 'channel' && o.sender ? may(config, policy, { ...o.sender, alone: true }, action) : null;
+
+/** May whoever this turn runs for do `action`? The terminal always may. */
+export function originMay(o: RoutineOrigin, action: string, config: Json = undefined): boolean {
+  return o.kind === 'terminal' || verdictOf(o, action, config === undefined ? access() : { config, policy: accessPolicy(config) })?.allowed === true;
+}
+
+/** The same, for a change that needs one person shown to have asked: a turn another message or wake joined does not. */
+const holds = (o: RoutineOrigin, action: string): boolean => o.kind === 'terminal' || (o.kind !== 'unknown' && o.proven && originMay(o, action));
+
+/** Turns only someone holding the right may ask for, whatever the prompt's answer would be. */
+const HOLDERS_ONLY = new Set(['grants_manage', 'routes_manage', 'learned_skill_manage']);
+
+/**
+ * Notes that this change needs one of `actions`. When a chat turn's sender has none and the lab's own rule says so, the
+ * command is refused with who it is open to, instead of raising a prompt for someone to approve on their behalf.
+ * Where only the built-in default closes it, the native prompt stays the answer, except for `HOLDERS_ONLY`
+ * once anybody is named who could hold them. `strict` names a write that only the new access keys take.
+ */
+function need(o: RoutineOrigin, actions: string[], strict = false): void {
+  if (o.kind !== 'channel' || !o.sender || o.wake) return;
+  if (actions.some(action => originMay(o, action))) {
+    if (strict && !o.proven) call.refusal ??= NOT_ALONE;
+    return;
+  }
+  const named = Object.values(access().policy.operators).some(list => list.length > 0);
+  for (const action of actions) {
+    const { source, who, reason } = verdictOf(o, action)!;
+    if (reason === 'not_admitted' || (source === 'default' && !(strict && named && HOLDERS_ONLY.has(action)))) continue;
+    call.refusal ??= closedTo(action, who);
+    return;
+  }
+}
+
+const NOT_ALONE = 'Another message joined this turn, so nothing here shows one person asking for this. Nothing was changed. Ask them to send the request again on its own, in their language.';
+const closedTo = (action: string, who: string[]): string =>
+  `This sender may not do this (${action}): ${openToWords(who)}. Nothing was changed. Tell them in one line, in their language.`;
+
+/** Do the people who set up this chat's own work still have the right to it there? Work that names nobody keeps running as its chat. */
+function creatorsStand(owners: { routines: string[]; watches: string[] }, config: Json): boolean {
+  const policy = accessPolicy(config);
+  const stands = (list: unknown, ids: string[], actions: string[]) => (Array.isArray(list) ? list : [])
+    .filter((item: Json) => ids.includes(item?.id) && item.creator != null)
+    .every((item: Json) => {
+      const { source, chat } = parseKey(String(item.chat));
+      const [by, user] = [String(item.creator).split(':')[0], String(item.creator).slice(String(item.creator).indexOf(':') + 1)];
+      const creator = { source, conversation: item.chat, chatId: chat, parent: cachedParentChat(hermitDir(), source, chat), user, verified: user, alone: true };
+      return by === source && actions.some(action => may(config, policy, creator, action).allowed);
+    });
+  return stands(config?.routines, owners.routines, ['routine', 'routine_global']) && stands(config?.monitors, owners.watches, ['watch', 'watch_global']);
+}
+
+/**
+ * Why a write of standing work names its creator wrongly, or null. A chat's new routine or watch records who asked for it,
+ * so it stops acting for them when their right to it ends, and no chat turn rewrites that afterwards.
+ */
+function creatorProblem(o: RoutineOrigin, list: 'routines' | 'monitors', dotted: string, value: string): string | null {
+  if (o.kind !== 'channel') return null;
+  if (/\.creator$/.test(dotted)) return 'Who set up a routine or watch is recorded when it is added and is not changed from chat. Nothing was changed.';
+  let parsed: Json;
+  try { parsed = JSON.parse(value); } catch { return null; }
+  const current: Json[] = Array.isArray(access().config?.[list]) ? access().config[list] : [];
+  const me = o.sender && !o.wake && o.proven && o.sender.verified !== null ? `${o.sender.source}:${o.sender.verified}` : null;
+  for (const entry of Array.isArray(parsed) ? parsed : [parsed]) {
+    if (!isPlainObject(entry)) continue;
+    const at = /^\w+\.(\d+)$/.exec(dotted)?.[1];
+    const prior = (at === undefined ? undefined : current[Number(at)]) ?? current.find(item => item?.id === entry.id);
+    // Work for another chat or for nobody's chat takes an approval of its own, and may name who asked.
+    const wanted = prior ? prior.creator : ownsChat(entry.chat, o.key) || entry.creator === me ? me : null;
+    if ((entry.creator ?? null) === (wanted ?? null)) continue;
+    return wanted ? `Set "creator":${JSON.stringify(wanted)} on ${JSON.stringify(String(entry.id))} and run it again: it records who asked for this. Nothing was changed.`
+      : `Leave "creator" out of ${JSON.stringify(String(entry.id))} and run it again: nobody who asked is recorded for it. Nothing was changed.`;
+  }
+  return null;
+}
+
+/** Why a chat turn may not leave this lab action to run unattended, or null. A wake shows nobody who may. */
+function unattendedProblem(o: RoutineOrigin, action: string): string | null {
+  if (o.kind !== 'channel' || (o.sender && !o.wake && holds(o, action))) return null;
+  return o.sender ? closedTo(action, verdictOf(o, action)!.who) : `This turn does not show a person who may do this (${action}). Nothing was changed. Ask whoever wants it to send that request in a message of its own.`;
+}
+
+/** A routine's precheck runs its script unattended, so putting one of the lab's own scripts there takes the right to that action. */
+function precheckProblem(o: RoutineOrigin, dotted: string, value: string): string | null {
+  const actions = Object.entries(access().policy.skill_actions);
+  if (!actions.length || o.kind !== 'channel') return null;
+  const leaf = /\.precheck$/.test(dotted);
+  if (leaf && (value === '--value-stdin' || /\$[\w({]|`/.test(value))) return 'Write the script\'s path in the command itself and run it again. Nothing was changed.';
+  let parsed: Json = value;
+  try { parsed = JSON.parse(value); } catch { /* a bare path */ }
+  const pins = require('./lib/script-pins') as typeof import('./lib/script-pins');
+  const key = (script: unknown) => typeof script === 'string' && script.trim() ? pins.pinKey(hermitDir(), stripQuotes(script)) : null;
+  const current = currentRoutines();
+  for (const entry of leaf ? [{ precheck: parsed }] : Array.isArray(parsed) ? parsed : [parsed]) {
+    const wanted = key(entry?.precheck);
+    const at = /^\w+\.(\d+)/.exec(dotted)?.[1];
+    // One that was there before is no new use of it.
+    if (wanted === null || wanted === key((at === undefined ? current.find(item => item?.id === entry.id) : current[Number(at)])?.precheck)) continue;
+    for (const [script, action] of actions) {
+      const problem = key(script) === wanted ? unattendedProblem(o, `skill:${action}`) : null;
+      if (problem) return problem;
+    }
+  }
+  return null;
+}
+
+/** The same for a watch that is on: its check runs again and again with nobody asking. */
+function watchedProblem(o: RoutineOrigin, dotted: string, verb: string, value: string): string | null {
+  const { config, policy } = access();
+  if (!Object.keys(policy.skill_actions).length || o.kind !== 'channel' || verb === 'unset') return null;
+  const [, at, field] = /^monitors(?:\.(\d+))?(?:\.(\w+))?$/.exec(dotted) ?? [];
+  const current: Json[] = Array.isArray(config?.monitors) ? config.monitors : [];
+  let parsed: Json = value;
+  try { parsed = JSON.parse(value); } catch { /* a bare word */ }
+  const entries: Json[] = field ? [{ ...current[Number(at)], [field]: parsed }] : Array.isArray(parsed) ? parsed : [parsed];
+  for (const entry of entries) {
+    // One that was on before is no new use of it.
+    const prior = at !== undefined ? current[Number(at)] : verb === 'append' ? undefined : current.find(item => item?.id === entry?.id);
+    if (typeof entry?.command !== 'string' || entry.enabled === false || (prior && prior.enabled !== false && prior.command === entry.command)) continue;
+    for (const action of labActions(shellRuns(entry.command), policy)) {
+      const problem = unattendedProblem(o, action);
+      if (problem) return problem;
+    }
+  }
+  return null;
+}
 
 /**
  * A wake runs as the chat its routines or watches are bound to: a turn from that chat by
@@ -242,7 +382,7 @@ function wakeOrigin(owners: { routines: string[]; watches: string[] }, config: J
   if (chats.size > 1 || chats.has(undefined)) return { kind: 'unknown' };
   const [key] = chats;
   if (key === null) return UNLINKED;
-  return isKey(key) ? { kind: 'channel', key, primary: false, controller: false, user: null, proven: !joined, wake: true } : { kind: 'unknown' };
+  return isKey(key) ? { kind: 'channel', key, proven: !joined && creatorsStand(owners, config), wake: true } : { kind: 'unknown' };
 }
 
 /** An earlier turn's origin as read from a later one: not the typed turn itself, and a prompt that joined unproves a chat. */
@@ -264,14 +404,9 @@ function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: numbe
   if (!prompt.boundaryFound) return { kind: 'unknown' };
   const env = parseChannelEnvelope(prompt.text, config);
   if (env) {
-    const role = senderRole(config, env.source, env.userId, env.chatId);
-    if (role === 'none') return { kind: 'unknown' };
+    if (!admitted(config, env.sourceKey, env.userId)) return { kind: 'unknown' };
     return { kind: 'channel', key: conversationKey(env.sourceKey, env.chatId, env.thread),
-      primary: role === 'operator',
-      controller: atLeast(role, 'controller'),
-      user: env.userId,
-      sender: { source: env.sourceKey, conversation: conversationKey(env.sourceKey, env.chatId, env.thread), chatId: env.chatId,
-        parent: cachedParentChat(hermitDir(), env.sourceKey, env.chatId), user: env.userId, verified: env.verifiedUserId, alone: !prompt.joined },
+      sender: { ...senderOf(env), alone: !prompt.joined },
       // A display name is sender-chosen, so the ID that sent it rides along.
       requester: env.userName ? clip(safeForLLM(env.userName).trim(), 100) : undefined,
       proven: !prompt.joined };
@@ -401,8 +536,9 @@ export function approvalTurn(payload: Json, dir = hermitDir()): ApprovalTurn {
 }
 
 type SenderClaim = { key: string; user: string };
+type TurnSender = SenderClaim & { sender: Sender };
 
-function turnChannelSenders(payload: Json): SenderClaim[] | null {
+function turnChannelSenders(payload: Json): TurnSender[] | null {
   if (isInjected(payload)) return null;
   try {
     const tPath = transcriptPath(payload);
@@ -410,10 +546,10 @@ function turnChannelSenders(payload: Json): SenderClaim[] | null {
     const { lines, prompt } = currentTurn(tPath);
     if (!prompt.boundaryFound) return null;
     const config = readConfigOrNull(hermitDir());
-    const senders: SenderClaim[] = [];
+    const senders: TurnSender[] = [];
     const add = (text: string) => {
       const env = parseChannelEnvelope(text, config);
-      if (env?.userId) senders.push({ key: conversationKey(env.sourceKey, env.chatId, env.thread), user: env.userId });
+      if (env?.userId) senders.push({ key: conversationKey(env.sourceKey, env.chatId, env.thread), user: env.userId, sender: { ...senderOf(env), alone: true } });
     };
     add(prompt.text);
     for (const line of lines.slice(prompt.index + 1)) {
@@ -431,12 +567,90 @@ function turnChannelSenders(payload: Json): SenderClaim[] | null {
   }
 }
 
-/** `access <dir> run <action>`, the lab's own scripts (scripts/access.ts), read with quotes removed. */
-const ACTION_RUN = /(?:\bhermitd-run\s+access|\baccess\.ts)\s[^\n;&|]*?\brun\b(?:\s+([^\s;&|<>]+))?/g;
+/** What stands before the program a command runs: assignments, wrappers and interpreters, with their flags. */
+const RUNNERS = /^(?:\w+=[\s\S]*|-\S*|(?:\S*\/)?(?:bash|sh|dash|zsh|bun|uv|run|node|deno|python[\d.]*|perl|ruby|php|env|exec|nohup|time|timeout|nice|sudo|command|source|xargs|setsid)|\.|\d*\.?\d+[smhd]?|[{!]|then|do|else|elif|if|while|until)$/;
+/** The flags of each wrapper whose value is a word of its own: `timeout -s KILL`, but not `sudo -n`. */
+const RUNNER_VALUES = new Map([
+  ['timeout', /^(?:-[sk]|--signal|--kill-after)$/], ['sudo', /^(?:-[ugpCDRrTtU]|--user|--group)$/], ['nice', /^(?:-n|--adjustment)$/],
+  ['env', /^(?:-[uC]|--unset|--chdir)$/], ['xargs', /^-[IndaLPsE]$/],
+]);
+
+/** The programs whose `-c` takes a command to run. */
+const TAKES_COMMAND = /^(?:\S*\/)?(?:(?:ba|z|da|k)?sh|su|flock|script)$/;
+
+const unquoted = (word: string): string => word.replace(/'([^']*)'|"((?:\\[\s\S]|[^"\\])*)"|\\([\s\S])/g,
+  (_, single, double, escaped) => single ?? double?.replace(/\\(["\\$`])/g, '$1') ?? escaped);
+
+/** The words of each simple command, as the shell splits and unquotes them, with those of quoted text a shell runs or a substitution holds. */
+function simpleCommands(text: string, depth = 0, shell = RUNS_SHELL_TEXT.test(text.replace(/[\w-]\.sh\b/g, ''))): string[][] {
+  const source = text.replace(/\\\n|'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|`|(?<![^\s;&|()])#[^\n]*/g,
+    part => part === '\\\n' ? ' ' : part === '`' ? ';' : part[0] === '#' ? '' : part);
+  const found: string[][] = [[]];
+  const nested: string[][] = [];
+  let end = 0;
+  for (const [piece, , , , separator, word] of source.matchAll(SHELL_PIECES)) {
+    end += piece.length;
+    if (separator) found.push([]);
+    if (!word) continue;
+    const words = found.at(-1)!;
+    const bare = unquoted(word);
+    // A shell's `-c` takes a command; `grep -c` counts. Text piped or passed to a shell counts wherever it is quoted.
+    const last = words.at(-1) ?? '';
+    const runs = last === 'eval' || (/^-\w*c$/.test(last) && words.some(before => TAKES_COMMAND.test(before)));
+    const spliced = COMMAND_SUBSTITUTION.test(word.replace(/"(?:\\[\s\S]|[^"\\])*"|'[^']*'/g, part => part[0] === "'" ? '' : part));
+    if (depth < 3 && (runs || spliced || (shell && /\s/.test(bare)))) nested.push(...simpleCommands(bare, depth + 1, shell));
+    words.push(bare);
+  }
+  // A quote left open: the words are not known, so every one of them counts.
+  if (end !== source.length) return source.replace(/['"\\]/g, '').split(/[\n;&|()]/).map(part => part.trim().split(/\s+/));
+  return [...found, ...nested];
+}
+
+type ShellRun = { program: string; calls: { name: string; args: string[] }[] };
+
+/** The program each simple command runs, and the hermitd script it calls with its arguments, whichever launcher it goes through. */
+function shellRuns(text: string, depth = 0): ShellRun[] {
+  return simpleCommands(text).flatMap((words): ShellRun[] => {
+    let at = 0;
+    let values: RegExp | undefined;
+    while (at < words.length && RUNNERS.test(words[at])) {
+      values = RUNNER_VALUES.get(path.posix.basename(words[at])) ?? values;
+      at += values?.test(words[at]) ? 2 : 1;
+    }
+    if (at >= words.length) return [];
+    // A launcher runs its script whatever stands before it (`find -exec`, `flock`); a script of its own counts under a `scripts` folder, or by its bare file name.
+    const calls = words.flatMap((word, i) => {
+      const name = path.posix.basename(word).replace(/\.ts$/, '');
+      const call = (from: number) => words.length > from ? [{ name: words[from], args: words.slice(from + 1) }] : [];
+      if (name === 'hermitd-run' || name === 'hermitd-exec.sh') return call(i + 1);
+      // `hermitd run [agent] <script>`
+      if ((name === 'hermitd' || name === 'hermitd-cli') && words[i + 1] === 'run') return [...call(i + 2), ...call(i + 3)];
+      return (i === at && /^(?:[^\n]*\/)?scripts\/[^/]+$|^[^/]+\.ts$/.test(word)) || (i > at && /\/scripts\/[\w-]+(?:\.ts)?$/.test(word) && /^(?:\S*\/)?(?:bun|run)$/.test(words[i - 1])) ? [{ name, args: words.slice(i + 1) }] : [];
+    });
+    // A watch runs the check it is given.
+    const checks = calls.flatMap(({ name: called, args }) => depth < 3 && called === 'watch-poll' && args.includes('--') ? shellRuns(args.slice(args.indexOf('--') + 1).join(' '), depth + 1) : []);
+    return [{ program: path.posix.normalize(words[at]), calls }, ...checks];
+  });
+}
+
+/** Text in a quoted heredoc is data, unless a substitution could splice it back in. */
+function runText(command: string): string {
+  const blanked = literalShellText(command);
+  return COMMAND_SUBSTITUTION.test(blanked) ? command : blanked;
+}
+
+/** The lab's own actions a command does: a script registered in `skill_actions`, through `access <dir> run <action>` or by its own path. */
+function labActions(runs: ShellRun[], policy: AccessPolicy): string[] {
+  const lab = Object.entries(policy.skill_actions);
+  return runs.flatMap(({ program, calls }) => [
+    ...calls.filter(({ name, args }) => name === 'access' && args[1] === 'run').map(({ args }) => `skill:${args[2] ?? ''}`),
+    ...lab.filter(([script]) => program === script || script.endsWith(`/${program}`) || program.endsWith(`/${script}`)).map(([, action]) => `skill:${action}`),
+  ]);
+}
 
 /**
  * Why this command may not run for whoever asked, when it does what a chat action covers: the saved model or
- * effort, or a script the lab registered in `skill_actions`, called through `access run` or by its own path.
+ * effort, a queued harness command, or a script the lab registered in `skill_actions`, called through `access run` or by its own path.
  * A person at the terminal always may. A turn that cannot show one admitted person asking may not.
  */
 function actionRefusal(command: string, settingsText: string, origin: () => RoutineOrigin, joined: () => boolean): string | null {
@@ -449,16 +663,13 @@ function actionRefusal(command: string, settingsText: string, origin: () => Rout
   }
   const config = readConfigOrNull(hermitDir());
   const policy = accessPolicy(config);
-  const lab = Object.entries(policy.skill_actions);
-  if (lab.length || command.includes('access')) {
-    // Text in a quoted heredoc is data, unless a substitution could splice it back in.
-    const blanked = literalShellText(command);
-    const text = (COMMAND_SUBSTITUTION.test(blanked) ? command : blanked).replace(/['"\\]/g, '');
-    for (const [, name] of text.matchAll(ACTION_RUN)) wanted.add(`skill:${name ?? ''}`);
-    for (const [script, action] of lab) {
-      const file = path.posix.basename(script).replace(/[.*+?^${}()|[\]]/g, '\\$&');
-      if (new RegExp(`(?<![\\w.-])${file}(?![\\w.-])`).test(text)) wanted.add(`skill:${action}`);
+  if (Object.keys(policy.skill_actions).length || /access|harness-request/.test(command.replace(/['"\\]/g, ''))) {
+    const runs = shellRuns(runText(command));
+    // `harness-request <command> [--then <command>]` queues what the chat commands of those names do.
+    for (const { name, args } of runs.flatMap(run => run.calls)) {
+      if (name === 'harness-request') for (const arg of args) if (arg.startsWith('/') && ACTIONS.has(commandAction(arg.slice(1)))) wanted.add(commandAction(arg.slice(1)));
     }
+    for (const action of labActions(runs, policy)) wanted.add(action);
   }
   if (!wanted.size) return null;
   const o = origin();
@@ -498,17 +709,16 @@ function ownsChat(saved: unknown, asking: string | null): boolean {
   return parent !== null && coversChat(saved, `${parseKey(asking!).source}:${parent}`);
 }
 
-/** Is `key` the home or maintainer chat of its channel, where the operator talks, or a thread of it? */
+/** Is `key` a chat where a change of the agent's own work needs no extra prompt, or a thread of one? A place, never a right. */
 function operatorChat(key: string): boolean {
+  const { config, policy } = access();
   const { source } = parseKey(key);
-  const ch = readConfigOrNull(hermitDir())?.channels?.[source];
-  if (ch?.members_only === true) return false;
-  // Matched against the id as configured, since a chat id may itself hold a `~`.
-  const rest = key.slice(source.length + 1);
-  const home = [ch?.default_chat_id, ch?.maintainer_channel_id].filter(id => id != null).map(String);
-  if (home.some(id => rest === id || rest.startsWith(`${id}~`))) return true;
+  if (membersOnly(config, source)) return false;
+  const chats = policy.record.approval_locations;
+  // Matched against the id as recorded, since a chat id may itself hold a `~`.
+  if (chats.some(chat => key === chat || key.startsWith(`${chat}~`))) return true;
   const parent = discordThreadParent(key);
-  return parent !== null && home.includes(parent);
+  return parent !== null && chats.includes(`${source}:${parent}`);
 }
 
 /** Routine fields that pick what a run pays for; `!model` and `!effort` are operator commands too. */
@@ -641,7 +851,7 @@ function configScripts(): ConfigScript[] {
   let root: string;
   try { root = fs.realpathSync(path.dirname(dir)); } catch { return []; }
   const scripts: ConfigScript[] = [];
-  for (const script of Object.keys(isPlainObject(config.skill_actions) ? config.skill_actions : {})) {
+  for (const script of Object.keys(accessPolicy(config).skill_actions)) {
     scripts.push({ path: resolvedTarget(script, root), setting: 'skill_actions', display: script });
   }
   if (Array.isArray(config.monitors)) {
@@ -748,21 +958,20 @@ function watchEntryText(tail: string, token: string): string | null {
   return heredoc[2];
 }
 
-/** Only literal, isolated settings-edit invocations are eligible for a silent watch write. */
-function silentWatchWrite(
-  command: string, verb: string, dotted: string, token: string,
-  mode: string, turnOrigin: () => RoutineOrigin,
-): boolean {
-  if (mode !== 'auto') return false;
+/**
+ * The right a watch write takes: `watch` for one watch of the asking chat, added off, stopped or removed, else
+ * `watch_global`. `plain` says it is a literal, isolated settings-edit call on a watch this turn may reach, the only
+ * kind that can apply without a prompt.
+ */
+function watchWrite(command: string, verb: string, dotted: string, token: string, origin: RoutineOrigin): { right: string; plain: boolean } {
+  const wider = { right: 'watch_global', plain: false };
+  const own = { right: 'watch', plain: true };
   const match = WATCH_EDIT_PREFIX.exec(command);
-  if (!match) return false;
-  const origin = turnOrigin();
-  if (origin.kind === 'unknown' || !origin.proven) return false;
+  if (!match || origin.kind === 'unknown') return wider;
   const tail = command.slice(match[0].length);
   const config = readConfigOrNull(hermitDir());
-  if (!config || (config.monitors !== undefined && !Array.isArray(config.monitors))) return false;
+  if (!config || (config.monitors !== undefined && !Array.isArray(config.monitors))) return wider;
   const monitors: Json[] = config.monitors ?? [];
-  const isPrimary = origin.kind === 'terminal' || (origin.primary && !origin.watched);
   const inChat = (chat: unknown) => origin.kind === 'channel' && ownsChat(chat, origin.key);
   const owning = (entry: Json) => entry.chat == null
     ? origin.kind === 'terminal' || operatorChat(origin.key)
@@ -770,23 +979,34 @@ function silentWatchWrite(
 
   if (verb === 'append' && dotted === 'monitors') {
     const text = watchEntryText(tail, token);
-    if (text === null) return false;
+    if (text === null) return wider;
     let entry: Json;
-    try { entry = JSON.parse(text); } catch { return false; }
+    try { entry = JSON.parse(text); } catch { return wider; }
     if (!watchShape(entry) || typeof entry.description !== 'string'
       || (entry.chat !== undefined && typeof entry.chat !== 'string')
-      || monitors.some(item => item?.id === entry.id)) return false;
-    if (entry.enabled === false) return inChat(entry.chat);
-    return entry.enabled === true && isPrimary && owning(entry);
+      || monitors.some(item => item?.id === entry.id)) return wider;
+    if (entry.enabled === false && inChat(entry.chat)) return own;
+    return { right: 'watch_global', plain: entry.enabled === true && owning(entry) };
   }
   const indexed = /^monitors\.(0|[1-9]\d*)(?:\.enabled)?$/.exec(dotted);
-  if (!indexed) return false;
+  if (!indexed) return wider;
   const entry = monitors[Number(indexed[1])];
-  if (!entry || !owning(entry)) return false;
-  if (verb === 'unset' && dotted === `monitors.${indexed[1]}`) return tail === `unset ${dotted}`;
-  if (verb !== 'set' || dotted !== `monitors.${indexed[1]}.enabled`) return false;
-  if (tail === `set ${dotted} false`) return true;
-  return tail === `set ${dotted} true` && isPrimary && watchShape(entry);
+  if (!entry || !owning(entry)) return wider;
+  if (verb === 'unset' && dotted === `monitors.${indexed[1]}`) return { ...own, plain: tail === `unset ${dotted}` };
+  if (verb !== 'set' || dotted !== `monitors.${indexed[1]}.enabled`) return wider;
+  if (tail === `set ${dotted} false`) return own;
+  return { right: 'watch_global', plain: tail === `set ${dotted} true` && watchShape(entry) };
+}
+
+/** A watch write that applies without a prompt: auto mode, a plain call, and one person shown to have asked who has the right. */
+function silentWatchWrite(command: string, verb: string, dotted: string, token: string, mode: string, origin: RoutineOrigin): boolean {
+  const { right, plain } = watchWrite(command, verb, dotted, token, origin);
+  need(origin, right === 'watch' ? ['watch', 'watch_global'] : ['watch_global']);
+  if (mode !== 'auto' || !plain || origin.kind === 'unknown' || !origin.proven) return false;
+  if (origin.kind === 'terminal') return true;
+  // A chat's own watch or fire carries the chat; a monitor the agent armed never turns another watch on.
+  if (right === 'watch') return !origin.sender || originMay(origin, 'watch') || originMay(origin, 'watch_global');
+  return !origin.watched && originMay(origin, 'watch_global');
 }
 
 function stripQuotes(value: string): string {
@@ -969,10 +1189,13 @@ function deny(reason: string): void {
 const fileWritePattern = (prefix: string) => {
   const CONFIG_FILE_PATH = String.raw`${prefix}(?:${PROTECTED_FILE_ALT})(?![\w.-])["']*`;
   return new RegExp(
-    String.raw`>\s*["']?${CONFIG_FILE_PATH}`
-    + String.raw`|\b(?:cp|mv|ln|install|rsync)\s[^|;&\n]*?\s["']?${CONFIG_FILE_PATH}(?=\s*(?:[|;&<>()#]|\d>|$))`
-    + String.raw`|\b(?:tee|truncate|(?:sed|perl)\s+(?:-\S+\s+)*-(?![MI])\w*i\S*)\s[^|;&\n]*?["']?${CONFIG_FILE_PATH}`
+    String.raw`>&?\s*["']?${CONFIG_FILE_PATH}`
+    + String.raw`|\b(?:cp|mv|ln|(?<!\b(?:npm|pnpm|yarn|bun|pip|uv|apt|apt-get|brew|cargo)\s+)install|rsync)\s[^|;&\n]*?\s["']?${CONFIG_FILE_PATH}(?=\s*(?:[|;&<>()#]|\d>|$))`
+    + String.raw`|\b(?:tee|truncate|(?:sed|perl)\s+(?:-\S+\s+)*-(?:(?![MI])\w*i\S*|-in-place\S*))\s[^|;&\n]*?["']?${CONFIG_FILE_PATH}`
+    + String.raw`|\bsed(?=\s[^|;&\n]*?\s(?:-\w*i|--in-place))\s[^|;&\n]*?["']?${CONFIG_FILE_PATH}`
     + String.raw`|\bdd\s[^|;&\n]*?\bof=["']?${CONFIG_FILE_PATH}`
+    // Copied into the folder under its own name.
+    + String.raw`|\b(?:cp|mv|install|rsync)\s[^|;&\n]*?(?<![\w.-])(?:${PROTECTED_FILE_ALT})["']?\s+(?:[^|;&<>\n]*?\s)?["']?(?:[^\s"'|;&]*\/)?\.hermit\/*["']?(?=\s*(?:[|;&<>()#]|\d>|$))`
     // Removing or moving one away counts too: a missing pin store, for one, re-adopts every script as approved.
     + String.raw`|\b(?:rm|unlink|mv)\s[^|;&\n]*?["']?${CONFIG_FILE_PATH}`,
     'm',
@@ -985,12 +1208,25 @@ const ENTERS_HERMIT = /\b(?:cd|pushd)\s+(?:--\s+)?["']?(?:[^\s"';&|]*\/)?\.hermi
 /** A `cd` out of the folder, to one whose path does not name `.hermit`. */
 const LEAVES = /^(?:cd|pushd)\s+(?:--\s+)?["']?(?![^\s"';&|]*\.hermit)(?:\.\.|\/|~|-(?=\s|$))/;
 
+/** The text from `start` on, up to where a subshell opened before it closes: a `cd` in one ends with it. */
+function insideSubshell(text: string, start: number): string {
+  const shown = text.replace(/\\[\s\S]|'[^']*'|"(?:\\[\s\S]|[^"\\])*"/g, quoted => quoted.replace(/[()]/g, ' '));
+  let depth = 0;
+  for (const ch of shown.slice(0, start)) depth += ch === '(' ? 1 : ch === ')' ? -1 : 0;
+  if (depth <= 0) return text.slice(start);
+  for (let i = start, open = 0; i < text.length; i++) {
+    if (shown[i] === '(') open++;
+    else if (shown[i] === ')' && open-- === 0) return text.slice(start, i);
+  }
+  return text.slice(start);
+}
+
 /** The parts of a command that run inside `.hermit`, where its files go by bare name. */
 function insideHermit(text: string, cwd: string): string[] {
   const starts = [...(path.basename(cwd) === '.hermit' ? [0] : []), ...[...text.matchAll(ENTERS_HERMIT)].map(match => match.index + match[0].length)];
   if (starts.length > 20) return [text.slice(starts[0])];
   return starts.map((start) => {
-    const rest = text.slice(start);
+    const rest = insideSubshell(text, start);
     // Only the next `cd` counts, and not one a subshell may undo.
     const next = /\b(?:cd|pushd)\s/.exec(rest);
     return next && !rest.slice(0, next.index).includes('(') && LEAVES.test(rest.slice(next.index)) ? rest.slice(0, next.index) : rest;
@@ -998,7 +1234,10 @@ function insideHermit(text: string, cwd: string): string[] {
 }
 
 /** Programs that only read the files they name. */
-const READS = /^\s*(?:\w+=[^\s'"]*\s+)*(?:rg|[ef]?grep|ag|cat|head|tail|less|wc|jq|diff|ls|stat)\s/;
+const READS = /^(?:rg|[ef]?grep|ag|cat|head|tail|less|wc|jq|diff|ls|stat)$/;
+/** One word as the shell pairs its quotes and escapes, then a redirect, the end of a simple command, or space. */
+const SHELL_PIECE = String.raw`(?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|[^\s;&|<>()'"\\])+`;
+const SHELL_PIECES = new RegExp(String.raw`(\d*<<-?|\d*<<<)|((?:\d*|&)>>?[|&]?[ \t]*(?:${SHELL_PIECE})?)|(\d*<&?[ \t]*(?:${SHELL_PIECE})?)|([;&|\n()])|(${SHELL_PIECE})|([^\S\n]+)`, 'gy');
 
 /**
  * The command without the words that write nothing: what a reading program is given, where input is
@@ -1006,11 +1245,30 @@ const READS = /^\s*(?:\w+=[^\s'"]*\s+)*(?:rg|[ef]?grep|ag|cat|head|tail|less|wc|
  */
 function withoutReads(text: string): string {
   // An apostrophe in a comment pairs with a later quote, so the parts of a commented command are not known.
-  if (COMMAND_SUBSTITUTION.test(text) || /(?:^|[\s;&|()])#/.test(text)) return text;
-  const kept = text.replace(/>\|/g, '> ').replace(SHELL_COMMAND_PARTS, part => READS.test(part) && !/[<>]\(|\s--pre\b/.test(part)
-    ? (part.match(/>\s*(?:"[^"]*"|'[^']*'|\\.|[^\s;&|<>'"\\])+|"[^"]*"|'[^']*'/g) ?? []).filter(word => word.startsWith('>')).join(' ')
-    : part.replace(/(?<!<)<(?![<>(&])\s*(?:"[^"]*"|'[^']*'|[^\s;&|<>]+)/g, ' ')
-      .replace(/\s--(?:exclude|include)(?:-from)?[= ]\s*(?:"[^"]*"|'[^']*'|[^\s;&|<>]+)/g, ' '));
+  if (COMMAND_SUBSTITUTION.test(text) || /(?:^|[\s;&|()])#|\$'/.test(text)) return text;
+  let kept = '';
+  let end = 0;
+  let program: string | null = null;
+  let raw = '';
+  let part = '';
+  let whole = false;
+  const close = (separator: string) => { kept += (whole ? raw : part) + separator; program = null; raw = part = ''; whole = false; };
+  for (const [piece, heredoc, output, input, separator, word] of text.matchAll(SHELL_PIECES)) {
+    end += piece.length;
+    if (separator) { close(piece); continue; }
+    raw += piece;
+    if (word && program === null && !/^\w+=/.test(word)) program = word;
+    // `--pre` hands each file to a program of its own.
+    if (word?.startsWith('--pre')) whole = true;
+    const reading = program !== null && READS.test(program);
+    if (output) part += piece.replace(/^(\S*?>)\|/, '$1 ');
+    else if (input ? !input.includes('&') : word && reading && word !== program) part += ' ';
+    else part += piece;
+    if (heredoc && reading) whole = true;
+  }
+  if (end !== text.length) return text;
+  close('');
+  kept = kept.replace(new RegExp(String.raw`\s--(?:exclude|include)(?:-from)?[= ]\s*${SHELL_PIECE}`, 'g'), ' ');
   return RUNS_SHELL_TEXT.test(kept) ? text : kept;
 }
 
@@ -1136,7 +1394,7 @@ function shellWriteTargets(command: string): string[] {
   if (!/>|\b(?:cp|mv|tee|sed)\s/.test(command)) return [];
   const targets: string[] = [];
   const text = literalShellText(command, false);
-  const writes = />\s*("[^"]*"|'[^']*'|[^\s;&|<>]+)|\b(cp|mv|tee|sed)\s+([^|;&<>\n]*)/g;
+  const writes = />(?:\||&(?![\d-]))?\s*("[^"]*"|'[^']*'|[^\s;&|<>]+)|\b(cp|mv|tee|sed)\s+([^|;&<>\n]*)/g;
   for (const match of text.matchAll(writes)) {
     if (match[1]) {
       targets.push(stripQuotes(match[1]));
@@ -1204,6 +1462,17 @@ function editChangesAccessRecord(file: string, input: Json): boolean {
   return !isDeepStrictEqual(record(before), record(after));
 }
 
+/** The protected settings an Edit or Write of config.json changes; an unreadable result counts as the access keys. */
+function editedSettings(file: string, input: Json): string[] {
+  const { before, after } = editedText(file, input);
+  try {
+    const [was, now] = [before.trim() ? JSON.parse(before) : {}, JSON.parse(after)];
+    return [...new Set([...Object.keys(was), ...Object.keys(now)])].flatMap(key => protectedChanges(was[key], now[key], key));
+  } catch {
+    return ['grants'];
+  }
+}
+
 const CHANNEL_FILE_BYPASS_DENIAL = 'Channel access and .env file changes from chat are refused in bypass mode; use a normal session or edit from the terminal.';
 
 /** Writes into a channel state folder or onto the project `.env` files the next start reads; Docker reads only `.env`, at container creation. */
@@ -1249,14 +1518,14 @@ function pluginListRefusal(payload: Json, turn: RoutineOrigin): string | null {
     return refused('it needs a chat message from the channel\'s named admin. Nothing was changed.');
   }
   const { source } = parseKey(turn.key);
-  const config = readConfigOrNull(hermitDir());
-  if (senderRole(config, source, turn.user, null) !== 'operator') {
-    const ch = config?.channels?.[source];
-    if (ch?.members_only === true) {
+  const { config, policy } = access();
+  if (!originMay(turn, 'channel_access')) {
+    if (membersOnly(config, source)) {
       return refused(`${source} is members-only, so nobody is an admin there. The admin must ask from the home or maintainer chat of another channel.`);
     }
-    const named = (ch?.operators ?? ch?.allowed_users ?? []).length > 0;
-    return refused(named
+    const verdict = verdictOf(turn, 'channel_access')!;
+    if (verdict.source !== 'default') return refused(`${openToWords(verdict.who)}. Tell the sender in one line, in their language.`);
+    return refused(policy.operators[source]?.length
       ? 'the sender is not the named admin. Ask the admin in their chat to send this request themselves; a relayed yes does not count.'
       : `${source} has no named admin. Tell the sender that the operator must first set channels.${source}.operators.`);
   }
@@ -1274,6 +1543,15 @@ function pluginKeepsList(channel: string): boolean {
 /** Label recognized channel writes; shell expansions remain opaque. `pluginList` says one changes a list a plugin keeps. */
 function channelAccessAsks(command: string, settingsText: string, mode: string, origin: () => RoutineOrigin): { labels: string[]; pluginList: boolean } {
   let pluginList = false;
+  // Letting in someone the channel already admits is narrower than changing who it admits. A right one chat gives covers that chat alone.
+  const rightsFor = (verb: string, channel: string, option: string, ids: string): string[] => {
+    const known = access().config?.channels?.[channel]?.allowed_users;
+    return verb === 'group-add' ? ['enroll_chat'] : verb === 'unpair' ? ['unpair']
+      : verb === 'group-allow' && option !== '--open' && !pluginKeepsList(channel)
+        && (option === '--remove' || !Array.isArray(known) || ids.split(',').every(id => known.includes(id))) ? ['channel_access', 'admit'] : ['channel_access'];
+  };
+  const reaches = (turn: RoutineOrigin, right: string, target: string) => turn.kind === 'channel' && originMay(turn, right)
+    && (verdictOf(turn, right)?.source !== 'chat' || ownsChat(target, turn.key));
   if (!/channel-access(?:\.ts)?\b/.test(command)) return { labels: [], pluginList };
   // Match a whole literal invocation before the more permissive label parser strips quoting.
   if (mode === 'auto' && !/[\n\r$`\\]/.test(command)) {
@@ -1292,8 +1570,9 @@ function channelAccessAsks(command: string, settingsText: string, mode: string, 
       || flags.length === 2 && ['--add', '--remove'].includes(flags[0]));
     if (direct && literal && state && channel && chat && (enroll || senders)) {
       const turn = origin();
-      if (turn.kind === 'channel' && turn.primary && turn.proven && !turn.wake) {
-        const config = readConfigOrNull(hermitDir());
+      if (turn.kind === 'channel' && turn.proven && !turn.wake
+        && rightsFor(verb, channel, flags[0], flags[1] ?? '').some(right => reaches(turn, right, `${channel}:${chat}`))) {
+        const { config } = access();
         if (config && config.enroll_chats !== 'prompt') return { labels: [], pluginList: senders && pluginKeepsList(channel) };
       }
     }
@@ -1320,6 +1599,10 @@ function channelAccessAsks(command: string, settingsText: string, mode: string, 
       continue;
     }
     const [, channel, value, flags] = args;
+    if (['group-add', 'group-allow', 'group-remove', 'unpair'].includes(verb)) {
+      const change = /(?:^|\s)(--(?:add|remove|open))(?:\s+(\S+))?/.exec(flags);
+      need(origin(), rightsFor(verb, channel, change?.[1] ?? '--open', change?.[2] ?? ''));
+    }
     if (verb === 'pair') labels.push(`pair ${channel} code ${value} (home chat if unset)`);
     if (verb === 'policy') labels.push(`policy ${channel} ${value}`);
     if (verb === 'unpair') labels.push(`remove approver ${value} on ${channel}`);
@@ -1405,6 +1688,72 @@ function taskSenderClaims(command: string): SenderClaim[] | null {
   return claims;
 }
 
+/** The right each protected setting takes; the rest keep their native prompt alone. The last field is `need`'s `strict`. */
+const SETTING_RIGHTS: [RegExp, string, boolean][] = [
+  [/^(?:groups|grants|chat_grants|skill_actions)(?:[.=]|$)/, 'grants_manage', true],
+  [/^channels\.[^.=]+(?:\.(?:operators|proposal_deciders)(?:[.=]|$)|=|$)/, 'grants_manage', true],
+  [/^chat_commands(?:\.[^.=]+\.allow(?:[.=]|$)|[^=]*=.*"allow")/s, 'grants_manage', true],
+  [/^(?:routes|send|approval_chat|dashboard_detail)(?:[.=]|$)/, 'routes_manage', true],
+  [/^channels\.(?:primary|[^.=]+\.(?:default_chat_id|maintainer_channel_id))(?:[.=]|$)/, 'routes_manage', false],
+  [/^chat_commands(?:[.=]|$)/, 'command_manage', false],
+  [/^channels\.[^.=]+\.instructions(?:[.=]|$)/, 'chat_instructions', false],
+  [/^channels\.[^.=]+\.passive_chats(?:[.=]|$)/, 'chat_behavior', false],
+  [/^channels\.[^.=]+\.shared_chats(?:[.=]|$)/, 'share_chat', false],
+  [/^channels\.[^.=]+\.allowed_users(?:[.=]|$)/, 'channel_access', false],
+  [/^channels\.[^.=]+\.send_script(?:[.=]|$)/, 'send_script_manage', false],
+  [/^doctor\.checks(?:[.=]|$)/, 'script_manage', false],
+  [/^claude-settings\.json$/, 'agent_rules', false],
+];
+
+function needForLabel(o: RoutineOrigin, label: string): void {
+  const row = SETTING_RIGHTS.find(([pattern]) => pattern.test(label));
+  if (row) need(o, [row[1]], row[2]);
+}
+
+const READ_MENTION = /cost-report|settings-edit|\baccess\b|doctor-check|\bsearch\b|\bskills\b/;
+
+/**
+ * Why a chat turn may not run a command that shows more than its sender may see, or null. The scripts take no identity,
+ * so the check is here: spending, the agent's own setup, and what other chats said. A bound fire or watch event reads for its chat.
+ */
+function readRefusal(command: string, origin: () => RoutineOrigin): string | null {
+  if (!READ_MENTION.test(command)) return null;
+  for (const { name, args } of shellRuns(runText(command)).flatMap(run => run.calls)) {
+    const [, verb, target] = args;
+    const rights = name === 'cost-report' ? ['see_costs']
+      : name === 'doctor-check' ? ['technical_detail', 'doctor']
+      : name === 'settings-edit' ? (verb === 'show' || (verb === 'get' && !/^[\w-]/.test(target ?? '')) ? ['technical_detail'] : null)
+      : name === 'access' ? (verb === 'show' || verb === 'routes' ? ['technical_detail'] : null)
+      : name === 'skills' ? (args.some(arg => /^(?:pin|unpin|rollback)$/.test(arg)) ? ['learned_skill_manage'] : null)
+      : name === 'search' ? ['recall_all'] : null;
+    if (!rights) continue;
+    const o = origin();
+    if (o.kind !== 'channel' || !o.sender || o.wake || rights.some(right => holds(o, right))) continue;
+    if (name === 'search') {
+      const chats = args.filter(arg => arg.startsWith('--chat=')).map(arg => arg.slice('--chat='.length));
+      if (chats.length && chats.every(chat => ownsChat(chat, o.key))) continue;
+      return `A chat turn searches its own chat only. Run it again with --chat=${o.key}`;
+    }
+    return rights.some(right => originMay(o, right)) ? NOT_ALONE : closedTo(rights[0], verdictOf(o, rights[0])!.who);
+  }
+  return null;
+}
+
+/** A saved standing rule is one memory file: `feedback_role_<channel>_<chat>_…` for one chat, `feedback_role_…` for everywhere. */
+function roleFileNeed(file: string, origin: () => RoutineOrigin): void {
+  const base = path.basename(file);
+  if (!/^feedback_role_.*\.md$/.test(base)) return;
+  const o = origin();
+  if (o.kind !== 'channel' || !o.sender || o.wake) return;
+  const { source, chatId, parent } = o.sender;
+  const own = [o.key, `${source}:${chatId}`, ...('key' in parent ? [parent.key] : [])]
+    .some(chat => new RegExp(`^feedback_role_${chat.replace(/[^A-Za-z0-9]+/g, '[^A-Za-z0-9]+')}(?![A-Za-z0-9])`).test(base));
+  const right = own ? 'chat_memory' : 'agent_rules';
+  if (originMay(o, right)) return;
+  call.refusal ??= closedTo(right, verdictOf(o, right)!.who)
+    + (own ? '' : ' A rule for this chat alone goes in feedback_role_<channel>_<chat id>_<name>.md.');
+}
+
 /**
  * Does this Bash command mutate an asked hermit setting?
  *
@@ -1431,8 +1780,14 @@ export function protectedMutation(
   const originAsks = (dotted: string, verb: string, value: string, lone: boolean) => {
     const o = origin();
     if (o.kind === 'unknown') return true;
-    if (o.kind !== 'channel' || o.primary) return false;
-    return !o.proven || !lone || memberRoutineWriteAsks(dotted, verb, value, o.key);
+    if (o.kind !== 'channel') return false;
+    const wider = memberRoutineWriteAsks(dotted, verb, value, o.key);
+    need(o, wider ? ['routine_global'] : ['routine', 'routine_global']);
+    const problem = creatorProblem(o, 'routines', dotted, value) ?? (value === '--value-stdin' ? null : precheckProblem(o, dotted, value));
+    if (problem) call.refusal ??= problem;
+    if (holds(o, 'routine_global')) return false;
+    // A bound fire has no sender: it keeps the reach of its own chat.
+    return !o.proven || !lone || wider || (!!o.sender && !originMay(o, 'routine'));
   };
   const targets = inspectedWrites?.targets ?? shellWriteTargets(command);
   const channelFiles = inspectedWrites?.channelFiles ?? channelFileLabels(targets, cwd, origin);
@@ -1451,10 +1806,18 @@ export function protectedMutation(
     // alternative starts at `>` so it holds only one. Taking the first would
     // name the source of `cp .../config.json .../claude-settings.json` in the prompt.
     const names = fileWrite[0].match(new RegExp(PROTECTED_FILE_ALT, 'g'));
-    return [...listen, ...channelFiles, names ? names[names.length - 1] : 'config.json'];
+    const name = names ? names[names.length - 1] : 'config.json';
+    // What a raw write puts in config.json is not read, so it counts as a change of the access keys.
+    if (name === 'config.json') need(origin(), ['grants_manage'], true);
+    else needForLabel(origin(), name);
+    return [...listen, ...channelFiles, name];
   }
 
   const shown: string[] = [...listen, ...channelFiles, ...disguisedEdits(settingsText)];
+  const finish = () => {
+    for (const label of shown) needForLabel(origin(), label);
+    return shown.length ? shown.sort() : null;
+  };
   if (targets.length) {
     const scripts = configScripts();
     for (const target of targets) {
@@ -1486,21 +1849,31 @@ export function protectedMutation(
     const target = stripQuotes(m[2] ?? '');
     const gateAsks = (index: number) => index < 0
       || originAsks(`routines.${index}.precheck`, 'set', '', true) || routineScopeAsks(`routines.${index}`, turn);
-    const sendAsks = () => { const o = origin(); return o.kind === 'unknown' || (o.kind === 'channel' && !o.primary); };
+    const rightAsks = (right: string) => { const o = origin(); need(o, [right]); return !holds(o, right); };
     const pins = require('./lib/script-pins') as typeof import('./lib/script-pins');
     const dir = hermitDir();
     const sharesCommand = (config: Json, key: string) => Object.values(chatCommands(config))
       .some(entry => typeof entry?.script === 'string' && pins.pinKey(dir, entry.script) === key);
-    // A doctor check's script is the operator's, whatever other kind shares its path.
-    const sharesCheck = (config: Json, key: string) => pins.doctorChecks(config)
-      .some(check => pins.pinKey(dir, check.script) === key);
+    // A doctor check's script, or one of the lab's own actions, is the operator's, whatever other kind shares its path.
+    const sharesOperators = (config: Json, key: string) => [...pins.doctorChecks(config).map(check => check.script), ...Object.keys(accessPolicy(config).skill_actions)]
+      .some(script => pins.pinKey(dir, script) === key);
     // Blank only stdin data. Shell work before or alongside the writer can redirect its target.
     const rest = literalShellText(command, false).slice(m.index + m[0].length);
     const saveArgs = /^[ \t]+(?:--chat[ \t]+('[^']+'|"[^"]+"|[^\s;&|<>]+)[ \t]+)?--script-stdin[ \t]*<<[ \t]*'([A-Za-z_]\w*)'[ \t]*\n\s*\2\s*$/.exec(rest);
     const commandAsks = (name: string) => {
       const o = origin();
       if (o.kind === 'unknown') return true;
-      if (o.kind === 'terminal' || o.primary) return false;
+      if (o.kind === 'terminal') return false;
+      if (holds(o, 'command_manage')) {
+        // A new command opened to another chat is a change of who may use it.
+        const target = stripQuotes(saveArgs?.[1] ?? '');
+        const config = readConfigOrNull(dir) ?? {};
+        const entry = chatCommandEntry(config, name);
+        const key = pins.pinKey(dir, typeof entry?.script === 'string' ? entry.script : `.hermit/commands/${name}`);
+        if (key && sharesOperators(config, key) && rightAsks('script_manage')) return true;
+        return !!target && !ownsChat(target, o.key) && rightAsks('grants_manage');
+      }
+      need(o, ['command_manage']);
       if (!o.proven || !saveArgs || !/^[a-z0-9_-]+$/.test(name)) return true;
       const chat = stripQuotes(saveArgs[1] ?? '');
       if (chat && (!isKey(chat) || !ownsChat(chat, o.key))) return true;
@@ -1513,7 +1886,7 @@ export function protectedMutation(
       // A new name does not establish ownership of a redirected target.
       if (!key || (!entry && key !== defaultPath)) return true;
       const kind = pins.configuredScripts(config, dir).get(key);
-      return (kind !== undefined && kind !== 'command') || sharesCheck(config, key) || commandOwnersAsk(config, dir, key, o.key, o.sender);
+      return (kind !== undefined && kind !== 'command') || sharesOperators(config, key) || commandOwnersAsk(config, dir, key, o.key, o.sender);
     };
     let asks = true;
     if (sub === 'review-commit') asks = false;
@@ -1522,13 +1895,13 @@ export function protectedMutation(
       const index = routines.findIndex(r => r?.id === target);
       asks = gateAsks(index);
       const o = origin();
-      if (!asks && o.kind === 'channel' && !o.primary) {
+      if (!asks && !holds(o, 'script_manage')) {
         const key = pins.pinKey(dir, String(routines[index]?.precheck));
         const config = readConfigOrNull(dir) ?? {};
-        if (key && (sharesCommand(config, key) || sharesCheck(config, key))) asks = true;
+        if (key && (sharesCommand(config, key) || sharesOperators(config, key))) asks = true;
       }
     }
-    else if (sub === 'send' || sub === 'check') asks = sendAsks();
+    else if (sub === 'send' || sub === 'check') asks = rightAsks(sub === 'send' ? 'send_script_manage' : 'script_manage');
     else if (sub === 'command') asks = commandAsks(target);
     else if (sub === 'restore') {
       // Putting back the approved text undoes an unreviewed change, open to anyone. Rolling the
@@ -1540,19 +1913,20 @@ export function protectedMutation(
         const kind = pins.configuredScripts(config ?? {}, dir).get(key);
         const hasCommand = kind === 'command' || sharesCommand(config ?? {}, key);
         const o = origin();
-        if (sharesCheck(config ?? {}, key)) asks = sendAsks();
+        if (sharesOperators(config ?? {}, key)) asks = rightAsks('script_manage');
         else if (hasCommand) {
-          asks = o.kind === 'unknown' || (o.kind === 'channel' && !o.primary
+          need(o, ['command_manage']);
+          asks = o.kind === 'unknown' || (o.kind === 'channel' && !holds(o, 'command_manage')
             && (!o.proven || kind !== 'command' || commandOwnersAsk(config ?? {}, dir, key, o.key, o.sender)));
-        } else asks = kind === 'send' ? sendAsks()
+        } else asks = kind === 'send' ? rightAsks('send_script_manage')
           : kind === 'gate' ? gateAsks(currentRoutines().findIndex(r => r?.precheck != null && pins.pinKey(dir, String(r.precheck)) === key))
-          : kind === 'mod' || kind === 'check' ? sendAsks()
+          : kind === 'mod' || kind === 'check' ? rightAsks(kind === 'mod' ? 'mods_manage' : 'script_manage')
           : true;
       }
     }
     if (!asks && (sub === 'command' || sub === 'gate' || sub === 'restore')) {
       const o = origin();
-      if (o.kind === 'unknown' || (o.kind === 'channel' && !o.primary)) {
+      if (!holds(o, sub === 'gate' ? 'routine_global' : 'command_manage')) {
         const prefix = command.slice(0, m.index).trim();
         const standalone = sub === 'restore' ? !rest.trim() : saveArgs && (sub === 'command' || !saveArgs[1]);
         asks = prefix !== '.hermit/bin/hermitd-run' || !standalone || /[$`\\*?\[\]{}]/.test(target);
@@ -1571,7 +1945,7 @@ export function protectedMutation(
     const m = rawCall.exec(command);
     return m ? [m] : [];
   });
-  if (matches.length === 0) return shown.length ? shown : null;
+  if (matches.length === 0) return finish();
   const writes = matches.filter(call => WRITE_VERBS.has(call[2])).length;
 
   for (const m of matches) {
@@ -1612,8 +1986,13 @@ export function protectedMutation(
       continue;
     }
     const dotted = resolveTarget(verb, t);
+    if (/^monitors(?:\.|$)/.test(dotted)) {
+      const typed = value === '--value-stdin' ? STDIN_HEREDOC.exec(command.slice(m.index + m[0].length))?.[3] ?? value : value;
+      const problem = creatorProblem(origin(), 'monitors', dotted, typed) ?? watchedProblem(origin(), dotted, verb, typed);
+      if (problem) call.refusal ??= problem;
+    }
     if ((dotted === 'monitors' || dotted.startsWith('monitors.'))
-      && silentWatchWrite(command, verb, dotted, token, mode, origin)) continue;
+      && silentWatchWrite(command, verb, dotted, token, mode, origin())) continue;
     if (!ASK_PATH.test(dotted) && ASK_CONTAINER.test(dotted)) {
       const changed = simulable ? containerChanges(file, cwd, dotted, verb, t, token) : [dotted];
       for (const field of changed) if (!shown.includes(field)) shown.push(field);
@@ -1621,6 +2000,10 @@ export function protectedMutation(
     }
     const scopePath = verb === 'append' && dotted === 'routines'
       ? `routines.${currentRoutines().length}` : dotted;
+    if (ROUTINE_PATH.test(dotted) && value === '--value-stdin') {
+      const problem = precheckProblem(origin(), scopePath, STDIN_HEREDOC.exec(command.slice(m.index + m[0].length))?.[3] ?? value);
+      if (problem) call.refusal ??= problem;
+    }
     const needsAsk = (ROUTINE_PATH.test(dotted) && originAsks(scopePath, verb, value, simulable && writes === 1))
       || ASK_PATH.test(dotted)
       || (ROUTINES_CONTAINER.test(dotted) && value !== ''
@@ -1634,8 +2017,7 @@ export function protectedMutation(
     const label = shownValue ? displayFor(dotted, shownValue) : dotted;
     if (!shown.includes(label)) shown.push(label);
   }
-  if (shown.length === 0) return null;
-  return shown.sort();
+  return finish();
 }
 
 function main(payload: any): void {
@@ -1702,9 +2084,11 @@ function main(payload: any): void {
       const runs = [...literalShellText(command).replace(/['"\\]/g, '').matchAll(MOD_RUN)];
       if (runs.some(run => run[2] !== 'review-commit')) {
         const value = origin();
-        const operator = (value.kind === 'terminal' && value.proven) || (value.kind === 'channel' && value.primary && value.proven && !value.wake);
-        if (!operator) {
-          deny('Only the operator can install, pin or remove the agent\'s mods, from the terminal or their own chat. Tell them what you would install and why.');
+        const manager = value.kind !== 'unknown' && value.proven && !(value.kind === 'channel' && value.wake) && originMay(value, 'mods_manage');
+        if (!manager) {
+          const verdict = verdictOf(value, 'mods_manage');
+          deny(verdict && !verdict.allowed && verdict.source !== 'default' ? closedTo('mods_manage', verdict.who)
+            : 'Only the operator can install, pin or remove the agent\'s mods, from the terminal or their own chat. Tell them what you would install and why.');
           return;
         }
       }
@@ -1737,6 +2121,15 @@ function main(payload: any): void {
     if (!senders || claims.some(claim =>
       !senders.some(sender => sender.key === claim.key && sender.user === claim.user))) {
       deny('The named sender did not write in this turn or could not be verified; they must reply themselves.');
+      return;
+    }
+    // task.ts takes the claim as it stands, so an answer that needs a right needs an id the channel vouches for.
+    if (claims.some(claim => senders.filter(({ key, user }) => key === claim.key && user === claim.user).every(({ sender }) => sender.verified === null
+      && ['decide', 'offer_agent', 'offer_chat'].some(action => {
+        const { config, policy } = access();
+        return may(config, policy, { ...sender, verified: sender.user }, action).allowed && !may(config, policy, sender, action).allowed;
+      })))) {
+      deny('The channel gave a display name but no user id for this sender, so their right to answer cannot be shown. The owner can answer on the host with /hermitd:task-decide.');
       return;
     }
     const labels = localAnswerAsks(taskText);
@@ -1781,6 +2174,11 @@ function main(payload: any): void {
         const parsed = match && parseDecideArgs([match[1] ?? match[3], match[2] ?? 'close']);
         if (parsed) decideHint = `${parsed.id} ${parsed.token}`;
       }
+    }
+    const read = readRefusal(command, origin);
+    if (read) {
+      deny(read);
+      return;
     }
     const { labels: channelAccess, pluginList } = channelAccessAsks(command, settingsText, payload.permission_mode, origin);
     if (payload.permission_mode === 'bypassPermissions' && channelAccess.length) {
@@ -1841,10 +2239,17 @@ function main(payload: any): void {
     }
     const script = fp && !match ? scriptWriteLabel(fp, cwd, configScripts()) : undefined;
     asked = match ? [match] : script ? [script] : null;
+    if (match === 'config.json') for (const label of editedSettings(path.resolve(cwd, fp), input)) needForLabel(origin(), label);
+    else if (match) needForLabel(origin(), match);
+    else roleFileNeed(fp, origin);
     if (channelFiles.length) asked = [...(asked ?? []), ...channelFiles];
     if (nativePermissions && notOperator()) asked = [...(asked ?? []), 'native permissions'];
   }
 
+  if (call.refusal) {
+    deny(call.refusal);
+    return;
+  }
   if (localAnswers.length) {
     ask(`${ADMIN_DECISION} ${localAnswers.join(', ')}${asked ? '; Hermit setting: ' + asked.join(', ') : ''}. Or the operator types /hermitd:task-decide ${decideHint}`);
     return;

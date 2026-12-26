@@ -4,13 +4,18 @@ import os from 'node:os';
 import path from 'node:path';
 import { runScript } from './helpers/run';
 import { setupWorkdir, withDir, type Workdir, hermit, write } from './helpers/workdir';
+import { freshAccessRecord } from '../scripts/lib/access';
 import { search } from '../scripts/lib/search';
 import { logMessage } from '../scripts/lib/channel-log';
 
 describe('search', () => {
+  const open = (who: string[]) => ({ channels: { discord: { operators: ['1'] } }, chat_grants: { 'discord:C1': { recall_all: who } }, chat_commands: { $access: freshAccessRecord() } });
   const chatCases: [string, object | null, string | null, string[]][] = [
+    ['a chat the lab opened to everyone in it', open(['members']), 'discord:C1', ['C1', 'C2']],
+    ['a chat whose rule names only some of its readers', open(['operators']), 'discord:C1', ['C1']],
+    ['a rule for another chat', open(['members']), 'discord:C2', ['C2']],
     ['own chat', { channels: { discord: {} } }, 'discord:C1', ['C1']],
-    ['home chat', { channels: { discord: { default_chat_id: 'C1' } } }, 'discord:C1', ['C1', 'C2']],
+    ['home chat', { channels: { discord: { default_chat_id: 'C1' } } }, 'discord:C1', ['C1']],
     ['non-technical home', { operator_profile: 'non-technical', channels: { discord: { default_chat_id: 'C1' } } }, 'discord:C1', ['C1']],
     ...['technical', 'non-technical'].map((operator_profile): [string, object, string, string[]] => ['maintainer ' + operator_profile, { operator_profile, channels: { discord: { maintainer_channel_id: 'MAINT' } } }, 'discord:MAINT', ['C1', 'C2']]),
     ['unknown channel', {}, 'acme-crm:X', ['X']],
@@ -42,7 +47,8 @@ describe('search', () => {
   const audienceCases: [string, object, string | null, string[]][] = [
     ['scoped C1 sees only the shared page', { channels: { discord: {} } }, 'discord:C1', []],
     ['scoped C2 also sees its own page', { channels: { discord: {} } }, 'discord:C2', ['topic-x']],
-    ['technical home sees page and session', { operator_profile: 'technical', channels: { discord: { default_chat_id: 'HOME' } } }, 'discord:HOME', ['topic-x', 'topic-bare', 'topic-old', 'topic-internal', 'S-001']],
+    ['technical home sees only the shared page', { operator_profile: 'technical', channels: { discord: { default_chat_id: 'HOME' } } }, 'discord:HOME', []],
+    ['maintainer chat sees page and session', { channels: { discord: { maintainer_channel_id: 'LAB' } } }, 'discord:LAB', ['topic-x', 'topic-bare', 'topic-old', 'topic-internal', 'S-001']],
     ['terminal sees page and session', {}, null, ['topic-x', 'topic-bare', 'topic-old', 'topic-internal', 'S-001']],
   ];
   for (const [name, config, chat, expected] of audienceCases) {

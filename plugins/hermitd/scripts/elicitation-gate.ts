@@ -35,8 +35,8 @@ function formContext(dir: string, payload: any, question: Extract<PendingQuestio
   const turn = turnConversation(payload);
   // A wake read as its chat has no requester present to answer: it routes as any other wake.
   const origin = turn.kind === 'channel' && turn.wake ? { kind: 'terminal' as const, proven: false } : turn;
-  const requester = origin.kind === 'channel' && origin.proven && origin.user && isKey(origin.key)
-    ? conversationKey(parseKey(origin.key).source, origin.user)
+  const requester = origin.kind === 'channel' && origin.proven && origin.sender?.user && isKey(origin.key)
+    ? conversationKey(parseKey(origin.key).source, origin.sender.user)
     : null;
   let authority: Decision['authority'];
   let chat: string | null = null;

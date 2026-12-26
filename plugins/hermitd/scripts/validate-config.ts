@@ -1,4 +1,4 @@
-import { ACCESS_RECORD, accessProblems } from './lib/access';
+import { ACCESS_RECORD, accessProblems, isPerson } from './lib/access';
 import { isChatCommandAllow } from './lib/chat-commands';
 import fs from 'node:fs';
 import { CHANNEL_FORMATS } from './lib/channel-format';
@@ -196,6 +196,10 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
     errors.push('browser.admins must contain login and a channel-to-mention map');
   }
   const warnings: string[] = [];
+  function validateCreator(creator: Json, location: string): void {
+    if (creator !== undefined && creator !== null && !isPerson(creator)) errors.push(`${location}: creator must be "<channel>:<user id>"`);
+  }
+
   function validateChat(chat: Json, location: string, owner: 'routine' | 'watch'): void {
     if (chat === undefined || chat === null) return;
     if (!isKey(chat)) {
@@ -285,6 +289,7 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
         }
       }
       validateChat(r.chat, `routines[${i}]`, 'routine');
+      validateCreator(r.creator, `routines[${i}]`);
       if (r.thread != null && r.thread !== 'per-run') {
         errors.push(`routines[${i}]: thread must be "per-run" (omit to post flat in the routine's chat)`);
       }
@@ -722,6 +727,7 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
         return;
       }
       validateChat(m.chat, `monitors[${i}]`, 'watch');
+      validateCreator(m.creator, `monitors[${i}]`);
       if (!m.id || typeof m.id !== 'string') {
         errors.push(`monitors[${i}]: missing or invalid id`);
       } else {

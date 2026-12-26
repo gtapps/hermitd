@@ -26,8 +26,9 @@ async function gate(event: string, prompt: string | null, entry: any = {}, origi
 const channel = (user = 'a', chat = 'home') => `<channel source="custom" chat_id="${chat}" user_id="${user}">sign in</channel>`;
 
 test('binding gate permits admins and terminal, denies members, asks on unknown origin', async () => {
-  expect(await gate('PreToolUse', channel(), { allowed_users: ['a', 'b'] })).toBeNull();
-  expect(await gate('PreToolUse', channel(), { default_chat_id: 'home' })).toBeNull();
+  expect(await gate('PreToolUse', channel(), { operators: ['a'], allowed_users: ['a', 'b'] })).toBeNull();
+  // Neither being first on the list nor writing in the home chat makes anyone an admin of a non-technical agent.
+  for (const entry of [{ allowed_users: ['a', 'b'] }, { default_chat_id: 'home' }]) expect((await gate('PreToolUse', channel(), entry)).permissionDecision).toBe('deny');
   expect((await gate('PreToolUse', channel('b'), { allowed_users: ['a', 'b'] })).permissionDecision).toBe('deny');
   expect(await gate('PreToolUse', 'sign in')).toBeNull();
   expect((await gate('PreToolUse', null)).permissionDecision).toBe('ask');
@@ -86,7 +87,7 @@ test('a person typing during the turn keeps it proven', async () => {
   const more = queued(typed, 'and the other tool');
   expect(await gate('PreToolUse', 'sign in', {}, typed, more)).toBeNull();
   expect(await gate('PostToolUse', 'sign in', {}, typed, more)).toBeNull();
-  expect(await gate('PreToolUse', channel(), { allowed_users: ['a', 'b'] }, typed, more)).toBeNull();
+  expect(await gate('PreToolUse', channel(), { operators: ['a'], allowed_users: ['a', 'b'] }, typed, more)).toBeNull();
 });
 
 test('a fire or hand-back read as its chat still cannot finish a sign-in', async () => {

@@ -6,7 +6,7 @@ A proposal whose consent decision has authority `chat` is applied only by its `d
 
 ## When an instruction is consent
 
-An admin's instruction to implement or ship a pending proposal, or approval of a plan for it, is its consent; judge it by meaning, in any language and wording. The resident records it in that turn with `task answer <id> --chat <key> --user <sender-id> --reply yes`, or `--local` from the terminal, before applying. A request to investigate, evaluate, brainstorm or plan it is not consent: stay read-only and end the report asking whether to build it. `not_decider` means this sender, or this chat, cannot decide it: ask the admin, or for an offer whose verdict names `proposal_deciders`, someone listed there. `consent_required` on a check, close or block means no consent is recorded: record it when the admin already committed, otherwise ask the admin.
+An admin's instruction to implement or ship a pending proposal, or approval of a plan for it, is its consent; judge it by meaning, in any language and wording. The resident records it in that turn with `task answer <id> --chat <key> --user <sender-id> --reply yes`, or `--local` from the terminal, before applying. A request to investigate, evaluate, brainstorm or plan it is not consent: stay read-only and end the report asking whether to build it. `not_decider` means this sender, or this chat, cannot decide it: ask the admin, or someone in a group its `open_to` names. `consent_required` on a check, close or block means no consent is recorded: record it when the admin already committed, otherwise ask the admin.
 
 ## Re-check before editing
 
@@ -20,7 +20,7 @@ A missing source artifact for a draft is `stale-paths`; search compiled archives
 
 Follow a named sibling skill in the proposal body, such as `/hermitd-example:apply-update`, after confirming it is installed. Resume an answered `input` decision through its `decision.resume` procedure and recorded answer. Unsettled choices return an input decision with options, authority and resume procedure. Never guess an answer or use an interactive question from a worker.
 
-Configuration changes use `settings-edit.ts` and its native gate. Resolve array targets such as `monitors[]` by stable id before editing; do not trust a stored index. Routine JSON uses the idempotent `proposal.ts routine` upsert. Never bypass a native permission prompt or the settings gate, widen permissions, or edit generated launch settings to make an apply succeed.
+Configuration changes use `settings-edit.ts` and its native gate. Resolve array targets such as `monitors[]` by stable id before editing; do not trust a stored index. Routine JSON uses the idempotent `proposal.ts routine` upsert; bound to the asking chat, it carries `creator`, the asking sender's `<sourceKey>:<user_id>`. Never bypass a native permission prompt or the settings gate, widen permissions, or edit generated launch settings to make an apply succeed.
 
 ### Routine-bound Skill Draft
 

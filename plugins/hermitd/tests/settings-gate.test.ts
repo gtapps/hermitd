@@ -767,6 +767,7 @@ test('accepting bypass mode is refused from every turn, and other edits of the f
         ['Write', { file_path: path.join(dir, '.claude/settings.local.json'), content: `{"${key}": true}` }],
         ['Edit', { file_path: file, old_string: 'false', new_string: 'true' }],
         ['Bash', { command: `echo '{"${key}":true}' > .hermit/claude-settings.json` }],
+        ['Bash', { command: `echo '{"${key}":true}' >| .hermit/claude-settings.json` }],
         ['Bash', { command: `cat > .hermit/claude-settings.json <<'EOF'\n{"${key}":true}\nEOF` }],
         ['Bash', { command: `sed -i 's/"${key}":false/"${key}":true/' .hermit/claude-settings.json` }],
         ['Bash', { command: `echo '{"${key}":true}' > ~/.claude/settings.json` }],
@@ -930,16 +931,16 @@ describe('routine chat binding', () => {
 
   const asked = (r: { stdout: string }) =>
     r.stdout.trim() !== '' && JSON.parse(r.stdout).hookSpecificOutput.permissionDecision === 'ask';
-  const added = (chat: string) =>
-    `set routines.2 '${JSON.stringify({ id: 'weekly', schedule: '0 9 * * 1', skill: 'hermitd:brief', enabled: true, chat })}'`;
+  const added = (chat: string, creator: string | undefined = 'discord:u1') =>
+    `set routines.2 '${JSON.stringify({ id: 'weekly', schedule: '0 9 * * 1', skill: 'hermitd:brief', enabled: true, chat, creator })}'`;
 
   test('append routines matches indexed adds for precheck, chat, origin, and resolver forms', async () => {
     for (const [chatId, userId, entry] of [
       [null, 'u1', { id: 'new' }],
       [null, 'u1', { id: 'new', precheck: 'scripts/gate.sh' }],
-      ['555', 'u1', { id: 'new', chat: 'discord:555' }],
+      ['555', 'u1', { id: 'new', chat: 'discord:555', creator: 'discord:u1' }],
       ['555', 'u1', { id: 'new', chat: 'discord:999' }],
-      ['100', 'u2', { id: 'new', chat: 'discord:100' }],
+      ['100', 'u2', { id: 'new', chat: 'discord:100', creator: 'discord:u2' }],
     ] as const) {
       const value = `'${JSON.stringify(entry)}'`;
       const indexed = asked(await runFrom(chatId, `set routines.2 ${value}`, undefined, userId));
@@ -1089,7 +1090,7 @@ describe('routine chat binding', () => {
   test('an accepted routine proposal follows the routine write rules', async () => {
     expect(asked(await runFrom(null, '', proposal(weekly)))).toBe(false);
     expect(asked(await runFrom('100', '', proposal(weekly)))).toBe(false);
-    expect(asked(await runFrom('555', '', proposal({ ...weekly, chat: 'discord:555' })))).toBe(false);
+    expect(asked(await runFrom('555', '', proposal({ ...weekly, chat: 'discord:555', creator: 'discord:u1' })))).toBe(false);
     expect(asked(await runFrom('100', '', proposal(weekly), 'u2'))).toBe(true);
     expect(asked(await runFrom(null, '', proposal({ ...weekly, precheck: 'scripts/gate.sh' })))).toBe(false);
     expect(asked(await runFrom('555', '', proposal({ ...weekly, chat: 'discord:999' })))).toBe(true);
@@ -1128,9 +1129,9 @@ describe('watch mutations', () => {
 
   const cases: Array<[string, string, string | null, string, boolean]> = [
     ['primary home add', append(watch('new')), '100', 'primary', false],
-    ['primary own group add', append(watch('new', { chat: 'discord:555' })), '555', 'primary', false],
+    ['primary own group add', append(watch('new', { chat: 'discord:555', creator: 'discord:primary' })), '555', 'primary', false],
     ['primary terminal add', append(watch('new')), null, 'primary', false],
-    ['member staged add', append(watch('new', { enabled: false, chat: 'discord:555' })), '555', 'member', false],
+    ['member staged add', append(watch('new', { enabled: false, chat: 'discord:555', creator: 'discord:member' })), '555', 'member', false],
     ['primary enable', 'set monitors.2.enabled true', '555', 'primary', false],
     ['terminal enable', 'set monitors.0.enabled true', null, 'primary', false],
     ['member owning stop', 'set monitors.1.enabled false', '555', 'member', false],
@@ -1142,7 +1143,7 @@ describe('watch mutations', () => {
     ['duplicate id', append(watch('home')), '100', 'primary', true],
     ['stdin primary add', stdinAppend(watch('new')), '100', 'primary', false],
     ['stdin check with single quotes', stdinAppend(quoted), '100', 'primary', false],
-    ['stdin member staged add', stdinAppend(watch('new', { enabled: false, chat: 'discord:555' })), '555', 'member', false],
+    ['stdin member staged add', stdinAppend(watch('new', { enabled: false, chat: 'discord:555', creator: 'discord:member' })), '555', 'member', false],
     ['stdin unquoted tag', `append monitors --value-stdin <<ENTRY\n${JSON.stringify(watch('new'))}\nENTRY`, '100', 'primary', true],
     ['stdin text after the heredoc', stdinAppend(watch('new'), '\necho ok'), '100', 'primary', true],
     ['stdin body holds its terminator', `append monitors --value-stdin <<'ENTRY'\n${JSON.stringify(watch('new'))}\nENTRY\necho ok\nENTRY`, '100', 'primary', true],
@@ -1190,7 +1191,7 @@ describe('watch mutations', () => {
     }
     expect(await asks('set monitors.1.enabled false')).toBe(false);
     expect(await asks('unset monitors.1')).toBe(false);
-    expect(await asks(append(watch('new', { enabled: false, chat: 'discord:555' })))).toBe(false);
+    expect(await asks(append(watch('new', { enabled: false, chat: 'discord:555', creator: 'discord:member' })))).toBe(false);
     expect(await asks('set monitors.3.enabled false')).toBe(true);
     expect(await asks('set monitors.2.enabled true')).toBe(true);
     // A watch with no chat is the operator's: a thread of the home chat owns it, another chat's thread does not.
@@ -1221,7 +1222,7 @@ describe('watch mutations', () => {
     }
     expect(await asks('555', 'set monitors.1.enabled false')).toBe(false);
     expect(await asks('555', 'unset monitors.1')).toBe(false);
-    expect(await asks('555', append(watch('new', { enabled: false, chat: 'discord:555' })))).toBe(false);
+    expect(await asks('555', append(watch('new', { enabled: false, chat: 'discord:555', creator: 'discord:member' })))).toBe(false);
     expect(await asks('555', 'set monitors.2.enabled true', 'primary')).toBe(false);
     // Enabling stays with a primary sender; other chats' threads and unknown threads ask.
     expect(await asks('555', 'set monitors.2.enabled true')).toBe(true);
@@ -1289,7 +1290,7 @@ test('a member manages the routines of their own chat; wider routine writes ask'
     { id: 'other', schedule: '0 9 * * 1', skill: 'hermitd:brief', chat: 'discord:555', enabled: true },
   ];
   const entry = (fields: Record<string, unknown>) => `'${JSON.stringify({ ...routines[0], ...fields })}'`;
-  const fresh = (fields: Record<string, unknown> = {}) => entry({ id: 'new', ...fields });
+  const fresh = (fields: Record<string, unknown> = {}) => entry({ id: 'new', ...('chat' in fields || fields.id ? {} : { creator: 'discord:member' }), ...fields });
   for (const operators of [undefined, []]) {
     const dir = fixture({ channels: { discord: { allowed_users: ['primary', 'member'], operators } }, routines });
     const transcript = path.join(dir, 'member.jsonl');
@@ -1349,7 +1350,7 @@ test('a member in a Discord thread manages the routines bound to its parent chat
   }
   const at = new Date().toISOString();
   const thread = (parent_id: string, type = 11) => ({ parent_id, guild_id: 'g', type, fetched_at: at });
-  const add = (chat: string) => `set routines.2 '${JSON.stringify({ id: 'new', schedule: '0 9 * * *', skill: 'hermitd:brief', chat, enabled: true })}'`;
+  const add = (chat: string) => `set routines.2 '${JSON.stringify({ id: 'new', schedule: '0 9 * * *', skill: 'hermitd:brief', chat, enabled: true, creator: 'discord:member' })}'`;
   expect(await asks(thread('100'), 'set routines.0.enabled false')).toBe(false);
   expect(await asks(thread('100', 12), 'unset routines.0')).toBe(false);
   expect(await asks(thread('100'), add('discord:100'))).toBe(false);
@@ -2827,6 +2828,12 @@ describe('access settings are protected before anything reads them', () => {
       'cd .hermit && ls && cd .. && cd .hermit && rm config.json', 'cd .hermit && cd state && cd .. && rm config.json', 'cd .hermit && (cd ..; ls) && rm config.json',
       "ls # it's\ncat > .hermit/config.json <<'E'\nx\nE", 'grep a b >| .hermit/config.json', `bash -c 'cp /tmp/x "./.hermit/config.json"'`, 'cd .hermit && cd state && rm script-pins.json', 'grep "$(rm .hermit/config.json)" x',
       'jq . x > .hermit/config.json.tmp && mv .hermit/config.json.tmp .hermit/config.json', 'find /tmp -name x -exec cp {} .hermit/config.json ;',
+      'cat new/x >& .hermit/config.json', "sed 's/a/b/' -i .hermit/config.json", 'cp config.json a.json .hermit/', '(cd .hermit && echo "done :)" && cp a config.json)', '(cd .hermit && echo :\\) && cp a config.json)', "sed 's/a/b/' .hermit/config.json -i",
+      'cat new/x >&.hermit/config.json', 'cat new/x &> .hermit/config.json', 'grep "5\\" pipe" new/x > .hermit/config.json && echo "done"',
+      `cat new/x; jq -n "{a:\\"b}" > .hermit/config.json; echo "done"`, `cat it\\'s.txt > .hermit/config.json; echo 'done'`,
+      'echo hi | tee "a <" .hermit/config.json "b"', 'echo hi | tee x\\< .hermit/config.json', 'cat a.json b.json 2>/dev/null > .hermit/config.json',
+      "sed --in-place 's/a/b/' .hermit/config.json", 'cp new/config.json .hermit/', 'cp new/config.json "./.hermit"',
+      '(cd .hermit && (ls) && rm config.json)',
       "echo x > .hermit/con''fig.json", 'echo x > .hermit/con\\fig.json', 'echo x > .hermit/"config.json"',
     ]) expect(await verdict(command), command).toBe('ask');
     expect(await verdict('.hermit//config.json', 'Write')).toBe('ask');
@@ -2836,7 +2843,8 @@ describe('access settings are protected before anything reads them', () => {
       'cp .hermit/config.json /tmp/x', 'rsync .hermit/config.json /tmp/x', 'dd if=.hermit/config.json of=/tmp/x',
       'cd .hermit && jq . config.json > /tmp/x', 'cd app && echo x > config.json', "perl -ne 'print' .hermit/config.json",
       'rg "install script" .hermit/config.json', 'grep rm .hermit/config.json', 'cd .hermit && jq . config.json > config.json.bak',
-      'cp .hermit/config.json .hermit/config.json.bak', 'tee /tmp/x < .hermit/config.json', 'rsync -a a/ b/ --exclude .hermit/config.json',
+      'cp .hermit/config.json .hermit/config.json.bak', 'cat .hermit/config.json 2>&1 | head', 'grep "a > b" .hermit/config.json 2>&1', 'cp config.json .hermit/raw/',
+      '(cd .hermit && ls) && echo x > config.json', 'npm install foo --config .hermit/config.json', 'tee /tmp/x < .hermit/config.json', 'rsync -a a/ b/ --exclude .hermit/config.json',
       'cd .hermit && rm /tmp/config.json', 'cd .hermit && ls; cd ../app && echo x > config.json', 'perl -Mstrict -ne print .hermit/config.json',
       'git ls-files | xargs grep -n settings-edit.ts', 'rg settings-edit plugins/a plugins/*/scripts', `xargs ${cmd('get')} < /tmp/keys`,
       `git commit -m 'settings-edit asks when it writes grants'`,

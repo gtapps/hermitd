@@ -115,7 +115,7 @@ describe('knowledge audience on a client install', () => {
 });
 
 describe('knowledge audience on a solo technical install', () => {
-  test('the operator keeps every page, title and card', async () => {
+  test('the terminal finds every page, and the home chat only its own until the lab opens recall there', async () => {
     const f = fixture({ operator_profile: 'technical', channels: { slack: { enabled: true, default_chat_id: 'ME' } } });
     try {
       f.close('slack:ME', 'Fixed the login');
@@ -125,7 +125,9 @@ describe('knowledge audience on a solo technical install', () => {
       const out = await f.review();
       expect(out.client.delivered_count).toBe(2);
       expect(out.client.delivered.toSorted()).toEqual(['Fixed the login', 'Terminal work']);
-      for (const chat of ['slack:ME', null]) expect((await f.find(chat, 'Quokka')).sort()).toEqual(['compiled/note-bare.md', 'compiled/note-operator.md']);
+      const all = ['compiled/note-bare.md', 'compiled/note-operator.md'];
+      expect((await f.find(null, 'Quokka')).sort()).toEqual(all);
+      expect(await f.find('slack:ME', 'Quokka')).toEqual([]);
       const { html } = await f.dashboard();
       for (const text of ['Quokka unlabelled', 'Quokka operator', 'Fixed the login', 'Week spend']) expect(html).toContain(text);
     } finally { f.cleanup(); }

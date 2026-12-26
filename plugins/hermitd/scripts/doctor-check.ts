@@ -4,7 +4,8 @@ import { composeFiles } from './lib/compose-files';
 import { readTaskInventory } from './lib/tasks';
 import { isLoggingEnabled } from './lib/channel-log';
 import { readAccess } from './channel-access';
-import { senderRole } from './lib/channel-auth';
+import { accessPolicy, may, questionChats, ruleFor } from './lib/access';
+import { parseKey } from './lib/conversation-key';
 // Fail-open: a failing check records "fail" in its own entry; the orchestrator
 // never crashes and the process always exits 0.
 
@@ -2000,13 +2001,18 @@ function checkMaintainerDeciders(p: DoctorPaths = PATHS) {
   try {
     const config = readConfigOrNull(p.hermitDir);
     const warnings: string[] = [];
-    for (const [name, channel] of Object.entries<Json>(config?.channels ?? {})) {
-      if (!channel?.maintainer_channel_id || channel.enabled === false) continue;
-      if (Array.isArray(channel.operators) && !channel.operators.length) { warnings.push(`${name}: operators names nobody, so no one in the maintainer chat can answer the agent's decisions`); continue; }
+    const policy = accessPolicy(config);
+    for (const chat of questionChats(config, policy)) {
+      const { source: name, chat: chatId } = parseKey(chat);
+      const channel = config?.channels?.[name];
+      if (!channel || channel.enabled === false) continue;
+      const place = { source: name, conversation: chat, chatId, parent: { status: 'none' as const } };
+      const named = (item: string) => item === 'members' || item.includes(':') || (item === 'operators' ? policy.operators[name] : policy.groups[item])?.length;
+      if (!ruleFor(config, policy, place, 'decide').lists?.every(list => list.some(named))) { warnings.push(`${name}: nobody may answer the agent's decisions in the maintainer chat; name people in channels.${name}.operators`); continue; }
       let paired: string[] = [];
       try { paired = readAccess(path.join(channelStateDir(p.hermitDir, name, channel), 'access.json')).allowFrom ?? []; } catch { continue; }
       // The same rule `task answer` decides with.
-      const missing = paired.filter(user => senderRole(config, name, user, String(channel.maintainer_channel_id)) !== 'operator');
+      const missing = paired.filter(user => !may(config, policy, { ...place, user, verified: user, alone: true }, 'decide').allowed);
       if (missing.length) warnings.push(`${name}: ${missing.length} paired ${missing.length === 1 ? 'person' : 'people'} can approve tool use but cannot answer the agent's decisions; add them to channels.${name}.operators if they should`);
     }
     return { id, tier, status: warnings.length ? 'warn' : 'ok', detail: warnings.join('; ') || 'maintainer chat deciders match the operators list' };

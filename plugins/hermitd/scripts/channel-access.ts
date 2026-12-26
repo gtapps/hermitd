@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pinStateDirOrExit } from './lib/cc-compat';
-import { senderRole } from './lib/channel-auth';
+import { accessPolicy, admitted, standingOf } from './lib/access';
 import { isThreadChannelType, lookupChat } from './lib/channel-chats';
 import { homeSeedBlock, isDict } from './lib/channel-config';
 import { channelStateDir } from './lib/channel-token';
@@ -151,6 +151,9 @@ function configuredIds(value: unknown): string[] {
   return isStringArray(value) ? value : [];
 }
 
+const isOperator = (config: any, source: string, id: string): boolean =>
+  admitted(config, source, id) && standingOf(config, accessPolicy(config), { source, verified: id }).operator;
+
 /** `show` and `group-allow` on a channel whose plugin keeps the list and ships a script for it. */
 function scriptedAccess(dir: string, config: any, channel: string, script: { root: string; file: string }, verb: string, chat: string | undefined, args: string[]): void {
   if (!chat) throw new Error('chat_required');
@@ -178,8 +181,7 @@ function scriptedAccess(dir: string, config: any, channel: string, script: { roo
   if (adding) {
     if (Array.isArray(entry.allowed_users) && !entry.allowed_users.length) throw new Error('agent_list_empty');
   } else {
-    // No chat id: only a listed operator (or first allowed user) counts, never a home or maintainer chat.
-    if (ids.some(id => senderRole(config, channel, id, null) === 'operator')) throw new Error('named_admin');
+    if (ids.some(id => isOperator(config, channel, id))) throw new Error('named_admin');
     // Both lists have to let a person in, so the last one on both counts as the last sender too.
     const canWrite = Array.isArray(entry.allowed_users) ? before.allowed.filter(id => entry.allowed_users.includes(id)) : before.allowed;
     if ([before.allowed, canWrite].some(list => list.length && list.every(id => ids.includes(id)))) throw new Error('last_sender');
@@ -380,8 +382,7 @@ async function main(): Promise<void> {
     if (allowFrom.length !== previous.length) writeAccess(dir, channel, file, access, { ...access, allowFrom });
     const warnings = [];
     if (previous.length && !allowFrom.length) warnings.push('last_approver');
-    // No chat id: only a listed operator (or first allowed user) counts, never a home or maintainer chat.
-    if (senderRole(config, channel, value, null) === 'operator') warnings.push('primary_operator');
+    if (isOperator(config, channel, value)) warnings.push('primary_operator');
     printJson({ changed: true, channel, sender_id: value, warnings });
     return;
   }

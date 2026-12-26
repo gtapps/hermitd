@@ -487,6 +487,11 @@ export function may(config: Json, policy: AccessPolicy, actor: Actor, action: st
   return actor.alone ? { allowed: true, source, who: [] } : { allowed: false, source, reason: 'not_alone', who: [] };
 }
 
+/** Who a refused action is open to, in words the model passes on. Never a person's name. */
+export const openToWords = (who: string[]): string => who.includes('host') ? 'only the owner can do it, on the host'
+  : who.includes('named_people') ? 'it is open only to people the lab named'
+  : who.length ? `it is open only to ${who.join(', ')}` : 'it is not open to this sender';
+
 // --- Destinations -----------------------------------------------------------------------------
 
 /** Whether the agent may start a message on this route's channel. */
@@ -554,6 +559,23 @@ export function heldRoutes(config: Json, policy: AccessPolicy): { route: string;
     return pinTaken(config, taken, chat) ? [{ route, to: chat.to, primary, taken }] : [];
   });
 }
+
+/** The chats where the agent's admin questions are asked, which are also where they are answered: a location, never a right. */
+export function questionChats(config: Json, policy: AccessPolicy): string[] {
+  return [...new Set([...pinnedChats(config, policy, 'lab'),
+    ...routesFor(policy, 'operator_question').flatMap(name => routeTarget(config, policy, name)?.to ?? [])])]
+    .filter(chat => !membersOnly(config, parseKey(chat).source));
+}
+
+/** Is this conversation one where an admin question may be answered: a question chat, a home chat, or a thread of one? */
+export const decidesHere = (config: Json, policy: AccessPolicy, conversation: string): boolean =>
+  !membersOnly(config, parseKey(conversation).source)
+    && [...questionChats(config, policy), ...pinnedChats(config, policy, 'home')].some(chat => coversChat(chat, conversation));
+
+/** `home` or `lab`, and each channel's own pin of it. */
+const pinnedChats = (config: Json, policy: AccessPolicy, kind: 'home' | 'lab'): string[] =>
+  [Object.hasOwn(policy.routes, kind) ? policy.routes[kind] : undefined, ...channelsOf(config).map(([name]) => pinOf(policy.routes, kind, name))]
+    .flatMap(route => route?.to ?? []);
 
 /** The routes a kind of message uses. */
 export const routesFor = (policy: AccessPolicy, kind: string): string[] => {

@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { isPlainObject } from './config-read';
 import type { ChannelEnvelope } from './channel-envelope';
-import { ACCESS_RECORD, accessPolicy, accessRecord, commandAction, may, type Sender } from './access';
+import { ACCESS_RECORD, accessPolicy, accessRecord, commandAction, may, openToWords, readAccessRecord, type Sender } from './access';
 import { parentChat } from './channel-chats';
 import { conversationKey, isKey } from './conversation-key';
 import { RESERVED_BANG_NAMES } from './harness-command';
@@ -71,27 +71,42 @@ export function enabledAddedCommands(config: ChatCommandConfig): [string, ChatCo
 
 export function chatCommandRefusal(name: string, { access, who }: ChatCommandVerdict): string {
   const reason = access === 'off' ? 'it is off'
-    : who.includes('host') ? 'only the owner can do it, on the host'
-    : who.includes('named_people') ? 'it is open only to people the lab named'
-    : who.length ? `it is open only to ${who.join(', ')}` : 'it is not open to this sender';
+    : openToWords(who);
   return `[control] !${name} refused: ${reason}. Tell the sender in one line, in their language.\n`;
 }
 
-/** The config as a write leaves it: a command removed or added in it takes no rule an earlier command of that name left. */
-export function withoutStaleCommandRules(before: ChatCommandConfig, after: any): any {
-  if (accessRecord(after) === undefined) return after;
+/**
+ * The config as a write leaves it: a command removed or added in it takes no rule an earlier command of that name left,
+ * and a rule that is gone takes the matching it was converted with along. `opened` is the chat this write opens a new command to.
+ */
+export function withoutStaleCommandRules(before: ChatCommandConfig, written: any, opened?: string): any {
+  if (accessRecord(written) === undefined) return written;
+  const after = withoutStaleMatches(before, written);
   const [was, now] = [chatCommands(before), chatCommands(after)];
   const changed = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter(name => Object.hasOwn(was, name) !== Object.hasOwn(now, name));
   if (!changed.length) return after;
   const actions = new Set(changed.map(name => `command:${name}`));
   // A rule written together with a new command is that command's own.
-  const keep = (rules: any, prior: any) => isPlainObject(rules) ? Object.fromEntries(Object.entries(rules).filter(([action, list]) =>
-    !actions.has(action) || (Object.hasOwn(now, action.slice(8)) && !isDeepStrictEqual(isPlainObject(prior) ? prior[action] : undefined, list)))) : rules;
+  const keep = (rules: any, prior: any, chat?: string) => isPlainObject(rules) ? Object.fromEntries(Object.entries(rules).filter(([action, list]) =>
+    !actions.has(action) || (Object.hasOwn(now, action.slice(8)) && (chat !== undefined && chat === opened || !isDeepStrictEqual(isPlainObject(prior) ? prior[action] : undefined, list))))) : rules;
   const old: any = before ?? {};
   return {
     ...after,
     ...(isPlainObject(after.grants) ? { grants: keep(after.grants, old.grants) } : {}),
     ...(isPlainObject(after.chat_grants) ? { chat_grants: Object.fromEntries(Object.entries(after.chat_grants)
-      .map(([chat, rules]) => [chat, keep(rules, old.chat_grants?.[chat])])) } : {}),
+      .map(([chat, rules]) => [chat, keep(rules, old.chat_grants?.[chat], chat)])) } : {}),
   };
+}
+
+/** A converted rule keeps its old matching only while it stands: one written later under the same name matches like any new rule. */
+function withoutStaleMatches(before: ChatCommandConfig, after: any): any {
+  const record = readAccessRecord(after);
+  if (!record) return after;
+  const [was, now] = [chatCommands(before), chatCommands(after)];
+  const legacy_matches = record.legacy_matches.filter(({ chat, action }) => {
+    const name = action.startsWith('command:') ? action.slice(8) : null;
+    return Object.hasOwn(after.chat_grants?.[chat] ?? {}, action) && (name === null || Object.hasOwn(was, name) === Object.hasOwn(now, name));
+  });
+  return legacy_matches.length === record.legacy_matches.length ? after
+    : { ...after, chat_commands: { ...after.chat_commands, [ACCESS_RECORD]: { ...record, legacy_matches } } };
 }

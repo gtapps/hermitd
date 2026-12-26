@@ -6,7 +6,7 @@
 
 import { iterChannelConfigs } from './channel-config';
 import { normalizeChannelSource, envelopeAttr, type ChannelEnvelope } from './channel-envelope';
-import { cachedChat, cachedGuildRoles, lookupChat, lookupGuildRoles, threadParent, type ThreadParent } from './channel-chats';
+import { cachedChat, cachedGuildRoles, isThreadChannelType, lookupChat, lookupGuildRoles, threadParent, type ThreadParent } from './channel-chats';
 import { escapeRegExp } from './md-write';
 import { baseChat, isKey, parseKey } from './conversation-key';
 import { resolve as resolveHome, resolveMaintainerTarget } from '../resolve-outbound-channel';
@@ -133,20 +133,26 @@ export function isAdminRoute(config: Json, source: string, chatId: string | null
 // `members_only` channel has neither: every sender there is a plain member.
 export function recallScope(config: Json, key: string, chatId: string, hermitDir: string): Json | null {
   const ch = channelEntry(config, key);
-  const own = { source: key, chat_id: chatId };
-  if (!ch) return { own, shared: [] };
+  if (!ch) return chatScope(config, key, chatId, hermitDir);
   const elevated = ch.members_only !== true;
   const home = elevated ? ch.default_chat_id : undefined;
   const maintainer = elevated ? ch.maintainer_channel_id : undefined;
   if (chatId && (chatId === maintainer
     || (chatId === home && config.operator_profile !== 'non-technical'))) return null;
+  const chat = normalizeChannelSource(key) === 'discord' ? cachedChat(hermitDir, chatId) : null;
+  if (isThreadChannelType(chat) && chat?.parent_id && (chat.parent_id === maintainer
+    || (chat.parent_id === home && config.operator_profile !== 'non-technical'))) return null;
+  return chatScope(config, key, chatId, hermitDir);
+}
+
+/** What one chat may read whoever asks in it: its own, its parent's for a thread, and what the lab shares. */
+export function chatScope(config: Json, key: string, chatId: string, hermitDir: string): Json {
+  const ch = channelEntry(config, key);
+  const own = { source: key, chat_id: chatId };
+  if (!ch) return { own, shared: [] };
   const shared: { source: string; chat_id: string }[] = [];
   const chat = normalizeChannelSource(key) === 'discord' ? cachedChat(hermitDir, chatId) : null;
-  if (chat && [10, 11, 12].includes(chat.type) && chat.parent_id) {
-    if (chat.parent_id === maintainer
-      || (chat.parent_id === home && config.operator_profile !== 'non-technical')) return null;
-    shared.push({ source: key, chat_id: chat.parent_id });
-  }
+  if (isThreadChannelType(chat) && chat?.parent_id) shared.push({ source: key, chat_id: chat.parent_id });
   for (const [source, entry] of iterChannelConfigs(config)) {
     if (!Array.isArray(entry.shared_chats)) continue; // a malformed value grants nothing
     for (const chat_id of entry.shared_chats) shared.push({ source, chat_id });

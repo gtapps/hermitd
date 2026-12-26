@@ -118,7 +118,7 @@ describe('running a script command', () => {
 describe('settings gate on script-save command', () => {
   const decide = (dir: string, command: string, user: string, chat = '12345') => {
     const transcript = path.join(dir, 'transcript.jsonl');
-    fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: { content: `<channel source="telegram" chat_id="${chat}" user="${user}">save it</channel>` } }) + '\n');
+    fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: { content: `<channel source="telegram" chat_id="${chat}" user_id="${user}">save it</channel>` } }) + '\n');
     return decideSettingsGate({ tool_name: 'Bash', tool_input: { command }, cwd: dir, permission_mode: 'auto', transcript_path: transcript }, { dir: hermit(dir) });
   };
   const cmd = (rest: string) => `.hermit/bin/hermitd-run script-save command ${rest} --script-stdin <<'S'\n#!/bin/sh\necho hi\nS`;

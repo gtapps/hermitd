@@ -57,7 +57,9 @@ Use hook-provided authorization and loaded `config.json` → `channels.<channel>
 - If `allowed_users` is absent for this channel: accept all messages
 - If `allowed_users` is an empty array `[]`: accept from no one (explicit lockdown)
 
-**Primary operator:** On a channel with `members_only: true`, nobody is primary. Otherwise, if `channels.<channel>.operators` is set, any listed user id is primary. Otherwise, if `allowed_users` is set, only its first or only entry is primary. Otherwise, the sender must be in the channel's maintainer chat (`maintainer_channel_id`), or in its home chat (`default_chat_id`) with `operator_profile` other than `non-technical`. Empty lists name nobody; where none of these fields exist, nobody is primary.
+**Operator:** a sender the hook's `[sender check]` line calls an operator. No chat makes anyone one.
+
+**Rights:** the lab decides who may do what. Never infer it from a name or chat: run the action, and its script or the settings gate allows or refuses it. On a refusal, or a `[control] … refused` line, change nothing and tell the sender in one line, in their language, which groups may, or that it is done on the host. Name no person.
 
 ## 1d. Record Operator Activity
 
@@ -124,7 +126,7 @@ Before archive traversal, multi-file search or delegated execution, apply **Cont
   - Respect a No: never retry or route around it.
 
 - **Standing role** ("remember (for this channel): when X, do Y", "forget/update the X rule", "what do you remember?")
-  - Read `reference.md` § Standing role first; hermit-wide only for a primary operator (§1c).
+  - Read `reference.md` § Standing role first; hermit-wide needs the `agent_rules` right (operators by default).
   - Approval rules follow **Settings change request**, not a role save.
   - A cadence or time without an inbound-message condition ("every Friday at 3pm post a digest") is a **Settings change request**, routed through hermit-settings. A rule conditioned on a message ("when someone...", "when a message...") is a role even if it contains "every" or a weekday.
 

@@ -1,15 +1,14 @@
 // Who may approve tool use: the DM-paired approvers of the channel that hosts the
 // admin console. One definition for the approval gate and for the records, so a
 // request's answer and the native permission prompt never disagree about who an
-// approver is. Nothing here names a channel plugin: the console is whichever
-// channel config.json points the maintainer target at, and its pairing list is
-// that channel's own access file.
+// approver is. Nothing here names a channel plugin: the console is the lab's
+// `approval_chat`, and its pairing list is that channel's own access file.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { channelStateDir } from './channel-token';
-import { conversationKey } from './conversation-key';
-import { resolveMaintainerTarget } from '../resolve-outbound-channel';
+import { parseKey } from './conversation-key';
+import { accessPolicy, membersOnly } from './access';
 
 type Json = any;
 
@@ -17,12 +16,15 @@ export type ApprovalConsole = { key: string; channel: string; chat: string; appr
 
 /** The admin console exists only when the channel has DM-paired approvers. */
 export function approvalConsole(dir: string, config: Json): ApprovalConsole | null {
-  const target = resolveMaintainerTarget(config?.channels);
-  if (!target) return null;
+  const key = accessPolicy(config).approval_chat;
+  if (key === null) return null;
+  const { source, chat } = parseKey(key);
+  const entry = config.channels?.[source];
+  if (!entry || entry.enabled === false || membersOnly(config, source)) return null;
   try {
-    const access = JSON.parse(fs.readFileSync(path.join(channelStateDir(dir, target.id, config.channels[target.id]), 'access.json'), 'utf8'));
+    const access = JSON.parse(fs.readFileSync(path.join(channelStateDir(dir, source, entry), 'access.json'), 'utf8'));
     const approvers = Array.isArray(access.allowFrom) ? access.allowFrom.filter((id: unknown) => typeof id === 'string' && id.length > 0) : [];
-    return approvers.length ? { key: conversationKey(target.id, target.chat_id), channel: target.id, chat: target.chat_id, approvers } : null;
+    return approvers.length ? { key, channel: source, chat, approvers } : null;
   } catch { return null; }
 }
 

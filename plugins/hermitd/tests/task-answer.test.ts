@@ -1,4 +1,4 @@
-import { test, expect } from 'bun:test';
+import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { closeAnsweredTask, decodeTask, mutateTask, isRunnable, type TaskFlags } from '../scripts/lib/tasks';
@@ -6,6 +6,7 @@ import { pendingDecisions } from '../scripts/lib/decisions';
 import { verbCreate } from '../scripts/proposal';
 import { runPinnedScript } from './helpers/run';
 import { taskFixture } from './helpers/tasks';
+import { freshAccessRecord } from '../scripts/lib/access';
 
 const chat = 'discord:home';
 const consent = { purpose: 'consent', authority: 'admin', generation: 1 };
@@ -25,7 +26,7 @@ test('admin consent refuses members, isolates chats, records consent and one met
   const f = fixture(); try {
     const { id } = f.openRecord();
     const before = f.text(id);
-    expect(f.answer(id, 'yes', 'member')).toEqual({ status: 'refused', reason: 'not_decider' });
+    expect(f.answer(id, 'yes', 'member')).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['operators'] });
     expect(f.answer(id, 'yes', 'admin', { chat: 'discord:other' })).toEqual({ status: 'none', reason: 'no_pending' });
     expect(f.answer(id, 'unrelated')).toEqual({ status: 'none', reason: 'no_match' });
     expect(f.answer(id, 'yes', 'admin', { generation: '0' })).toEqual({ status: 'stale' });
@@ -76,7 +77,7 @@ test('dismiss cancels any open proposal as the operator and logs a decline only 
 test('consent no cancels with a reason and an unscoped admin decision is admin-only', () => {
   const f = fixture(); try {
     const { id } = f.openRecord(consent, { conversation: undefined });
-    expect(f.answer(id, 'no', 'member')).toEqual({ status: 'refused', reason: 'not_decider' });
+    expect(f.answer(id, 'no', 'member')).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['operators'] });
     expect(f.answer(id, 'no')).toMatchObject({ status: 'match' });
     expect(f.read(id)).toMatchObject({ status: 'closed', closed_by: 'cancelled', closed_reason: 'Consent declined: no' });
   } finally { f.cleanup(); }
@@ -233,26 +234,26 @@ const answerFrom = (f: ReturnType<typeof fixture>, id: string | undefined, chatK
 test('an admin decision on a team-chat task is answered from the home chat and refused to others there', () => {
   const f = fixture(); try {
     const id = teamAdminQuestion(f);
-    expect(answerFrom(f, id, chat, 'member')).toEqual({ status: 'refused', reason: 'not_decider' });
+    expect(answerFrom(f, id, chat, 'member')).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['operators'] });
     expect(answerFrom(f, undefined, chat, 'member')).toEqual({ status: 'none', reason: 'no_pending' });
     expect(answerFrom(f, undefined, 'discord:other', 'admin')).toEqual({ status: 'none', reason: 'no_pending' });
-    expect(answerFrom(f, id, 'discord:team', 'requester')).toEqual({ status: 'refused', reason: 'not_decider' });
+    expect(answerFrom(f, id, 'discord:team', 'requester')).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['operators'] });
     expect(answerFrom(f, undefined, chat, 'admin')).toMatchObject({ status: 'match', id, answer: '500 g' });
     expect(f.read(id).waiting_on).toBeNull();
     expect(f.read(id).body).toContain('500 g');
   } finally { f.cleanup(); }
 });
 
-test('with chat-based roles the admin route is the home chat, or the maintainer chat on a non-technical profile', () => {
+test('being in the home or maintainer chat gives nobody the right to decide; a named operator has it', () => {
   const f = fixture(); try {
-    f.put('config.json', { channels: { discord: { default_chat_id: 'home' } } });
-    const id = teamAdminQuestion(f);
-    expect(answerFrom(f, id, 'discord:team', 'admin')).toEqual({ status: 'refused', reason: 'not_decider' });
-    expect(answerFrom(f, id, chat, 'admin')).toMatchObject({ status: 'match', id });
-    f.put('config.json', { operator_profile: 'non-technical', channels: { discord: { default_chat_id: 'home', maintainer_channel_id: 'ops' } } });
-    const second = teamAdminQuestion(f);
-    expect(answerFrom(f, second, chat, 'admin')).toEqual({ status: 'refused', reason: 'not_decider' });
-    expect(answerFrom(f, second, 'discord:ops', 'admin')).toMatchObject({ status: 'match', id: second });
+    for (const [profile, extra, where] of [['technical', {}, chat], ['non-technical', { maintainer_channel_id: 'ops' }, 'discord:ops']] as const) {
+      const discord = { default_chat_id: 'home', ...extra };
+      f.put('config.json', { operator_profile: profile, channels: { discord } });
+      const id = teamAdminQuestion(f);
+      for (const place of ['discord:team', where]) expect(answerFrom(f, id, place, 'admin')).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['operators'] });
+      f.put('config.json', { operator_profile: profile, channels: { discord: { ...discord, operators: ['admin'] } } });
+      expect(answerFrom(f, id, where, 'admin')).toMatchObject({ status: 'match', id });
+    }
     f.put('config.json', { channels: { discord: { default_chat_id: 'home', members_only: true } } });
     const third = teamAdminQuestion(f);
     expect(answerFrom(f, third, chat, 'admin')).toEqual({ status: 'none', reason: 'no_pending' });
@@ -454,7 +455,7 @@ test('id-less thread answers exclude null-conversation decisions but explicit id
     const { id } = f.openRecord(consent, { conversation: undefined });
     const flags = { chat: 'discord:th', user: 'admin', reply: 'yes' };
     expect(mutateTask(f.dir, 'answer', undefined, flags, '', true)).toEqual({ status: 'none', reason: 'no_pending' });
-    expect(mutateTask(f.dir, 'answer', id, { ...flags, user: 'member' }, '', true)).toEqual({ status: 'refused', reason: 'not_decider' });
+    expect(mutateTask(f.dir, 'answer', id, { ...flags, user: 'member' }, '', true)).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['operators'] });
     expect(mutateTask(f.dir, 'answer', id, flags, '', true)).toMatchObject({ status: 'match', id });
     mutateTask(f.dir, 'note', id, { check: 'true' }, '');
     mutateTask(f.dir, 'check-result', id, { 'result-rev': String(f.read(id).result_rev), exit: '0', 'output-stdin': true }, 'Merged');
@@ -462,11 +463,11 @@ test('id-less thread answers exclude null-conversation decisions but explicit id
   } finally { f.cleanup(); }
 });
 
-test('without named operators, a thread of an unrelated chat cannot prove the admin and says so', () => {
+test('a right given in one chat reaches its public threads and no other chat', () => {
   const f = fixture(); try {
-    f.put('config.json', { channels: { discord: { default_chat_id: 'home' } } });
+    f.put('config.json', { channels: { discord: { default_chat_id: 'home' } }, chat_grants: { 'discord:home': { offer_agent: ['members'] } }, chat_commands: { $access: freshAccessRecord() } });
     const { id } = f.openRecord(consent, { conversation: undefined });
-    expect(mutateTask(f.dir, 'answer', id, { chat: 'discord:th', user: 'admin', reply: 'yes' }, '', true, 'elsewhere')).toEqual({ status: 'refused', reason: 'not_decider' });
+    expect(mutateTask(f.dir, 'answer', id, { chat: 'discord:th', user: 'admin', reply: 'yes' }, '', true, 'elsewhere')).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['operators'] });
     expect(mutateTask(f.dir, 'answer', id, { chat: 'discord:th', user: 'admin', reply: 'yes' }, '', true, 'home')).toMatchObject({ status: 'match', id });
   } finally { f.cleanup(); }
 });
@@ -483,7 +484,7 @@ test('a non-decider hears not_decider before missing consent; the agent hears co
 
 for (const [parent, verdict] of [['home', 'match'], ['other', 'refused']] as const) test(`CLI: a thread whose parent is ${parent} answers as that chat`, async () => {
   const f = fixture(); try {
-    f.put('config.json', { channels: { discord: { default_chat_id: 'home' } } });
+    f.put('config.json', { channels: { discord: { default_chat_id: 'home' } }, chat_grants: { 'discord:home': { offer_agent: ['members'] } }, chat_commands: { $access: freshAccessRecord() } });
     f.put('state/channel-chats.json', { discord: { chats: { th: { type: 11, parent_id: parent, fetched_at: new Date().toISOString() } } } });
     const { id } = f.openRecord(consent, { conversation: undefined });
     expect(await f.ok('answer', [id, '--chat', 'discord:th', '--user', 'someone', '--reply', 'yes'])).toMatchObject({ status: verdict });
@@ -508,7 +509,7 @@ test('CLI protected close explains missing sender without changing named-sender 
   const f = fixture(); try {
     const { id } = f.openRecord(); f.answer(id);
     expect(await f.ok('close', [id, '--by', 'confirmed', '--reason-stdin'], 'Done')).toEqual({ status: 'refused', reason: 'not_decider', needs: 'chat,user' });
-    expect(await f.ok('close', [id, '--chat', chat, '--user', 'member', '--by', 'confirmed', '--reason-stdin'], 'Done')).toEqual({ status: 'refused', reason: 'not_decider' });
+    expect(await f.ok('close', [id, '--chat', chat, '--user', 'member', '--by', 'confirmed', '--reason-stdin'], 'Done')).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['operators'] });
   } finally { f.cleanup(); }
 });
 
@@ -759,4 +760,61 @@ test('--asked counts only a pending question that reached its decider', () => {
     // A wait with no question has nothing to count.
     expect(mutateTask(f.dir, 'block', first.id, { 'waiting-on': 'admin', 'status-line': 'Waiting', next: 'Reply', asked: true }, '')).toMatchObject({ asked: false });
   } finally { f.cleanup(); }
+});
+
+describe('what the lab\'s own rules let one person do with tasks', () => {
+  const lab = (rules: object) => ({ channels: { discord: { operators: ['admin'], default_chat_id: 'home' } }, groups: { leads: ['discord:lead'] }, chat_commands: { $access: freshAccessRecord() }, ...rules });
+  const said = (run: () => unknown): any => { try { return run(); } catch (error: any) { return { refused: error.message, open_to: error.open_to }; } };
+
+  test('starting work is refused where the lab closed it, and the refusal names the groups', () => {
+    const f = fixture(); try {
+      const open = (requester: string) => said(() => mutateTask(f.dir, 'open', undefined, { title: 'Report', done: 'Sent', requester, conversation: chat }, ''));
+      f.put('config.json', lab({ chat_grants: { [chat]: { work: ['leads'] } } }));
+      expect(open('discord:member')).toEqual({ refused: 'not_allowed', open_to: ['leads'] });
+      expect(open('discord:lead')).toHaveProperty('id');
+      // The agent's own work is not a person's request.
+      expect(open('agent')).toHaveProperty('id');
+    } finally { f.cleanup(); }
+  });
+
+  test('changing a task is refused the same way, and the record stays open', () => {
+    const f = fixture(); try {
+      f.put('config.json', lab({ grants: { task_own: ['leads'] } }));
+      const { id } = f.openRecord();
+      for (const verb of ['note', 'cancel', 'close']) {
+        expect(said(() => mutateTask(f.dir, verb, id, { chat, user: 'member', ...(verb === 'note' ? {} : { 'reason-stdin': true }), ...(verb === 'close' ? { by: 'confirmed' } : {}) }, 'x'))).toEqual({ refused: 'not_allowed', open_to: ['leads'] });
+      }
+      expect(f.read(id).status).toBe('open');
+    } finally { f.cleanup(); }
+  });
+
+  test('a listing the lab closed says who may ask for it, and a protected change names who decides', async () => {
+    const f = fixture(); try {
+      f.put('config.json', lab({ grants: { task_chat: ['leads'] } }));
+      const { id } = f.openRecord();
+      expect(await f.ok('list', ['--chat', chat, '--user', 'member'])).toEqual({ status: 'refused', reason: 'not_allowed', open_to: ['leads'] });
+      expect(await f.ok('list', ['--chat', chat, '--user', 'lead'])).not.toHaveProperty('reason');
+      expect(await f.ok('cancel', [id, '--chat', chat, '--user', 'member', '--reason-stdin'], 'No')).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['operators'] });
+    } finally { f.cleanup(); }
+  });
+
+  test('the first accepted answer settles a question; a second person\'s finds nothing to answer', () => {
+    const f = fixture(); try {
+      f.put('config.json', lab({ grants: { offer_agent: ['operators', 'leads'] } }));
+      const { id } = f.openRecord();
+      expect(mutateTask(f.dir, 'answer', id, { chat, user: 'member', reply: 'yes' }, '', true)).toMatchObject({ status: 'refused', open_to: ['operators', 'leads'] });
+      expect(mutateTask(f.dir, 'answer', id, { chat, user: 'lead', reply: 'yes' }, '', true)).toMatchObject({ status: 'match', id });
+      expect(mutateTask(f.dir, 'answer', id, { chat, user: 'admin', reply: 'no' }, '', true)).toMatchObject({ status: 'none' });
+      expect(f.read(id).approved_by).toBe('lead');
+    } finally { f.cleanup(); }
+  });
+
+  test('answering for the agent and accepting its offers are separate rights', () => {
+    const f = fixture(); try {
+      f.put('config.json', lab({ grants: { decide: ['leads'] } }));
+      const { id } = f.openRecord();
+      expect(mutateTask(f.dir, 'answer', id, { chat, user: 'lead', reply: 'yes' }, '', true)).toMatchObject({ status: 'refused', open_to: ['operators'] });
+      expect(mutateTask(f.dir, 'answer', id, { chat, user: 'admin', reply: 'yes' }, '', true)).toMatchObject({ status: 'match' });
+    } finally { f.cleanup(); }
+  });
 });

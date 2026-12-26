@@ -22,8 +22,11 @@
 import path from 'node:path';
 import { globDirRecursive, readFileWithFrontmatter } from './frontmatter';
 import { searchLog } from './channel-log';
-import { audienceVisible, recallScope } from './channel-auth';
+import { accessPolicy, ruleFor } from './access';
+import { audienceVisible, chatScope } from './channel-auth';
+import { cachedParentChat } from './channel-chats';
 import { readConfigOrNull } from './config-read';
+import { parseKey } from './conversation-key';
 import { safeForLLM } from './sanitize';
 
 type Json = any;
@@ -200,7 +203,11 @@ function search(hermitDir: string, query: string, opts?: Json): Json[] {
     const separator = o.chat.indexOf(':');
     const key = separator < 0 ? o.chat : o.chat.slice(0, separator);
     const chatId = separator < 0 ? '' : o.chat.slice(separator + 1);
-    scope = recallScope(readConfigOrNull(hermitDir), key, chatId, hermitDir);
+    const config = readConfigOrNull(hermitDir);
+    // The result is read by everyone in the chat, so only a chat whose every member may recall all of it searches all.
+    const place = { source: key, conversation: o.chat, chatId: parseKey(o.chat).chat, parent: cachedParentChat(hermitDir, key, chatId) };
+    const all = !!chatId && ruleFor(config, accessPolicy(config), place, 'recall_all').lists?.every(list => list.includes('members'));
+    scope = all ? null : chatScope(config, key, chatId, hermitDir);
   }
   const scoped = scope != null;
 

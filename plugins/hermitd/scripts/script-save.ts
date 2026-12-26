@@ -91,7 +91,7 @@ async function saveCommand(argv: string[], name: string, config: Json): Promise<
       }
       if (!grant && JSON.stringify(previous) === JSON.stringify(entry)) return null;
       const after = withChatCommands(current, { ...entries, [name]: entry });
-      return { after: grant ? { ...after, chat_grants: { ...current.chat_grants, [chat!]: { ...here, [action]: ['members'] } } } : after };
+      return grant ? { after: { ...after, chat_grants: { ...current.chat_grants, [chat!]: { ...here, [action]: ['members'] } } }, opened: chat } : { after };
     },
   });
   if (result.newErrors.length) return exitError(`config_rejected:${result.newErrors[0]}`);

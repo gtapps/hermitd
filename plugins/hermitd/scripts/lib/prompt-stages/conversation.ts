@@ -5,7 +5,8 @@ import { conversationRecords, agentQuestion, decodeDecision, latestWaitIsStall, 
 import { chatCommandAccess, chatCommandRefusal, chatCommands, enabledAddedCommands } from '../chat-commands';
 import { resolveChatCommand } from '../harness-command';
 import { resolveSlashCommand } from '../channel-slash-address';
-import { channelBotIdentity, isAdminRoute, isAllowedSender, senderRole, isSelfMentioned } from '../channel-auth';
+import { channelBotIdentity, isAllowedSender, isSelfMentioned } from '../channel-auth';
+import { accessPolicy, decidesHere, may, openToWords } from '../access';
 import { classifyChat } from '../channel-chats';
 import { safeForLLM } from '../sanitize';
 import { capture } from './channel-reply-reminder';
@@ -54,6 +55,17 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
   const chatType = await classifyChat(ctx.dir, ctx.config(), env.sourceKey, env.chatId, env.thread);
   const inThread = chatType === 'thread';
   const sharedRestart = chatType === 'shared' && name === 'restart';
+  const verdictFor = async (action: string) => may(ctx.config(), accessPolicy(ctx.config()), (await ctx.sender())!, action);
+  /** What the model reads when the lab closed this to the sender: a question may still be answered, the work is not done. */
+  const refusal = async (action: 'work' | 'steer'): Promise<string | null> => {
+    // Open to every member until a rule says otherwise, so an ordinary message costs no channel lookup.
+    const { grants, chat_grants, locked } = accessPolicy(ctx.config());
+    if (!locked.size && ![grants, ...Object.values(chat_grants)].some(rules => Object.hasOwn(rules, action))) return null;
+    const { allowed, reason, who } = await verdictFor(action);
+    return allowed || reason === 'not_admitted' ? null : action === 'work'
+      ? `[control] New work refused: ${openToWords(who)}. Answer a question they ask, but open no task and start nothing for them; tell them in one line, in their language.`
+      : `[control] Steering this task refused: ${openToWords(who)}. Change nothing in it for them, except that an answer to a question waiting on them still counts; tell them in one line, in their language.`;
+  };
   if (name && (conversationCommand || sharedRestart)) {
     const verdict = chatCommandAccess(ctx.config(), name, (await ctx.sender())!);
     if (verdict.access === 'not_admitted') return;
@@ -106,15 +118,15 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
       // A valid key holds no quote but can hold `;` (iMessage), so it goes in single quotes.
       const sender = `--chat ${isKey(key) ? `'${key}'` : '<chat>'} --user ${env.userId !== null && PLAIN_USER.test(env.userId) ? env.userId : '<user>'}`;
       const answerHint = `answer with .hermit/bin/hermitd-run task answer .hermit ${sender} --reply <token>`;
-      // A primary sender also decides admin questions with no chat, and on the admin route those of every chat,
+      // Someone who decides for the agent also answers admin questions with no chat, and on the admin route those of every chat,
       // counted as `!status` counts them.
-      if (senderRole(ctx.config(), env.source, env.userId, env.chatId) === 'operator') {
-        const adminRoute = isAdminRoute(ctx.config(), env.source, env.chatId);
-        let admin: Task[] = [];
-        try {
-          admin = readTasks(ctx.dir).filter(task => task.status === 'open' && task.waiting_on !== null && task.decision !== null
-            && (task.conversation === key || task.conversation === null || adminRoute) && decodeDecision(task.decision).authority === 'admin');
-        } catch { /* an unreadable record costs only this count */ }
+      const adminRoute = decidesHere(ctx.config(), accessPolicy(ctx.config()), conversationKey(env.sourceKey, env.chatId));
+      let admin: Task[] = [];
+      try {
+        admin = readTasks(ctx.dir).filter(task => task.status === 'open' && task.waiting_on !== null && task.decision !== null
+          && (task.conversation === key || task.conversation === null || adminRoute) && decodeDecision(task.decision).authority === 'admin');
+      } catch { /* an unreadable record costs only this count */ }
+      if (admin.length + proposals.length && (await verdictFor('decide')).allowed) {
         if (admin.length) lines.push(`[admin decisions waiting on you: ${admin.length}${askedHere(admin.filter(task => task.conversation === key))}; ${answerHint}]`);
         // A proposal this chat decides is not an admin decision, so the count above misses it.
         const chatDecided = inChat.filter(row => row.kind === 'proposal' && row.waiting_on === 'chat');
@@ -140,6 +152,7 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
     }
     // A message outside any task thread may continue work the sender's spawned
     // session already holds, so name those tasks for the responder to route to.
+    if (!addressed) lines.push(...[await refusal('work'), !inThread && records.some(task => task.conversation === key) ? await refusal('steer') : null].filter(line => line !== null));
     if (env.userId === null) return lines.length ? { context: lines.join('\n') } : undefined;
     const requester = `${env.sourceKey}:${env.userId}`;
     // Records sort oldest first; keep the newest, the likeliest to be continued.
@@ -214,5 +227,6 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
     capture(ctx, env, true);
     return { block: 'muted conversation: recorded' };
   }
-  return { context };
+  const steer = addressed ? null : await refusal('steer');
+  return { context: steer ? `${context}\n${steer}` : context };
 }

@@ -17,9 +17,9 @@
 // The settings gate asks on recognized writes to the pins file and the ticket, and the
 // auto-mode policy covers other routes (docs/security.md § Script pins).
 
+import { accessPolicy } from './access';
 import { chatCommands } from './chat-commands';
 import { projectSendScript } from './channel-config';
-import { isPlainObject } from './config-read';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -321,7 +321,7 @@ export function configuredScripts(config: Json, hermitDir: string): Map<string, 
     const key = pinKey(hermitDir, check.script);
     if (key && !out.has(key)) out.set(key, 'check');
   }
-  for (const script of Object.keys(isPlainObject(config.skill_actions) ? config.skill_actions : {})) {
+  for (const script of Object.keys(accessPolicy(config).skill_actions)) {
     const key = pinKey(hermitDir, script);
     if (key && !out.has(key)) out.set(key, 'skill');
   }

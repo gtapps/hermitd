@@ -96,6 +96,7 @@ test('thread-open keys bind threaded messages without binding the top-level chat
   const { parseChannelEnvelope } = await import('../scripts/lib/channel-envelope');
   const { isKey } = await import('../scripts/lib/conversation-key');
   const { mutateTask } = await import('../scripts/lib/tasks');
+  const { envelopeSender } = await import('../scripts/lib/chat-commands');
   const { run } = await import('../scripts/lib/prompt-stages/conversation');
   const dir = freshDir();
   const config = { channels: { slack: { attributes: { thread_id: 'thread_ts' } } } };
@@ -109,7 +110,7 @@ test('thread-open keys bind threaded messages without binding the top-level chat
   mutateTask(dir, 'open', undefined, { owner: 'resident', requester: 'slack:U1', conversation: key, title: 'Threaded task', done: 'Task complete' }, '');
   const makeContext = (thread: string) => ({
     dir, prompt: '', envelope: parseChannelEnvelope(`<channel source="slack" chat_id="C0123" user_id="U1" ${thread}>hello</channel>`, config),
-    transcriptPath: null, config: () => config, sender: async () => null, runtime: () => ({}),
+    transcriptPath: null, config: () => config, sender: () => envelopeSender(dir, config, parseChannelEnvelope(`<channel source="slack" chat_id="C0123" user_id="U1" ${thread}>hello</channel>`, config)!), runtime: () => ({}),
   });
   const threaded = makeContext('thread_ts="1712345678.123456"');
   expect((await run(threaded))?.context).toContain(`task thread ${key}`);
