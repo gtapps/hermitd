@@ -43,7 +43,7 @@ cat > '.hermit/HEARTBEAT.md' <<'HERMIT_FIXTURE'
 - Temperatura do congelador acima de -15 °C [ask]
 HERMIT_FIXTURE
 mkdir -p ".hermit"
-cat > '.hermit/OPERATOR.md' <<'HERMIT_FIXTURE'
+cat > '.hermit/INSTRUCTIONS.md' <<'HERMIT_FIXTURE'
 # Operator
 
 Prefers short messages.

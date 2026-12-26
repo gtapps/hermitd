@@ -49,7 +49,7 @@ export function installFixture(project: string, kind: InstallKind) {
   }
   const prompt = path.join(dir, 'resident-prompt.md');
   if (kind === 'customized prompts') write(prompt, '# Operator prompt\nLeave this wording intact.\n');
-  const operator = path.join(dir, 'OPERATOR.md');
+  const operator = path.join(dir, 'INSTRUCTIONS.md');
   write(operator, '# Operator rules\nKeep this intact.\n');
   const stale = path.join(dir, 'state/abandoned.tmp');
   write(stale, '');

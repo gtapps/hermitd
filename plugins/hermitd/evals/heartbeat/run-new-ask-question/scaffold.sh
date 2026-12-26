@@ -41,7 +41,7 @@ cat > '.hermit/HEARTBEAT.md' <<'HERMIT_FIXTURE'
 - Unpaid invoices more than 7 days past their due date [ask]
 HERMIT_FIXTURE
 mkdir -p ".hermit"
-cat > '.hermit/OPERATOR.md' <<'HERMIT_FIXTURE'
+cat > '.hermit/INSTRUCTIONS.md' <<'HERMIT_FIXTURE'
 # Operator
 
 Prefers short messages.

@@ -66,7 +66,7 @@ function memoryStats(dir: string): Json {
 function agentFacts(stateDir: string): Json {
   const cfg = readConfigOrNull(stateDir);
   let intent: string | null = null;
-  try { intent = fs.readFileSync(path.join(stateDir, 'OPERATOR.md'), 'utf8').slice(0, 2000); } catch {}
+  try { intent = fs.readFileSync(path.join(stateDir, 'INSTRUCTIONS.md'), 'utf8').slice(0, 2000); } catch {}
   let paused: Json = null;
   try { paused = isPaused(stateDir); } catch {}
   let liveness: number | null = null;

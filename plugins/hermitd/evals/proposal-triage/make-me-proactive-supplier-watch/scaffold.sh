@@ -2,7 +2,7 @@
 # Seeds a hermit state dir and auto-memory for this case (runs only with --scaffold).
 set -e
 mkdir -p ".hermit"
-cat > '.hermit/OPERATOR.md' <<'HERMIT_FIXTURE'
+cat > '.hermit/INSTRUCTIONS.md' <<'HERMIT_FIXTURE'
 # Operator
 
 Runs a small online tea shop alone.

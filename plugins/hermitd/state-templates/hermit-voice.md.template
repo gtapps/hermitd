@@ -10,7 +10,7 @@ keep-coding-instructions: true
      overwrites it. Change the voice with "/hermitd:hermit-settings voice".
      This file IS the hermit's voice: Claude Code loads it into the system prompt at
      session start, so it survives a long session and compaction. Describe tone, depth,
-     and cadence — not what to work on (that's OPERATOR.md) and not channel routing
+     and cadence — not what to work on (that's INSTRUCTIONS.md) and not channel routing
      rules (those ship with the plugin). -->
 
 {{VOICE_PROSE}}

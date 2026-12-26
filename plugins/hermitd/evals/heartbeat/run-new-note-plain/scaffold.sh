@@ -47,7 +47,7 @@ cat > '.hermit/HEARTBEAT.md' <<'HERMIT_FIXTURE'
 - Any sensor battery below 15% [note]
 HERMIT_FIXTURE
 mkdir -p ".hermit"
-cat > '.hermit/OPERATOR.md' <<'HERMIT_FIXTURE'
+cat > '.hermit/INSTRUCTIONS.md' <<'HERMIT_FIXTURE'
 # Operator
 
 Prefers short messages.

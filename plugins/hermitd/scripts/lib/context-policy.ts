@@ -22,7 +22,7 @@ export function contextPolicyHash(dir: string): string {
     }
   }
   return sha256(JSON.stringify([
-    read(path.join(dir, 'OPERATOR.md')), read(path.join(dir, 'TASKS.md')),
+    read(path.join(dir, 'INSTRUCTIONS.md')), read(path.join(dir, 'TASKS.md')),
     read(path.join(path.dirname(dir), 'CLAUDE.local.md')),
     read(path.join(path.dirname(dir), '.claude/settings.json')), config,
   ]));

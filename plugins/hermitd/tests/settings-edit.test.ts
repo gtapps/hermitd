@@ -1028,7 +1028,7 @@ describe('settings-edit record-file', () => {
   test('an unsupported file name exits 1', async () => {
     const dir = freshDir();
     const file = seedConfig(dir, validConfig());
-    const r = await runEdit({ args: [file, 'record-file', 'OPERATOR.md'] });
+    const r = await runEdit({ args: [file, 'record-file', 'INSTRUCTIONS.md'] });
     expect(r.exitCode).toBe(1);
     expect(JSON.parse(r.stdout)).toEqual({ error: 'unsupported_file' });
     expect(auditRows(dir)).toHaveLength(0);

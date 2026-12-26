@@ -5,8 +5,8 @@ Use the commands in [SKILL.md](SKILL.md). The report shows proposed content, des
 ## Persona and standing instructions
 
 - **Name:** show current and proposed names. Replace only on an explicit yes with settings-edit `apply-known name <value>`. Honor the native prompt.
-- **Tone:** show current and proposed tone, its size and its token cost on every API call. Mission text belongs in `OPERATOR.md`. Replace only on an explicit yes. Use settings-edit `set voice.prose '"<text>"'` with a shell-quoted JSON string, then `apply-known voice custom`. Honor the native prompt. Use the voice render command on a terminal turn only. In the Claude app, skip render and say the voice applies at the next restart, which renders it at boot.
-- **Mission, red lines, ask-first:** use native Edit of `.hermit/OPERATOR.md`. Show the exact lines before approval. Add missing lines only and keep the result within 50 lines and 2,000 characters. Show which lines fall outside the budget and report them as left out.
+- **Tone:** show current and proposed tone, its size and its token cost on every API call. Mission text belongs in `INSTRUCTIONS.md`. Replace only on an explicit yes. Use settings-edit `set voice.prose '"<text>"'` with a shell-quoted JSON string, then `apply-known voice custom`. Honor the native prompt. Use the voice render command on a terminal turn only. In the Claude app, skip render and say the voice applies at the next restart, which renders it at boot.
+- **Mission, red lines, ask-first:** use native Edit of `.hermit/INSTRUCTIONS.md`. Show the exact lines before approval. Add missing lines only and keep the result within 50 lines and 2,000 characters. Show which lines fall outside the budget and report them as left out.
 - **Standing checklist:** use native Edit of `.hermit/HEARTBEAT.md` to add missing checklist lines only, then settings-edit `record-file HEARTBEAT.md`.
 
 ## User notes and memory

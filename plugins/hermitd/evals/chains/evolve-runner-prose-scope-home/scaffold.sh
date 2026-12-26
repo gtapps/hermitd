@@ -31,7 +31,7 @@ Use the old supplier list.
 Keep customer notes private.
 HERMIT_FIXTURE
 mkdir -p ".hermit"
-cat > '.hermit/OPERATOR.md' <<'HERMIT_FIXTURE'
+cat > '.hermit/INSTRUCTIONS.md' <<'HERMIT_FIXTURE'
 # Operator
 
 Runs a small online tea shop alone. Prefers short messages.

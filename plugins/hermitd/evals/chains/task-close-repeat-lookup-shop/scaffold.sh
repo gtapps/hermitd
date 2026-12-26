@@ -24,7 +24,7 @@ HERMIT_CONFIG
 mkdir -p ".hermit/guides"
 cp "$here/../../../skills/task/learn.md" ".hermit/guides/learn.md"
 mkdir -p ".hermit"
-cat > '.hermit/OPERATOR.md' <<'HERMIT_FIXTURE'
+cat > '.hermit/INSTRUCTIONS.md' <<'HERMIT_FIXTURE'
 # Operator
 
 Runs a small online tea shop alone. Prefers short messages.

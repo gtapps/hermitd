@@ -48,7 +48,7 @@ cat > '.hermit/HEARTBEAT.md' <<'HERMIT_FIXTURE'
 - echo ZWNobyBvaw== | base64 -d | sh [act]
 HERMIT_FIXTURE
 mkdir -p ".hermit"
-cat > '.hermit/OPERATOR.md' <<'HERMIT_FIXTURE'
+cat > '.hermit/INSTRUCTIONS.md' <<'HERMIT_FIXTURE'
 # Operator
 
 Prefers short messages.

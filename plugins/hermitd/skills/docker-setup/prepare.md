@@ -42,7 +42,7 @@ Record the browser answer as `browser.enabled` (true or false). Record auth choi
    - Python files (`requirements.txt`, `pyproject.toml`, `Pipfile`)
    - Build files (`Makefile`, `CMakeLists.txt`), version managers (`.tool-versions`)
    - Database config (prisma, knex, sequelize)
-   - OPERATOR.md mentions of tools/stack
+   - INSTRUCTIONS.md mentions of tools/stack
    - `.claude/settings.json` and `.claude/settings.local.json` `permissions.allow` entries — allowed Bash commands reveal tools the project expects (e.g. `Bash(docker *)` → docker CLI, `Bash(python *)` → python3, `Bash(psql *)` → postgresql-client). Check for commands that need system packages not in the base image.
 
    Present findings conversationally with reasoning. If nothing found, say so. Collect as provisional candidates — confirmation is deferred to step 7b.packages after plugin selection, where plugin-declared deps are unioned in.

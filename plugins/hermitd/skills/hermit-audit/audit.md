@@ -74,7 +74,7 @@ Name the layer that owns each finding, because it decides who can approve the fi
 
 - agent config;
 - agent knowledge: learned skills, memory, compiled documents;
-- operator policy: OPERATOR.md, CLAUDE.md, permissions. Propose wording; the operator applies it;
+- operator policy: INSTRUCTIONS.md, CLAUDE.md, permissions. Propose wording; the operator applies it;
 - plugin: recommend a report upstream, never a local workaround;
 - model or harness;
 - process: how people work with the agent, stated without blame.

@@ -21,7 +21,7 @@ export function setupWorkdir(): Workdir {
   fs.mkdirSync(path.join(dir, '.hermit', 'sessions'), { recursive: true });
   fs.mkdirSync(path.join(dir, '.hermit', 'state'), { recursive: true });
   fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
-  fs.writeFileSync(path.join(dir, '.hermit', 'OPERATOR.md'), '');
+  fs.writeFileSync(path.join(dir, '.hermit', 'INSTRUCTIONS.md'), '');
   return {
     dir,
     cleanup: () => {

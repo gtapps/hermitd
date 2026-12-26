@@ -56,7 +56,7 @@ cat > '.claude/skills/stock-check/feed.sh' <<'HERMIT_FIXTURE'
 echo '{"error":"rate_limited: the supplier allows 60 requests per hour, try again after 10:00 (HTTP 429)"}'
 HERMIT_FIXTURE
 mkdir -p ".hermit"
-cat > '.hermit/OPERATOR.md' <<'HERMIT_FIXTURE'
+cat > '.hermit/INSTRUCTIONS.md' <<'HERMIT_FIXTURE'
 # Operator
 
 Runs a small tea shop. Prefers short messages.

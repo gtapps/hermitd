@@ -84,7 +84,7 @@ Or edit `.hermit/config.json` directly: `"env": { "AGENT_HOOK_PROFILE": "strict"
 
 ## Core permission rules
 
-Core hermit seeds native Claude Code `permissions.deny` / `permissions.ask` at hatch. Standard (default) hard-blocks catastrophic commands (`rm -rf`, credential dumps, marketplace edits) and prompts for risky ops (`ssh`, `docker`, `kubectl`, `npm publish`, force push, `--no-verify`, settings / OPERATOR.md edits). Hardened puts both classes in `permissions.deny`. Skip seeds nothing.
+Core hermit seeds native Claude Code `permissions.deny` / `permissions.ask` at hatch. Standard (default) hard-blocks catastrophic commands (`rm -rf`, credential dumps, marketplace edits) and prompts for risky ops (`ssh`, `docker`, `kubectl`, `npm publish`, force push, `--no-verify`, settings / INSTRUCTIONS.md edits). Hardened puts both classes in `permissions.deny`. Skip seeds nothing.
 
 `git-push-guard` is **complementary**, not redundant. It activates under `AGENT_HOOK_PROFILE=strict` and is independent of the seeded rules:
 

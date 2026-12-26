@@ -1,6 +1,6 @@
 # Quick setup
 
-Quick asks four core questions covering setup mode, deployment, chat and who the agent serves. Conditional activation and extension questions can add to that count. Collect answers, write config once, draft OPERATOR.md from the scan and Mission answer, then apply voice.
+Quick asks four core questions covering setup mode, deployment, chat and who the agent serves. Conditional activation and extension questions can add to that count. Collect answers, write config once, draft INSTRUCTIONS.md from the scan and Mission answer, then apply voice.
 
 **Entry condition:** Step 1.6 returned `Quick` AND `is_reinit` is `false` (re-init forces Advanced).
 
@@ -41,7 +41,7 @@ Record `deployment` (one of `docker` / `tmux` / `interactive`), `channel` (one o
 
 ## Quick Turn 3. Mission
 
-Run the scan from 5a Phase 1 silently without writing OPERATOR.md. Ask only the Mission question from 5a Phase 3, plus any activated hermit's `OPERATOR-QUESTIONS.md` questions. Collect answers without calling `hatch-config --reinit` or writing config. For "My team" or "My clients", include `"approvals":"team"` in the fresh Step 5 payload and, after config is written, tell the operator what 5a Phase 3 says about team approvals.
+Run the scan from 5a Phase 1 silently without writing INSTRUCTIONS.md. Ask only the Mission question from 5a Phase 3, plus any activated hermit's `OPERATOR-QUESTIONS.md` questions. Collect answers without calling `hatch-config --reinit` or writing config. For "My team" or "My clients", include `"approvals":"team"` in the fresh Step 5 payload and, after config is written, tell the operator what 5a Phase 3 says about team approvals.
 
 Return to Step 5 in `SKILL.md` with one fresh payload. Follow Step 5b and the existing-file guard in Step 5a. Skip Advanced's Focus, Red lines, Ask first and Comms style questions and its approvals re-init call.
 
@@ -52,7 +52,7 @@ Quick replaces Step 4 entirely and applies these defaults silently at the shared
 | Source | Field | Quick value |
 |---|---|---|
 | Advanced Phase 3 equivalent | escalation, remote | template defaults (balanced, true) without overrides |
-| Advanced 5a Phase 4b equivalent | `voice` | After config and OPERATOR.md, apply Default and render, or adopt an existing `hermit-voice.md`; ask no style question |
+| Advanced 5a Phase 4b equivalent | `voice` | After config and INSTRUCTIONS.md, apply Default and render, or adopt an existing `hermit-voice.md`; ask no style question |
 | Step 5 (end) | persist hatch options | run `ensure-target` with this run's final `hatch_target` before settings or CLAUDE writes |
 | Step 5b | fixed-text localization | run verbatim: generate both translated tables only when `language` is set and not `en`; skip silently otherwise |
 | Advanced Phase 4 equivalent | channels.<name>.* | state_dir + enabled + default_chat_id=null |

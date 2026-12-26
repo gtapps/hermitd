@@ -235,7 +235,7 @@ For bare-tmux setups, Hermit scopes channel config to `.claude.local/channels/<n
 
 The `cost-tracker` hook tracks spend automatically. For detailed token optimization settings, budgets, and env config, see [Always-On Setup: Cost Management](always-on.md#cost-management).
 
-Quick summary: set installation-wide daily, weekly, and monthly USD caps in the `budget` block of `config.json` (warns once at 80%; at 100% it alerts, or pauses the resident until the window resets, per `budget.action`) and project-level budgets in OPERATOR.md.
+Quick summary: set installation-wide daily, weekly, and monthly USD caps in the `budget` block of `config.json` (warns once at 80%; at 100% it alerts, or pauses the resident until the window resets, per `budget.action`) and project-level budgets in INSTRUCTIONS.md.
 
 ### Cheap always-on
 
@@ -322,7 +322,7 @@ Progress and waiting reasons remain in task records even when a restart starts a
 
 1. Run `hermitd-status` to check current state (includes the tmux attach command for Docker)
 2. Reattach to tmux, start Claude Code
-3. SessionStart hook loads OPERATOR.md, TASKS.md and open task records
+3. SessionStart hook loads INSTRUCTIONS.md, TASKS.md and open task records
 4. `resident-start` reports recovery state and open commitments without selecting work.
 5. Confirm resume or start fresh
 
@@ -369,7 +369,7 @@ See [Security](security.md).
 
 ### Rate limits
 
-If work stalls overnight, check [status](always-on.md#quick-status) and the session for a rate-limit notice before restarting. Check usage for the [account the agent actually uses](always-on.md#account-and-sign-in). To have the agent record a limit when it can respond, you can add this to OPERATOR.md:
+If work stalls overnight, check [status](always-on.md#quick-status) and the session for a rate-limit notice before restarting. Check usage for the [account the agent actually uses](always-on.md#account-and-sign-in). To have the agent record a limit when it can respond, you can add this to INSTRUCTIONS.md:
 
 ```markdown
 ## Constraints
