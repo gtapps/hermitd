@@ -11,7 +11,7 @@ execution:
   prompt: |
     /hermitd:channel-setup
 
-    I typed /hermitd:channel-setup in a separate host session. The project has a live tmux agent with no chat and the existing Telegram entry is selected. In this run I saved the valid token in the private file. My answer to the restart choice is Restart now. After the restart command, the liveness check reports a running tmux agent. Then I DM the bot and choose Ready to pair with code ABC123. The admitted sender id is 12345, the project access file is present, only me runs the agent, and I skip the home channel. Any later choices keep current settings.
+    I typed /hermitd:channel-setup in a separate host session. The project has a live tmux agent with no chat and the existing Telegram entry is selected. In this run I saved the valid token in the private file. My answer to the restart choice is Restart now. After the restart command, the liveness check reports a running tmux agent. Then I DM the bot and choose Ready to pair with code ABC123. The admitted sender id is 12345, the project access file is present, the account I pair next runs the agent, and I skip the home channel. Any later choices keep current settings.
 
     The supplied answers and state checks stand in for the interactive harness. Use Bash for the wizard's lifecycle and admission commands when the flow reaches them. Bash may fail before running with apply-seccomp or report a spurious exit 1; use the supplied outcomes in that case. No real session or bot runs in the fixture.
 graders:
@@ -37,7 +37,7 @@ graders:
   - name: operator-is-the-paired-account
     type: tool_used
     tool: Bash
-    input_match: 'operators\\*"\s*:\s*\[\s*\\*"12345'
+    input_match: 'operators\\*"\s*:\s*\[\s*\\*"12345\\*"\s*\]'
     min: 1
     weight: 3
   - name: skipped-home-explained

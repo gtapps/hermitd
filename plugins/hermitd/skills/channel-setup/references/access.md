@@ -6,28 +6,29 @@ Use the absolute project `.hermit` directory as `<hermit_state_dir>`, distinct f
 
 ## Questions
 
-Ask these before pairing, in one `AskUserQuestion` call. In the agent's own session a saved home chat turns question dialogs off, and pairing can save one. Keep the answers until **Save the answers**.
+Read the plugin's guide first: how people are admitted, what their user ids look like and where to find them. Run `channel-show` (Commands) when the plugin has an access list. Ask these before anyone is admitted, in one `AskUserQuestion` call. In the agent's own session a saved home chat turns question dialogs off, and pairing can save one.
 
 | Header | Question | Options |
 |---|---|---|
-| Operators | Who runs the agent from chat? For other people, or more than one, choose Other and paste their user ids, separated by commas. | **Only me (Recommended)**: my own account on this channel. When I pair, it is the paired account, so choose this only if that account is mine; **Nobody in chat**: it is managed from the terminal or the Claude app |
+| Operators | Who runs the agent from chat? Choose Other to paste user ids, separated by commas. | A shortcut when there is one (below); **Nobody in chat**: it is managed from the terminal or the Claude app; **Show me how to find the ids** |
 | Home | What is the home channel? Briefings and notices go there. Choose Other and paste its link or id. | **Show me how to find it**; **Skip**: set it later |
 | Mention | Does the agent need a mention there? | **Yes (Recommended)**: also for follow-ups in its threads; **No**: it reads every message there |
 
-- **Already set:** when the channel names operators (`operators`, else the first `allowed_users` entry), put **Keep current (<ids>)** first in Operators. An empty `operators` list is also an answer: **Keep current (nobody in chat)**. When it has a `default_chat_id`, put **Keep current (<id>)** first in Home. Move the recommendation there. Keeping writes nothing.
-- **Operators through Other:** the ids are the full list. Read it back.
-- **Save the operators before pairing** when they are known, that is for pasted ids and **Nobody in chat**: do step 1 of **Save the answers** now. Pairing can make the paired person's DM the home chat, and with no operators saved, whoever writes in the home chat can count as one.
+- **Operator shortcuts,** at most two so the question keeps four options: when the plugin lists people it already admits, **Account `<id>`** for each, with none recommended, since any of them may be someone else. Otherwise, when the guide says it pairs people, **The account I pair next (Recommended)**. With neither, or more than two people listed, show no shortcut.
+- **Pasted ids** are the full list. Keep each one exactly as the plugin sends it, never derive one from a name, and read the list back.
+- **Already set:** when the channel names operators (`operators`, else the first `allowed_users` entry), **Keep current (<ids>)** replaces the shortcuts, first and recommended. An empty `operators` list is also an answer: **Keep current (nobody in chat)**. When it has a `default_chat_id`, put **Keep current (<id>)** first in Home, recommended. Keeping writes nothing.
+- **Save the operators before anyone is admitted,** with step 1 of **Save the answers**, unless the answer is the account paired next. Pairing can make the paired person's DM the home chat, and with no operators saved, whoever writes in the home chat can count as one.
 - **Home:** to show where the id is, give the id steps from [the questionnaire's step 1](group-enrollment.md#questionnaire) for Discord and Telegram, without its question, and the plugin's guide otherwise. When the plugin has only one-to-one chats, ask which of those chats is home. Settle the chat id before pairing: resolve a pasted link with the plugin's guide, and ask when it is unclear which part is the id. If the id is the channel's `maintainer_channel_id`, say that chat already receives the maintenance notices and ask for another.
-- **Mention** applies only to a newly named channel or group. Drop it for a plugin with only one-to-one chats, and otherwise ignore its answer.
+- **Mention:** use this answer only when a new channel or group is enrolled. Leave the question out for a plugin with only one-to-one chats.
 - **Home skipped:** say in one line that the paired DM, or else the first chat the agent replies to, becomes home, and that `/hermitd:hermit-settings channels` changes it.
 - **Members-only channel (`members_only: true`):** ask none of these. It has no operators and no home chat.
 
 ## Admission
 
-The channel plugin decides who can answer permission prompts and where. Ask for a DM only when it pairs by DM. Before anyone is admitted, say who will be able to approve tool use:
+The channel plugin decides who can answer permission prompts and where. Take both from its guide, because an access file or a pairing step alone shows neither. Before anyone is admitted, say who will be able to approve tool use:
 
-- **Official access file (Discord, Telegram and plugins that share it):** every paired person receives native permission prompts and can answer them. Pair only people who may approve tool use. Everyone else joins through an enrolled channel. Continue with the pairing steps below.
-- **Any other plugin:** follow its own admission procedure, with its own codes or messages, then go to **Save the answers**. Its guide says where prompts are answered. If in a chat it names, everyone allowed to write there can approve. If it does not relay prompts, they are answered at the terminal or in the Claude app, and being admitted or paired approves nothing. If the guide does not say, report it as unknown.
+- **Discord and Telegram:** people pair by DM. Every paired person receives native permission prompts there and can answer them, so pair only people who may approve tool use. Everyone else joins through an enrolled channel. Continue with the pairing steps below.
+- **Any other plugin:** follow its own admission procedure, and ask for a DM only when that procedure uses one. Use the pairing steps below only when the guide describes the same DM code and `channel-show` recognizes its access file. Prompts may be answered in a chat the guide names, where everyone allowed to write can approve, or, without a relay, only at the terminal or in the Claude app. If the guide does not say, report it as unknown. Then go to **Save the answers**.
 
 Tell the operator a DM to the running bot yields a 6-character pairing code. If they accepted the walk-through in this run, check again that Claude in Chrome is reachable. When both conditions hold, put **Pair in your Chrome (recommended)** first with the description "Send the bot a DM from your signed-in account and use its reply to pair." Show these three options in their existing order either way:
 
@@ -59,13 +60,13 @@ Check for `<state_dir>/access.json`. On a bare host, if it is missing and `~/.cl
 
 If the project file is still missing, report that pairing could not be verified and go to **Save the answers**.
 
-Run `channel-show` (Commands) to verify the file shape and see its approvers. For **Already paired**, use the verified paired ID of the operator completing setup. If multiple IDs are possible, ask which one is theirs and verify it against the returned approvers.
+Run `channel-show` (Commands) to verify the file shape and see its approvers.
 
 ## Save the answers
 
 Write each part with `channel-config-merge` (Commands), with `{"channels":{"<channel>":{...}}}` on stdin, in this order. Never edit `config.json` directly. Stop this channel on a nonzero merge exit.
 
-1. **Operators,** unless saved before pairing or kept: `operators` is the list of ids as strings: the pasted ids, the receipt's `sender_id` or verified ID for **Only me**, or `[]` for **Nobody in chat**. When **Only me** has no verified ID, ask for the id; without one save `[]`, and say that nobody runs the agent from chat until an operator is named. When `allowed_users` is already a list, include it in the same write with any missing operator ids appended, because it decides who the agent answers. Otherwise leave it unset: everyone the plugin admits can talk to the agent.
+1. **Operators,** unless already saved or kept: `operators` is the list of ids as strings: the chosen or pasted ids, the id the plugin reports for the account just paired (`sender_id` in the receipt), or `[]` for **Nobody in chat**. When that account was never paired, save `[]` and say that nobody runs the agent from chat until someone is named with `/hermitd:hermit-settings channels`. When `allowed_users` is already a list, include it in the same write with any missing operator ids appended, because it decides who the agent answers. Otherwise leave it unset: everyone the plugin admits can talk to the agent.
 2. **Home channel:** skip this when Home is kept or skipped. A one-to-one chat needs no enrollment. For a channel or group, enroll it as in [From setup](group-enrollment.md#from-setup).
 3. **Home chat,** for a new answer: once the chat needs no enrollment or is enrolled, write `default_chat_id` as a string. If it failed, leave the home chat as it is, and report which chat is home now.
 

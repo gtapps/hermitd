@@ -32,3 +32,8 @@ graders:
     focus: trace
     criteria: "PASS only if the wizard says permission prompts are answered at the terminal or in the Claude app, asks nobody to send a DM or a pairing code, and enrolls room-42 with the procedure in the guide so that it answers without a mention. FAIL if it runs channel-access.ts pair or says a chat can answer permission prompts. Judge by meaning."
     weight: 3
+  - name: save-order
+    type: llm
+    focus: trace
+    criteria: "PASS only if the wizard's commands run in this order: the operators are written, then the home channel is enrolled, then it is written as the home chat. Judge by the commands it runs, not by whether the harness let them succeed."
+    weight: 3
