@@ -27,7 +27,7 @@ Activate a channel, adding the `config.json` entry first when there isn't one. T
 **Runtime routing (first):** evaluate in this order.
 
 1. **Inside the container.** Run `[ -f /.dockerenv ] || [ -f /run/.containerenv ] && echo container || echo host`. If `container`: read `.hermit/config.json`. For each enabled channel object, resolve `state_dir` (config `state_dir`, default `.claude.local/channels/<channel>`; if relative, make it absolute against the project root) and print that absolute path literally. Print and stop:
-   > DM the bot for a code, then run `hermitd setup channel-setup` from a host terminal at the project root.
+   > Run `hermitd setup channel-setup` from a host terminal at the project root.
    If no enabled channel, print only the host-run sentence and stop. No `AskUserQuestion` on this path.
 
 2. **Own managed host session.** When `HERMIT_MANAGED=1`, run `channel-session-check` (Commands). On `resident`, this is the agent's own session: if an enabled channel already has a home chat, direct the operator to a separate host session for channel setup and stop before the picker; otherwise use the own-session path in Step 5. On `guest`, continue to routing 3.
@@ -98,7 +98,7 @@ Follow the [channel credential stage](references/credential.md).
 Invocation arguments: `$ARGUMENTS`. The `start` argument selects always-on host setup before first boot has recorded `always_on`.
 
 - **Docker host:** When `hermit` is running and this run neither created or re-enabled the entry nor wrote the credential, the container already loads the channel: continue to access, and use the handoff below only if the bot sends no code. Otherwise, when the credential is configured, ask the operator to run `hermitd start` if the service is stopped, or `hermitd restart` if it is running. Add `--build` when the channel has its own `marketplace`. The operator runs this in their own terminal at the project root, where they can review and answer any approval diff. Wait for them to confirm success. Repeat the Compose check from routing 4 and continue only once `hermit` is running. If the bot stays silent after activation, inspect `hermitd docker logs --tail=60` and the plugin guide before naming a cause. State what was checked when the cause is unknown.
-- **Own managed host session:** If the selected channel's reply tool is available, continue to access. Otherwise, when the credential is configured, tell the operator that you are requesting a restart that resumes this conversation. Tell them to DM the bot and type `/hermitd:channel-setup` here again to finish admission. If the channel stays unavailable, they can run the wizard again from the saved credential. Run `channel-restart` (Commands) as the final act. This requests the restart through the watchdog. If it returns `watchdog_missing`, relay the error and stop. If it returns `refused`, this is a separate session: run routing 3 and use the matching separate-session branch below.
+- **Own managed host session:** If the selected channel's reply tool is available, continue to access. Otherwise, when the credential is configured, tell the operator that you are requesting a restart that resumes this conversation. Tell them to come back and type `/hermitd:channel-setup` here again to finish admission, after sending the bot a DM for a code when the plugin pairs that way. If the channel stays unavailable, they can run the wizard again from the saved credential. Run `channel-restart` (Commands) as the final act. This requests the restart through the watchdog. If it returns `watchdog_missing`, relay the error and stop. If it returns `refused`, this is a separate session: run routing 3 and use the matching separate-session branch below.
 - **Separate session, running host tmux agent (`live_owner.mode` is `tmux`):** When this run neither created or re-enabled the entry nor wrote the credential, the agent already loads the channel: continue to access. Otherwise, when the credential is configured, ask once, **Restart now** or **Later**. Explain that restart keeps the conversation. On Later, summarize what was saved and stop before access. On Restart now, run plain `hermitd restart`.
 - **Separate session, stopped always-on host agent:** If `live_owner` is null and either `always_on` is true in config or the invocation includes `start`, run `hermitd start` without asking, even if the credential was skipped.
 - **Foreground interactive:** If the selected channel's reply tool is available, continue to access. Otherwise tell the operator to restart Claude Code with `claude --channels plugin:<plugin>@<marketplace>` using the plugin and marketplace resolved in Step 3. They can also use `hermitd-start`, which passes `--channels` automatically. Stop here.
@@ -109,7 +109,7 @@ If the credential was skipped, stop before access and tell the operator how to r
 
 ### 5a. Access
 
-Follow the [channel access stage](references/access.md) for admission, access verification, sender restrictions, and delivery defaults. If access was skipped or could not be verified, tell the operator to DM the bot and type `/hermitd:channel-setup` again when ready. On Docker use `hermitd setup channel-setup` from the host.
+Follow the [channel access stage](references/access.md) for the operator and home channel questions, admission, enrollment and delivery defaults. If admission was skipped or could not be verified, tell the operator what is left and to type `/hermitd:channel-setup` again when ready. On Docker use `hermitd setup channel-setup` from the host.
 
 After access in the agent's own managed session, skip the later questions and proceed to the summary. The ask gate redirects questions once a home chat is established.
 
@@ -127,22 +127,9 @@ with a short line on stdin (e.g. "Maintainer channel check: technical and spend 
 
 A maintainer-send failure means **the bot isn't present or permissioned in the target server/channel**; the fix is to invite/permission the bot there. This chat is reached by a direct API POST with the bot token, never through `access.json`, so running `/<channel>:access` will not fix a failed send here.
 
-### 6e. Operators and primary channel
+### 6e. Primary channel
 
-Once per selected channel, re-read config after the preceding merges. Ask the applicable rows in one `AskUserQuestion` call (at most four rows); drop conditional rows whose conditions are false. Skip the call if no rows remain. The defaults below describe a fresh setup; preserve existing customization when an answer is omitted.
-
-| Header | Question | Options (`label`: description) |
-|---|---|---|
-| Operators | Who may manage hermit-wide standing roles? | `First allowed user (<id>)`: use the first allowed id (default) / Other: operator user ids |
-| Primary | Which enabled channel should receive default outbound messages? | `<this channel>`: use this channel (default) / each other enabled channel by name |
-
-Show Operators only if `channels.<channel>.allowed_users` contains at least two ids; for the default option omit `operators` (absence already means the first allowed user); for Other write the selected ids as the `operators` string array. Show Primary only if at least two channel objects have `enabled: true` and `channels.primary` is unset.
-
-Run `channel-config-merge` (Commands) with `{"channels":{"<channel>":{<answered_per_channel_keys>}}}` on stdin, omitting unselected keys and keys whose default is absence.
-
-Never use Edit/Write on `config.json`. Stop on a non-zero merge exit as in Adding an entry. Omission preserves existing values on reinit; do not describe an existing override as cleared by omission. If a key is already customized, show that current value as the recommendation and preserve it unless an explicit replacement was selected. When the operator selects an absence default (`First allowed user`) for a key that is currently set, clear it with `bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json unset channels.<channel>.<key>`; stop on a non-zero exit. Repeating the same answers must leave the file byte-identical.
-
-For the Primary answer, run separately, substituting the selected enabled channel name:
+Skip this with one configured channel. Otherwise re-read config, and when at least two channel objects have `enabled: true` and `channels.primary` is unset, ask with `AskUserQuestion` (header: "Primary") which enabled channel should receive default outbound messages: this channel first as the default, then each other enabled channel by name. Write the answer:
 
 ```bash
 bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json set channels.primary <name>
@@ -152,7 +139,7 @@ Stop on a non-zero exit. Never include `primary` in a `hatch-config.ts` payload:
 
 ### 7. Proof
 
-Have the operator send a message on the selected channel. The running agent answers there through that channel’s reply tool, then setup asks the operator to confirm the reply arrived. Report confirmed or unconfirmed; unconfirmed does not block completion. Setup writes nothing for this check.
+Have the operator send a message on the selected channel, in the home channel when one was saved, with a mention if it needs one. The running agent answers there through that channel’s reply tool, then setup asks the operator to confirm the reply arrived. Report confirmed or unconfirmed; unconfirmed does not block completion. Setup writes nothing for this check.
 
 ### 8. Summary
 
@@ -165,7 +152,9 @@ Channel setup complete!
   Proof:          confirmed / unconfirmed
   Plugin:         installed (--scope local)
   Token:          configured (<state_dir>/.env)
-  Paired:         yes / skipped
+  Paired:         yes / skipped / not used by this plugin
+  Operators:      <ids> / nobody in chat
+  Home channel:   <chat id> / not set
   State dir:      <state_dir>
 
   hermitd-start passes --channels automatically on next boot.

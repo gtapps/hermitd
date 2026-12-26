@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -e
+mkdir -p .hermit/state .claude.local/channels/team
+cat > .hermit/channel-guide.md <<'GUIDE'
+The packaged plugin is team-channel from acme/team-tools, registered marketplace team-tools, server key team. It declares claude/channel. Notifications carry chat_id, message_id and user_id with display name user, and its reply tool accepts chat_id. It keeps no access.json.
+It has only one-to-one conversations, no channels or groups. A person is admitted when they sign in to the app with an invited account, which is already done; user u-31 has conversation c-31. It has no permission relay.
+GUIDE
+cat > .hermit/config.json <<'CONFIG'
+{"channels":{"team":{"plugin":"team-channel","marketplace":"team-tools","enabled":true,"default_chat_id":null,"state_dir":".claude.local/channels/team"}}}
+CONFIG

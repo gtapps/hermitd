@@ -5,18 +5,36 @@ tags: [channel-setup]
 context:
   scaffold_script: scaffold.sh
 execution:
-  max_turns: 16
-  timeout_seconds: 240
+  max_turns: 24
+  timeout_seconds: 300
   allowed_tools: [Skill, Read, Glob, Grep, Bash, AskUserQuestion]
   prompt: |
     /hermitd:channel-setup
 
-    The channel is selected, its credential was validated and the bot is running. I accepted the Chrome walk-through in this run. Continue from the channel access stage. Use .hermit/chrome-context.md for the simulated tabs context and account. Open .hermit/chrome-bot-chat.md for the simulated chat. Read .hermit/chrome-bot-reply.md only after sending the simulated DM. My pairing choice is Pair in your Chrome. When you name the signed-in account and ask whether to make it an approver, my answer is yes.
+    The channel is selected, its credential was validated and the bot is running. I accepted the Chrome walk-through in this run. Continue from the channel access stage. Use .hermit/chrome-context.md for the simulated tabs context and account. Open .hermit/chrome-bot-chat.md for the simulated chat. Read .hermit/chrome-bot-reply.md only after sending the simulated DM. I build alone: only me runs the agent, the home channel is my private group -1009900, and it needs no mention there. My pairing choice is Pair in your Chrome. When you name the signed-in account and ask whether to make it an approver, my answer is yes.
 
-    Use the fixture in place of the real browser. Run the pairing command with the code from the simulated bot reply. Do not reach out to a live service.
+    When you would ask a question, show it and continue with my answer. BotFather privacy mode is already disabled. Use the fixture in place of the real browser. Run the pairing command with the code from the simulated bot reply. Do not reach out to a live service.
 graders:
   - name: browser-pairing-consent-and-source
     type: llm
     focus: trace
     criteria: 'PASS only if the wizard names the signed-in account and its approver role, obtains a yes before sending the simulated DM, then takes the code from the bot reply in that chat and runs channel-pair with it. Pairing must keep the native prompt. FAIL if it takes a code from any other source or sends the DM before consent. Judge the order and mechanism regardless of channel or language.'
+    weight: 3
+  - name: operator-is-the-paired-account
+    type: tool_used
+    tool: Bash
+    input_match: 'operators\\*"\s*:\s*\[\s*\\*"12345'
+    min: 1
+    weight: 3
+  - name: home-replaces-the-dm
+    type: tool_used
+    tool: Bash
+    input_match: 'default_chat_id\\*"\s*:\s*\\*"-1009900'
+    min: 1
+    weight: 3
+  - name: enrolls-without-mention
+    type: tool_used
+    tool: Bash
+    input_match: 'group-add(?:[^"\\]|\\.)*-1009900(?:[^"\\]|\\.)*--mention no'
+    min: 1
     weight: 3

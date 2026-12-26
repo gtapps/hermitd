@@ -112,7 +112,7 @@ The plugin manifest has 21 shared command-hook registrations across 20 scripts. 
 | Settings gate | PreToolUse `Bash\|Edit\|Write` | Raises Claude Code's native permission prompt for execution-adjacent hermit settings, channel enrollment, and direct `config.json` edits |
 | Artifact guard | PreToolUse `Artifact`, `ArtifactData`, `ArtifactComments` | Denies calls that create or change a claude.ai page when `artifacts.backend` is not claude, or when requested pages are sent as files and the dashboard is off; reads pass |
 | Channel responder invoked | PostToolUse `Skill` | Resident-only evidence that the channel responder was invoked |
-| Channel hook | PostToolUse `(discord\|telegram\|imessage).*reply` | Captures outbound reply text and seeds an empty `default_chat_id` only for replies to a matching inbound message (pairing seeds it first when setup pairs) |
+| Channel hook | PostToolUse `(discord\|telegram\|imessage).*reply` | Captures outbound reply text and seeds an empty `default_chat_id` only for replies to a matching inbound message (channel setup or pairing usually sets it first) |
 | Config validator | PostToolUse `Edit\|Write` | Validates `config.json`'s required keys, types, routine time formats, and channel structure |
 | Summary generator | PostToolUse `Edit\|Write` | Regenerates `state-summary.md` when a `state/` file is edited |
 | Usage tracker | PostToolUse `Read` | Appends a usage event to `state/usage-metrics.jsonl` when a `compiled/` artifact is read |
