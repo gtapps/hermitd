@@ -5,11 +5,11 @@ import { sha256 } from './hash';
 import { writeFileAtomic } from './md-write';
 import { appendEvent, attemptDir, join, readReceipt, withLock } from './upgrade-attempt';
 import { latestLedgerRows, recordLedgerRow } from './upgrade-ledger';
-import { NEW_PATH, OLD_PATH } from './instructions-file';
 import { OPERATOR_OWNED_FILES } from './upgrade-steps';
 
 const REFRESH_MS = 30_000;
-const OPERATOR = NEW_PATH;
+// The agent's instructions, under both names: an upgrade can hold steps from before and after the rename.
+const INSTRUCTIONS = ['.hermit/INSTRUCTIONS.md', '.hermit/OPERATOR.md'];
 const CONFIG = '.hermit/config.json';
 
 type FileState = { hash: string; mode: number };
@@ -113,8 +113,6 @@ export function auditScope(dir: string, id: string, stepId: string, touches: str
     if (!baseline) throw new Error('missing_upgrade_snapshot');
     const live = scan(path.dirname(dir));
     const changes = [...new Set([...Object.keys(baseline), ...live.keys()])].flatMap(file => {
-      // Session start renamed it after the copies were taken. That is not a step's edit, and an undo must not delete the file.
-      if (file === OLD_PATH || (file === NEW_PATH && !baseline[file])) return [];
       const before = baseline[file] ?? null;
       const after = live.get(file) ?? null;
       return stateEqual(before, after?.state ?? null) ? [] : [{ file, before, after }];
@@ -168,8 +166,8 @@ export function resolveScope(dir: string, id: string, stepId: string, keep: bool
       track(folder, baseline, changes);
       return { status: 'done' as const, files: changes.map(change => change.file) };
     }
-    const operator = changes.find(change => change.file === OPERATOR && !stateEqual(change.before, change.after?.state ?? null));
-    if (operator) return { status: 'operator_edit_required' as const, file: OPERATOR, source: operator.before && sourceCopy(folder, OPERATOR, operator.before) };
+    const operator = changes.find(change => INSTRUCTIONS.includes(change.file) && !stateEqual(change.before, change.after?.state ?? null));
+    if (operator) return { status: 'operator_edit_required' as const, file: operator.file, source: operator.before && sourceCopy(folder, operator.file, operator.before) };
 
     for (const { file, before, after } of changes) {
       if (stateEqual(before, after?.state ?? null)) continue;
@@ -225,7 +223,7 @@ export function restoreUpgradeFiles(dir: string, id: string) {
       const source = original ? checkedPath(folder, path.join('before', file)) : null;
       const saved = source && capture(folder, path.join('before', file));
       if (original && (!saved || saved.state.hash !== original.hash)) throw new Error('missing_upgrade_copy');
-      if (file === OPERATOR) {
+      if (INSTRUCTIONS.includes(file)) {
         operator_edits.push({ file, source });
         continue;
       }

@@ -4,12 +4,13 @@ import { PROTECTED_FILES } from './settings/protected-files';
 export const CHANGELOG_HEADER = /^## \[(\d+\.\d+\.\d+|Unreleased)\]/;
 export const SCRIPT_VERBS: ReadonlySet<string> = new Set([
   'settings-edit', 'state-tmp-sweep', 'manifest-seed', 'messages', 'task', 'script-save', 'mod-install',
+  'instructions-rename',
 ]);
 
 // Runtime state and managed templates have separate ownership and lifetimes.
 export const OPERATOR_OWNED_FILES = [
   ...PROTECTED_FILES.filter(file => !file.startsWith('state/')).map(file => `.hermit/${file}`),
-  '.hermit/INSTRUCTIONS.md', '.hermit/HEARTBEAT.md', '.hermit/knowledge-schema.md',
+  '.hermit/INSTRUCTIONS.md', '.hermit/OPERATOR.md', '.hermit/HEARTBEAT.md', '.hermit/knowledge-schema.md',
   '.hermit/skills/**', '.claude/skills/**', '.claude/commands/**', '.claude/agents/**', '.claude/rules/**',
   'docker-entrypoint.hermit-local.sh', 'docker-build.hermit-local.sh',
   '.hermit/docker/dnsmasq.hermit-local.conf', 'docker-compose.override.yml',

@@ -33,7 +33,6 @@ import path from 'node:path';
 import { localISOStamp } from './lib/time';
 import { exitError } from './lib/cli';
 import { seedTemplateManifest } from './lib/pristine-baseline';
-import { renameInstructions } from './lib/instructions-file';
 
 const PLUGIN_ROOT = process.env.CLAUDE_PLUGIN_ROOT || path.resolve(import.meta.dir, '..');
 const TEMPLATES = path.join(PLUGIN_ROOT, 'state-templates');
@@ -52,8 +51,6 @@ try {
     key: `bin/${name}`,
     buf: fs.readFileSync(path.join(TEMPLATES, 'bin', name)),
   })));
-  // A folder that still has OPERATOR.md keeps its instructions instead of getting an empty template.
-  renameInstructions(hermit);
 } catch (error) {
   exitError(error instanceof Error ? error.message : String(error));
 }

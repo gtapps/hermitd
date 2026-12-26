@@ -36,7 +36,6 @@ import { writeFileAtomic } from './lib/md-write';
 import { readJson } from './lib/cli';
 import { exportCredproxyEnv } from './lib/credproxy-env';
 import { loadedCoreUnpinned } from './lib/core-pin';
-import { renameInstructions } from './lib/instructions-file';
 
 type Json = any;
 
@@ -370,15 +369,11 @@ function cut(text: string, max: number, full = text): string {
 
 function readOperatorContext(): string {
   try {
-    renameInstructions(AGENT_DIR);
     const text = fs.readFileSync(path.resolve(AGENT_DIR, 'INSTRUCTIONS.md'), 'utf8').trimEnd();
     const lines = text.split('\n').slice(0, 50).join('\n');
     return lines.trim() ? guarded('INSTRUCTIONS.md', cut(lines, BUDGETS.operator, text)) : '';
-  } catch (error: any) {
-    if (error?.code === 'ENOENT' && !fs.existsSync(path.resolve(AGENT_DIR, 'OPERATOR.md'))) return '';
-    // It must not work as if it had no instructions.
-    return `Not loaded: ${safe(String(error?.message ?? error))}. This agent has instructions, and this session does not have them. `
-      + 'Do no work and run no routine. Answer every message only by telling the operator what stopped them from loading, and that a restart after the fix loads them.';
+  } catch {
+    return '';
   }
 }
 
@@ -446,10 +441,6 @@ function emitFullContext(source: string | null) {
   // -------------------------------------------------------
   const operator = readOperatorContext();
   if (operator) emit('Agent Instructions (INSTRUCTIONS.md)', operator);
-  if (source !== 'clear' && fs.existsSync(path.resolve(AGENT_DIR, 'OPERATOR.md')) && fs.existsSync(path.resolve(AGENT_DIR, 'INSTRUCTIONS.md'))) {
-    emit('Two instruction files', 'The folder .hermit has both INSTRUCTIONS.md and the older OPERATOR.md. Only INSTRUCTIONS.md is read. '
-      + 'Tell the operator, so they can move over what is still needed and remove OPERATOR.md.');
-  }
 
   try {
     const policy = fs.readFileSync(path.resolve(AGENT_DIR, 'TASKS.md'), 'utf8');

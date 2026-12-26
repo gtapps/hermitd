@@ -2,7 +2,6 @@ import path from 'node:path';
 import { protectedMutation } from './settings-gate';
 import { buildPlan, resolveChangelogRoot, type ClassifiedFile } from './evolve-plan';
 import { hermitDir } from './lib/cc-compat';
-import { currentName } from './lib/instructions-file';
 import { emitJson, exitError, failJson } from './lib/cli';
 import { closeAnsweredTask, decodeDecision, readTasks } from './lib/tasks';
 import {
@@ -41,7 +40,7 @@ type Deferral = { instruction?: string; options: string[]; skipped?: string; tas
 type ExecResult = { exit_code: number; output: string; ok: boolean };
 function stepTouches(dir: string, id: string, step: PendingStep): string[] {
   if (step.id.endsWith('#docker-entrypoint')) return [...step.touches, 'docker-entrypoint.hermit-local.sh'];
-  if (step.marker !== 'leftover_check') return step.touches.map(file => currentName(dir, file));
+  if (step.marker !== 'leftover_check') return step.touches;
   const files = readReceipt(dir, id).filter(event => event.event === 'finding')
     .flatMap(event => Array.isArray(event.examples) ? event.examples : [])
     .flatMap(example => typeof example === 'string' ? [example.replace(/:\d+$/, '')]
@@ -265,9 +264,7 @@ export function nextStep(dir: string, id: string, steps: PendingStep[]) {
       snapshotOperatorFiles(dir, id);
       if (!step.interrupted) appendEvent(dir, id, 'step_started', { step_id: step.id, kind: 'prose' });
       return {
-        // The leftover check looks for old names, so its text keeps them.
-        id: step.id, text: step.marker ? resolveChangelogRoot(step.text, step.plugin_root) : currentName(dir, resolveChangelogRoot(step.text, step.plugin_root)),
-        plugin_root: step.plugin_root,
+        id: step.id, text: resolveChangelogRoot(step.text, step.plugin_root), plugin_root: step.plugin_root,
         touches: stepTouches(dir, id, step), interrupted: !!step.interrupted,
       };
     }
