@@ -3,7 +3,12 @@
 // and direct config.json edits. Everyday settings apply without a prompt.
 //
 // A matching write prints one permissionDecision: "ask" line and exits 0;
-// everything else prints nothing and exits 0. The dialog is delivered to the
+// everything else prints nothing and exits 0. A failure of the gate itself blocks
+// (exit 2 here, `onFailure: "block"` in hooks.json for a timeout or a missing
+// runtime): the owner's terminal and Claude Code's `!` shell run no hooks, so they
+// still work then. It also runs on PreSkillShellCommand, for the commands a skill
+// injects as it loads: PreToolUse never sees those, and an ask is a refusal there,
+// so every ask is printed as a denial. The dialog is delivered to the
 // channel plugin's allowFrom DMs, or shown in the terminal pane. A No is the
 // operator's answer: never retry or route around it, and never edit
 // config.json directly. The authoritative list is this file.
@@ -14,8 +19,8 @@
 // chat). What the text does show is judged strictly: a target the shell would
 // expand at run time is asked, because the hook cannot know what it names.
 
-import { chatCommandEntry, chatCommands, isChatCommandAllow } from './lib/chat-commands';
-import { PROTECTED_FILES } from './lib/settings/protected-files';
+import { ACCESS_RECORD, accessRecord, chatCommandEntry, chatCommands, isChatCommandAllow } from './lib/chat-commands';
+import { PROTECTED_FILES, PROTECTED_FOLDERS } from './lib/settings/protected-files';
 import { parseDecideArgs, canonicalDecideCommand } from './lib/task-decide-args';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -201,6 +206,9 @@ function currentTurn(tPath: string): ReturnType<typeof readTurn> {
   return turnRead.turn;
 }
 
+/** A command a skill or slash command runs as it loads, with no tool call behind it. */
+const isInjected = (payload: Json): boolean => payload?.hook_event_name === 'PreSkillShellCommand';
+
 type RoutineOrigin = { kind: 'terminal'; proven: boolean }
   | { kind: 'unknown' }
   | { kind: 'channel'; key: string; primary: boolean; controller: boolean; proven: boolean; requester?: string; user: string | null;
@@ -300,6 +308,9 @@ function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: numbe
  * wake or other sender joined.
  */
 export function turnConversation(payload: Json): RoutineOrigin {
+  // A skill typed by a person loads before its prompt is recorded, so the transcript still ends on
+  // an earlier turn: an injected command borrows nobody's authority.
+  if (isInjected(payload)) return { kind: 'unknown' };
   try {
     const tPath = transcriptPath(payload);
     if (!tPath) return { kind: 'unknown' };
@@ -342,6 +353,7 @@ function isLaunchPrompt(text: string, launch: unknown): boolean {
 /** Approval provenance follows only the latest prompt, never an earlier eligible sender. */
 export function approvalTurn(payload: Json, dir = hermitDir()): ApprovalTurn {
   const other: ApprovalTurn = { kind: 'other', channel: false };
+  if (isInjected(payload)) return other;
   try {
     const tPath = transcriptPath(payload);
     if (!tPath) return other;
@@ -386,6 +398,7 @@ export function approvalTurn(payload: Json, dir = hermitDir()): ApprovalTurn {
 type SenderClaim = { key: string; user: string };
 
 function turnChannelSenders(payload: Json): SenderClaim[] | null {
+  if (isInjected(payload)) return null;
   try {
     const tPath = transcriptPath(payload);
     if (!tPath) return null;
@@ -561,11 +574,13 @@ export { PROTECTED_FILES };
 // `$DIR/config.json` does: the hook cannot tell which directory a variable names.
 const PROTECTED_FILE_ALT = PROTECTED_FILES
   .map((n) => n.replace(/\./g, String.raw`\.`).replace(/^(.+\/)/, '(?:$1)?'))
+  .concat(PROTECTED_FOLDERS.map(folder => String.raw`${folder.slice(0, -1)}(?:\/[^\s"']*)?(?![\w.-])`))
   .join('|');
 
 function targetsConfigFile(p: string): string | undefined {
   const normalized = p.replace(/\\/g, '/');
-  return PROTECTED_FILES.find((name) => normalized.endsWith(`.hermit/${name}`));
+  return PROTECTED_FOLDERS.find((folder) => path.posix.normalize(normalized).includes(`.hermit/${folder}`))
+    ?? PROTECTED_FILES.find((name) => normalized.endsWith(`.hermit/${name}`));
 }
 
 type ConfigScript = { path: string; setting: string; display: string };
@@ -1032,18 +1047,31 @@ function shellAcceptsBypass(command: string): boolean {
   return forms.flatMap(shellWriteTargets).some(target => ACCEPTANCE_FILE.test(target.replace(/[)`}]+$/, '')));
 }
 
-/** An Edit or Write whose result accepts bypass mode where the file did not before. */
-function editAcceptsBypass(file: string, input: Json): boolean {
-  const accepts = (text: string) => {
-    try { return JSON.parse(text)?.[BYPASS_KEY] === true; } catch { return text.includes(BYPASS_KEY); }
-  };
+/** A file's text before and after an Edit or Write. */
+function editedText(file: string, input: Json): { before: string; after: string } {
   let before = '';
   try { before = fs.readFileSync(file, 'utf8'); } catch { /* a new file */ }
   const { content, old_string: from, new_string: to } = input;
   const after = typeof content === 'string' ? content
     : typeof from !== 'string' || typeof to !== 'string' ? ''
       : input.replace_all ? before.replaceAll(from, () => to) : before.replace(from, () => to);
+  return { before, after };
+}
+
+/** An Edit or Write whose result accepts bypass mode where the file did not before. */
+function editAcceptsBypass(file: string, input: Json): boolean {
+  const accepts = (text: string) => {
+    try { return JSON.parse(text)?.[BYPASS_KEY] === true; } catch { return text.includes(BYPASS_KEY); }
+  };
+  const { before, after } = editedText(file, input);
   return accepts(after) && !accepts(before);
+}
+
+/** An Edit or Write of config.json that changes the access record, or makes it unreadable. */
+function editChangesAccessRecord(file: string, input: Json): boolean {
+  const record = (text: string) => { try { return accessRecord(JSON.parse(text)); } catch { return text.includes(ACCESS_RECORD) ? null : undefined; } };
+  const { before, after } = editedText(file, input);
+  return !isDeepStrictEqual(record(before), record(after));
 }
 
 const CHANNEL_FILE_BYPASS_DENIAL = 'Channel access and .env file changes from chat are refused in bypass mode; use a normal session or edit from the terminal.';
@@ -1478,6 +1506,7 @@ export function protectedMutation(
 
 function main(payload: any): void {
   const tool = typeof payload?.tool_name === 'string' ? payload.tool_name : '';
+  if (!tool) throw new Error('unreadable_payload');
   if (tool !== 'Bash' && tool !== 'Edit' && tool !== 'Write') return; // defensive
 
   // Pure string matching first, no I/O: this hook fires on every Bash, Edit
@@ -1663,6 +1692,10 @@ function main(payload: any): void {
       deny('Permission settings changes from chat are refused in bypass mode; use a normal session or edit from the terminal.');
       return;
     }
+    if (match === 'config.json' && notOperator() && editChangesAccessRecord(path.resolve(cwd, fp), input)) {
+      deny('The access record in config.json is kept by the upgrade on the host and is never edited from chat. Change the setting itself with settings-edit.');
+      return;
+    }
     const script = fp && !match ? scriptWriteLabel(fp, cwd, configScripts()) : undefined;
     asked = match ? [match] : script ? [script] : null;
     if (channelFiles.length) asked = [...(asked ?? []), ...channelFiles];
@@ -1686,6 +1719,9 @@ export function decideSettingsGate(payload: Json, opts: { dir?: string; pluginRo
   turnRead = undefined;
   try {
     main(payload);
+    if (call.decision?.decision === 'ask' && isInjected(payload)) {
+      return { decision: 'deny', reason: `${call.decision.reason}. A command a skill runs while it loads cannot be approved: run it as an ordinary command instead` };
+    }
     if (call.decision?.decision === 'ask' && unattendedSession() && openedByNobody(payload)) {
       return { decision: 'deny', reason: unattendedRefusal(payload, call.decision.reason) };
     }
@@ -1695,13 +1731,13 @@ export function decideSettingsGate(payload: Json, opts: { dir?: string; pluginRo
   }
 }
 
-function print(d: GateDecision | null): void {
+function print(d: GateDecision | null, event = 'PreToolUse'): void {
   if (!d) return;
   fs.writeSync(1, JSON.stringify({
-    hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: d.decision, permissionDecisionReason: d.reason },
+    hookSpecificOutput: { hookEventName: event, permissionDecision: d.decision, permissionDecisionReason: d.reason },
   }) + '\n');
 }
 
-if (import.meta.main) runHook((payload) => print(decideSettingsGate(payload)), () => {
+if (import.meta.main) runHook((payload) => print(decideSettingsGate(payload), isInjected(payload) ? payload.hook_event_name : undefined), () => {
   print({ decision: 'ask', reason: 'Hermit setting: tool call too large to inspect' });
-});
+}, 'The settings check could not read this call, so it did not run. If ordinary commands keep failing this way, the owner checks the installation on the host.');

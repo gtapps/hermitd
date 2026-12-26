@@ -15,7 +15,7 @@
 // reviews it before it is saved. `approve` and `pin-existing` skip that review, so the
 // settings gate asks for them natively.
 
-import { chatCommandEntry, chatCommands } from './lib/chat-commands';
+import { chatCommandEntry, chatCommands, withChatCommands } from './lib/chat-commands';
 import { pluginScriptPath } from './lib/channel-config';
 import path from 'node:path';
 
@@ -85,7 +85,7 @@ async function saveCommand(argv: string[], name: string, config: Json): Promise<
         if (!allow.includes(binding)) entry.allow = [...allow, binding];
       }
       if (JSON.stringify(previous) === JSON.stringify(entry)) return null;
-      return { after: { ...current, chat_commands: { ...entries, [name]: entry } } };
+      return { after: withChatCommands(current, { ...entries, [name]: entry }) };
     },
   });
   if (result.newErrors.length) return exitError(`config_rejected:${result.newErrors[0]}`);

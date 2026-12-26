@@ -28,9 +28,26 @@ const MEMBER_DEFAULTS = new Set([...CONVERSATION_COMMANDS, ...STATUS_COMMANDS.ma
 
 type ChatCommandConfig = { chat_commands?: unknown; channels?: unknown } | null | undefined;
 
+/** The host's conversion record, kept in this protected map. `$` cannot start a command name. */
+export const ACCESS_RECORD = '$access';
+
+export function accessRecord(config: ChatCommandConfig): unknown {
+  const commands = config?.chat_commands;
+  return isPlainObject(commands) && Object.hasOwn(commands, ACCESS_RECORD) ? commands[ACCESS_RECORD] : undefined;
+}
+
 export function chatCommands(config: ChatCommandConfig): Record<string, ChatCommandEntry> {
   const commands = config?.chat_commands;
-  return isPlainObject(commands) ? commands : {};
+  if (!isPlainObject(commands)) return {};
+  if (!Object.hasOwn(commands, ACCESS_RECORD)) return commands;
+  const { [ACCESS_RECORD]: _record, ...entries } = commands;
+  return entries;
+}
+
+/** The config with its commands replaced and the access record kept. */
+export function withChatCommands<T extends object>(config: T, entries: Record<string, ChatCommandEntry>): T & { chat_commands: Record<string, unknown> } {
+  const record = accessRecord(config as ChatCommandConfig);
+  return { ...config, chat_commands: { ...entries, ...(record === undefined ? {} : { [ACCESS_RECORD]: record }) } };
 }
 
 export function chatCommandEntry(config: ChatCommandConfig, name: string): ChatCommandEntry | undefined {

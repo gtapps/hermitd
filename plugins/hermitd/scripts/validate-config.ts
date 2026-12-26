@@ -1,4 +1,4 @@
-import { isChatCommandAllow } from './lib/chat-commands';
+import { ACCESS_RECORD, isChatCommandAllow } from './lib/chat-commands';
 import fs from 'node:fs';
 import { CHANNEL_FORMATS } from './lib/channel-format';
 import { linkHost } from './lib/browser-link';
@@ -668,6 +668,7 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
   if (isPlainObject(config.chat_commands)) {
     const commands = config.chat_commands;
     for (const [name, entry] of Object.entries(commands)) {
+      if (name === ACCESS_RECORD) continue;
       const key = `chat_commands.${name}`;
       if (!/^[a-z0-9_-]{1,64}$/.test(name)) errors.push(`${key}: invalid name`);
       if (name === 'checkup') errors.push(`${key}: use chat_commands.doctor instead`);

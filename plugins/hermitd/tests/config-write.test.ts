@@ -72,3 +72,20 @@ test('settings-edit racing finalize retains both updates', withDir(async cwd => 
   });
   expect(fs.existsSync(file + '.lock')).toBe(false);
 }));
+
+test('no ordinary writer can add, change or drop the access record, directly or through its parent', () => {
+  const record = { version: 1 };
+  const { hermitDir, before, file } = fixture();
+  before.chat_commands = { $access: record, issues: {} };
+  fs.writeFileSync(file, JSON.stringify(before));
+  const bytes = fs.readFileSync(file);
+  for (const chat_commands of [{ issues: {} }, {}, [], null, { $access: { version: 2 }, issues: {} }]) {
+    expect(() => persistConfig({ hermitDir, actor: 'test', mutate: config => ({ after: { ...config, chat_commands } }) })).toThrow('access_record_protected');
+  }
+  expect(() => persistConfig({ hermitDir, actor: 'test', mutate: config => { delete config.chat_commands; return { after: config }; } })).toThrow('access_record_protected');
+  expect(fs.readFileSync(file)).toEqual(bytes);
+  persistConfig({ hermitDir, actor: 'test', mutate: config => ({ after: { ...config, model: 'haiku' } }) });
+  expect(JSON.parse(fs.readFileSync(file, 'utf8')).chat_commands.$access).toEqual(record);
+  const fresh = fixture(freshDir());
+  expect(() => persistConfig({ hermitDir: fresh.hermitDir, actor: 'test', mutate: config => ({ after: { ...config, chat_commands: { $access: record } } }) })).toThrow('access_record_protected');
+});

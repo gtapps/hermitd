@@ -11,7 +11,7 @@
 // installed in, with its key after hermitd's: hermitd's core mod then judges it on every load
 // and refuses it while its files are not the pinned text (mod/register.ts).
 
-import { chatCommands } from './lib/chat-commands';
+import { chatCommands, withChatCommands } from './lib/chat-commands';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -193,7 +193,7 @@ function setChatCommand(dir: string, name: string): void {
       if (Array.isArray(config?.chat_commands)) throw new Error('chat_commands_not_migrated');
       const entries = chatCommands(config);
       if (Object.hasOwn(entries, name)) return null;
-      return { after: { ...config, chat_commands: { ...entries, [name]: {} } } };
+      return { after: withChatCommands(config, { ...entries, [name]: {} }) };
     },
   });
   if (result.newErrors.length) throw new Error(`chat_command_rejected:${result.newErrors[0]}`);

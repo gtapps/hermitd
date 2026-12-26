@@ -135,7 +135,8 @@
             "type": "command",
             "command": "bun",
             "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/settings-gate.ts"],
-            "timeout": 3
+            "timeout": 3,
+            "onFailure": "block"
           }
         ]
       },
@@ -147,6 +148,20 @@
             "command": "bun",
             "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/artifact-backend-guard.ts"],
             "timeout": 3
+          }
+        ]
+      }
+    ],
+    "PreSkillShellCommand": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun",
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/settings-gate.ts"],
+            "timeout": 3,
+            "onFailure": "block"
           }
         ]
       }

@@ -99,6 +99,14 @@ export const TABLE: Record<string, Spec> = {
   routines: arr,
   monitors: arr,
   chat_commands: map,
+  groups: map,
+  grants: map,
+  chat_grants: map,
+  routes: map,
+  send: map,
+  approval_chat: str(null),
+  dashboard_detail: str('summary', { enum: ['summary', 'full'] }),
+  skill_actions: map,
   env: map,
   boot_skill: str(null),
   shutdown_skill: str(null),
@@ -203,7 +211,8 @@ export const WRITTEN_PATHS: readonly string[] = [
   '_hermit_versions', 'agent_name', 'language', 'timezone', 'tmux_session_name',
   'escalation', 'remote', 'permission_mode', 'chrome', 'approvals', 'voice',
   'browser.enabled', 'browser.default', 'browser.options', 'transcription.enabled',
-  'routines', 'monitors', 'chat_commands', 'scheduled_checks', 'channels', 'accounts', 'remote_environments', 'env',
+  'routines', 'monitors', 'chat_commands', 'groups', 'grants', 'chat_grants', 'routes', 'send', 'approval_chat', 'skill_actions',
+  'scheduled_checks', 'channels', 'accounts', 'remote_environments', 'env',
 ];
 
 export function isWrittenPath(dotted: string): boolean {

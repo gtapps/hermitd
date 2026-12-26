@@ -35,6 +35,14 @@ For a single value, [settings-edit.ts](../scripts/settings-edit.ts) with `get he
 | `operator_profile` | string | `"technical"` | Audience of the person on the primary channel: `"technical"` (the maintainer runs the box, so technical/ops/spend detail may reach the primary chat) or `"non-technical"` (a client/end-user, not the maintainer). `non-technical` forces technical alerts and spend figures to a channel's [`maintainer_channel_id`](#channels) (with no client-chat fallback when none is set) and deflects client-chat spend questions with a plain "handled by your provider" reply. When something has to be done outside the chat, a client chat is told the provider handles it (with the detail sent to the maintainer chat) when a maintainer chat is set, or pointed to the Claude app on a claude.ai sign-in with `remote` on; otherwise it keeps the default "terminal or the Claude app" wording. It also scopes the primary chat's recall when `non-technical`, so that chat finds no [`operator` pages](access-model.md#who-finds-operator-pages) unless it is also the maintainer chat. It does not decide who may change settings. See [Settings from chat](security.md#settings-from-chat) for the protected paths. The agent sees the profile in its session context, so a change made outside the agent reaches it at the next session start or compaction: restart the agent after switching an install to `non-technical`. |
 | `channel_recovery` | object | `{"enabled": true, "max_age": "6h"}` | Retry unfinished channel conversations. See [`channel_recovery`](#channel_recovery). |
 | `chat_commands` | object | `{}` | Chat command policy keyed by name, without the leading `!`. See [`chat_commands`](#chat_commands). |
+| `groups` | object | `{}` | The lab's own groups of people. See [Access and delivery](#access-and-delivery). |
+| `grants` | object | `{}` | Who may do each action, for the whole agent. See [Access and delivery](#access-and-delivery). |
+| `chat_grants` | object | `{}` | The same map for one chat. See [Access and delivery](#access-and-delivery). |
+| `routes` | object | `{}` | Named chats that messages can go to. See [Access and delivery](#access-and-delivery). |
+| `send` | object | `{}` | Which routes each kind of message uses. See [Access and delivery](#access-and-delivery). |
+| `approval_chat` | string \| null | `null` | The one chat where team approvals are asked. See [Access and delivery](#access-and-delivery). |
+| `dashboard_detail` | `summary` \| `full` | `"summary"` | How much the dashboard page shows. See [Access and delivery](#access-and-delivery). |
+| `skill_actions` | object | `{}` | Reviewed scripts of lab skills and the action each one needs. See [Access and delivery](#access-and-delivery). |
 | `channels` | object | `{}` | Channel configuration keyed by channel name. See [`channels`](#channels) section. |
 | `remote` | boolean | `true` | Enable Remote Control via claude.ai/code, for the resident session and for background helpers `/spawn-session` launches. When `false`, boot sets `isolatePeerMachines: true`, so cross-machine peer messages require approval. Remote Control itself only connects on a claude.ai sign-in — see `auth_mode` below. |
 | `remote_environments` | object | `{}` | Named Remote Control spawn environments for helpers. Each name maps to an `env_` ID, listed by `/remote-env`. Requires `remote: true` and a claude.ai login. |
@@ -64,6 +72,32 @@ For a single value, [settings-edit.ts](../scripts/settings-edit.ts) with `get he
 | `artifacts` | object | `{"dashboard": false}` | Publish the dashboard (including its waiting section) to Claude Code Artifacts when turned on. See [`artifacts`](#artifacts) below. |
 | `chrome` | boolean | `false` | Hermit launches with `--chrome` when enabled and auth is usable, otherwise `--no-chrome`. Enabling it through settings warns that it uses the operator's signed-in browser. The `browser.default` field selects the default browser; selecting `chrome` requires `chrome: true`. See [Browser Tasks](how-to-use.md#browser-tasks) and [Claude Code's Chrome documentation](https://code.claude.com/docs/en/chrome). |
 | `storage_drift` | object | `{"ignore": []}` | `storage_drift.ignore` lists extra top-level directories inside `.hermit/` that the storage-drift detector should not flag. |
+
+---
+
+## Access and delivery
+
+The lab names its own groups, says what each may do, and picks where messages go. Every key is optional and protected: a change asks for native approval. Nothing reads these keys yet; `chat_commands` and the `channels.<name>` lists still decide.
+
+```json
+{
+  "groups": { "support": ["slack:U2", "discord:456"] },
+  "grants": { "pause": ["operators", "support"], "model": ["support"] },
+  "chat_grants": { "slack:C7": { "admit": ["support"], "resume": [] } },
+  "routes": { "home": { "to": "slack:C7" }, "lab": { "to": "slack:C9", "private": true } },
+  "send": { "technical": ["lab"], "operator_question": ["host"] },
+  "approval_chat": "slack:C9",
+  "dashboard_detail": "summary"
+}
+```
+
+- `groups` maps a name to people written `<channel>:<user id>`. Names use lowercase letters, digits, `_` and `-`, and start with a letter. `members`, `operators` and `host` are taken. A group cannot hold another group.
+- `grants` maps an action to `members`, `operators`, lab groups or single people. An empty list means nobody in chat. An action that is not listed keeps its default.
+- `chat_grants` holds the same map for one conversation key. Its list replaces the agent-wide one there.
+- A custom command's action is `command:<name>`, and a lab skill's is `skill:<name>`.
+- `routes` names destinations as `{"to": "<channel>:<chat id>", "private": true}`. `host` is built in and means the machine the agent runs on.
+- `send` maps a kind of message to route names or `host`. An empty list means `host`.
+- `skill_actions` maps a project-relative script to the one action it needs.
 
 ---
 

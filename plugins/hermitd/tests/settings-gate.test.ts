@@ -467,10 +467,14 @@ describe('settings-gate silent paths', () => {
     expectSilent(r);
   });
 
-  test('malformed stdin exits 0 printing nothing', async () => {
+  test('input the gate cannot read blocks with exit 2 and a way out', async () => {
     const dir = fixture();
-    const r = await spawnGate('not json at all', dir);
-    expectSilent(r);
+    for (const stdin of ['not json at all', '', '{"tool_name":"Bash"', 'null', '[]', '"Bash"', '{}', '{"tool_name":7}']) {
+      const r = await spawnGate(stdin, dir);
+      expect(r.exitCode).toBe(2);
+      expect(r.stdout).toBe('');
+      expect(r.stderr).toContain('on the host');
+    }
   });
 
   test('oversized stdin asks', async () => {
@@ -2754,5 +2758,101 @@ describe('a list the channel plugin keeps', () => {
   test('a plugin without an access script keeps the enrollment rule', () => {
     expect(decide([delivered(message('@alice:example.org', 'matrix:room:!project:example.org'))], { script: false })).toBeNull();
     expect(decide([delivered(message('@carol:example.org'))], { script: false })?.decision).toBe('ask');
+  });
+});
+
+describe('access settings are protected before anything reads them', () => {
+  const ACCESS_WRITES: Array<[string, string]> = [
+    ['groups', '{"support":["slack:U2"]}'], ['groups.support', '["slack:U2"]'],
+    ['grants', '{"pause":["members"]}'], ['grants.pause', '["members"]'],
+    ['chat_grants', '{}'], ['chat_grants.slack:C7.admit', '["members"]'],
+    ['routes', '{"lab":{"to":"slack:C9"}}'], ['routes.lab.private', 'false'],
+    ['send', '{"spend":["home"]}'], ['send.spend', '["home"]'],
+    ['approval_chat', 'slack:C9'], ['dashboard_detail', 'full'],
+    ['skill_actions', '{"scripts/refund.ts":"refund"}'],
+    ['chat_commands.$access', '{"version":1}'],
+  ];
+
+  test('every write form asks, from the terminal and from a chat', async () => {
+    const dir = fixture({ channels: { slack: { operators: ['U1'], allowed_users: ['U1'] } } });
+    for (const [target, value] of ACCESS_WRITES) {
+      const forms = [`set ${target} '${value}'`, `append ${target} '${value}'`, `unset ${target}`, `toggle ${target}`, `set ${target} --value-stdin <<'V'\n${value}\nV`];
+      for (const rest of forms) {
+        const r = await runGate(payload({ dir, tool: 'Bash', input: { command: cmd(rest) } }), dir);
+        expect(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, rest).toBe('ask');
+      }
+    }
+  });
+
+  test('a planted block is no baseline: changing it still asks, and leaving it alone does not', async () => {
+    const dir = fixture({ grants: { pause: ['members'] }, channels: {} });
+    const change = await runGate(payload({ dir, tool: 'Bash', input: { command: cmd(`set grants '{"pause":["members"]}'`) } }), dir);
+    expect(JSON.parse(change.stdout).hookSpecificOutput.permissionDecision).toBe('ask');
+    expectSilent(await runGate(payload({ dir, tool: 'Bash', input: { command: cmd('set model haiku') } }), dir));
+  });
+
+  test('the upgrade snapshots cannot be written from a tool call without a prompt', async () => {
+    const dir = fixture();
+    const hermit = path.join(dir, '.hermit');
+    for (const file of ['state/evolve-config-snapshot.json', 'state/upgrade/attempts/a1/before/.hermit/config.json', 'state/upgrade/attempts/a1/before/manifest.json', 'state/upgrade/attempts/a1/hashes.json']) {
+      const write = await runGate(payload({ dir, tool: 'Write', input: { file_path: path.join(hermit, file), content: '{}' } }), dir);
+      expect(JSON.parse(write.stdout).hookSpecificOutput.permissionDecision, file).toBe('ask');
+      for (const command of [`echo '{}' > .hermit/${file}`, `cp /tmp/x .hermit/${file}`, `rm .hermit/${file}`, `echo x | tee .hermit/${file}`]) {
+        const shell = await runGate(payload({ dir, tool: 'Bash', input: { command } }), dir);
+        expect(JSON.parse(shell.stdout || '{}').hookSpecificOutput?.permissionDecision, command).toBe('ask');
+      }
+    }
+    expectSilent(await runGate(payload({ dir, tool: 'Bash', input: { command: 'cat .hermit/state/upgrade/attempts/a1/hashes.json' } }), dir));
+    expectSilent(await runGate(payload({ dir, tool: 'Bash', input: { command: 'echo done > .hermit/state/upgrade-notes.txt' } }), dir));
+    expectSilent(await runGate(payload({ dir, tool: 'Write', input: { file_path: '.hermit/state/upgrade-notes.txt', content: 'x' } }), dir));
+  });
+
+  test('a direct file edit that changes the access record is refused off a typed terminal turn', async () => {
+    const dir = fixture({ chat_commands: { $access: { version: 1 } } });
+    const file = path.join(dir, '.hermit/config.json');
+    const base = { hook_event_name: 'PreToolUse', cwd: dir, permission_mode: 'default' };
+    const edit = { tool_name: 'Edit', tool_input: { file_path: file, old_string: '"version":1', new_string: '"version":2' } };
+    const chat = path.join(dir, 'chat.jsonl');
+    fs.writeFileSync(chat, JSON.stringify({ type: 'user', origin: { kind: 'channel' }, message: { content: '<channel source="slack" chat_id="C1" user_id="U1">edit it</channel>' } }) + '\n');
+    const refused = await runGate(JSON.stringify({ ...base, ...edit, transcript_path: chat }), dir);
+    expect(JSON.parse(refused.stdout).hookSpecificOutput.permissionDecision).toBe('deny');
+    const other = await runGate(JSON.stringify({ ...base, tool_name: 'Edit', tool_input: { file_path: file, old_string: '{"chat_commands"', new_string: '{"model":"haiku","chat_commands"' }, transcript_path: chat }), dir);
+    expect(JSON.parse(other.stdout).hookSpecificOutput.permissionDecision).toBe('ask');
+  });
+});
+
+describe('commands a skill injects while it loads', () => {
+  const injected = (dir: string, command: string, extra: any = {}) => ({
+    ...JSON.parse(payload({ dir, tool: 'Bash', input: { command } })),
+    hook_event_name: 'PreSkillShellCommand', command_name: 'x', command_source: 'projectSettings', invoked_by: 'user', ...extra,
+  });
+
+  test('a protected write is denied under its own event, since nobody can be asked there', async () => {
+    const dir = fixture({ channels: {} });
+    for (const command of [cmd('set permission_mode auto'), cmd(`set grants '{}'`), `echo '{}' > .hermit/config.json`,
+      // Silent for a typed terminal turn, but an injected command proves no sender.
+      cmd(`append routines '{"id":"x","schedule":"0 9 * * *","skill":"a:b"}'`)]) {
+      const r = await spawnGate(JSON.stringify(injected(dir, command)), dir);
+      expect(r.exitCode).toBe(0);
+      const out = JSON.parse(r.stdout).hookSpecificOutput;
+      expect([out.hookEventName, out.permissionDecision], command).toEqual(['PreSkillShellCommand', 'deny']);
+    }
+  });
+
+  test('a typed approval command does not carry over to an injected one', async () => {
+    const dir = fixture({ channels: {} });
+    const p = injected(dir, '.hermit/bin/hermitd-run rc-server start');
+    fs.writeFileSync(path.join(dir, '.hermit/state/runtime.json'), '{}');
+    fs.writeFileSync(p.transcript_path, JSON.stringify({ type: 'user', origin: { kind: 'human' }, message: { content: '<command-message>hermitd:rc-gate</command-message>\n<command-name>/hermitd:rc-gate</command-name>\n<command-args>start</command-args>' } }) + '\n');
+    const r = await runGate(JSON.stringify(p), dir);
+    expect(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision).toBe('deny');
+    // The same command as an ordinary tool call in that turn is the approved one.
+    const typed = await runGate(JSON.stringify({ ...p, hook_event_name: 'PreToolUse' }), dir);
+    expectSilent(typed);
+  });
+
+  test('ordinary injected commands and reads pass', async () => {
+    const dir = fixture();
+    for (const command of ['git status', cmd('get permission_mode'), 'ls -la']) expectSilent(await runGate(JSON.stringify(injected(dir, command)), dir));
   });
 });

@@ -51,6 +51,15 @@ export const PROTECTED_PATHS: readonly string[] = [
   'transcription',
   'script_review',
   'doctor.checks',
+  // Who may do what and where messages go (lib/access.ts).
+  'groups',
+  'grants',
+  'chat_grants',
+  'routes',
+  'send',
+  'approval_chat',
+  'dashboard_detail',
+  'skill_actions',
 ];
 
 /** Channel selection and routine leaves match exactly; other entries protect subtrees. */

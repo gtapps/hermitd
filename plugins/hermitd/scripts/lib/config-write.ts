@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { validate } from '../validate-config';
+import { accessRecord } from './chat-commands';
 import { auditConfigChange } from './config-audit';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
@@ -13,11 +15,13 @@ export function withConfigLock<T>(hermitDir: string, operation: () => T): T {
   finally { releaseLock(lock); }
 }
 
-export function persistConfig({ hermitDir, actor, mutate, allowEmpty = false }: {
+/** `writesAccessRecord` is only for hatch and the access migration: no other writer may touch that record. */
+export function persistConfig({ hermitDir, actor, mutate, allowEmpty = false, writesAccessRecord = false }: {
   hermitDir: string;
   actor: string;
   mutate: (config: any, exists: boolean) => { after: any; actor?: string; priorErrors?: string[] } | null;
   allowEmpty?: boolean;
+  writesAccessRecord?: boolean;
 }): { newErrors: string[]; keptErrors: string[]; newWarnings: string[] } {
   return withConfigLock(hermitDir, () => {
     const file = path.join(hermitDir, 'config.json');
@@ -35,6 +39,7 @@ export function persistConfig({ hermitDir, actor, mutate, allowEmpty = false }: 
 
     const mutation = mutate(structuredClone(before), raw !== undefined);
     if (!mutation) return { newErrors: [], keptErrors: [], newWarnings: [] };
+    if (!writesAccessRecord && !isDeepStrictEqual(accessRecord(before), accessRecord(mutation.after))) throw new Error('access_record_protected');
     const prior = before === undefined ? { errors: [], warnings: [] } : validate(before);
     const acceptedErrors = mutation.priorErrors ?? prior.errors;
     const report = validate(mutation.after);
