@@ -1462,7 +1462,7 @@ describe('channel setup ownership', () => {
     const commandLines = (skill: string) => skill.split('## Commands\n')[1]?.split('\n## ')[0].split('\n') ?? [];
     const channelCommands = commandLines(channelSetup);
     const dockerCommands = commandLines(dockerSetup);
-    const sharedNames = ['pair', 'policy', 'ensure-defaults', 'bot-id', 'config-merge'];
+    const sharedNames = ['group-add', 'pair', 'policy', 'ensure-defaults', 'bot-id', 'config-merge'];
     for (const name of sharedNames) {
       const prefix = '- `channel-' + name + '`: ';
       const channelCommand = channelCommands.find(line => line.startsWith(prefix));
@@ -1482,6 +1482,9 @@ describe('channel setup ownership', () => {
     }
     expect(credential.match(/How do you want to supply the bot token\?/g)).toHaveLength(1);
     expect(access.match(/run `channel-pair` \(Commands\)/gi)).toHaveLength(1);
+    // Pairing can save a home chat, which turns question dialogs off in the agent's own session.
+    expect(access.indexOf('## Questions')).toBeLessThan(access.indexOf('## Admission'));
+    expect(access.indexOf('## Admission')).toBeLessThan(access.indexOf('## Save the answers'));
   });
 
   test('Docker setup carries registered channel plugins and creates mounts by key', () => {

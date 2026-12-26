@@ -178,9 +178,10 @@ function assembleConfig(existing: Json, exists: boolean): { after: Json; priorEr
       const merged: Json = { ...existing };
       if (Object.hasOwn(ans, 'enabled')) merged.enabled = ans.enabled;
       else if (!Object.hasOwn(merged, 'enabled')) merged.enabled = true;
-      // Pinned proactive home — seeded by channel-hook at first pairing, moved
-      // only from the terminal. A configured pin rides the ...existing spread.
-      if (!Object.hasOwn(merged, 'default_chat_id')) merged.default_chat_id = null;
+      // Pinned proactive home: the answer from channel setup, else seeded by pairing
+      // or channel-hook. A configured pin rides the ...existing spread.
+      if (Object.hasOwn(ans, 'default_chat_id')) merged.default_chat_id = ans.default_chat_id;
+      else if (!Object.hasOwn(merged, 'default_chat_id')) merged.default_chat_id = null;
       if (Object.hasOwn(ans, 'state_dir')) merged.state_dir = ans.state_dir;
       else if (!Object.hasOwn(merged, 'state_dir')) merged.state_dir = `.claude.local/channels/${name}`;
       if (Object.hasOwn(ans, 'allowed_users')) merged.allowed_users = ans.allowed_users;

@@ -572,6 +572,15 @@ test('machine timezone defaults only on a fresh hatch with no timezone key', asy
   expect(JSON.parse(fs.readFileSync(configPathFor(explicit), 'utf8')).timezone).toBeNull();
 });
 
+test('a home channel answer replaces the home chat pairing saved, and omitting it keeps it', async () => {
+  const dir = freshDir();
+  seedConfig(dir, { channels: { discord: { enabled: true, default_chat_id: 'DM1', state_dir: 'x' } } });
+  for (const answer of [{ default_chat_id: 'C1' }, {}]) {
+    expect((await runHatchConfig(dir, { channels: { discord: answer } }, true)).exitCode).toBe(0);
+    expect(JSON.parse(fs.readFileSync(configPathFor(dir), 'utf8')).channels.discord.default_chat_id).toBe('C1');
+  }
+});
+
 test('fresh hatch stores team approvals in the initial config', async () => {
   const dir = freshDir();
   expect((await runHatchConfig(dir, { project_name: 'team', approvals: 'team' })).exitCode).toBe(0);

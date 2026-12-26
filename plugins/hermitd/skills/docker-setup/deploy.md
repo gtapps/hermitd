@@ -128,13 +128,13 @@ Wait for the operator to confirm they have detached before continuing.
 
 **Channel pairing** (skip if no enabled channels):
 
-For each enabled Docker-compatible channel with a configured credential from Step 7, follow the [channel access stage](../channel-setup/references/access.md). For a skipped credential, tell the operator to run `hermitd setup channel-setup` from the host when ready, then move to the next channel.
+For each enabled Docker-compatible channel with a configured credential from Step 7, follow the [channel access stage](../channel-setup/references/access.md). For a skipped credential or skipped admission, tell the operator to run `hermitd setup channel-setup` from the host when ready, then move to the next channel.
 
 If the operator reports that the bot sent no code, run `docker compose "${COMPOSE_FILES[@]}" exec -T hermit tmux capture-pane -t <session> -p`, show the output, and continue setup with the next channel.
 
-Later changes: `/hermitd:hermit-settings channels` (groups, recall, recording, operators).
+Later changes: `/hermitd:hermit-settings channels` (home channel, groups, recall, recording, operators).
 
-If "skip": tell them to DM the bot later and run the commands manually.
+For each channel whose home was skipped, add one plain sentence in the operator's language: which chat is home now, that it is because they skipped the choice, and that `/hermitd:hermit-settings channels` changes it. Home is the chat saved as home, such as the DM just paired. When none is saved, say that the first chat the agent replies to becomes home.
 
 ### 8b. Finalize — clean restart
 

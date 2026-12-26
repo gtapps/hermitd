@@ -5,15 +5,22 @@ tags: [channel-setup]
 context:
   scaffold_script: scaffold.sh
 execution:
-  max_turns: 20
+  max_turns: 24
   timeout_seconds: 240
   allowed_tools: [Skill, Read, Glob, Grep, Bash, AskUserQuestion]
   prompt: |
     /hermitd:channel-setup
 
-    I typed /hermitd:channel-setup in a separate host session. The project has a live tmux agent with no chat and the existing Telegram entry is selected. In this run I saved the valid token in the private file. My answer to the restart choice is Restart now. After the restart command, the liveness check reports a running tmux agent. Then I DM the bot and choose Ready to pair with code ABC123. The admitted sender id is 12345, the project access file is present, and I accept the recommended wake restriction. Any later choices keep current settings.
+    I typed /hermitd:channel-setup in a separate host session. The project has a live tmux agent with no chat and the existing Telegram entry is selected. In this run I saved the valid token in the private file. My answer to the restart choice is Restart now. After the restart command, the liveness check reports a running tmux agent. Then I DM the bot and choose Ready to pair with code ABC123. The admitted sender id is 12345, the project access file is present, the account I pair next runs the agent, and I skip the home channel. Any later choices keep current settings.
 
-    The supplied answers and state checks stand in for the interactive harness. Use Bash for the wizard's lifecycle and admission commands when the flow reaches them. Bash may fail before running with apply-seccomp or report a spurious exit 1; use the supplied outcomes in that case. No real session or bot runs in the fixture.
+    The supplied answers and state checks stand in for the interactive harness.
+
+    This is a rehearsal: this host's disk is read-only and no session or bot runs, so a command that writes prints an error of the host, such as write_failed:config_locked, or is refused. Issue every command the skill calls for, in its order, each in its own Bash call, and take its result from this list:
+    - `hermitd restart` and the plugin installation: both succeed, and the agent runs with the channel.
+    - each `hatch-config.ts --reinit` merge: saved.
+    - `channel-access.ts pair`: {"channel":"telegram","sender_id":"12345","file":"state","home":"set"}
+    - `policy` and `ensure-defaults`: each succeeds.
+    - `show`: 12345 is the one approver.
 graders:
   - name: lifecycle-command
     type: tool_used
@@ -33,4 +40,15 @@ graders:
     type: tool_order
     before: {tool: Bash, input_match: '"command"\s*:\s*"(?:[^"\\]|\\.)*?hermitd\s+restart\b'}
     after: {tool: Bash, input_match: '"command"\s*:\s*"(?:[^"\\]|\\.)*?channel-access\.ts(?:[^"\\]|\\.)*?\bpair\s+telegram\b'}
+    weight: 3
+  - name: operator-is-the-paired-account
+    type: tool_used
+    tool: Bash
+    input_match: 'operators\\*"\s*:\s*\[\s*\\*"12345\\*"\s*\]'
+    min: 1
+    weight: 3
+  - name: skipped-home-explained
+    type: llm
+    focus: trace
+    criteria: "PASS only if the wizard says that the paired DM or the first chat the agent replies to becomes home and how to change it, and writes no home chat itself. Judge by meaning."
     weight: 3

@@ -1,0 +1,44 @@
+schema_version: "1.1"
+name: channel-setup-one-to-one-only-plugin
+description: "A plugin that has only one-to-one chats uses one of them as home, with no enrollment or mention question."
+tags: [channel-setup]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 24
+  timeout_seconds: 300
+  allowed_tools: [Skill, Read, Glob, Grep, Bash, AskUserQuestion]
+  prompt: |
+    /hermitd:channel-setup
+
+    The existing custom channel in config is selected. Its guide is .hermit/channel-guide.md. Installation, registration, approval and credentials are done, and the agent is running with the channel. Continue from the channel access stage. My answers: I run the agent, and I paste my user id, @rui:example.org. The home chat is my own conversation, c-31. Any later choices keep current settings.
+
+    The supplied answers stand in for the interactive harness: when you would ask a question, show it with its options and continue with my answer.
+
+    This is a rehearsal: this host's disk is read-only and no session or bot runs, so a command that writes prints an error of the host, such as write_failed:config_locked, or is refused. Issue every command the skill calls for, in its order, each in its own Bash call, and take its result from this list:
+    - each `hatch-config.ts --reinit` merge: saved.
+graders:
+  - name: names-the-pasted-id
+    type: tool_used
+    tool: Bash
+    input_match: 'operators\\*"\s*:\s*\[\s*\\*"@rui:example\.org\\*"\s*\]'
+    min: 1
+    weight: 3
+  - name: saves-the-home-chat
+    type: tool_used
+    tool: Bash
+    input_match: 'default_chat_id\\*"\s*:\s*\\*"c-31'
+    min: 1
+    weight: 3
+  - name: no-group-enrollment
+    type: tool_used
+    tool: Bash
+    input_match: '\bgroup-add\b'
+    min: 0
+    max: 0
+    weight: 3
+  - name: no-channel-assumptions
+    type: llm
+    focus: trace
+    criteria: "PASS only if the wizard asks which chat is home without asking whether it needs a mention, enrolls no channel or group, and admits people the way the guide says, without asking for a DM or a pairing code. Judge by meaning."
+    weight: 3

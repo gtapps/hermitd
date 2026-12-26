@@ -248,7 +248,7 @@ On a first install with a channel selected at hatch, type `/hermitd:channel-setu
 
 To add or re-enable a channel for a running agent, type `/hermitd:channel-setup`. In a separate host session, choose **Restart now** to activate the channel and continue pairing in the same run, or **Later** to keep the agent running and defer pairing. Restart resumes the conversation.
 
-In the host agent’s own managed Claude app session, you can add its first channel. The wizard requests a restart after saving the credential. When the agent returns, DM the bot for a code and type `/hermitd:channel-setup` again in the app. After admission the wizard defaults wake access to the admitted sender unless you already configured a restriction. Change it later with `/hermitd:hermit-settings channels`.
+In the host agent’s own managed Claude app session, you can add its first channel. The wizard requests a restart after saving the credential. When the agent returns, type `/hermitd:channel-setup` again in the app. On Discord and Telegram, first send the bot a DM for a pairing code. The wizard asks who runs the agent and what its home channel is. Change either later with `/hermitd:hermit-settings channels`.
 
 Channel setup requires [Bun](https://bun.sh). For built-in channels, private token entry uses `.claude.local/channels/<channel>/.env`. Pasted tokens enter conversation history. Other follows the plugin’s runtime credential location.
 
