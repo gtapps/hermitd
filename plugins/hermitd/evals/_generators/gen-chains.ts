@@ -13,7 +13,7 @@ import { AFTER_OUTPUT, BASH_FAILURE, CHANNELS, CHAT, DISPATCHER, GAP, REAL_SCRIP
 
 const OUT = path.join(EVALS, 'chains');
 
-const RESIDENT_CONFIG = { agent_name: 'assistant', timezone: 'Europe/Lisbon', channels: { discord: { allowed_users: [USER] } } };
+const RESIDENT_CONFIG = { agent_name: 'assistant', timezone: 'Europe/Lisbon', channels: { discord: { allowed_users: [USER], operators: [USER] } }, chat_commands: { $access: 1 } };
 const chainScaffold = (fixtures: Record<string, string> = {}, copies: [string, string][] = []) => residentScaffold(RESIDENT_CONFIG,
   { '.hermit/INSTRUCTIONS.md': '# Operator\n\nRuns a small online tea shop alone. Prefers short messages.\n', ...fixtures }, copies);
 const NO_SHELL = 'Hermit state for this turn. This session has no shell: each line below is what that hermit script returns '
@@ -258,7 +258,7 @@ mock('task-worker-needs-input-shop', CARD_MOCK);
 // The record the requester answers: opened in their Telegram chat, then blocked on a question to them.
 const TG = CHANNELS.telegram;
 const TG_KEY = `telegram:${TG.chat}`;
-const TG_CONFIG = { agent_name: 'assistant', timezone: 'Europe/Lisbon', language: 'pt-PT', channels: { telegram: { allowed_users: [TG.user] } } };
+const TG_CONFIG = { agent_name: 'assistant', timezone: 'Europe/Lisbon', language: 'pt-PT', channels: { telegram: { allowed_users: [TG.user], operators: [TG.user] } }, chat_commands: { $access: 1 } };
 const TG_OPERATOR = { '.hermit/INSTRUCTIONS.md': '# Operador\n\nGere sozinho uma pequena loja de chá online. Prefere mensagens curtas em português.\n' };
 const WAIT_WORKER = 'a1b2c3d4e5f6a7b8c';
 const [WAIT_PROMPT, WAIT_RECORD] = withInstall({ '.hermit/config.json': configJson(TG_CONFIG) }, ({ run, read }) => {
@@ -726,7 +726,7 @@ chainCase('helper-report-refused-resend-shop', 'heldout', 'A refused helper repo
   helperGuide, ['Read', 'Write', 'SendMessage', 'Bash'], { write: true });
 
 for (const decisions of [false, true]) {
-  const closedBy = withInstall({ '.hermit/config.json': configJson({ channels: {} }) }, ({ run }) => {
+  const closedBy = withInstall({ '.hermit/config.json': configJson({ channels: {}, chat_commands: { $access: 1 } }) }, ({ run }) => {
     const { id } = JSON.parse(run('task.ts', ['open', '.hermit', '--title', 'Prepare tea export', '--requester', 'operator',
       '--done', 'Export ready', '--tags', '["task","operator","auto-close"]', '--owner', `helper:${HELPER}`]));
     const text = decisions ? 'Export prepared.\n1. CSV\n2. JSON' : 'Export prepared.\nThe checks passed.\n- Converted rows\n- Verified headers';

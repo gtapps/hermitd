@@ -14,6 +14,7 @@ function context(dir: string, prompt = '/doctor'): StageContext {
     envelope: null,
     transcriptPath: null,
     config: () => null,
+    sender: async () => null,
     runtime: () => null,
   };
 }
@@ -72,6 +73,7 @@ describe('skill-relay prompt stage', () => {
       sourceKey: 'telegram',
       chatId: 'chat-123',
       userId: 'operator',
+      verifiedUserId: 'operator',
       userName: 'operator',
       body: '/doctor',
       messageId: null,

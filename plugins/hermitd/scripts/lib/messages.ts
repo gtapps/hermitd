@@ -47,6 +47,11 @@ export const EN = {
   mcp_channel_gate: '"{server}" carries a chat channel this agent uses, so it stays on. Turning it off from chat could cut the chat that turns it back on. To allow it, set `channel_mcp_gate: false`.',
   command_result_truncated: 'The rest of this result was cut.',
   task_report_truncated: 'The rest of this report is on the task.',
+  question_waiting: 'This is waiting for an answer from the people who run this agent.',
+  host_questions_header: 'Questions waiting for you here. No chat was asked:',
+  host_questions_row: '{id} ({age}): {question} [{choices}]',
+  host_questions_more: 'and {n} more: run {command} in a terminal.',
+  host_questions_answer: 'Answer in the agent\'s session with {command}, then the id and the word or number shown.',
   transcript_echo: '🎙️ "{text}"',
   dream_flagged: 'Last night\'s memory tidy failed a safety check. The changes are still in place; say "undo the dream" to revert them.',
   dream_behind: 'The nightly memory tidy is more than a week behind. To let it catch up, ask the agent to raise its nightly dream budget (`knowledge.dream_max_budget_usd`).',
@@ -103,8 +108,12 @@ export const EN = {
 
   // Token mint (setup-token-mint.ts)
   mint_ack_prompt:
-    "Your agent's Claude login has expired, so it can't work until it's renewed. " +
-    "Reply '{keyword}' in the chat where you normally talk to me and I'll send you a one-time sign-in link.",
+    "My Claude login has expired, so I can't work until someone who may sign me in renews it. " +
+    "Reply '{keyword}' here when you're at a browser and I'll send a one-time sign-in link.",
+  mint_renew_prompt: "It's time to renew my Claude login. If you may sign me in, reply '{keyword}' here when you're at a browser and I'll send a one-time sign-in link.",
+  mint_account_changed: 'I restart as a fresh conversation on the new account.',
+  mint_helpers_stall: 'These helpers stop at their next message until someone answers their account prompt: {helpers}.',
+  agent_offline: "I'm offline for now, until the people who run me sign me in again.",
   mint_open_link: 'Open this link to sign in, then send me the code it gives you:\n{url}',
   mint_failed: "That sign-in didn't complete. Nothing changed — we can try again whenever you're ready.",
   mint_signed_in: "You're signed back in. Nothing else to do — the next renewal is due {date}, and I'll ask you then.",
@@ -213,6 +222,8 @@ export const NOTES: Partial<Record<MessageKey, string>> = {
   deny_suppressed: 'Follows deny_base. Keep the leading space.',
   deny_tail: 'Ends the denial notice. Keep the leading period.',
   mint_ack_prompt: '{keyword} is the literal word the operator must type back.',
+  mint_renew_prompt: '{keyword} is the literal word the operator must type back.',
+  mint_helpers_stall: '{helpers} is a list of names.',
   mint_date_unknown: 'Fills {date} in mint_signed_in when the exact date is unknown.',
   watchdog_cause_not_running: 'Fills {cause} in watchdog_restart_resumed and watchdog_restart_fresh.',
   watchdog_cause_frozen: 'Fills {cause} in watchdog_restart_resumed and watchdog_restart_fresh.',
@@ -259,6 +270,7 @@ export const LOCKED = {
   host_stop: '`hermitd stop`',
   host_start: '`hermitd start`',
   host_restart: '`hermitd restart`',
+  host_status: '`hermitd status`',
   host_attach: '`hermitd attach`',
   host_approve: '`hermitd approve`',
   status_url: 'https://status.claude.com',

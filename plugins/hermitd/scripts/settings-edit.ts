@@ -32,6 +32,10 @@ import { SETTINGS, READ_ONLY, byArg, type Setting } from './lib/settings/registr
 import { auditConfigChange, readHistory } from './lib/config-audit';
 import { sha256 } from './lib/hash';
 import { persistConfig } from './lib/config-write';
+import { convertAccess, prepareAccessUpgrade } from './lib/access-migrate';
+import { accessSetup } from './lib/access-setup';
+import { directPerson } from './lib/channel-chats';
+import { declaresMembersOnly } from './lib/plugin-access';
 import { validate, ROUTINE_ID_RE } from './validate-config';
 import { foreignArtifactBackend, specAt, settleConfig, isWrittenPath, dropDefaults, isPlainObject, acceptsNull, TABLE, REQUIRED_KEYS, type Spec } from './lib/config-read';
 import { flagValue, flagEq, emit, emitJson, exitError, failJson, readJson, isHelp, printUsage } from './lib/cli';
@@ -255,6 +259,10 @@ const migrations: Record<string, Migration> = {
       config.routines = config.routines.filter((routine: Json) => routine?.id !== 'hermitd:heartbeat-restart');
     }
   }),
+  // Moves the old access settings to the lab's own; `prepareAccessUpgrade` asks the channel and keeps the old config first.
+  'lab-access': {
+    run: (config, ctx) => { convertAccess(config, (source, chat) => directPerson(ctx.hermitDir, source, chat)); },
+  },
   // Drop only the shipped defaults, in one write so the update asks once; an operator-set value stays.
   'drop-default-env': noArgs(config => {
     const hit = SHIPPED_ENV_DEFAULTS.filter(([key, value]) => config.env?.[key] === value);
@@ -634,7 +642,7 @@ export function applyKnown(config: Json, arg: string, raw: string): ApplyResult 
 // --- Write verbs: one step shared by the CLI and the settings gate ---
 
 /** The verbs that write the config file. */
-export const WRITE_VERBS: ReadonlySet<string> = new Set(['set', 'append', 'unset', 'toggle', 'apply-known', 'migrate', 'channel-register']);
+export const WRITE_VERBS: ReadonlySet<string> = new Set(['set', 'append', 'unset', 'toggle', 'apply-known', 'migrate', 'channel-register', 'access-setup']);
 
 /** Write verbs that take a value after their target. */
 export const TAKES_VALUE: ReadonlySet<string> = new Set(['set', 'append', 'apply-known', 'channel-register']);
@@ -687,18 +695,23 @@ export function applyEdit(config: Json, op: string, args: string[], hermitDir: s
         || ['primary', '__proto__', 'constructor', 'prototype'].includes(key)) throw new Error('invalid_channel_key');
       const prior = JSON.stringify(config);
       const payload = parseValue(raw);
-      const allowed = ['plugin', 'marketplace', 'attributes', 'send_script', 'format', 'state_dir', 'members_only', 'docker_source'];
+      const allowed = ['plugin', 'marketplace', 'attributes', 'send_script', 'format', 'state_dir', 'members_only', 'docker_source', 'requires'];
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('invalid_registration');
       if (Object.keys(payload).some(field => !allowed.includes(field))) throw new Error('unknown_registration_field');
-      const { docker_source: dockerSource, ...fields } = payload;
+      const { docker_source: dockerSource, requires = [], ...fields } = payload;
+      if (!Array.isArray(requires)) throw new Error('invalid_registration');
+      const unknown = requires.find((name: Json) => name !== 'members_only');
+      if (unknown !== undefined) throw new Error(`unsupported_capability:${unknown}`);
       if (Object.hasOwn(payload, 'docker_source')
         && (typeof dockerSource !== 'string' || !/^[^/\s]+\/[^/\s]+$/.test(dockerSource))) throw new Error('invalid_docker_source');
       const existing = getPath(config, `channels.${key}`);
       if (existing !== undefined && (!existing || typeof existing !== 'object' || Array.isArray(existing))) throw new Error('invalid_channel_entry');
       const merged = { ...existing, ...fields };
-      for (const [field, value] of Object.entries({ enabled: true, default_chat_id: null, state_dir: `.claude.local/channels/${key}` })) {
+      for (const [field, value] of Object.entries({ enabled: true, state_dir: `.claude.local/channels/${key}` })) {
         if (!Object.hasOwn(merged, field)) merged[field] = value;
       }
+      // Written as well as read from the plugin, so it holds while the plugin is not installed yet or cannot be found.
+      if (requires.includes('members_only') || declaresMembersOnly(hermitDir, key, merged)) merged.members_only = true;
       setPath(config, `channels.${key}`, merged);
       if (dockerSource !== undefined) {
         const plugin = merged.plugin ?? key;
@@ -710,6 +723,17 @@ export function applyEdit(config: Json, op: string, args: string[], hermitDir: s
       }
       if (prior === JSON.stringify(config)) return { stop: { status: 'unchanged' } };
       return { write: true };
+    }
+
+    case 'access-setup': {
+      const [verb, ...rest] = args;
+      const proposal = rest.pop();
+      const reuse = flagValue(rest, '--reuse')?.split(',') ?? [];
+      const digest = verb === 'apply' ? rest[0] : undefined;
+      if (proposal === undefined || (verb === 'preview' ? rest.length > 0
+        : verb !== 'apply' || !digest || digest.startsWith('-') || rest.length !== (reuse.length ? 3 : 1))) throw new Error('usage');
+      const result = accessSetup(config, { verb, digest, reuse, proposal });
+      return 'stop' in result ? result : { write: true, reply: result.reply };
     }
 
     case 'set': {
@@ -762,6 +786,7 @@ const USAGE: Record<string, string> = {
   unset: 'settings-edit <config-file> unset <dotted.path>   delete a leaf, parents stay',
   toggle: 'settings-edit <config-file> toggle <dotted.path>   flip a boolean, absent flips its default (true when it has none)',
   'channel-register': "settings-edit <config-file> channel-register <key> '<json>'   merge channel fields and optional Docker boot entry",
+  'access-setup': "settings-edit <config-file> access-setup preview | apply <digest> [--reuse <name,name>]   groups, grants, routes and send changed together, as JSON on stdin",
   show: 'settings-edit <config-file> show   settings summary from live values',
   describe: 'settings-edit <config-file> describe <arg>   one registry-backed setting and its stored value',
   'apply-known': "settings-edit <config-file> apply-known <arg> '<value>'   write one registry-backed setting, validated",
@@ -861,15 +886,23 @@ if (import.meta.main) {
         rest[1] = process.stdin.isTTY ? '' : fs.readFileSync(0, 'utf8').replace(/\r?\n$/, '');
         if (rest[1] === '') emitJson({ error: 'usage', usage: usageFor(op) });
       }
+      if (op === 'access-setup') {
+        const proposal = process.stdin.isTTY ? '' : fs.readFileSync(0, 'utf8').trim();
+        if (proposal === '') emitJson({ error: 'usage', usage: usageFor(op) });
+        rest.push(proposal);
+      }
       let outcome!: EditOutcome;
       let warnings: string[];
       let after: Json;
       const listsBefore: Record<string, string | undefined> = {};
       try {
+        const toLabAccess = op === 'migrate' && rest[0] === 'lab-access';
+        if (toLabAccess) await prepareAccessUpgrade(stateDir);
         const { newErrors, newWarnings } = persistConfig({
           hermitDir: stateDir,
           actor: 'settings-edit',
           allowEmpty: true,
+          writesAccessMark: toLabAccess,
           mutate(before, exists) {
             const config = exists ? before : {};
             // A new file forgives the missing keys already reported against {}.

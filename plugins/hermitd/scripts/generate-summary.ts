@@ -108,7 +108,7 @@ const fmtRateStr = (rate: number | null) => rate !== null ? `${rate}%` : 'no dat
 const pending = pendingDecisions(path.dirname(stateDir));
 if (!pending.ok) throw new Error('decision_inventory_unreadable');
 const proposalsResolved = readTasks(path.dirname(stateDir)).filter(record => record.kind === 'proposal' && record.status === 'closed' && record.closed_by !== 'cancelled').length;
-const decisionsPending = pending.records.length;
+const decisionsPending = pending.records.filter(row => !row.host).length;
 
 const responseRate = proposalsCreated > 0
   ? Math.round((proposalsResponded / proposalsCreated) * 100)

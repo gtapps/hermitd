@@ -7,8 +7,9 @@ import { normalizeItemKey } from '../scripts/lib/heartbeat-items';
 import { acquireLock, releaseLock } from '../scripts/lib/lockfile';
 import { pendingDecisions } from '../scripts/lib/decisions';
 import { startHttpStub } from './helpers/http-stub';
+import { upgraded } from './helpers/access';
 
-it('derives routine last run and verdict without advancing suppressed replay', async () => { const f = taskFixture(); try { f.put('config.json', { routines: [{ id: 'daily' }] }); fs.writeFileSync(path.join(f.dir, 'state/routine-metrics.jsonl'), JSON.stringify({ routine_id: 'daily', event: 'fired', ts: '2026-09-14T10:00:00Z' }) + '\n'); const r = await runScript('duties.ts', { args: ['list', f.dir, '--json'], env: { AGENT_DIR: f.dir } }); expect(r.exitCode).toBe(0); expect(JSON.parse(r.stdout).rows).toContainEqual(expect.objectContaining({ name: 'routine:daily', last_run: '2026-09-14T10:00:00Z', last_verdict: 'fired' })); } finally { f.cleanup(); } });
+it('derives routine last run and verdict without advancing suppressed replay', async () => { const f = taskFixture(); try { f.put('config.json', upgraded({ routines: [{ id: 'daily' }] })); fs.writeFileSync(path.join(f.dir, 'state/routine-metrics.jsonl'), JSON.stringify({ routine_id: 'daily', event: 'fired', ts: '2026-09-14T10:00:00Z' }) + '\n'); const r = await runScript('duties.ts', { args: ['list', f.dir, '--json'], env: { AGENT_DIR: f.dir } }); expect(r.exitCode).toBe(0); expect(JSON.parse(r.stdout).rows).toContainEqual(expect.objectContaining({ name: 'routine:daily', last_run: '2026-09-14T10:00:00Z', last_verdict: 'fired' })); } finally { f.cleanup(); } });
 for (const corrupt of [false, true]) it(`heartbeat derives verdict, ambiguous=${corrupt}`, async () => { const f = taskFixture(); try { fs.writeFileSync(path.join(f.dir, 'state/alert-state.json'), corrupt ? '{' : JSON.stringify({ alerts: {}, total_ticks: 1, last_clean_eval_at: '2026-09-14T10:00:00Z' })); const r = await runScript('duties.ts', { args: ['list', f.dir], env: { AGENT_DIR: f.dir } }); expect(r.exitCode).toBe(0); expect(JSON.parse(r.stdout).rows).toContainEqual(expect.objectContaining({ name: 'heartbeat', last_verdict: corrupt ? 'frozen' : 'ok' })); } finally { f.cleanup(); } });
 it('watch record only updates its runtime entry', async () => { const f = taskFixture(); try { f.put('state/monitors.runtime.json', { monitors: [{ id: 'watch-1', started_at: '2026-09-14T10:00:00Z' }] }); const before = fs.readFileSync(path.join(f.dir, 'state/runtime.json'), 'utf8'); const r = await runScript('duties.ts', { args: ['record', f.dir, 'watch', 'watch-1', '--verdict', 'ok'], env: { AGENT_DIR: f.dir } }); expect(r.exitCode).toBe(0); expect(JSON.parse(fs.readFileSync(path.join(f.dir, 'state/monitors.runtime.json'), 'utf8')).monitors[0].last_verdict).toBe('ok'); expect(fs.readFileSync(path.join(f.dir, 'state/runtime.json'), 'utf8')).toBe(before); expect(fs.existsSync(path.join(f.dir, 'state/duties.json'))).toBe(false); } finally { f.cleanup(); } });
 it('trailing act leaves the heartbeat item key stable', () => { expect(normalizeItemKey('Review deployed service health [act]')).toBe(normalizeItemKey('Review deployed service health')); });
@@ -22,7 +23,7 @@ it('duties foreign root exits 1', async () => { const f = taskFixture(); try { c
 it('omits metrics-only routines and retains configured routines without history', async () => {
   const f = taskFixture();
   try {
-    f.put('config.json', { routines: [{ id: 'new' }] });
+    f.put('config.json', upgraded({ routines: [{ id: 'new' }] }));
     fs.writeFileSync(path.join(f.dir, 'state/routine-metrics.jsonl'), JSON.stringify({ routine_id: 'removed', event: 'fired', ts: '2026-09-14T10:00:00Z' }) + '\n');
     const r = await runScript('duties.ts', { args: ['list', f.dir, '--json'], env: { AGENT_DIR: f.dir } });
     expect(r.exitCode).toBe(0);
@@ -35,7 +36,7 @@ it('omits metrics-only routines and retains configured routines without history'
 it('summary prints requested and observed state as rows; a missing watch is a refusal', async () => {
   const f = taskFixture();
   try {
-    f.put('config.json', { routines: [{ id: 'daily', enabled: true, schedule: '0 9 * * *' }] });
+    f.put('config.json', upgraded({ routines: [{ id: 'daily', enabled: true, schedule: '0 9 * * *' }] }));
     const r = await runScript('duties.ts', { args: ['summary', f.dir], env: { AGENT_DIR: f.dir } });
     expect(r.exitCode).toBe(0);
     expect(JSON.parse(r.stdout).rows).toContainEqual({ name: 'routine:daily', enabled: true, schedule: '0 9 * * *', mode: null, pid: null, last_woke: null, last_event: null, health: null });
@@ -48,7 +49,7 @@ it('summary prints requested and observed state as rows; a missing watch is a re
 it('config-watch duties have a separate writer file and list only enabled config watches', async () => {
   const f = taskFixture();
   try {
-    f.put('config.json', { monitors: [{ id: 'configured', enabled: true }, { id: 'disabled', enabled: false }, { id: 'new', enabled: true }] });
+    f.put('config.json', upgraded({ monitors: [{ id: 'configured', enabled: true }, { id: 'disabled', enabled: false }, { id: 'new', enabled: true }] }));
     f.put('state/monitors.runtime.json', { monitors: [{ id: 'adhoc' }] });
     f.put('state/watch-monitor.runtime.json', { watches: [{ id: 'configured', pid: 123 }] });
     const pollerBefore = fs.readFileSync(path.join(f.dir, 'state/watch-monitor.runtime.json'), 'utf8');
@@ -96,7 +97,7 @@ it('open watch builds the duty record and accepts no decision', async () => {
 it('open watch writes nothing when duty records are off', async () => {
   const f = taskFixture();
   try {
-    f.put('config.json', { tasks: { duties_open_records: false } });
+    f.put('config.json', upgraded({ tasks: { duties_open_records: false } }));
     const r = await runScript('duties.ts', { args: ['open', f.dir, 'watch', 'payments', '--event', 'e1', '--title', 'T', '--done', 'D', '--next', 'N'], env: { AGENT_DIR: f.dir } });
     expect(JSON.parse(r.stdout)).toEqual({ status: 'skipped', reason: 'duty_records_off' });
     expect((await f.ok('list', ['--json'])).rows).toEqual([]);
@@ -132,7 +133,7 @@ it('open and ask heartbeat refuse their own flags and question text before the w
 it('ask heartbeat writes nothing and sends nothing when duty records are off', async () => {
   const f = taskFixture();
   try {
-    f.put('config.json', { tasks: { duties_open_records: false } });
+    f.put('config.json', upgraded({ tasks: { duties_open_records: false } }));
     const r = await heartbeatDuty(f.dir, 'ask', [...FINDING, ...CHOICES], 'Send it?');
     expect(JSON.parse(r.stdout)).toEqual({ status: 'skipped', reason: 'duty_records_off' });
     expect((await f.ok('list', ['--json'])).rows).toEqual([]);
@@ -159,7 +160,7 @@ it('ask heartbeat opens the record with its question in one write and one notice
     const tokens = path.join(f.dir, '..', '.claude.local', 'channels', 'telegram');
     fs.mkdirSync(tokens, { recursive: true });
     fs.writeFileSync(path.join(tokens, '.env'), 'TELEGRAM_BOT_TOKEN=test-token\n');
-    f.put('config.json', { channels: { telegram: { enabled: true, default_chat_id: '12345', allowed_users: ['owner'], state_dir: '.claude.local/channels/telegram' } } });
+    f.put('config.json', upgraded({ channels: { telegram: { enabled: true, maintainer_channel_id: '12345', allowed_users: ['owner'], state_dir: '.claude.local/channels/telegram' } } }));
     const env = { HERMIT_TELEGRAM_API_URL: stub.url };
     const ask = [...FINDING, '--yes', 'Sim', '--no', 'Não'];
     const first = JSON.parse((await heartbeatDuty(f.dir, 'ask', ask, 'A fatura está atrasada. Envio o lembrete?', env)).stdout);

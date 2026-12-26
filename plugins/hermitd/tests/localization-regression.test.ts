@@ -53,8 +53,8 @@ describe('en catalog byte-identity', () => {
 
   test('mint prompts', () => {
     expect(m.t('mint_ack_prompt', { keyword: LOCKED.keyword })).toBe(
-      "Your agent's Claude login has expired, so it can't work until it's renewed. " +
-      "Reply 'reauth' in the chat where you normally talk to me and I'll send you a one-time sign-in link.",
+      "My Claude login has expired, so I can't work until someone who may sign me in renews it. " +
+      "Reply 'reauth' here when you're at a browser and I'll send a one-time sign-in link.",
     );
     expect(m.t('mint_open_link', { url: 'URL' })).toBe('Open this link to sign in, then send me the code it gives you:\nURL');
     expect(m.t('mint_failed')).toBe("That sign-in didn't complete. Nothing changed — we can try again whenever you're ready.");

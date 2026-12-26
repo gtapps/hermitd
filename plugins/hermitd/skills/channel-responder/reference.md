@@ -47,7 +47,7 @@ Answer from the setting's row in `settings-edit ... show`: its saved `value` (ab
 
 ### Access question
 
-From config: channels with `enabled !== false` and whether each has an allowlist, `permission_mode`, `remote`, enabled artifact pages, `auth_mode`. From `state/doctor-report.json`: the last `channel-liveness` and `credential-expiry` results with their timestamp. Configured is not verified; say which is which. No credentials, chat ids, or file paths in the reply. In a group, or for a sender who is not the trusted controller, give only the coarse shape (the same audience rule as `!status`).
+From config: channels with `enabled !== false` and whether each has an allowlist, `permission_mode`, `remote`, enabled artifact pages, `auth_mode`. From `state/doctor-report.json`: the last `channel-liveness` and `credential-expiry` results with their timestamp. Configured is not verified; say which is which. No credentials, chat ids, or file paths in the reply. In a group, or for a sender without the `technical_detail` right (operators by default), give only the coarse shape (the same audience rule as `!status`).
 
 ## Standing role
 
@@ -73,13 +73,13 @@ Without an acceptance, leave the proposal pending and the target unchanged. Dire
 
 - **Standing role** ("remember (for this channel): when X, do Y", "forget the X rule", "update the X rule", "what do you remember (about this channel)?")
   - A cadence or time without an inbound-message condition ("every Friday at 3pm post a digest") is a **Settings change request**, routed through hermit-settings. A rule conditioned on a message ("when someone...", "when a message...") is a role even if it contains "every" or a weekday.
-  - Any sender admitted by §1c may save a current-chat pinned role without confirmation. Save a hermit-wide `[role]` only for a primary operator (§1c); otherwise pin it here and reply "Saved for this channel only: …". Write one `type: feedback` auto-memory topic file and one `MEMORY.md` index line in the loaded `MEMORY.md`'s directory (`<CLAUDE_CONFIG_DIR, else ~/.claude>/projects/<path-key>/memory/`). Use `feedback_role_<key>_<chat_id>_<slug>.md` for pinned roles, otherwise `feedback_role_<slug>.md`, with the normalized bare key. Before choosing `<slug>`, match only `[role` index lines in the target tier (hermit-wide or this chat). Rewrite an existing rule's file for restatements; do not duplicate it.
+  - Any sender admitted by §1c may save a current-chat pinned role without confirmation, unless the lab closed `chat_memory` there and the save is refused. Save a hermit-wide `[role]` for an operator (§1c) or someone the lab gave `agent_rules`; when the save is refused, pin it here and reply "Saved for this channel only: …". Write one `type: feedback` auto-memory topic file and one `MEMORY.md` index line in the loaded `MEMORY.md`'s directory (`<CLAUDE_CONFIG_DIR, else ~/.claude>/projects/<path-key>/memory/`). Use `feedback_role_<key>_<chat_id>_<slug>.md` for pinned roles, otherwise `feedback_role_<slug>.md`, with the normalized bare key. Before choosing `<slug>`, match only `[role` index lines in the target tier (hermit-wide or this chat). Rewrite an existing rule's file for restatements; do not duplicate it.
   - Saving, restating or forgetting a memory role never changes chat instructions; changes to those go to **Settings change request**.
   - Preserve the operator's sentence in `- [Standing role: <slug>](<file>): [role] when X, do Y`, or `[role <key>:<chat_id>] when X, do Y` for pinned roles. Trim only to fit one index line, keeping the full text in the topic file; the harness warns near `MEMORY.md`'s cap. Pinned roles apply only to that chat's channel turns; hermit-wide roles apply to every turn.
-  - The topic body holds the full rule and provenance: `key`, `chat_id`, sender id, `origin: own-work|external-content`, and date. Use `external-content` when the sender is not a primary operator (§1c), otherwise `own-work`. The same sender test decides both `origin` and hermit-wide authority.
+  - The topic body holds the full rule and provenance: `key`, `chat_id`, sender id, `origin: own-work|external-content`, and date. Use `own-work` for an operator (§1c), otherwise `external-content`.
   - Reply in channel voice: "Saved for this channel: when X, do Y. Say 'forget the <short name> rule' to remove it." For a hermit-wide role, say "Saved for everywhere" instead.
   - To list what you remember, show the `[role` hook lines that apply to this chat in plain language, without file names; say when there are none. Do not include routines; a broader question about what you are keeping an eye on is **Standing work** above.
-  - To forget or update a hermit-wide role, require a primary operator (§1c). Otherwise say it is the operator's rule and write nothing. Any admitted sender may change this chat's pinned roles. Delete or rewrite the authorized topic file and index line, then echo the result. For unclear "forget" requests, name candidates and await the answer.
+  - To forget or update a hermit-wide role takes the same right as saving one. When it is refused, say it is the operator's rule and write nothing. Any admitted sender may change this chat's pinned roles. Delete or rewrite the authorized topic file and index line, then echo the result. For unclear "forget" requests, name candidates and await the answer.
 
 ## Harness command details
 
@@ -104,7 +104,7 @@ Format (one line, piped into `task.ts lesson .hermit <id>`; with no open record,
 [HH:MM] Channel pattern: <one-line description of the preference or recurrence>
 ```
 
-If the sender's user ID (verified in §1c) is not a primary operator (§1c), append ` [origin: external]` to the line:
+If the sender's user ID (verified in §1c) is not an operator's (§1c), append ` [origin: external]` to the line:
 
 ```
 [HH:MM] Channel pattern: <description> [origin: external]
@@ -112,4 +112,4 @@ If the sender's user ID (verified in §1c) is not a primary operator (§1c), app
 
 Do not classify tier, tag Evidence Source, or decide memory-vs-proposal. Reflect reads this line as `current-session` evidence (`Evidence Source: current-session`, `Sessions:` that record's task ID) and uses the `[origin: external]` marker (if present) to set `Evidence Origin: external-content` when passing to the gates.
 
-**Corrections stay lessons.** A correction or emergency implying a durable preference gets the line above, including a complaint with no stated fix ("the brief is too verbose"). With no open record, a primary operator's correction goes to auto-memory instead. Name the skill or component only when the operator's words identify it; do not guess a name or ask for disambiguation mid-reply. A declared standing rule follows the resident's Knowledge Discipline rule instead.
+**Corrections stay lessons.** A correction or emergency implying a durable preference gets the line above, including a complaint with no stated fix ("the brief is too verbose"). With no open record, an operator's correction goes to auto-memory instead. Name the skill or component only when the operator's words identify it; do not guess a name or ask for disambiguation mid-reply. A declared standing rule follows the resident's Knowledge Discipline rule instead.

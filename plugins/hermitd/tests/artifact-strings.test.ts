@@ -8,6 +8,7 @@ import path from 'node:path';
 
 import { DEFAULT_STRINGS, loadStrings, fmt } from '../scripts/lib/artifact-strings';
 import { loadDashboardState, renderDashboard } from '../scripts/lib/dashboard';
+import { upgraded } from './helpers/access';
 
 // ---------- fixture scaffolding ----------
 
@@ -111,7 +112,7 @@ describe('loadStrings', () => {
 
 describe('renderers honor the overlay', () => {
   test('dashboard chrome is fully table-sourced — a full overlay leaks no English defaults', withHermitDir((hermitDir) => {
-    fs.writeFileSync(path.join(hermitDir, 'config.json'), JSON.stringify({ agent_name: 'Atlas' }));
+    fs.writeFileSync(path.join(hermitDir, 'config.json'), JSON.stringify(upgraded({ agent_name: 'Atlas' })));
     writeStrings(hermitDir, fullMaskedOverlay());
     const { html } = renderDashboard(loadDashboardState(hermitDir), { now: '2026-07-05T09:00:00Z' });
 
@@ -126,6 +127,7 @@ describe('renderers honor the overlay', () => {
   }));
 
   test('a partial overlay translates only its keys, leaving the rest English', withHermitDir((hermitDir) => {
+    fs.writeFileSync(path.join(hermitDir, 'config.json'), JSON.stringify(upgraded({})));
     writeStrings(hermitDir, { waiting_none: 'Nenhuma proposta aberta.' });
     const { html } = renderDashboard(loadDashboardState(hermitDir), { now: '2026-07-05T09:00:00Z' });
     expect(html).toContain('Nenhuma proposta aberta.');   // overlaid key
@@ -153,6 +155,7 @@ describe('renderers honor the overlay', () => {
   // must be escaped exactly once. Two renderer spots compose chrome + data into one line;
   // a stray re-escape there turns a translated string into literal `&#39;`/`&amp;` mojibake.
   test('overlay values with special chars render escaped exactly once (no double-escape)', withHermitDir((hermitDir) => {
+    fs.writeFileSync(path.join(hermitDir, 'config.json'), JSON.stringify(upgraded({})));
     // Weekly card summary line (renderWeekly) + budget-alert line (renderStatus).
     fs.writeFileSync(
       path.join(hermitDir, 'compiled', 'review-weekly-2026-W27.md'),

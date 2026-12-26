@@ -49,7 +49,7 @@ export function migrate(dir: string): MigrationReceipt | { error: string } {
   const microPath = path.join(dir, 'state', 'micro-proposals.json');
   const micro = readMicroProposals(microPath);
   if (micro.status === 'corrupt') skip('state/micro-proposals.json', 'corrupt_queue');
-  const homeKey = homeChatKey(readSettledConfig(dir).channels);
+  const homeKey = homeChatKey(readSettledConfig(dir));
   if (micro.status === 'ok') {
     for (const entry of micro.data.pending) {
       if (!entry || typeof entry.id !== 'string' || entry.status !== 'pending') {

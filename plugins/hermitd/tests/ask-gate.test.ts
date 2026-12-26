@@ -12,6 +12,7 @@ import path from 'node:path';
 
 import { runScript } from './helpers/run';
 import { setupWorkdir, type Workdir } from './helpers/workdir';
+import { upgraded } from './helpers/access';
 
 const hermit = (dir: string, ...p: string[]) => path.join(dir, '.hermit', ...p);
 const write = (p: string, content: string) => fs.writeFileSync(p, content);
@@ -29,11 +30,11 @@ const ELIGIBLE_CHANNELS = {
 };
 
 function setConfig(dir: string, over: Partial<Record<string, unknown>> = {}) {
-  write(hermit(dir, 'config.json'), JSON.stringify({
+  write(hermit(dir, 'config.json'), JSON.stringify(upgraded({
     always_on: true,
     channels: ELIGIBLE_CHANNELS,
     ...over,
-  }));
+  })));
 }
 
 const ASK_PAYLOAD = { tool_name: 'AskUserQuestion', tool_input: { questions: [] } };
@@ -65,7 +66,7 @@ describe('ask-gate', () => {
     expect(r.stderr).toContain("add --asked only when the reply went to that task's own chat");
     // The printed command runs as written and counts the ask.
     setConfig(dir, { channels: { discord: { enabled: true, allowed_users: ['1'], default_chat_id: '100' } } });
-    const command = r.stderr.match(/`(bun '[^']+' open [^`]+)`/)![1].replace(/^bun /, `'${process.execPath}' `).replace('<chat>', 'discord:100');
+    const command = r.stderr.match(/`(bun '[^']+' open [^`]+)`/)![1].replace(/^bun /, `'${process.execPath}' `).replace('<chat>', 'discord:100').replace('<channel>:<user>', 'discord:1');
     expect(command).toEndWith('--asked');
     const saved = Bun.spawnSync(['bash', '-c', command], { cwd: dir, env: { ...process.env, AGENT_DIR: path.join(dir, '.hermit') } });
     expect(JSON.parse(saved.stdout.toString())).toMatchObject({ created: true, asked: true });

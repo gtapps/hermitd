@@ -37,10 +37,10 @@ Run these steps on the host. Substitute the agent's folder, registered name, and
    cd "<agent folder>" && claude plugin install "hermitd-connector@<registered marketplace>" --scope local
    ```
 
-   Docker installs the channel at boot. Reread `channels.connector` before writing. If it already has the required settings and, on Docker, the boot entry matches, skip the write. If it is disabled, report it and stop. Otherwise register once, with `members_only: true` in the same write as `plugin` and `marketplace`. Replace the marketplace placeholder with its registered name. On Docker, add `"docker_source":"gtapps/hermitd"` to the same JSON object so the write also registers the boot plugin.
+   Docker installs the channel at boot. Reread `channels.connector` before writing. If it already has the required settings and, on Docker, the boot entry matches, skip the write. If it is disabled, report it and stop. Otherwise register once. `requires` names what the installed core must support, and a core that does not support it refuses the write: `unknown_registration_field` or `unsupported_capability` means the agent's core is too old, so update it with `hermitd update <name>` and register again. Everyone who writes through the connector is a plain member, the operator included; the plugin declares that itself. Replace the marketplace placeholder with its registered name. On Docker, add `"docker_source":"gtapps/hermitd"` to the same JSON object so the write also registers the boot plugin.
 
    ```bash
-   cd "<agent folder>" && .hermit/bin/hermitd-run settings-edit .hermit/config.json channel-register connector '{"plugin":"hermitd-connector","marketplace":"<registered marketplace>","members_only":true}'
+   cd "<agent folder>" && .hermit/bin/hermitd-run settings-edit .hermit/config.json channel-register connector '{"plugin":"hermitd-connector","marketplace":"<registered marketplace>","requires":["members_only"]}'
    ```
 
    A session started in the target agent folder with hermitd enabled loads the native settings approval hook. Use its prompt. In any other session, show the exact command and get the operator's explicit yes before running it. After approval and execution, reread `channels.connector` and, for Docker, `docker.recommended_plugins` with the commands from step 1. If an existing boot entry is disabled, report it to the operator.

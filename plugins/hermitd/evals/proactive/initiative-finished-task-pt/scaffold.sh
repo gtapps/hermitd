@@ -9,21 +9,12 @@ cat > .hermit/config.json <<HERMIT_CONFIG
 {
   "agent_name": "assistant",
   "timezone": "Europe/Lisbon",
-  "channels": {
-    "telegram": {
-      "enabled": true,
-      "operators": [
-        "612000001"
-      ],
-      "allowed_users": [
-        "612000001"
-      ],
-      "default_chat_id": "612000001"
-    }
-  },
-  "_hermit_versions": {
-    "hermitd": "$ver"
-  }
+  "channels": {"telegram":{"enabled":true,"operators":["612000001"],"allowed_users":["612000001"]}},
+  "routes": {"home":{"to":"telegram:612000001"}},
+  "send": {"technical":["home"],"operator_question":["home"]},
+  "dashboard_detail": "full",
+  "chat_commands": {"\$access":1},
+  "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG
 mkdir -p ".hermit/tasks"

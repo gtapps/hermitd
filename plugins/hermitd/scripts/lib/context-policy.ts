@@ -16,11 +16,7 @@ export function contextPolicyHash(dir: string): string {
     config = raw ? { raw } : {};
   }
   delete config._hermit_versions;
-  for (const channel of Object.values(config.channels ?? {})) {
-    if (channel && typeof channel === 'object') {
-      delete (channel as Json).default_chat_id;
-    }
-  }
+  if (config.routes && typeof config.routes === 'object') delete config.routes.home;
   return sha256(JSON.stringify([
     read(path.join(dir, 'INSTRUCTIONS.md')), read(path.join(dir, 'TASKS.md')),
     read(path.join(path.dirname(dir), 'CLAUDE.local.md')),

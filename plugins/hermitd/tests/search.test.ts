@@ -6,11 +6,45 @@ import { runScript } from './helpers/run';
 import { setupWorkdir, withDir, type Workdir, hermit, write } from './helpers/workdir';
 import { search } from '../scripts/lib/search';
 import { logMessage } from '../scripts/lib/channel-log';
+import { upgraded, upgradedText } from './helpers/access';
+
+/** Discord text channels an earlier lookup already stored. */
+function placed(dir: string, ...ids: string[]) {
+  fs.mkdirSync(path.join(dir, 'state'), { recursive: true });
+  const chats = Object.fromEntries(ids.map(id => [id, { type: 0, parent_id: null, guild_id: 'g', fetched_at: new Date().toISOString() }]));
+  write(path.join(dir, 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats } }));
+}
 
 describe('search', () => {
+  // A Discord chat nobody looked up yet may be a thread of the private lab chat.
+  test('search looks up a Discord chat it has not placed, and leaves it out when it is a private thread or the lookup fails', withDir(async (dir) => {
+    const types: Record<string, object> = { OPEN: { type: 0 }, THREAD: { type: 12, parent_id: 'LAB' } };
+    const server = Bun.serve({ port: 0, fetch: req => {
+      const chat = types[new URL(req.url).pathname.split('/').pop()!];
+      return chat ? Response.json(chat) : new Response('{}', { status: 403 });
+    } });
+    try {
+      const tokens = path.join(dir, '.claude.local', 'channels', 'discord');
+      fs.mkdirSync(tokens, { recursive: true });
+      write(path.join(tokens, '.env'), 'DISCORD_BOT_TOKEN=test-token\n');
+      write(hermit(dir, 'config.json'), JSON.stringify(upgraded({ channels: {
+        discord: { maintainer_channel_id: 'LAB', state_dir: '.claude.local/channels/discord' }, telegram: { maintainer_channel_id: 'TLAB' } } })));
+      for (const chat_id of ['OPEN', 'THREAD', 'GONE']) logMessage(hermit(dir), { source: 'discord', chat_id, direction: 'in', text: `cliscope hit-${chat_id}` });
+      const run = async () => (await runScript('search.ts', { args: [hermit(dir), '--chat=telegram:TLAB', 'cliscope'], env: { HERMIT_DISCORD_API_URL: server.url.origin } })).stdout;
+      for (const out of [await run(), await run()]) {
+        expect(out).toContain('hit-OPEN');
+        expect(out).not.toContain('hit-THREAD');
+        expect(out).not.toContain('hit-GONE');
+      }
+    } finally { server.stop(true); }
+  }));
+  const open = (who: string[]) => ({ channels: { discord: { operators: ['1'] } }, chat_grants: { 'discord:C1': { recall_all: who } }, chat_commands: { $access: 1 } });
   const chatCases: [string, object | null, string | null, string[]][] = [
+    ['a chat the lab opened to everyone in it', open(['members']), 'discord:C1', ['C1', 'C2']],
+    ['a chat whose rule names only some of its readers', open(['operators']), 'discord:C1', ['C1']],
+    ['a rule for another chat', open(['members']), 'discord:C2', ['C2']],
     ['own chat', { channels: { discord: {} } }, 'discord:C1', ['C1']],
-    ['home chat', { channels: { discord: { default_chat_id: 'C1' } } }, 'discord:C1', ['C1', 'C2']],
+    ['home chat that could search everything before the upgrade', { channels: { discord: { default_chat_id: 'C1' } } }, 'discord:C1', ['C1', 'C2']],
     ['non-technical home', { operator_profile: 'non-technical', channels: { discord: { default_chat_id: 'C1' } } }, 'discord:C1', ['C1']],
     ...['technical', 'non-technical'].map((operator_profile): [string, object, string, string[]] => ['maintainer ' + operator_profile, { operator_profile, channels: { discord: { maintainer_channel_id: 'MAINT' } } }, 'discord:MAINT', ['C1', 'C2']]),
     ['unknown channel', {}, 'acme-crm:X', ['X']],
@@ -21,7 +55,8 @@ describe('search', () => {
   for (const [name, config, chat, expected] of chatCases) {
     test(`search --chat: ${name}`, withDir(async (dir) => {
       const hermitPath = hermit(dir);
-      write(hermit(dir, 'config.json'), config === null ? '{' : JSON.stringify(config));
+      write(hermit(dir, 'config.json'), upgradedText(config === null ? '{' : JSON.stringify(config)));
+      placed(hermitPath, 'C1', 'C2');
       for (const chat_id of ['C1', 'C2']) {
         expect(logMessage(hermitPath, { source: 'discord', chat_id, direction: 'in', text: `cliscope hit-${chat_id}` }).ok).toBe(true);
       }
@@ -42,13 +77,15 @@ describe('search', () => {
   const audienceCases: [string, object, string | null, string[]][] = [
     ['scoped C1 sees only the shared page', { channels: { discord: {} } }, 'discord:C1', []],
     ['scoped C2 also sees its own page', { channels: { discord: {} } }, 'discord:C2', ['topic-x']],
-    ['technical home sees page and session', { operator_profile: 'technical', channels: { discord: { default_chat_id: 'HOME' } } }, 'discord:HOME', ['topic-x', 'topic-bare', 'topic-old', 'topic-internal', 'S-001']],
+    ['new home chat sees only the shared page', { channels: { discord: {} }, routes: { home: { to: 'discord:HOME' } }, chat_commands: { $access: 1 } }, 'discord:HOME', []],
+    ['maintainer chat sees page and session', { channels: { discord: { maintainer_channel_id: 'LAB' } } }, 'discord:LAB', ['topic-x', 'topic-bare', 'topic-old', 'topic-internal', 'S-001']],
     ['terminal sees page and session', {}, null, ['topic-x', 'topic-bare', 'topic-old', 'topic-internal', 'S-001']],
   ];
   for (const [name, config, chat, expected] of audienceCases) {
     test(`search --chat audience: ${name}`, withDir(async (dir) => {
       const hermitPath = hermit(dir);
-      write(hermit(dir, 'config.json'), JSON.stringify(config));
+      write(hermit(dir, 'config.json'), JSON.stringify(upgraded(config)));
+      placed(hermit(dir), 'C2');
       fs.mkdirSync(hermit(dir, 'compiled', '.archive'), { recursive: true });
       fs.mkdirSync(hermit(dir, 'sessions'), { recursive: true });
       write(hermit(dir, 'compiled', 'topic-x.md'),
@@ -285,7 +322,7 @@ describe('search', () => {
 
     // Every row here is reachable only by the scan, never by the index.
     test('scanned messages stay within the asking chat and --since', withDir(async (dir) => {
-      write(hermit(dir, 'config.json'), '{"channels":{"discord":{},"telegram":{}}}');
+      write(hermit(dir, 'config.json'), upgradedText('{"channels":{"discord":{},"telegram":{}}}'));
       for (const [source, chat_id, ts] of [
         ['discord', 'C1', '2026-06-01T00:00:00.000Z'], ['discord', 'C1', '2026-01-01T00:00:00.000Z'],
         ['discord', 'C2', '2026-06-01T00:00:00.000Z'], ['telegram', 'C1', '2026-06-01T00:00:00.000Z'],

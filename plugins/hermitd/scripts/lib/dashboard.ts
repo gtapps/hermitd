@@ -16,7 +16,7 @@ import { readExecution } from './turn-state';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readFileWithFrontmatter, readFrontmatter, globDir } from './frontmatter';
-import { audienceVisible, operatorPage, recallScope } from './channel-auth';
+import { audienceVisible, closedChats, operatorPage, recallScope } from './channel-auth';
 import { cachedChat } from './channel-chats';
 import { baseChat, conversationKey, parseKey } from './conversation-key';
 import { homeChatKey } from './home-chat';
@@ -26,7 +26,8 @@ import { readMergedAlerts } from './alert-state';
 import { todayYMD } from './time';
 import { readSettledConfig, agentNameFromConfig } from './config-read';
 import { costIndexPath, readCostIndex } from './cost-log';
-import { pendingDecisions } from './decisions';
+import { accessPolicy } from './access';
+import { pendingDecisions, tasksFor, type Readers } from './decisions';
 import { sharedLivenessAgeSecs, LIVENESS_FRESH_SECS } from './liveness';
 import { loadStrings, fmt, type ArtifactStrings } from './artifact-strings';
 import { chipHtml, card, statTile, railRow, pageShell, META_SEP } from './artifact-theme';
@@ -96,9 +97,10 @@ export interface DashboardState {
   tasks: TaskReport[];
   open_tasks: number;
   alive_now: boolean;
-  today_cost_usd: number;
-  today_tokens: number;
-  operator_profile: string;
+  /** Null on a page kept to a summary, as each alert's `message` is empty there: custom pages read these too. */
+  today_cost_usd: number | null;
+  today_tokens: number | null;
+  detail: 'full' | 'summary';
   alerts: AlertRow[];
   waiting: { id: string; title: string; authority: string; purpose: string; generation: number; options?: string[]; since: string | null; details_html: string }[];
   weekly: WeeklyState | null;
@@ -149,22 +151,21 @@ export function proposalDetails(body: string): string {
   return out.join('\n').trim();
 }
 
-/** A client-facing install: spend figures, raw alert text and proposal detail stay out
+/** A page the lab keeps to a summary (`dashboard_detail`): spend figures, raw alert text and proposal detail stay out
  *  of view (docs/security.md § Tiered disclosure), leaving the counts. So does anything
  *  labelled for the operator or another chat. */
-function clientFacing(operatorProfile: string): boolean {
-  return operatorProfile === 'non-technical';
-}
+const detailFor = (config: Json): DashboardState['detail'] => accessPolicy(config).dashboard_detail;
 
 /** What the home chat may see, as its brief would show it. A Discord public thread of the
  *  home chat counts once its metadata is cached; until then its records stay hidden. */
 function homeChatVisible(hermitDir: string): (audience: string) => boolean {
   const config = readSettledConfig(hermitDir);
-  const key = homeChatKey(config.channels);
+  const key = homeChatKey(config);
   if (key === null) return audience => audienceVisible({}, audience);
   const { source, chat } = parseKey(key);
   const scope = recallScope(config, source, chat, hermitDir);
   return audience => {
+    if (scope.closed?.(audience)) return false;
     if (audienceVisible(scope, audience) || baseChat(audience) === conversationKey(source, chat)) return true;
     const child = parseKey(audience);
     if (source !== 'discord' || child.source !== source) return false;
@@ -173,16 +174,30 @@ function homeChatVisible(hermitDir: string): (audience: string) => boolean {
   };
 }
 
+/** What the page may name: what the home chat sees on a client-facing one, else everything outside a private chat. */
+function pageVisible(hermitDir: string, client: boolean): (audience: string) => boolean {
+  const closed = closedChats(readSettledConfig(hermitDir), hermitDir);
+  const home = client ? homeChatVisible(hermitDir) : () => true;
+  return audience => !closed?.(audience) && home(audience);
+}
+
+/** Who reads the page: on a client-facing one the home chat, which may not be set. */
+function pageReaders(hermitDir: string, client: boolean): Readers {
+  const home = client ? homeChatKey(readSettledConfig(hermitDir)) : null;
+  return !client ? 'agent' : home === null ? [] : [home];
+}
+
 /** On a client-facing install: no proposal text and no question from another chat. */
 export function loadWaiting(hermitDir: string, client = false): DashboardState['waiting'] {
   const inventory = pendingDecisions(hermitDir);
   if (!inventory.ok) throw new Error('decision_inventory_unreadable');
-  const visible = client ? homeChatVisible(hermitDir) : () => true;
-  return inventory.records.filter(({ task, decision }) =>
-    (task.conversation === null && decision.authority === 'admin') || visible(task.audience),
+  const visible = pageVisible(hermitDir, client);
+  const asked = new Map(tasksFor(hermitDir, pageReaders(hermitDir, client), inventory.records.map(row => row.task)).filter(task => task.decision !== null).map(task => [task.id, task.title]));
+  return inventory.records.filter(({ task, decision, host }) =>
+    !host && asked.has(task.id) && ((task.conversation === null && decision.authority === 'admin') || visible(task.audience)),
   ).map(({ task, decision }) => {
     const details = !client && task.kind === 'proposal' ? proposalDetails(task.body) : '';
-    return { id: task.id, title: task.title, authority: decision.authority, purpose: decision.purpose, generation: decision.generation,
+    return { id: task.id, title: asked.get(task.id)!, authority: decision.authority, purpose: decision.purpose, generation: decision.generation,
       options: decision.options, since: task.waiting_since, details_html: details ? mdToHtml(details) : '' };
   });
 }
@@ -205,10 +220,10 @@ function loadWeekly(hermitDir: string, client: boolean): WeeklyState | null {
 
   return {
     week: typeof latest.fm.week === 'string' ? latest.fm.week : 'unknown',
-    cost_usd: num(latest.fm.total_cost_usd),
+    cost_usd: client ? null : num(latest.fm.total_cost_usd),
     created_count: num(latest.fm.proposals_created),
     resolved_count: num(latest.fm.proposals_resolved),
-    prior_cost_usd: prior?.fm ? num(prior.fm.total_cost_usd) : null,
+    prior_cost_usd: prior?.fm && !client ? num(prior.fm.total_cost_usd) : null,
     has_prior: !!prior?.fm,
     body_html: mdToHtml(latest.body),
   };
@@ -306,19 +321,26 @@ export function loadDashboardState(hermitDir: string): DashboardState {
     });
   }
 
-  const client = clientFacing(config.operator_profile);
+  const client = detailFor(config) !== 'full';
   let by_person: PersonTasks[] = [];
-  try { by_person = taskStandup(hermitDir).by_person; } catch { /* malformed task record: render the rest */ }
-  let tasks = readTaskReports(hermitDir);
-  const open_tasks = tasks.filter(task => task.outcome === 'open' || task.outcome === 'unconfirmed').length;
+  const all = readTasks(hermitDir);
+  const records = tasksFor(hermitDir, pageReaders(hermitDir, client), all);
+  try { by_person = taskStandup(hermitDir, 7, records).by_person; } catch { /* malformed task record: render the rest */ }
+  let tasks = readTaskReports(hermitDir, records);
+  const open_tasks = all.filter(task => task.status === 'open').length;
   const waiting = loadWaiting(hermitDir, client);
-  if (client) {
-    const visible = homeChatVisible(hermitDir);
-    const ids = new Set([...waiting.map(row => row.id), ...readTasks(hermitDir).filter(task => visible(task.audience)).map(task => task.id)]);
+  if (client || closedChats(config, hermitDir)) {
+    const visible = pageVisible(hermitDir, client);
+    const ids = new Set([...waiting.map(row => row.id), ...records.filter(task => visible(task.audience)).map(task => task.id)]);
     const shown = (row: { id: string }) => ids.has(row.id);
     tasks = tasks.filter(task => ids.has(path.basename(task.source_path, '.md')));
     by_person = by_person.map(person => ({ ...person, promised: person.promised.filter(shown), late: person.late.filter(shown), waiting: person.waiting.filter(shown) }))
       .filter(person => person.promised.length || person.waiting.length);
+  }
+  if (client) {
+    const uncosted = (rows: PersonTasks['promised']) => rows.map(row => ({ ...row, cost_usd: 0 }));
+    tasks = tasks.map(task => ({ ...task, cost: 0 }));
+    by_person = by_person.map(person => ({ ...person, promised: uncosted(person.promised), late: uncosted(person.late), waiting: uncosted(person.waiting) }));
   }
 
   return {
@@ -328,13 +350,14 @@ export function loadDashboardState(hermitDir: string): DashboardState {
     tasks,
     open_tasks,
     alive_now,
-    today_cost_usd: today.cost_usd,
-    today_tokens: today.tokens,
-    operator_profile: config.operator_profile,
-    alerts,
+    today_cost_usd: client ? null : today.cost_usd,
+    today_tokens: client ? null : today.tokens,
+    detail: detailFor(config),
+    alerts: client ? alerts.map(alert => ({ ...alert, key: '', message: '' })) : alerts,
     waiting,
     weekly: loadWeekly(hermitDir, client),
-    last_brief: loadLastBrief(hermitDir),
+    // A brief written for a private home chat stays there, and one written for no chat is the lab's.
+    last_brief: (client && homeChatKey(config) === null) || closedChats(config, hermitDir)?.(homeChatKey(config)) ? null : loadLastBrief(hermitDir),
     compiled_index: loadCompiledIndex(hermitDir, client),
     strings,
   };
@@ -483,7 +506,7 @@ function executionDisplay(state: DashboardState): { label: string; tone: 'acc' |
 
 // Proposal detail is withheld earlier, in loadWaiting.
 function technical(state: DashboardState): boolean {
-  return !clientFacing(state.operator_profile);
+  return state.detail === 'full';
 }
 
 function renderStatus(state: DashboardState): string {
@@ -492,7 +515,7 @@ function renderStatus(state: DashboardState): string {
   const tiles = [
     statTile(s.status_execution, execution.label, execution.tone),
     statTile(s.status_open_tasks, String(state.open_tasks)),
-    ...(technical(state) ? [
+    ...(state.today_cost_usd !== null && state.today_tokens !== null ? [
       statTile(s.status_today, `$${state.today_cost_usd.toFixed(2)}`),
       statTile(s.status_tokens, escapeHtml(formatTokens(state.today_tokens))),
     ] : []),
@@ -517,7 +540,7 @@ export function proposalLabel(p: ProposalRow, meta: string[]): string {
 }
 
 // A proposal row expands to its Problem and Proposed Solution; questions, and every row
-// on a non-technical install, stay a title with the answer options.
+// on a page kept to a summary, stay a title with the answer options.
 function renderWaiting(state: DashboardState): string {
   const s = state.strings;
   const sentence: Record<string, string> = { admin: s.waiting_row_admin, requester: s.waiting_row_requester, chat: s.waiting_row_chat, approver: s.waiting_row_approver };

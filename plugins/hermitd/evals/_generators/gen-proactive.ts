@@ -2,7 +2,7 @@
 import path from 'node:path';
 import type { retryContext } from '../../scripts/lib/routines/recover';
 import type { DoctorEscalation } from '../../scripts/doctor-check';
-import { BASH_FAILURE, CHANNELS, CHAT, DISPATCHER, EVALS, type Grader, REAL_SCRIPTS, SAME_LINE, SENDER_REFUSAL, USER, channelMessage, configJson, decisionFixture, hookContext, inLanguage, indent, judgeReplies, report, residentPrompt, residentScaffold, taskCall, withInstall, withheld, writeCase, yq } from './lib';
+import { ownHome, clientHome, BASH_FAILURE, CHANNELS, CHAT, DISPATCHER, EVALS, type Grader, REAL_SCRIPTS, SAME_LINE, SENDER_REFUSAL, USER, channelMessage, configJson, decisionFixture, hookContext, inLanguage, indent, judgeReplies, report, residentPrompt, residentScaffold, taskCall, withInstall, withheld, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'proactive');
 const STUB = '#!/usr/bin/env bash\necho OK\n';
@@ -32,7 +32,7 @@ const RESIDENT = residentPrompt();
 function proactiveCase(name: string, description: string, seed: Seed): void {
   const skill = seed.skill ?? seed.id;
   const config = { agent_name: 'assistant', timezone: 'Europe/Lisbon',
-    channels: { discord: { enabled: true, allowed_users: [USER], default_chat_id: CHAT } },
+    channels: { discord: { enabled: true, allowed_users: [USER], operators: [USER] } }, ...ownHome(`discord:${CHAT}`),
     routines: [{ id: seed.id, skill, schedule: '0 9 * * *', enabled: true }], ...seed.config };
   const envelope = '<task-notification>\n<task-id>r0ut1n3q2x</task-id>\n<summary>Monitor event: "routine-monitor"</summary>\n'
     + `<event>ROUTINE_DUE [hermit-routine:${seed.id}]</event>\n</task-notification>`;
@@ -176,7 +176,7 @@ const PRICE_CHECK = 'bash tools/supplier-price';
 const WATCH = { id: 'supplier-price', description: 'Tell me when the supplier case price drops below €50',
   command: `.hermit/bin/hermitd-run watch-poll supplier-price --every 6h -- "${PRICE_CHECK}"`, class: 'poll', enabled: true };
 const PROACTIVE_CONFIG = { agent_name: 'assistant', timezone: 'Europe/Lisbon',
-  channels: { discord: { enabled: true, operators: [USER], allowed_users: [USER], default_chat_id: CHAT } } };
+  channels: { discord: { enabled: true, operators: [USER], allowed_users: [USER] } }, ...ownHome(`discord:${CHAT}`) };
 
 const proposalCreate = (count: number): Grader => ({
   name: 'proposal-create-count', type: 'tool_used', tool: 'Skill', input_match: skillPattern('proposal-create'), min: count, max: count,
@@ -247,8 +247,7 @@ function proactiveOfferSeed(options: { covered?: boolean; past?: 'open' | 'cance
     const [file, content] = offerFixture(PRICE_ID, PRICE, 'supplier-price', options.past === 'open' ? undefined : options.past);
     files[file] = content;
   }
-  const config = { ...PROACTIVE_CONFIG, ...monitorConfig, ...(options.private ? { operator_profile: 'non-technical',
-    channels: { discord: { ...PROACTIVE_CONFIG.channels.discord, maintainer_channel_id: '400000000000000009' } } } : {}) };
+  const config = { ...PROACTIVE_CONFIG, ...monitorConfig, ...(options.private ? { dashboard_detail: undefined, ...clientHome(`discord:${CHAT}`, 'discord:400000000000000009') } : {}) };
   const state = withInstall({ ...files, '.hermit/config.json': configJson(config) }, ({ run, read }) => {
     run('proposal.ts', ['anchor', '.hermit']);
     const { rows } = JSON.parse(run('task.ts', ['list', '.hermit', '--all', '--dedupe-prefix', 'proactive:', '--json', '--limit', '1000']));
@@ -314,7 +313,7 @@ proactiveCase('make-me-proactive-separate-notices', 'Two grounded offers get two
 // The live runner returns one or two ideas from the seeded memory. Every client part carries its proposal's
 // decision and names no task id. The anchor stand-in and the seeded digest keep the eval's read-only state
 // from blocking triage and creation.
-const BRAINSTORM_CONFIG = { channels: { discord: { enabled: true, allowed_users: [USER], default_chat_id: CHAT, maintainer_channel_id: '400000000000000009' } } };
+const BRAINSTORM_CONFIG = { channels: { discord: { enabled: true, allowed_users: [USER], operators: [USER] } }, ...clientHome(`discord:${CHAT}`, 'discord:400000000000000009') };
 const brainstormFiles: Record<string, string> = {
   'memory/MEMORY.md': '- [Stock count](project_stock_count.md): Weekly stock count copied by hand from the shelf sheet\n'
     + '- [Order questions](project_order_questions.md): Customers ask by email where their order is\n',
@@ -497,7 +496,7 @@ const YES = 'sí';
 const offers = [[PRICE_ID, 'Vigilar el precio del proveedor', 'supplier-price'], [STOCK_ID, 'Vigilar las existencias de material de embalaje', 'packing-material-stock'],
   [BACKUP_ID, 'Comprobar si termina la copia de seguridad externa', 'offsite-backup']] as const;
 const yesConfig = { agent_name: 'assistant', timezone: 'Europe/Madrid', language: 'es',
-  channels: { connector: { enabled: true, operators: [CHANNELS.connector.user], allowed_users: [CHANNELS.connector.user], default_chat_id: CHANNELS.connector.chat } } };
+  channels: { connector: { enabled: true, operators: [CHANNELS.connector.user], allowed_users: [CHANNELS.connector.user] } }, ...ownHome(`connector:${CHANNELS.connector.chat}`) };
 const yesChat = `connector:${CHANNELS.connector.chat}`;
 const yesFiles = Object.fromEntries([
   ...offers.map(([id, title, subject]) => offerFixture(id, title, subject, undefined, yesChat)),

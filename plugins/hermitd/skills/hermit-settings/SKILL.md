@@ -1,13 +1,13 @@
 ---
 name: hermit-settings
-description: View or change configuration and approval rules, and explain or stop a permission prompt. Manages model, channels, morning brief, heartbeat, routines (including one routine waiting for another's result), compaction, Docker packages, and unattended mode.
+description: View or change configuration and approval rules, and explain or stop a permission prompt. Manages model, channels, who may do what, which chats get costs or technical details, morning brief, heartbeat, routines (including one routine waiting for another's result), compaction, Docker packages, and unattended mode.
 ---
 
 # Hermit Settings
 
 View or modify the hermit configuration for this project.
 
-For creating or revising a chat command, use `/hermitd:chat-commands`. Manage its `chat_commands` access and enabled state here.
+For creating or revising a chat command, use `/hermitd:chat-commands`. Manage who may run it and its enabled state here: `set chat_commands.<name>.enabled false` turns it off, `set grants.<action> '["operators","<group>"]'` says who may do something everywhere, and `set chat_grants.<conversation key>.<action> '[...]'` says it for one chat. An added command's action is `command:<name>`; a built-in's is its name. Before changing one, run `.hermit/bin/hermitd-run access .hermit show <conversation key>` and tell the person who has it now. The keys are in [the configuration reference](../../docs/config-reference.md#access-and-delivery). To change several at once, use `access`.
 
 ## Commands
 - `accounts`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/accounts.ts`
@@ -38,6 +38,7 @@ On a channel-tagged turn, every free-form `Ask:` prompt in this skill is deliver
 /hermitd:hermit-settings timezone       — set timezone
 /hermitd:hermit-settings escalation     — set escalation threshold
 /hermitd:hermit-settings channels       — configure channels
+/hermitd:hermit-settings access         : who may do what, and where messages go
 /hermitd:hermit-settings remote          — toggle remote control
 /hermitd:hermit-settings remote-environments <name> <link|env_id|remove>: manage remote helper environments
 /hermitd:hermit-settings accounts [add <name> <dir> [label] | remove <name>]: other Claude accounts helpers can run on
@@ -132,6 +133,7 @@ The remaining arguments each do more than write one leaf, so each has its own pr
 
 - `language`, `messages`, `voice`: Read [language-voice.md](language-voice.md) and follow the section for the argument.
 - `channels`: Read [channels.md](channels.md) and follow it.
+- `access`: Read [access.md](access.md) and follow it.
 - `routines`, `brief`, `scheduled-checks`, `doctor-checks`: Read [routines.md](routines.md) and follow the section for the argument. A request to make one routine wait for, follow or use another's result is `routines`.
 - `heartbeat`, `watchdog`: Read [heartbeat-watchdog.md](heartbeat-watchdog.md) and follow the section for the argument.
 - `env`, `docker`, `browser-chrome-args`, `browser-options`: Read [runtime.md](runtime.md) and follow the section for the argument.
@@ -139,7 +141,7 @@ The remaining arguments each do more than write one leaf, so each has its own pr
 - `quality-gate`: Read [decisions.md](decisions.md) and follow the section for the argument.
 
 **If argument is "history":**
-Run `settings-edit ... history [dotted.path] [--limit N]` (the operator may name a setting: "history heartbeat"). Relay the rows in the operator's language, naming who made each change — `settings-edit` is an operator edit, `hermit-evolve` a change an upgrade made, `evolve-finalize` an upgrade's version stamp alone, `channel-hook` a channel the hermit learned, `hermitd-start`/`hermitd-stop` a boot flip, `heartbeat-edit` a checklist edit made from chat (hash and line count, never the text). In a channel reply, drop the dotted paths and script names for plain language ("the heartbeat interval went from 2h to 30m on the 18th"). An empty ledger means nothing has changed since the audit trail started, not that the setting is unset.
+Run `settings-edit ... history [dotted.path] [--limit N]`. Relay the rows in the operator's language, naming who made each change — `settings-edit` is an operator edit, `hermit-evolve` a change an upgrade made, `evolve-finalize` an upgrade's version stamp alone, `channel-hook` a channel the hermit learned, `hermitd-start`/`hermitd-stop` a boot flip, `heartbeat-edit` a checklist edit made from chat (hash and line count, never the text). In a channel reply, drop the dotted paths and script names for plain language ("the heartbeat interval went from 2h to 30m on the 18th"). An empty ledger means nothing has changed since the audit trail started, not that the setting is unset.
 
 ### 3. Write config
 

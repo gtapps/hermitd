@@ -61,22 +61,19 @@ Do NOT invoke `proposal-triage` directly — `/proposal-create` handles it.
 
 ### Gate 3 — Emit batch message
 
-Send one message per the Operator Notification protocol.
+Each created proposal is its own decision. Send it as its own `.hermit/bin/hermitd-run channel-send .hermit --notice` with `{"client":"<idea text>","decision":{"task":"<task-id>","generation":1}}` on stdin, one proposal per message. The script delivers it to whoever decides that proposal. Write the idea text in the operator's configured language, with no task id:
 
-Zero-emit:
 ```
-🔧 Domain brainstorm — 0 ideas emitted (<reason: thin context | all suppressed | all duplicates>)
+🔧 Domain idea: **[prefix] <title>**
+<one-line description>
+Grounding: <item 1>, <item 2>
+Why: <one-sentence pain>
+Want me to go ahead?
 ```
 
-Non-zero:
-```
-🔧 Domain brainstorm (<N> idea(s))
+Suppressed and duplicate ideas, and a run that created no proposal, are bookkeeping for whoever maintains the agent. Send them once as `{"maintainer":"<lines>"}`, one line per idea (`<title>: suppressed, <code>` or `<title>: duplicate of <task-id>`), or `Domain brainstorm: 0 ideas emitted (<thin context | all suppressed | all duplicates>)`.
 
-1. **[prefix] <title>** — <one-line description>
-   _Grounding: <item 1>, <item 2>_
-   _Friction: <one-sentence pain>_
-   T-YYYYMMDD-HHMMSS created  ·  (or: suppressed — <code>  ·  or: duplicate of T-YYYYMMDD-HHMMSS)
-```
+When the operator asked for ideas, also answer the asking turn in one line that says the ideas went to whoever decides them, without repeating them.
 
 ### Gate 4 — Compiled artifact (non-empty runs only)
 

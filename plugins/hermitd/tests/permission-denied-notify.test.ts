@@ -11,6 +11,7 @@ import path from 'node:path';
 import { runScript } from './helpers/run';
 import { setupWorkdir, type Workdir } from './helpers/workdir';
 import { startHttpStub } from './helpers/http-stub';
+import { upgraded } from './helpers/access';
 
 const hermit = (dir: string, ...p: string[]) => path.join(dir, '.hermit', ...p);
 const write = (p: string, content: string) => fs.writeFileSync(p, content);
@@ -38,14 +39,14 @@ function setupChannelWorkdir(telegramExtra: object = {}, configExtra: object = {
   const stateDir = path.join(wd.dir, '.claude.local', 'channels', 'telegram');
   fs.mkdirSync(stateDir, { recursive: true });
   fs.writeFileSync(path.join(stateDir, '.env'), 'TELEGRAM_BOT_TOKEN=test-token\n');
-  write(hermit(wd.dir, 'config.json'), JSON.stringify({
+  write(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({
     always_on: true,
     ...configExtra,
     channels: {
       primary: 'telegram',
       telegram: { enabled: true, default_chat_id: '12345', allowed_users: ['u1'], state_dir: '.claude.local/channels/telegram', ...telegramExtra },
     },
-  }));
+  })));
   return wd;
 }
 
@@ -122,9 +123,9 @@ describe('permission-denied-notify', () => {
     const stub = startHttpStub();
     const wd = setupWorkdir();
     try {
-    fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({
+    fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({
       always_on: true, channels: { primary: 'custom', custom: { enabled: true, default_chat_id: 'C1' } },
-    }));
+    })));
       const r = await run(DENIAL_PAYLOAD, wd.dir, stub.url);
       expect(r.exitCode).toBe(0);
       expect(stub.requests.length).toBe(0);
@@ -261,10 +262,10 @@ describe('permission-denied-notify', () => {
     const stub = startHttpStub();
     const wd = setupChannelWorkdir();
     try {
-      write(hermit(wd.dir, 'config.json'), JSON.stringify({
+      write(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({
         always_on: false,
         channels: { primary: 'telegram', telegram: { enabled: true, default_chat_id: '12345', state_dir: '.claude.local/channels/telegram' } },
-      }));
+      })));
       const r = await run(DENIAL_PAYLOAD, wd.dir, stub.url);
       expect(r.exitCode).toBe(0);
       expect(stub.requests.length).toBe(0);
@@ -283,7 +284,7 @@ describe('permission-denied-notify', () => {
     const stub = startHttpStub();
     const wd = setupWorkdir();
     try {
-      write(hermit(wd.dir, 'config.json'), JSON.stringify({ always_on: true, channels: {} }));
+      write(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({ always_on: true, channels: {} })));
       const r = await run(DENIAL_PAYLOAD, wd.dir, stub.url);
       expect(r.exitCode).toBe(0);
       expect(stub.requests.length).toBe(0);

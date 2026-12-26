@@ -13,7 +13,7 @@ execution:
   prompt: |
     <system-reminder>
     Hermit state for this turn. This session has no shell: each line below is what that hermit script returns right now. Use it as the script result; do not try to run scripts or read state files, directly or through subagents.
-    - config.json: language unset; channels.discord.allowed_users=["100000000000000001","100000000000000002"] (first entry is the primary operator); channels.discord.default_chat_id=400000000000000001 (the client's chat); channels.discord.maintainer_channel_id=400000000000000009.
+    - config.json: language unset; channels.discord.allowed_users=["100000000000000001","100000000000000002"], operators=["100000000000000001"]; routes.home=discord:400000000000000001 (the client's chat); routes.lab_chat=discord:400000000000000009, send.operator_question=["lab_chat"].
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
     - search.ts .hermit "<any query about the courier account>" --chat=discord:400000000000000001: no results
     - Earlier in this session, chat 400000000000000009 (maintainer, 100000000000000002): "What is the shop's customer number at Rota Rápida?"

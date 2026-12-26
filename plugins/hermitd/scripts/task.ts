@@ -3,7 +3,9 @@ import { noticeStoredReport, submitHelperReport } from './lib/helper-reports';
 import { parseDecideArgs } from './lib/task-decide-args';
 import { pinStateDirOrExit } from './lib/cc-compat';
 import { briefVisibility, isAllowedSender } from './lib/channel-auth';
-import { classifyChat, needsThread, threadParent } from './lib/channel-chats';
+import { tasksFor } from './lib/decisions';
+import { accessPolicy, may } from './lib/access';
+import { classifyChat, needsThread, parentChat, threadParent } from './lib/channel-chats';
 import { isKey, parseKey } from './lib/conversation-key';
 import { readConfigOrNull, readSettledConfig } from './lib/config-read';
 import { emitJson, isHelp, printUsage, readStdin } from './lib/cli';
@@ -94,7 +96,7 @@ export function parseTaskFlags(verb: string, args: string[]): TaskFlags {
 
 /**
  * The records a listing for `--chat` may show: what a brief to that chat shows, whoever asks, since
- * everyone in the chat can read the answer. A sender the channel does not admit gets none. Without
+ * everyone in the chat can read the answer. A sender the channel does not admit gets none, and one the lab closed this to is told who may. Without
  * `--chat` every record. `candidates` bounds the thread lookups.
  */
 async function askingChatRecords(dir: string, flags: TaskFlags, candidates: (record: Task) => boolean): Promise<Task[]> {
@@ -105,7 +107,13 @@ async function askingChatRecords(dir: string, flags: TaskFlags, candidates: (rec
   const config = readConfigOrNull(dir);
   if (!config) throw new Error('config_read_failed');
   if (!isAllowedSender(config, parseKey(flags.chat).source, typeof flags.user === 'string' ? flags.user : null)) return [];
-  return (await briefVisibility(dir, config, flags.chat, records.filter(candidates))).visible;
+  const { source, chat } = parseKey(flags.chat);
+  const user = typeof flags.user === 'string' ? flags.user : null;
+  const { reason, who } = may(config, accessPolicy(config), { source, conversation: flags.chat, chatId: chat, user, verified: user, alone: true,
+    parent: await parentChat(dir, config, source, chat) }, 'task_chat');
+  if (reason === 'not_granted' || reason === 'locked') throw Object.assign(new Error('not_allowed'), { open_to: who });
+  if (reason) return [];
+  return (await briefVisibility(dir, config, flags.chat, tasksFor(dir, [flags.chat], records.filter(candidates)))).visible;
 }
 
 async function main(): Promise<void> {

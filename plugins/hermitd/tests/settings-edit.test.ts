@@ -44,7 +44,7 @@ describe('applyEdit', () => {
   test('outcomes that write nothing stop with their reply', () => {
     expect(run({}, 'unset', 'a').outcome).toEqual({ stop: { status: 'none', reason: 'not_set' } });
     expect(run({}, 'apply-known', 'no-such-setting', 'x').outcome).toMatchObject({ stop: { status: 'refused', reason: 'unknown_setting' } });
-    const registered = { channels: { c: { plugin: 'p', enabled: true, default_chat_id: null, state_dir: '.claude.local/channels/c' } } };
+    const registered = { channels: { c: { plugin: 'p', enabled: true, state_dir: '.claude.local/channels/c' } } };
     expect(run(registered, 'channel-register', 'c', '{"plugin":"p"}').outcome).toEqual({ stop: { status: 'unchanged' } });
   });
 
@@ -177,7 +177,7 @@ describe('settings-edit.ts CLI', () => {
     const file = seedConfig(freshDir(), {});
     const register = (payload: any) => runEdit({ args: [file, 'channel-register', 'custom', JSON.stringify(payload)] });
     expect((await register({ plugin: 'bridge', marketplace: 'registered' })).stdout.trim()).toBe('OK');
-    expect(readConfig(file).channels.custom).toEqual({ plugin: 'bridge', marketplace: 'registered', enabled: true, default_chat_id: null, state_dir: '.claude.local/channels/custom' });
+    expect(readConfig(file).channels.custom).toEqual({ plugin: 'bridge', marketplace: 'registered', enabled: true, state_dir: '.claude.local/channels/custom' });
     const config = readConfig(file);
     Object.assign(config.channels.custom, { default_chat_id: 'home', allowed_users: ['owner'], operators: ['owner'], state_dir: 'private/channel', unknown: { keep: true } });
     fs.writeFileSync(file, JSON.stringify(config));
@@ -195,7 +195,7 @@ describe('settings-edit.ts CLI', () => {
     const file = seedConfig(freshDir(), {});
     const result = await runEdit({ args: [file, 'channel-register', 'custom', JSON.stringify({ plugin: 'bridge', members_only: true })] });
     expect(result.stdout.trim()).toBe('OK');
-    expect(readConfig(file).channels.custom).toEqual({ plugin: 'bridge', members_only: true, enabled: true, default_chat_id: null, state_dir: '.claude.local/channels/custom' });
+    expect(readConfig(file).channels.custom).toEqual({ plugin: 'bridge', members_only: true, enabled: true, state_dir: '.claude.local/channels/custom' });
   });
 
   test('channel-register refuses invalid payloads without writing', async () => {
@@ -373,7 +373,7 @@ describe('settings registry', () => {
     const tableArgs = new Set(tableSettings().map(s => s.arg));
     // A branch that is also a scalar argument means the prose was left behind.
     for (const b of branches) expect(tableArgs.has(b)).toBe(false);
-    expect(branches.length).toBe(19); // 10 stateful + browser-chrome-args + browser-options + 3 side-effecting + history + voice + messages + rules
+    expect(branches.length).toBe(20); // 11 stateful + browser-chrome-args + browser-options + 3 side-effecting + history + voice + messages + rules
   });
 
   test('every Usage argument has one home, and SKILL.md points at each sibling section', () => {
@@ -1312,26 +1312,6 @@ describe('migrate channel-home', () => {
     expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
     expect(fs.statSync(file).mtimeMs).toBe(mtime);
     expect(fs.readFileSync(ledger, 'utf8')).toBe(audit);
-  });
-
-  test('retired home does not grant runtime routing, trust, or unscoped recall', async () => {
-    const { resolve } = await import('../scripts/resolve-outbound-channel');
-    const { senderRole, recallScope } = await import('../scripts/lib/channel-auth');
-    const { contextPolicyHash } = await import('../scripts/lib/context-policy');
-    const { validate } = await import('../scripts/validate-config');
-    const dir = freshDir();
-    const config = { channels: { discord: { dm_channel_id: 'LEGACY' } } };
-    const file = seedConfig(dir, config);
-    const hermit = path.dirname(file);
-    expect(resolve(config.channels)).toBeNull();
-    expect(senderRole(config, 'discord', 'U1', 'LEGACY')).toBe('member');
-    expect(recallScope(config, 'discord', 'LEGACY', hermit)).not.toBeNull();
-    const before = contextPolicyHash(hermit);
-    config.channels.discord.dm_channel_id = 'OTHER';
-    fs.writeFileSync(file, JSON.stringify(config));
-    expect(contextPolicyHash(hermit)).not.toBe(before);
-    const result = validate({ channels: { discord: { dm_channel_id: 123, maintainer_channel_id: '123' } } });
-    expect([...result.errors, ...result.warnings].some(line => line.includes('dm_channel_id'))).toBe(false);
   });
 });
 

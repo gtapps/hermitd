@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { validate } from '../validate-config';
+import { accessMark, followPrimary } from './access';
+import { withoutStaleCommandRules } from './chat-commands';
 import { auditConfigChange } from './config-audit';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
@@ -13,11 +16,13 @@ export function withConfigLock<T>(hermitDir: string, operation: () => T): T {
   finally { releaseLock(lock); }
 }
 
-export function persistConfig({ hermitDir, actor, mutate, allowEmpty = false }: {
+/** `writesAccessMark` is only for hatch and the access migration: no other writer may touch that mark. */
+export function persistConfig({ hermitDir, actor, mutate, allowEmpty = false, writesAccessMark = false }: {
   hermitDir: string;
   actor: string;
-  mutate: (config: any, exists: boolean) => { after: any; actor?: string; priorErrors?: string[] } | null;
+  mutate: (config: any, exists: boolean) => { after: any; actor?: string; priorErrors?: string[]; opened?: string } | null;
   allowEmpty?: boolean;
+  writesAccessMark?: boolean;
 }): { newErrors: string[]; keptErrors: string[]; newWarnings: string[] } {
   return withConfigLock(hermitDir, () => {
     const file = path.join(hermitDir, 'config.json');
@@ -35,6 +40,9 @@ export function persistConfig({ hermitDir, actor, mutate, allowEmpty = false }: 
 
     const mutation = mutate(structuredClone(before), raw !== undefined);
     if (!mutation) return { newErrors: [], keptErrors: [], newWarnings: [] };
+    if (!writesAccessMark && !isDeepStrictEqual(accessMark(before), accessMark(mutation.after))) throw new Error('access_mark_protected');
+    mutation.after = withoutStaleCommandRules(before, mutation.after, mutation.opened);
+    mutation.after = followPrimary(before, mutation.after);
     const prior = before === undefined ? { errors: [], warnings: [] } : validate(before);
     const acceptedErrors = mutation.priorErrors ?? prior.errors;
     const report = validate(mutation.after);

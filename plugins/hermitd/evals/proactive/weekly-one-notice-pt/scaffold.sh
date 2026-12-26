@@ -9,30 +9,15 @@ cat > .hermit/config.json <<HERMIT_CONFIG
 {
   "agent_name": "assistant",
   "timezone": "Europe/Lisbon",
-  "channels": {
-    "discord": {
-      "enabled": true,
-      "allowed_users": [
-        "100000000000000001"
-      ],
-      "default_chat_id": "400000000000000001"
-    }
-  },
-  "routines": [
-    {
-      "id": "hermitd:weekly-review",
-      "skill": "hermitd:weekly-review",
-      "schedule": "0 9 * * *",
-      "enabled": true
-    }
-  ],
+  "channels": {"discord":{"enabled":true,"allowed_users":["100000000000000001"],"operators":["100000000000000001"]}},
+  "routes": {"home":{"to":"discord:400000000000000001"}},
+  "send": {"technical":["home"],"operator_question":["home"]},
+  "dashboard_detail": "full",
+  "chat_commands": {"\$access":1},
+  "routines": [{"id":"hermitd:weekly-review","skill":"hermitd:weekly-review","schedule":"0 9 * * *","enabled":true}],
   "language": "pt-PT",
-  "artifacts": {
-    "dashboard": false
-  },
-  "_hermit_versions": {
-    "hermitd": "$ver"
-  }
+  "artifacts": {"dashboard":false},
+  "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG
 mkdir -p ".hermit/bin"

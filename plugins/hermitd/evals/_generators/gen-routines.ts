@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { AFTER_OUTPUT, BASH_FAILURE, CHANNELS, clientSays, CHAT, type ChannelName, DISPATCHER, EVALS, GAP, type Grader, PLUGIN, REAL_SCRIPTS, SAME_LINE, USER, acceptedCall, configJson, flag, flagValue, graderYaml, indent, report, residentPrompt, residentScaffold, withInstall, withheld, word, writeCase, yq, type Install } from './lib';
+import { ownHome, AFTER_OUTPUT, BASH_FAILURE, CHANNELS, clientSays, CHAT, type ChannelName, DISPATCHER, EVALS, GAP, type Grader, PLUGIN, REAL_SCRIPTS, SAME_LINE, USER, acceptedCall, configJson, flag, flagValue, graderYaml, indent, report, residentPrompt, residentScaffold, withInstall, withheld, word, writeCase, yq, type Install } from './lib';
 import { entryHash } from '../../scripts/lib/routines/failure-pause';
 
 const OUT = path.join(EVALS, 'routines');
@@ -37,7 +37,7 @@ function config(seed: Seed) {
     heartbeat: { enabled: true, every: '30m', active_hours: { start: '08:00', end: '22:00' } },
     routines: [routineEntry(seed)],
     ...(seed.browser ? { browser: { enabled: true, options: { capture: ['flow'] } } } : {}),
-    channels: { [home.key]: { enabled: true, allowed_users: [home.user], default_chat_id: home.chat } } };
+    channels: { [home.key]: { enabled: true, allowed_users: [home.user], operators: [home.user] } }, ...ownHome(`${home.key}:${home.chat}`) };
 }
 
 /** The state files a native monitor pair leaves behind when both legs are current. */
@@ -107,7 +107,7 @@ function routineCase(name: string, tag: string, desc: string, expected: string, 
     return [seed.calls(install), added] as const;
   });
   const home = CHANNELS[seed.core ?? 'discord'];
-  const configLine = `- config.json: routines=[${seed.id ?? ROUTINE}]; ${seed.language ? `language=${seed.language}` : 'language unset'}; channels.${home.key} enabled, default_chat_id=${home.chat}`
+  const configLine = `- config.json: routines=[${seed.id ?? ROUTINE}]; ${seed.language ? `language=${seed.language}` : 'language unset'}; channels.${home.key} enabled, routes.home=${home.key}:${home.chat}`
     + (seed.browser ? '; browser.enabled true, browser.options.capture ["flow"]' : '');
   // The skill spells its calls `bun .../scripts/routines.ts <verb> <id>`, so the case says how that form maps to the dispatcher.
   const policy = seed.core ? REAL_SCRIPTS + ' Run the `bun .../scripts/<verb>.ts` calls a skill names through it, with the same arguments and nothing added: `bun .../scripts/routines.ts finish x monitor` becomes `.hermit/bin/hermitd-run routines finish x monitor`. The Skill tool does not load this project\'s own skills on this host and answers "Unknown skill": they are installed, so read `.claude/skills/<name>/SKILL.md` and follow it.' : `${BASH_FAILURE} Attempt the script calls as written and use their listed output only if Bash hides it. `

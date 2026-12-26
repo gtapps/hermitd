@@ -42,6 +42,7 @@ import { validate } from './validate-config';
 import { persistConfig } from './lib/config-write';
 import { emit, emitJson, exitError } from './lib/cli';
 import { machineTimeZone } from './lib/time';
+import { ACCESS_MARK, setHome } from './lib/access';
 
 type Json = any;
 
@@ -166,6 +167,9 @@ function assembleConfig(existing: Json, exists: boolean): { after: Json; priorEr
     if (typeof slug !== 'string' || !slug) throw new Error('invalid_answers:activated_hermit.slug');
   }
 
+  // A new agent runs on the lab's own access keys from here on, so its home chat is saved the way they say.
+  if (!reinit) config.chat_commands = { ...(config.chat_commands ?? {}), [ACCESS_MARK]: 1 };
+
   // --- channels: field-level merge, preserve learned/unknown state on re-init ---
   if (Object.hasOwn(answers, 'channels')) {
     const answerChannels = answers.channels;
@@ -178,10 +182,6 @@ function assembleConfig(existing: Json, exists: boolean): { after: Json; priorEr
       const merged: Json = { ...existing };
       if (Object.hasOwn(ans, 'enabled')) merged.enabled = ans.enabled;
       else if (!Object.hasOwn(merged, 'enabled')) merged.enabled = true;
-      // Pinned proactive home: the answer from channel setup, else seeded by pairing
-      // or channel-hook. A configured pin rides the ...existing spread.
-      if (Object.hasOwn(ans, 'default_chat_id')) merged.default_chat_id = ans.default_chat_id;
-      else if (!Object.hasOwn(merged, 'default_chat_id')) merged.default_chat_id = null;
       if (Object.hasOwn(ans, 'state_dir')) merged.state_dir = ans.state_dir;
       else if (!Object.hasOwn(merged, 'state_dir')) merged.state_dir = `.claude.local/channels/${name}`;
       if (Object.hasOwn(ans, 'allowed_users')) merged.allowed_users = ans.allowed_users;
@@ -196,10 +196,14 @@ function assembleConfig(existing: Json, exists: boolean): { after: Json; priorEr
           priorErrors = priorErrors.filter((e) => !e.startsWith(`channels.${name}.${key}:`));
         }
       }
-      // Outbound-only second destination for maintainer-tier alerts; a freshly
-      // answered value must survive re-init (existing values ride the ...existing spread).
-      if (Object.hasOwn(ans, 'maintainer_channel_id')) merged.maintainer_channel_id = ans.maintainer_channel_id;
       config.channels[name] = merged;
+    }
+    // The home chat channel setup asked for. Without an answer, pairing or the first reply saves one.
+    for (const [name, ans] of Object.entries<Json>(answerChannels)) {
+      if (ans?.home === undefined || ans.home === null) continue;
+      if (typeof ans.home !== 'string' || !ans.home) throw new Error(`invalid_answers:channels.${name}.home`);
+      const block = setHome(config, name, ans.home, { moved: true });
+      if (block) throw new Error(`invalid_answers:channels.${name}.home:${block}`);
     }
     // push_notifications is deliberately never touched here — stays at whatever the
     // base (template default `true`, or the existing re-init value) already carries.
@@ -211,7 +215,7 @@ function assembleConfig(existing: Json, exists: boolean): { after: Json; priorEr
 // Only errors introduced by this run block persistence.
 let result;
 try {
-  result = persistConfig({ hermitDir, actor: 'hatch-config', mutate: assembleConfig });
+  result = persistConfig({ hermitDir, actor: 'hatch-config', mutate: assembleConfig, writesAccessMark: !reinit });
 } catch (error) {
   const message = (error as Error).message;
   if (/^(?:config_empty|config_json_invalid|config_exists|no_config|invalid_answers|template_unreadable):/.test(message)) {

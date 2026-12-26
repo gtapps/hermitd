@@ -24,9 +24,10 @@ import { shortPropId } from './lib/dashboard';
 import { lint as knowledgeLint } from './knowledge-lint';
 import { LearnedSkills, SKILL_NAME } from './lib/learned-skills';
 import { exitError, flagValue, printJson } from './lib/cli';
-import { audienceVisible, briefVisibility } from './lib/channel-auth';
-import { briefDestination } from './lib/brief-digest';
+import { audienceVisible, closedChats } from './lib/channel-auth';
+import { briefDestination, briefView, type BriefSelector } from './lib/brief-digest';
 import { homeChatKey } from './lib/home-chat';
+import { tasksFor } from './lib/decisions';
 
 type Json = any;
 
@@ -36,9 +37,11 @@ type Json = any;
 const hermitArg = process.argv[2];
 const hermitDir = hermitArg && path.isAbsolute(hermitArg) ? hermitArg : resolveHermitRoot();
 const settled = readSettledConfig(hermitDir);
-let destination = homeChatKey(settled.channels);
+const home = homeChatKey(settled);
+let reader: BriefSelector = home === null ? { agent: true } : { chat: home };
 if (process.argv.includes('--routine')) {
-  try { destination = briefDestination(settled, { routine: flagValue(process.argv, '--routine') ?? '' }); } catch { exitError('unknown_routine'); }
+  reader = { routine: flagValue(process.argv, '--routine') ?? '' };
+  try { briefDestination(settled, reader); } catch { exitError('unknown_routine'); }
 }
 
 // --- ISO week calculation ---
@@ -99,24 +102,30 @@ try {
 } catch { /* No dream history yet. */ }
 
 // Task reports are the only work-record input; frozen archives are not read.
-const reports = readTaskReports(hermitDir);
+const taskRecords = readTasks(hermitDir);
+const reports = readTaskReports(hermitDir, taskRecords);
+// The page is the lab's own: only the host and a chat that may recall everything read it. A private chat's work is still
+// counted and not named, as is a question only a private chat got.
+const closed = closedChats(settled, hermitDir);
+const closedTasks = new Set(closed ? taskRecords.filter(record => closed(record.audience)).map(record => record.id) : []);
+const onPage = new Map(tasksFor(hermitDir, 'recall_all', taskRecords).map(record => [record.id, record]));
+const named = (record: { source_path: string }) => { const id = path.basename(record.source_path, '.md'); return !closedTasks.has(id) && onPage.has(id); };
 const allSessions = reports.filter(record => record.closed_at !== null).map(record => ({
   file: record.source_path,
   fm: { id: path.basename(record.source_path, '.md'), date: record.closed_at!, cost_usd: record.cost,
     status: record.outcome, tags: [] as string[], tokens: undefined as number | undefined },
-  content: record.lessons.join('\n'), parsedDate: new Date(record.closed_at!),
+  content: named(record) ? record.lessons.join('\n') : '', parsedDate: new Date(record.closed_at!),
 }));
 const weekSessions = allSessions.filter(s => s.parsedDate >= weekStart && s.parsedDate < weekEnd);
 const deliveredReports = reports.filter(record => record.outcome === 'done' && record.closed_at
   && new Date(record.closed_at) >= weekStart && new Date(record.closed_at) < weekEnd);
-const delivered = deliveredReports.map(record => record.title);
+const delivered = deliveredReports.filter(named).map(record => record.title);
 
 // Proposal lifecycle counts come from records; consent timestamps come from the ledger.
-const taskRecords = readTasks(hermitDir);
-const proposalRecords = taskRecords.filter(record => record.kind === 'proposal');
+const proposalRecords = taskRecords.filter(record => record.kind === 'proposal' && !closedTasks.has(record.id));
 const acceptedDates = acceptedProposalDates(hermitDir);
 const allProposals = proposalRecords.map(record => ({ file: record.id, fm: {
-  id: record.id, title: record.title, source: record.source, created: record.created,
+  id: record.id, title: onPage.get(record.id)?.title, source: record.source, created: record.created,
   status: record.closed_by === 'cancelled' ? 'dismissed' : record.status === 'closed' ? 'resolved' : record.approved_rev !== null ? 'accepted' : 'proposed',
   accepted_date: acceptedDates.get(record.id) ?? null, resolved_date: record.closed_at,
   tags: Array.isArray(record.tags) ? record.tags : record.tags ? JSON.parse(record.tags) : [],
@@ -410,10 +419,10 @@ let usageSection = '';
 if (autoArchived.length > 0 || untouchedDocs.length > 0) {
   const DOC_CAP = 10;
   usageSection = `### Usage (no tracked use ≥${usageStaleDays}d)\n`;
-  for (const stem of autoArchived) {
+  for (const stem of autoArchived.filter(stem => !closed?.(archivedAudience.get(stem)))) {
     usageSection += `- compiled/${stem}.md — auto-archived to compiled/.archive/ (restore by moving it back)\n`;
   }
-  for (const d of untouchedDocs.slice(0, DOC_CAP)) {
+  for (const d of untouchedDocs.filter(doc => !closed?.(doc.audience)).slice(0, DOC_CAP)) {
     const lastReadStr = d.lastRead !== null ? new Date(d.lastRead).toISOString().slice(0, 10) : 'never';
     usageSection += `- compiled/${d.stem}.md — last tracked read ${lastReadStr}, updated ${d.date.toISOString().slice(0, 10)}\n`;
   }
@@ -579,11 +588,12 @@ fs.writeFileSync(reviewPath, report, 'utf8');
 
 // The summary reaches one chat, so its titles and names pass the check that chat's brief uses.
 const deliveredIds = new Set(deliveredReports.map(record => path.basename(record.source_path, '.md')));
-const { scope, visible } = await briefVisibility(hermitDir, settled, destination, taskRecords.filter(record => deliveredIds.has(record.id)));
+const { chats } = await briefView(hermitDir, settled, reader, []);
+const { scopes, visible } = await briefView(hermitDir, settled, reader, tasksFor(hermitDir, chats.length ? chats : 'agent', taskRecords.filter(record => deliveredIds.has(record.id))));
 const client = {
   delivered_count: visible.length,
   delivered: visible.slice(0, 5).map(record => record.title),
-  archived: autoArchived.filter(stem => audienceVisible(scope, archivedAudience.get(stem))),
+  archived: autoArchived.filter(stem => scopes.every(scope => audienceVisible(scope, archivedAudience.get(stem)))),
 };
 printJson({ path: reviewPath, client, knowledge_findings: knowledgeFindings, usage_docs: autoArchived.length + untouchedDocs.length, dream });
 

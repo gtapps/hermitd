@@ -34,7 +34,7 @@ const GROUP_KEYS = new Set(['matcher', 'hooks']);
 // gains a second hook type, give this a per-type set rather than merging.
 const ENTRY_KEYS = new Set([
   'type', 'timeout', 'statusMessage', 'once', 'if',
-  'command', 'args', 'async', 'asyncRewake', 'shell',
+  'command', 'args', 'async', 'asyncRewake', 'shell', 'onFailure',
 ]);
 
 // A failure here means one of two things: someone documented a hook inline

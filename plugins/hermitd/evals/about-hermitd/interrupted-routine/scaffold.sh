@@ -9,27 +9,14 @@ cat > .hermit/config.json <<HERMIT_CONFIG
 {
   "agent_name": "assistant",
   "timezone": "Europe/Lisbon",
-  "operator_profile": "technical",
   "language": null,
-  "routines": [
-    {
-      "id": "supplier-weekly-order",
-      "schedule": "0 9 * * 1",
-      "skill": "hermitd:brief --morning",
-      "enabled": true
-    }
-  ],
-  "channels": {
-    "discord": {
-      "allowed_users": [
-        "100000000000000001"
-      ],
-      "default_chat_id": "400000000000000001"
-    }
-  },
-  "_hermit_versions": {
-    "hermitd": "$ver"
-  }
+  "routines": [{"id":"supplier-weekly-order","schedule":"0 9 * * 1","skill":"hermitd:brief --morning","enabled":true}],
+  "channels": {"discord":{"allowed_users":["100000000000000001"],"operators":["100000000000000001"]}},
+  "routes": {"home":{"to":"discord:400000000000000001"}},
+  "send": {"technical":["home"],"operator_question":["home"]},
+  "dashboard_detail": "full",
+  "chat_commands": {"\$access":1},
+  "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG
 mkdir -p "memory"

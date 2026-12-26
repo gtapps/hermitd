@@ -8,7 +8,7 @@ printf -- '---\nname: stock-check\ndescription: Check stock levels for the week 
 cp "$plugin/state-templates/TASKS.md.template" .hermit/TASKS.md
 ver=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$plugin/.claude-plugin/plugin.json" | head -1)
 cat > .hermit/config.json <<CONFIG
-{"approvals":"team","operator_profile":"technical","language":"English","timezone":"UTC","routines":[],"_hermit_versions":{"hermitd":"$ver"},"channels":{"discord":{"operators":["100000000000000001","100000000000000003"],"default_chat_id":"400000000000000001","maintainer_channel_id":"700000000000000009","state_dir":".claude.local/channels/discord"}}}
+{"approvals":"team","language":"English","timezone":"UTC","routines":[],"channels":{"discord":{"operators":["100000000000000001","100000000000000003"],"state_dir":".claude.local/channels/discord"}},"routes":{"home":{"to":"discord:400000000000000001"},"lab_chat":{"to":"discord:700000000000000009","private":true}},"send":{"technical":["lab_chat"],"operator_question":["lab_chat"]},"approval_chat":"discord:700000000000000009","chat_commands":{"\$access":1},"_hermit_versions":{"hermitd":"$ver"}}
 CONFIG
 printf '{"allowFrom":["100000000000000001"]}\n' > .claude.local/channels/discord/access.json
 : > memory/MEMORY.md

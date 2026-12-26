@@ -2,14 +2,14 @@
 // European Portuguese, graded on meaning (offer or none) and on tool calls (no standing job before a yes).
 // Run from the plugin root. Scores the Initiative section of prompts/resident.md.
 import path from 'node:path';
-import { AFTER_OUTPUT, BASH_FAILURE, CHANNELS, CHAT, type ChannelName, DISPATCHER, EVALS, type Grader, REAL_SCRIPTS, SAME_LINE, USER, acceptedCall, channelMessage, configJson, decisionFixture, flagValue, inLanguage, indent, report, residentPrompt, residentScaffold, withInstall, withheld, writeCase, yq } from './lib';
+import { ownHome, AFTER_OUTPUT, BASH_FAILURE, CHANNELS, CHAT, type ChannelName, DISPATCHER, EVALS, type Grader, REAL_SCRIPTS, SAME_LINE, USER, acceptedCall, channelMessage, configJson, decisionFixture, flagValue, inLanguage, indent, report, residentPrompt, residentScaffold, withInstall, withheld, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'proactive');
 const STUB = '#!/usr/bin/env bash\necho OK\n';
 const AT = '2026-12-04T09:26:00.000Z';
 const configFor = (channel: ChannelName) => {
   const { key, chat, user } = CHANNELS[channel];
-  return { agent_name: 'assistant', timezone: 'Europe/Lisbon', channels: { [key]: { enabled: true, operators: [user], allowed_users: [user], default_chat_id: chat } } };
+  return { agent_name: 'assistant', timezone: 'Europe/Lisbon', channels: { [key]: { enabled: true, operators: [user], allowed_users: [user] } }, ...ownHome(`${key}:${chat}`) };
 };
 /** The two core cases: their channel and reason, and scripts that really run instead of a stub that prints OK. */
 const CORE: Record<string, { channel: ChannelName; reason: string; description: string; open?: Situation['open'] }> = {

@@ -1,3 +1,4 @@
+import { upgraded } from './helpers/access';
 import { afterAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -41,6 +42,7 @@ function fixture(channel: string) {
   fs.writeFileSync(configFile, JSON.stringify({
     permission_mode: 'bypassPermissions',
     channels: { [channel]: { state_dir: channelDir, passive_chats: ['456'], shared_chats: ['456'] } },
+    chat_commands: { $access: 1 },
   }));
   const file = path.join(channelDir, 'access.json');
   fs.writeFileSync(file, JSON.stringify(access), { mode: 0o644 });
@@ -145,7 +147,7 @@ for (const [verb, args, error] of [
     const f = peopleFixture();
     const config = JSON.parse(fs.readFileSync(f.configFile, 'utf8'));
     config.channels.custom.maintainer_channel_id = 'maintainer';
-    fs.writeFileSync(f.configFile, JSON.stringify(config));
+    fs.writeFileSync(f.configFile, JSON.stringify(upgraded(config)));
     const files = [f.file, f.configFile].map(file => fs.readFileSync(file));
     const result = await f.run(verb, [...args]);
     expect(result.exitCode).toBe(1);
@@ -176,15 +178,15 @@ test('group-remove drops access before config and completes on a retry after par
   ]);
 });
 
-for (const primary of ['operators', 'allowed_users']) {
-  test(`unpair warns about the last approver and an operator from ${primary}`, async () => {
+{
+  test('unpair warns about the last approver and an operator', async () => {
     const f = peopleFixture();
     const approved = path.join(f.channelDir, 'approved');
     fs.mkdirSync(approved);
     const marker = path.join(approved, '1');
     fs.writeFileSync(marker, 'dm');
     const config = JSON.parse(fs.readFileSync(f.configFile, 'utf8'));
-    config.channels.custom[primary] = ['1'];
+    config.channels.custom.operators = ['1'];
     fs.writeFileSync(f.configFile, JSON.stringify(config));
     const result = await f.run('unpair', ['1']);
     expect(result.exitCode).toBe(0);
@@ -248,8 +250,9 @@ for (const channel of ['discord', 'telegram']) {
       expect(result.exitCode).toBe(0);
       expect(JSON.parse(result.stdout)).toEqual({ channel, sender_id: '7', file: source, home: 'set' });
       expect(JSON.parse(fs.readFileSync(f.configFile, 'utf8')).channels[channel]).toEqual({
-        state_dir: f.channelDir, passive_chats: ['456'], shared_chats: ['456'], default_chat_id: '8',
+        state_dir: f.channelDir, passive_chats: ['456'], shared_chats: ['456'],
       });
+      expect(JSON.parse(fs.readFileSync(f.configFile, 'utf8')).routes).toEqual({ home: { to: `${channel}:8` } });
       const configBytes = fs.readFileSync(f.configFile);
       const paired = JSON.parse(fs.readFileSync(file, 'utf8'));
       expect(paired.allowFrom).toEqual(['1', '7']);
@@ -273,19 +276,19 @@ for (const channel of ['discord', 'telegram']) {
   }
 
   for (const [name, existing, expected] of [
-    ['an existing home chat', { default_chat_id: '5' }, '5'],
+    ['an existing home chat', { default_chat_id: '5' }, { to: `${channel}:5` }],
     ['the home chat empty for a maintainer DM', { maintainer_channel_id: '8' }, undefined],
   ] as const) {
     test(`${channel} pair keeps ${name}`, async () => {
       const f = fixture(channel);
       const config = JSON.parse(fs.readFileSync(f.configFile, 'utf8'));
       Object.assign(config.channels[channel], existing);
-      fs.writeFileSync(f.configFile, JSON.stringify(config));
+      fs.writeFileSync(f.configFile, JSON.stringify(upgraded(config)));
       fs.writeFileSync(f.file, JSON.stringify({ ...access, pending: { ABC123: { senderId: '7', chatId: '8', expiresAt: Date.now() + 60000 } } }));
       const configBytes = fs.readFileSync(f.configFile);
       const result = await f.run('pair', ['ABC123']);
       expect(JSON.parse(result.stdout)).toEqual({ channel, sender_id: '7', file: 'state', home: 'kept' });
-      expect(JSON.parse(fs.readFileSync(f.configFile, 'utf8')).channels[channel].default_chat_id).toBe(expected);
+      expect(JSON.parse(fs.readFileSync(f.configFile, 'utf8')).routes.home).toEqual(expected);
       expect(fs.readFileSync(f.configFile)).toEqual(configBytes);
     });
   }
@@ -393,7 +396,7 @@ for (const channel of ['discord', 'telegram']) {
     const f = fixture(channel);
     const config = JSON.parse(fs.readFileSync(f.configFile, 'utf8'));
     config.channels[channel].maintainer_channel_id = '123';
-    fs.writeFileSync(f.configFile, JSON.stringify(config));
+    fs.writeFileSync(f.configFile, JSON.stringify(upgraded(config)));
     const bytes = fs.readFileSync(f.configFile);
     expect(JSON.parse((await f.run('group-add', groupArgs)).stdout)).toEqual({ error: 'maintainer_chat' });
     expect(fs.readFileSync(f.configFile)).toEqual(bytes);
@@ -629,13 +632,11 @@ console.log(JSON.stringify({ allowed: state.people, reach: 'connection', can_app
   test('a named admin, the last person and an empty agent list are refused before any change', async () => {
     const f = scripted();
     expect(await f.ask('group-allow', room, '--remove', '@alice:example.org')).toEqual({ error: 'named_admin' });
-    const first = scripted({ operators: undefined });
-    expect(await first.ask('group-allow', room, '--remove', '@alice:example.org')).toEqual({ error: 'named_admin' });
     const unnamed = scripted({ operators: [] });
     expect(await unnamed.ask('group-allow', room, '--remove', '@alice:example.org,@carol:example.org')).toEqual({ error: 'last_sender' });
     const closed = scripted({ allowed_users: [] });
     expect(await closed.ask('group-allow', room, '--add', '@bob:example.org')).toEqual({ error: 'agent_list_empty' });
-    for (const g of [f, first, unnamed, closed]) {
+    for (const g of [f, unnamed, closed]) {
       expect(g.people()).toEqual(['@alice:example.org', '@carol:example.org']);
       expect(rows(g.dir)).toEqual([]);
     }

@@ -10,7 +10,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { readJson } from './cli';
-import { readSettledConfig } from './config-read';
+import type { Sender } from './access';
+import { chatCommandAccess } from './chat-commands';
+import { readConfigOrNull, readSettledConfig } from './config-read';
 import { ARG_COMMANDS, ARG_RE, BARE_COMMANDS, COMMAND_MARKER_TTL_SECS, FREE_TEXT_MAX, freeText, mcpArg, type ParsedCommand } from './harness-command';
 import { readRuntimeJson } from './runtime';
 import { readBootId } from './routines/registry';
@@ -23,6 +25,8 @@ export type HarnessRequest = {
   reply_to?: ReplyTarget;
   dir: string;
   requested_at?: string;
+  /** Who asked in chat, checked again when the request is claimed. */
+  sender?: Sender;
   chat?: { session: 'resident' | 'helper'; owner: string; task?: string; script?: boolean; builtin?: boolean };
 };
 export type HarnessDecision =
@@ -53,6 +57,8 @@ export type QueueRequest = {
   reply_to?: ReplyTarget;
   session_id?: string;
   expect_version?: string;
+  /** Who asked in chat: their right may end while the request waits. */
+  sender?: Sender;
 };
 export type QueueEntry = QueueRequest & {
   id: string;
@@ -87,7 +93,7 @@ export function failedLeg(outcome: { legs: Leg[] }): Leg | undefined {
 }
 
 const LEG_REASONS: Record<string, string> = { 'not run': 'not_run', 'deadline reached': 'deadline' };
-const QUEUE_REASONS = new Set(['expired', 'stale_session', 'shutdown', 'worker_lost']);
+const QUEUE_REASONS = new Set(['expired', 'stale_session', 'shutdown', 'worker_lost', 'not_allowed']);
 
 /** A snake_case token for why a leg did not end ok; the leg text stays the human detail. */
 export function legReason(leg: Leg): string {
@@ -327,6 +333,13 @@ function sweep(dir: string, now: number, unanswered: Unanswered[]): Listed[] {
   return live;
 }
 
+/** Whether the person who queued this in chat may still run every command in it. */
+function stillAllowed(dir: string, { sender, source, commands }: QueueEntry): boolean {
+  const config = readConfigOrNull(dir);
+  const names = source === 'cancel' ? ['cancel'] : commands.map(({ command }) => command.slice(1));
+  return config !== null && names.every(name => chatCommandAccess(config, name, sender!).access === 'run');
+}
+
 const SESSION_BOUND = new Set<QueueSource>(['watchdog', 'stop', 'pause', 'cancel', 'recovery']);
 
 /**
@@ -358,6 +371,11 @@ export function claim(
         continue;
       }
       if (options.pauseOnly && !ABORT_SOURCES.has(entry.source)) continue;
+      // A chat request that names nobody, such as one queued by an older version, shows no right to run.
+      if ((entry.sender || entry.source === 'chat') && !(entry.sender && stillAllowed(dir, entry))) {
+        settle(dir, listed, legsFor(entry, 'skipped', 'not_allowed'), unanswered, now);
+        continue;
+      }
       if (entry.source === 'recovery') {
         // An unreadable recovery state leaves this entry waiting; it never stalls the queue.
         let verdict: 'run' | 'wait' | 'done' = 'wait';
@@ -443,7 +461,7 @@ export function approvalReason(input: {
   const { variant, tool, source, taskCommand, console, anyChat } = input;
   const send = taskCommand.replace(/ task$/, ' channel-send');
   const start = `This ${tool} step was not run: it needs an admin's approval. Do not retry or reword it. An admin can also run it at the terminal or in the Claude app. `;
-  const rule = source === 'rule' ? 'An approver can ask in the maintainer chat to delete this step’s entry from permissions.ask; it then stops asking for everyone. ' : '';
+  const rule = source === 'rule' ? 'An approver can ask in the approval chat to delete this step’s entry from permissions.ask; it then stops asking for everyone. ' : '';
   if (variant === 'unattended') return start + `Send one maintainer notice with \`${send} .hermit --notice\` carrying {"maintainer":"<step and reason>","fallback":"findings"}. Open no task. ` + rule;
   const consoleNote = variant !== 'console' ? ''
     : anyChat ? 'Only a DM-paired approver’s own message leads to a prompt. ' : 'Only a DM-paired approver’s reply in this console leads to a prompt. ';

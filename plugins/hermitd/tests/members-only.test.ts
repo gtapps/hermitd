@@ -5,41 +5,33 @@
 // Usage: bun run test hermitd -- tests/members-only.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
-import {
-  isAllowedSender, senderRole, atLeast, recallScope,
-} from '../scripts/lib/channel-auth';
-import { seedDefaultChatId } from '../scripts/channel-hook';
-import { eligible, resolve } from '../scripts/resolve-outbound-channel';
+import { accessPolicy, destinationsFor, may } from '../scripts/lib/access';
+import { isAllowedSender, recallScope } from '../scripts/lib/channel-auth';
+import { seedHomeChat } from '../scripts/channel-hook';
 import { validate } from '../scripts/validate-config';
-
-const controller = (c: any, s: string, u: string | null, ch: string | null) => atLeast(senderRole(c, s, u, ch), 'controller');
-const operator = (c: any, s: string, u: string | null, ch: string | null) => senderRole(c, s, u, ch) === 'operator';
 
 const HOME = 'c-1';
 
-function config(entry: Record<string, unknown>, profile = 'technical'): any {
-  return { operator_profile: profile, channels: { connector: { enabled: true, ...entry } } };
+const HOME_ROUTE = { routes: { home: { to: `connector:${HOME}` } } };
+
+/** Everything a lab could give the channel's people, so only `members_only` can take it away. */
+function config(entry: Record<string, unknown>, extra: object = {}): any {
+  return {
+    grants: { pause: ['operators', 'connector:u1'], decide: ['operators', 'connector:u1'] }, ...extra,
+    chat_commands: { $access: 1 }, channels: { connector: { enabled: true, operators: ['u1'], ...entry } },
+  };
 }
+const allowed = (c: any, action: string) => may(c, accessPolicy(c), {
+  source: 'connector', conversation: `connector:${HOME}`, chatId: HOME, parent: { status: 'none' }, user: 'u1', verified: 'u1', alone: true,
+}, action).allowed;
 
 describe('members_only authority', () => {
-  const shapes: [string, Record<string, unknown>][] = [
-    ['home chat, no lists', { default_chat_id: HOME }],
-    ['sender listed in allowed_users', { default_chat_id: HOME, allowed_users: ['u1'] }],
-    ['sender listed in operators', { default_chat_id: HOME, operators: ['u1'] }],
-    ['maintainer chat', { maintainer_channel_id: HOME }],
-  ];
-  for (const [name, entry] of shapes) {
-    test(`${name}: no control, operator or sign-in authority`, () => {
-      const on = config({ ...entry, members_only: true });
-      expect(controller(on, 'plugin:hermitd-connector:connector', 'u1', HOME)).toBe(false);
-      expect(operator(on, 'connector', 'u1', HOME)).toBe(false);
-    });
-  }
-
-  test('without the key the same shapes keep their authority', () => {
-    expect(controller(config({ default_chat_id: HOME }), 'connector', 'u1', HOME)).toBe(true);
-    expect(operator(config({ allowed_users: ['u1'] }), 'connector', 'u1', HOME)).toBe(true);
-    expect(recallScope(config({ default_chat_id: HOME }), 'connector', HOME, '/nonexistent')).toBeNull();
+  test('its people keep only what every member has by default, whatever a list names', () => {
+    for (const action of ['pause', 'decide', 'agent_login']) {
+      expect(allowed(config({}), action), action).toBe(true);
+      expect(allowed(config({ members_only: true }), action), action).toBe(false);
+    }
+    expect(allowed(config({ members_only: true }), 'status')).toBe(true);
   });
 
   test('admission still follows allowed_users', () => {
@@ -49,32 +41,30 @@ describe('members_only authority', () => {
     expect(isAllowedSender(config({ members_only: true }), 'connector', 'anyone')).toBe(true);
   });
 
-  for (const field of ['default_chat_id', 'maintainer_channel_id']) {
-    test(`recall stays scoped for the ${field} chat`, () => {
-      const scope = recallScope(config({ members_only: true, [field]: HOME }), 'connector', HOME, '/nonexistent');
-      expect(scope).not.toBeNull();
-      expect(scope.own).toEqual({ source: 'connector', chat_id: HOME });
-    });
-  }
+  test('recall stays scoped even with recall_all', () => {
+    const grant = { chat_grants: { [`connector:${HOME}`]: { recall_all: ['members'] } } };
+    expect(recallScope(config({}, grant), 'connector', HOME, '/nonexistent')).toHaveProperty('all', true);
+    const scope = recallScope(config({ members_only: true }, grant), 'connector', HOME, '/nonexistent');
+    expect(scope).not.toHaveProperty('all');
+    expect(scope.own).toEqual({ source: 'connector', chat_id: HOME });
+  });
 
-  test('a non-boolean value grants nothing extra and removes nothing', () => {
-    expect(controller(config({ default_chat_id: HOME, members_only: 'yes' }), 'connector', 'u1', HOME)).toBe(true);
+  test('a non-boolean value removes nothing', () => {
+    expect(allowed(config({ members_only: 'yes' }), 'pause')).toBe(true);
   });
 });
 
 describe('members_only routing', () => {
   test('a reply never pins a home', () => {
-    const on: any = config({ members_only: true, default_chat_id: null });
-    expect(seedDefaultChatId(on, 'connector', HOME, true)).toBe(false);
-    expect(on.channels.connector.default_chat_id).toBeNull();
+    const on = config({ members_only: true });
+    expect(seedHomeChat(on, 'connector', HOME, true)).toBe(false);
+    expect(on).not.toHaveProperty('routes');
   });
 
-  test('never eligible as the outbound channel, even as primary or the only channel', () => {
-    const entry = { enabled: true, members_only: true, default_chat_id: HOME };
-    expect(eligible(entry)).toBe(false);
-    expect(resolve({ connector: entry })).toBeNull();
-    expect(resolve({ primary: 'connector', connector: entry })).toBeNull();
-    expect(resolve({ connector: entry, discord: { enabled: true, default_chat_id: 'D1' } })).toEqual({ id: 'discord', chat_id: 'D1' });
+  test('never receives the briefing, even as the only route', () => {
+    const to = (c: any) => destinationsFor(c, accessPolicy(c), 'briefing');
+    expect(JSON.stringify(to(config({}, HOME_ROUTE)))).toContain(HOME);
+    expect(JSON.stringify(to(config({ members_only: true }, HOME_ROUTE)))).not.toContain(HOME);
   });
 });
 

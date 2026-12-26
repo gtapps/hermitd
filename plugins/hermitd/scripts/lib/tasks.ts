@@ -10,19 +10,19 @@ import path from 'node:path';
 import { parseFrontmatter, globDirRecursive } from './frontmatter';
 import { serializeValue, writeFileAtomic } from './md-write';
 import { acquireLockWithWait, releaseLock } from './lockfile';
-import { baseChat, checkKey, isKey, parseKey } from './conversation-key';
+import { baseChat, checkKey, coversChat, isKey, parseKey } from './conversation-key';
 import { findResident } from './session-registry';
 import { compactibleTokens, isOwnTurn } from './context-signal';
 import { readContextSurface } from './context-surface';
 import { allocateTaskShares, BY_TASK_RETENTION_DAYS, computeIndex, readCostIndex, costIndexPath } from './cost-log';
 import { resolveHermitNowMs, todayYMD } from './time';
 import { collectToolUseIds, costLogPath, transcriptDirFor } from './cc-compat';
-import { senderRole, isAllowedSender, isAdminRoute, channelEntry } from './channel-auth';
-import { cachedThreadParent } from './channel-chats';
+import { accessPolicy, admitted, decidesHere, isPerson, may, type Sender } from './access';
+import { cachedParentChat, cachedThreadParent } from './channel-chats';
 import { approvalConsole, isApprover } from './approvers';
 import { appendEvent, respondedEvent } from './proposals/event';
 import { REVIEW_CALLS } from './learned-skills';
-import { readDeliveryBudget, recordDecisionAttempts } from './decisions';
+import { askedIn, chosenChats, keepQuestionPrivate, lastGeneration, readDeliveryBudget, recordDecisionAttempts, taskView } from './decisions';
 import { readHelperJob } from './helper-job';
 import { accountFor, isAccountName } from './accounts';
 import { REPORT_ID, reportAttachments, reportSummary, type ReportDelivery } from './helper-reports';
@@ -34,9 +34,9 @@ import { normalizeForm, quickOptions, singleChoices, validateContent, type Elici
 export { TASK_ID } from './task-decide-args';
 // What a correct call can still meet in the record's state (a replay, a race, a busy owner).
 // Callers branch on these, so the CLIs print them as an exit-0 refusal, not an error.
-const TASK_REFUSALS = new Set(['thread_required', 'thread_busy', 'not_found', 'not_open', 'owner_busy', 'result_rev_required', 'stale_result', 'stale_check', 'stale_wait', 'approver_required', 'check_needs_evidence', 'no_open_check', 'watch_not_found', 'not_decider', 'consent_required', 'answer_required', 'not_proposal']);
+const TASK_REFUSALS = new Set(['thread_required', 'thread_busy', 'not_found', 'not_open', 'owner_busy', 'result_rev_required', 'stale_result', 'stale_check', 'stale_wait', 'approver_required', 'check_needs_evidence', 'no_open_check', 'watch_not_found', 'not_decider', 'consent_required', 'answer_required', 'not_proposal', 'not_allowed']);
 export function reportTaskError(error: unknown): void {
-  if (error instanceof Error && TASK_REFUSALS.has(error.message)) printJson({ status: 'refused', reason: error.message, ...('needs' in error ? { needs: error.needs } : {}), ...('result_rev' in error ? { result_rev: error.result_rev } : {}), ...('next' in error ? { next: error.next } : {}) });
+  if (error instanceof Error && TASK_REFUSALS.has(error.message)) printJson({ status: 'refused', reason: error.message, ...('needs' in error ? { needs: error.needs } : {}), ...('result_rev' in error ? { result_rev: error.result_rev } : {}), ...('next' in error ? { next: error.next } : {}), ...('open_to' in error ? { open_to: error.open_to } : {}) });
   else failJson(error);
 }
 const SLUG = /^[\w.:~+@;=-]+$/;
@@ -432,25 +432,12 @@ function reviewCallsReached(dir: string, record: Task): boolean {
 }
 
 // A proposal opens on the admin's consent unless its decision resumes an apply procedure the
-// operator listed in `tasks.chat_decided_proposals` and it is asked in the home or maintainer chat:
+// operator listed in `tasks.chat_decided_proposals` and it is asked in a home chat or one that gets the agent's questions:
 // then that chat may consent. Only the listed procedure applies a chat yes (proposal-create/apply.md).
 export function chatDecidable(config: ReturnType<typeof readSettledConfig>, resume: string | undefined, conversation: string | null): boolean {
   const listed = config.tasks?.chat_decided_proposals;
   if (!Array.isArray(listed) || !resume || !listed.includes(resume) || conversation === null) return false;
-  const { source, chat, thread } = parseKey(conversation);
-  return thread === undefined && isAdminRoute(config, source, chat);
-}
-
-// With `channels.<name>.proposal_deciders` set, a chat-decided proposal in the home chat is answered there only by
-// the listed people and the channel's named admin. Returns that list, or null when the rule does not apply: another
-// chat, a thread, or a home chat that is also the maintainer chat, where the `operators` rule decides.
-function proposalDeciders(config: ReturnType<typeof readSettledConfig>, record: Task, decision: Decision | null, chat: string | null): string[] | null {
-  if (decision?.authority !== 'chat' || record.kind !== 'proposal' || chat === null || record.conversation !== chat) return null;
-  const { source, chat: chatId, thread } = parseKey(chat);
-  const entry = channelEntry(config, source);
-  if (entry?.proposal_deciders === undefined || thread !== undefined) return null;
-  if (String(entry.default_chat_id ?? '') !== chatId || String(entry.maintainer_channel_id ?? '') === chatId) return null;
-  return Array.isArray(entry.proposal_deciders) ? entry.proposal_deciders : [];
+  return parseKey(conversation).thread === undefined && decidesHere(config, accessPolicy(config), conversation);
 }
 
 export function pendingDecision(record: Task): Decision | null {
@@ -459,7 +446,7 @@ export function pendingDecision(record: Task): Decision | null {
 
 /**
  * `--asked`: the caller already put this question in the record's chat through the reply tool. That counts as one
- * delivery only when the heartbeat would send it there too: an admin decision goes to the home or maintainer chat,
+ * delivery only when the heartbeat would send it there too: an admin decision goes where the lab sends those questions,
  * so one asked elsewhere stays due there.
  */
 function recordAsked(dir: string, record: Task): boolean {
@@ -467,41 +454,57 @@ function recordAsked(dir: string, record: Task): boolean {
   if (!decision || !record.conversation) return false;
   if (decision.authority === 'admin') {
     const { source, chat } = parseKey(record.conversation);
-    const config = readSettledConfig(dir);
     // A public thread belongs to its parent chat, as it does when the answer arrives there.
-    if (!isAdminRoute(config, source, chat) && !isAdminRoute(config, source, cachedThreadParent(dir, source, chat))) return false;
+    const parent = cachedThreadParent(dir, source, chat);
+    const here = [record.conversation, ...(parent ? [`${source}:${parent}`] : [])];
+    const asked = chosenChats(dir)(record, decision).filter(to => here.some(key => coversChat(to, key)));
+    if (!asked.length) return false;
+    return recordDecisionAttempts(dir, [`${record.id}:${decision.generation}`], resolveHermitNowMs(), true, asked);
   }
   return recordDecisionAttempts(dir, [`${record.id}:${decision.generation}`], resolveHermitNowMs(), true);
 }
 
 export const agentQuestion = (r: Task) => r.requester === 'agent' && pendingDecision(r) !== null;
 
-// `senderParent` is the parent of a sender chat that is a thread of its own, resolved by the CLI through
-// the channel's adapter; a `~thread` key already names its parent chat.
-function canDecide(dir: string, record: Task, flags: TaskFlags, decision: Decision, senderParent: string | null = null): boolean {
+// The person a call names, for an access decision. The settings gate has matched the claim against the turn's own
+// messages. `senderParent` is the parent of a sender chat that is a public thread of its own, resolved by the CLI
+// through the channel's adapter; a `~thread` key already names its parent chat.
+function claimedSender(dir: string, chat: string, user: string, senderParent: string | null): Sender {
+  const { source, chat: chatId } = parseKey(chat);
+  return { source, conversation: chat, chatId, user, verified: user, alone: true,
+    parent: senderParent !== null ? { status: 'public', key: `${source}:${senderParent}` } : cachedParentChat(dir, source, chatId) };
+}
+
+/** May the named sender give this answer, and if not, who may when the lab's rules say. */
+function decider(dir: string, record: Task, flags: TaskFlags, decision: Decision, senderParent: string | null = null): { allowed: boolean; who: string[] } {
   const chat = flag(flags, 'chat');
   const user = flag(flags, 'user');
-  if (!chat || !user) return false;
-  try { checkKey(chat); } catch { return false; }
-  const { source, chat: chatId } = parseKey(chat);
+  const no = { allowed: false, who: [] };
+  if (!chat || !user) return no;
+  try { checkKey(chat); } catch { return no; }
   const config = readSettledConfig(dir);
+  const sender = claimedSender(dir, chat, user, senderParent);
   // Only someone the permission relay reaches can answer an approval question, so the
   // record never names a decider the native prompt would not have asked.
-  if (decision.authority === 'approver') return isApprover(approvalConsole(dir, config), source, user);
-  // Ahead of the operator check: on a home chat with neither list every member counts as an operator.
-  // The named admin is senderRole()'s list operator (no chat): the listed `operators`, else the first `allowed_users` entry.
-  const deciders = proposalDeciders(config, record, decision, chat);
-  if (deciders) return isAllowedSender(config, source, user) && (senderRole(config, source, user, null) === 'operator' || deciders.includes(user));
-  if (senderRole(config, source, user, chatId) === 'operator') return true;
-  if (senderParent !== null && senderRole(config, source, user, senderParent) === 'operator') return true;
-  if (decision.authority === 'requester') return record.requester === user || record.requester === `${source}:${user}`;
-  if (decision.authority !== 'chat' || record.conversation !== chat) return false;
-  // In a maintainer chat with an `operators` (or `allowed_users`) list, only the listed operators
-  // consent to a proposal, as they decide everything else there.
-  const entry = channelEntry(config, source);
-  if (record.kind === 'proposal' && String(entry?.maintainer_channel_id ?? '') === chatId
-    && (entry?.operators !== undefined || entry?.allowed_users !== undefined)) return false;
-  return isAllowedSender(config, source, user);
+  if (decision.authority === 'approver') return { ...no, allowed: isApprover(approvalConsole(dir, config), sender.source, user) };
+  const policy = accessPolicy(config);
+  const can = (action: string) => may(config, policy, sender, action);
+  // Whoever decides for the whole agent also answers a question put to one chat or person.
+  const agent = can(record.kind === 'proposal' ? 'offer_agent' : 'decide');
+  if (agent.allowed || decision.authority === 'admin') return agent;
+  if (decision.authority === 'requester') return { ...no, allowed: (record.requester === user || record.requester === `${sender.source}:${user}`) && can('task_own').allowed };
+  if (record.conversation !== chat) return no;
+  return record.kind === 'proposal' ? can('offer_chat') : { ...no, allowed: admitted(config, sender.source, user) };
+}
+const canDecide = (...args: Parameters<typeof decider>): boolean => decider(...args).allowed;
+
+/** Refuses a task change the lab closed to the person it is made for. */
+function requireAction(dir: string, chat: string, user: string, senderParent: string | null, action: string): void {
+  checkKey(chat);
+  const config = readSettledConfig(dir);
+  const { reason, who } = may(config, accessPolicy(config), claimedSender(dir, chat, user, senderParent), action);
+  // Admission is the inbound stage's: a person who only stopped being admitted keeps their record as it is.
+  if (reason === 'not_granted' || reason === 'locked') throw Object.assign(new Error('not_allowed'), { open_to: who });
 }
 
 const namesSender = (flags: TaskFlags) => 'chat' in flags || 'user' in flags;
@@ -541,42 +544,39 @@ function answerTask(dir: string, records: Task[], id: string | undefined, flags:
   if (!local) { required(flags, 'user'); checkKey(chat!); }
   const json = flag(flags, 'content');
   const reply = json === undefined ? required(flags, 'reply').toLowerCase() : '';
-  // An admin decision is asked on the admin route (the home or maintainer chat), so it is answered there
-  // as well as in its own chat; one with no chat is answered wherever an admin speaks.
-  const sender = local ? null : parseKey(chat!);
-  const config = sender && readSettledConfig(dir);
-  const onAdminRoute = !!sender && (isAdminRoute(config, sender.source, sender.chat) || isAdminRoute(config, sender.source, senderParent));
-  const adminRouted = (record: Task, decision = pendingDecision(record)) => decision?.authority === 'admin' && (record.conversation === null || onAdminRoute);
-  // The maintainer chat is the admin console, but with an `operators` (or `allowed_users`) list only
-  // the listed people decide there: a refusal names that list so the reply can say who to add.
-  const entry = sender ? channelEntry(config, sender.source) : undefined;
-  const listed = !!sender && String(entry?.maintainer_channel_id ?? '') === sender.chat && (entry?.operators !== undefined || entry?.allowed_users !== undefined)
-    && senderRole(config, sender.source, required(flags, 'user'), sender.chat) !== 'operator';
-  // An approver question is the DM-paired approvers', so it never names the operators list. An offer in a home
-  // chat with `proposal_deciders` names that list to an admitted sender; with the key absent the home chat stays plain.
-  const settingFor = (record?: Task) => {
-    if (listed && (!record || pendingDecision(record)?.authority === 'admin')) return 'operators';
-    if (record && proposalDeciders(config, record, pendingDecision(record), chat) && isAllowedSender(config, sender!.source, required(flags, 'user'))) return 'proposal_deciders';
-    return null;
-  };
-  const refused = (record?: Task) => {
-    const setting = settingFor(record);
-    return { verdict: { status: 'refused', reason: 'not_decider', ...(setting ? { setting: `channels.${sender!.source}.${setting}` } : {}) } };
+  // An admin decision is answered only in a chat it was asked in, by its id or not, and on the host.
+  const parent = !local && senderParent !== null ? `${parseKey(chat!).source}:${senderParent}` : null;
+  const here = local ? [] : [chat!, ...(parent ? [parent] : [])];
+  const asked = local ? () => [] : askedIn(dir);
+  const adminRouted = (record: Task, decision = pendingDecision(record)) => decision?.authority === 'admin'
+    && asked(record, decision).some(to => here.some(key => coversChat(to, key)));
+  // A refusal names the groups that may answer, so the reply can say who to ask. Approval and requester questions name nobody.
+  const openTo = (record: Task) => decider(dir, record, flags, pendingDecision(record)!, senderParent).who;
+  const refused = (record: Task) => {
+    const who = openTo(record);
+    return { verdict: { status: 'refused', reason: 'not_decider', ...(who.length ? { open_to: who } : {}) } };
   };
   const candidates = records.filter(record => {
     const decision = pendingDecision(record);
-    return decision && (local || record.conversation === chat || (adminRouted(record, decision) && (!threadConversation || id !== undefined) && canDecide(dir, record, flags, decision, senderParent)));
+    return decision && (local || (record.conversation === chat && (decision.authority !== 'admin' || adminRouted(record, decision)))
+      || (adminRouted(record, decision) && (!threadConversation || id !== undefined) && canDecide(dir, record, flags, decision, senderParent)));
   });
   // Naming an admin decision asked here shows it exists, so a non-admin learns it waits for the admin.
   const named = id && !local ? records.find(record => record.id === id) : undefined;
   if (named && !candidates.includes(named) && adminRouted(named)) return refused(named);
-  // A non-operator's reply there to a pending admin question hears who decides, not "nothing pending".
-  if (!candidates.length && !id && listed && records.some(record => adminRouted(record))) return refused();
+  // Someone who may decide it hears that this is not the place, instead of "nothing pending".
+  if (named && !candidates.includes(named) && pendingDecision(named)?.authority === 'admin') {
+    if (canDecide(dir, named, flags, pendingDecision(named)!, senderParent)) return { verdict: { status: 'refused', reason: 'asked_elsewhere' } };
+    if (named.conversation === chat) return refused(named);
+  }
+  // In a chat set up for those questions, a reply from someone who may not answer hears who decides, not "nothing pending".
+  const unanswered = !candidates.length && !id && !local ? records.find(record => adminRouted(record)) : undefined;
+  if (unanswered && !canDecide(dir, unanswered, flags, pendingDecision(unanswered)!, senderParent)) return refused(unanswered);
   if (!candidates.length) return { verdict: { status: 'none', reason: local && id ? 'no_match' : 'no_pending' } };
   const target = id ? candidates.find(record => record.id === id) : undefined;
   if (id && !target) return { verdict: { status: 'none', reason: 'no_match' } };
   const permitted = local ? candidates : candidates.filter(record => canDecide(dir, record, flags, pendingDecision(record)!, senderParent));
-  if (!permitted.length || (target && !permitted.includes(target))) return refused(target ?? candidates.find(record => settingFor(record)) ?? candidates[0]);
+  if (!permitted.length || (target && !permitted.includes(target))) return refused(target ?? candidates.find(record => openTo(record).length) ?? candidates[0]);
   const ambiguous = (reason: string, choices: Task[]) => ({ verdict: { status: 'ambiguous', reason, choices: choices.map(record => ({ id: record.id, title: record.title, options: pendingDecision(record)!.options ?? ['yes', 'no'] })) } });
   if (!id && permitted.length > 1) return ambiguous('multiple_pending', permitted);
   const record = target ?? permitted[0];
@@ -657,6 +657,10 @@ function answerTask(dir: string, records: Task[], id: string | undefined, flags:
       : {}),
   } };
 }
+
+/** Starts a maintainer's next step in a progress line, so a view can leave that step out for as long as the record exists. */
+export const MAINTAINER_NEXT = '; next (maintainer): ';
+const stallLine = (record: Task): string => `${record.stall_status}${record.waiting_on === 'maintainer' ? MAINTAINER_NEXT : '; next: '}${record.stall_next}`;
 
 function closeLearning(dir: string, record: Task): { next?: string } {
   if (record.status !== 'closed' || record.closed_by === 'cancelled') return {};
@@ -748,7 +752,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       const answered = answerTask(dir, records, id, flags, now, threadConversation, senderParent);
       if (answered.record) {
         writeFileAtomic(path.join(dir, 'tasks', answered.record.id + '.md'), encodeTask(answered.record));
-        if (before) noticeTaskChange(before.get(answered.record.id) ?? null, answered.record);
+        if (before) noticeTaskChange(dir, before.get(answered.record.id) ?? null, answered.record);
         if (answered.event) {
           const error = appendEvent(dir, answered.event);
           if (error) answered.verdict.warnings = ['metrics_append_failed'];
@@ -759,6 +763,10 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
     if (verb === 'open') {
       const requester = required(flags, 'requester');
       const conversation = flag(flags, 'conversation') ?? null;
+      // Work a person asked for in chat, so their right to ask is checked where it is recorded.
+      if (isPerson(requester) && conversation !== null && isKey(conversation) && parseKey(conversation).source === parseKey(requester).source) {
+        requireAction(dir, conversation, requester.slice(requester.indexOf(':') + 1), senderParent, 'work');
+      }
       const dedupe = flag(flags, 'dedupe-key') ?? null;
       // `once` (in-process callers only) treats any record with the key, closed included, as already asked.
       if (flags.once === true && dedupe && records.some(r => r.dedupe_key === dedupe)) return { status: 'skipped', reason: 'already_asked' };
@@ -813,7 +821,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       // A duty record opens already stalled, in this one locked write, so no failure leaves it open without its wait.
       if ('next' in flags) {
         record.stall_at = now; record.stall_status = required(flags, 'status-line'); record.stall_next = required(flags, 'next');
-        append(record, 'Progress', requester, `${record.stall_status}; next: ${record.stall_next}`, now);
+        append(record, 'Progress', requester, stallLine(record), now);
         progress = true; // the turn that prepared the step worked on the record, as an open then a block would bind it
       }
       records.push(record);
@@ -836,6 +844,9 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       if (verb === 'check-result' && (record.status !== 'open' || !record.check || !/^\d+$/.test(flag(flags, 'result-rev') ?? '') || Number(flags['result-rev']) !== record.result_rev)) throw new Error('stale_check');
       const muteOnly = verb === 'note' && !input.trim() && 'muted' in flags && Object.keys(flags).every(k => k === 'muted' || k === 'actor');
       if (record.status !== 'open' && !muteOnly) throw new Error('not_open');
+      if (['close', 'cancel', 'note'].includes(verb) && flags.local !== true && namesSender(flags)) {
+        requireAction(dir, required(flags, 'chat'), required(flags, 'user'), senderParent, 'task_own');
+      }
       const decision = pendingDecision(record);
       // An agent-requested task is guarded only while its decision is pending; once
       // answered, the resumed procedure closes it like any other record.
@@ -847,16 +858,17 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
         && flags.local !== true && !namesSender(flags) && !!dutyActor?.startsWith('duty:') && !!record.dedupe_key?.startsWith(dutyActor + ':');
       if (['check-result', 'close', 'cancel'].includes(verb) && protectedRecord && !dutyEvidence) {
         const authority = decision ?? { purpose: 'consent', authority: 'admin', generation: 1 } as Decision;
-        const decides = flags.local === true || verb === 'check-result' || canDecide(dir, record, flags, authority, senderParent);
+        const { allowed, who } = decider(dir, record, flags, authority, senderParent);
+        const decides = flags.local === true || verb === 'check-result' || allowed;
         // A named sender who cannot decide hears that first, so nobody records consent on their behalf.
-        if (!decides && namesSender(flags)) throw new Error('not_decider');
+        if (!decides && namesSender(flags)) throw Object.assign(new Error('not_decider'), who.length ? { open_to: who } : {});
         if (decision?.purpose === 'consent' || (verb === 'check-result' && record.kind === 'proposal' && record.approved_rev === null)) throw new Error('consent_required');
         if (!decides) throw Object.assign(new Error('not_decider'), { needs: 'chat,user' });
       }
       // A plain wait (such as the browser lease) clears as before; only a pending decision needs its decider.
       if (verb === 'note' && flags['clear-waiting'] && decision && protectedRecord) {
-        const decides = canDecide(dir, record, flags, decision, senderParent);
-        if (!decides && namesSender(flags)) throw new Error('not_decider');
+        const { allowed: decides, who } = decider(dir, record, flags, decision, senderParent);
+        if (!decides && namesSender(flags)) throw Object.assign(new Error('not_decider'), who.length ? { open_to: who } : {});
         if (decision.purpose === 'consent') throw new Error('consent_required');
         if (!decides) throw Object.assign(new Error('not_decider'), { needs: 'chat,user' });
       }
@@ -929,7 +941,8 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
           ...(record.status === 'closed' ? { title: record.title, conversation: record.conversation } : {}) };
       } else if (verb === 'block') {
         const previous = decision ?? (record.decision ? decodeDecision(record.decision) : null);
-        const previousGeneration = previous?.generation ?? 0;
+        keepQuestionPrivate(dir, record);
+        const previousGeneration = Math.max(previous?.generation ?? 0, lastGeneration(dir, record.id));
         // `--option` choices become an input decision whose decider is the wait's type. A record with
         // no chat makes it the admin's, since only an admin decision is asked and answered outside a
         // record's own chat.
@@ -970,7 +983,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
           // A question waits on its decider; `maintainer` stays, so its next step keeps to the admin route.
           record.waiting_on = options && waiting !== 'maintainer' ? authority : waiting;
           record.stall_at = now; record.stall_status = required(flags, 'status-line'); record.stall_next = required(flags, 'next');
-          append(record, 'Progress', actor, `${record.stall_status}; next: ${record.stall_next}`, now);
+          append(record, 'Progress', actor, stallLine(record), now);
           digest = { id, post_to: { conversation: record.conversation, requester: record.requester }, status_line: record.stall_status, next_step: record.stall_next, ...(options ? { authority } : {}) };
         }
         record.waiting_label = waitingLabelFlag(flags);
@@ -1043,12 +1056,12 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
     // its check, so the same note is retried and the mirror is then a no-op.
     if (mirror?.source) {
       writeFileAtomic(path.join(dir, 'tasks', mirror.source.id + '.md'), encodeTask(mirror.source));
-      if (before) noticeTaskChange(before.get(mirror.source.id) ?? null, mirror.source);
+      if (before) noticeTaskChange(dir, before.get(mirror.source.id) ?? null, mirror.source);
     }
     // Counted before the record is visible, so a heartbeat never sees the question without its count.
     if (flags.asked) digest = { ...(digest as object), asked: recordAsked(dir, record) };
     writeFileAtomic(path.join(dir, 'tasks', record.id + '.md'), encoded);
-    if (before) noticeTaskChange(before.get(record.id) ?? null, record);
+    if (before) noticeTaskChange(dir, before.get(record.id) ?? null, record);
     if (progress && !expected && !report?.author.startsWith('helper:')) bindTaskTurn(dir, record.id);
     if (event && appendEvent(dir, event)) digest = { ...(digest as object), warnings: ['metrics_append_failed'] };
     return digest;
@@ -1089,22 +1102,23 @@ function spawnTaskNotifier(events: TaskEvent[]): void {
 }
 
 /** Hand the write to the connector without waiting for the socket. */
-export function noticeTaskChange(before: Task | null, after: Task, notify = spawnTaskNotifier): void {
+export function noticeTaskChange(dir: string, before: Task | null, after: Task, notify = spawnTaskNotifier): void {
   if (!process.env.HERMIT_CONNECTOR_SOCKET) return;
   try {
     const recipient = connectorRecipient(after);
-    if (!recipient) return;
+    const title = recipient && taskView(dir, [`${recipient.source}:${recipient.chat}`])(after)?.title;
+    if (!recipient || title === undefined || title === null) return;
     const chat_id = recipient.chat;
     const question = connectorQuestion(after, recipient);
     const previous = before && connectorQuestion(before, recipient);
     const status = connectorStatus(after, question);
-    const data = { task_id: after.id, title: after.title, status, updated_at: new Date().toISOString() };
+    const data = { task_id: after.id, title, status, updated_at: new Date().toISOString() };
     const events: TaskEvent[] = [];
     if (!before || connectorStatus(before, previous) !== status || before.title !== after.title) {
       events.push({ chat_id, name: 'task.updated', data });
     }
     if (question && question.generation !== previous?.generation) {
-      const text = (question.purpose === 'result' ? after.result : null) ?? after.stall_status ?? after.title;
+      const text = (question.purpose === 'result' ? after.result : null) ?? after.stall_status ?? title;
       events.push({ chat_id, name: 'task.input_required', data: { ...data, question: clip(text, 2000), options: question.options ?? ['yes', 'no'] } });
     }
     if (events.length) notify(events);
@@ -1403,8 +1417,8 @@ export function taskStandup(dir: string, days = 7, records = readTasks(dir)) {
   }
   return { by_person: [...people.values()].sort((a, b) => a.identity.localeCompare(b.identity)), closed: Object.fromEntries(['check', 'confirmed', 'cancelled'].map(by => [by, records.filter(r => r.closed_by === by && r.closed_at && todayYMD(timezone, new Date(r.closed_at)) >= from).map(r => ({ id: r.id, handle: r.handle, title: r.title, cost_usd: totals[r.id] ?? 0 }))])), pre_upgrade: preUpgrade, execution: readExecution(dir, { registryFallback: true }) };
 }
-export function startupTasks(dir: string, rows = 4): string[] {
-  const records = readTasks(dir);
+/** Open work as startup context shows it. `hidden` names questions kept on the host: that context is every chat's. */
+export function startupTasks(dir: string, records = readTasks(dir), rows = 4): string[] {
   const list = listTasks(dir, {}, records);
   return [
     `Open tasks: ${list.total}`,

@@ -33,7 +33,7 @@ Run `channel-show` (Commands) for the channel first. If its `access.json` is mis
 
    Use `--passive no` unless passive is **Yes**. If this ID was in `passive_chats` and passive is now **No**, say: **passive recording is off for this chat**.
 4. When passive is **Yes** and `ackReaction` is a non-empty string, ask once: **Turn off the plugin-global seen-emoji?** Options: **Turn off** (default, also stops the emoji on your DMs for this channel); **Keep**. Missing or empty `ackReaction` asks nothing. Pass `--ack-off` only for Turn off.
-5. Validate the chat and sender IDs against `^[\w.~+@;=-]{1,128}$` and quote each shell argument containing an ID. Reject the channel's `maintainer_channel_id`. Encode nickname patterns as a JSON array of strings and validate each as a case-insensitive regex. Make one call that runs only this command, with every path and value written out literally and no shell variables, so the settings gate can recognize it:
+5. Validate the chat and sender IDs against `^[\w.~+@;=-]{1,128}$` and quote each shell argument containing an ID. Reject the channel's lab chat (the route `lab` or `lab_<channel>`). Encode nickname patterns as a JSON array of strings and validate each as a case-insensitive regex. Make one call that runs only this command, with every path and value written out literally and no shell variables, so the settings gate can recognize it:
 
    Run `channel-group-add` (Commands) with arguments `<channel> <id> --mention <yes|no> --allow <id1,id2|none> --shared <yes|no> --passive <yes|no> [--nicknames '<json array of strings>'] [--ack-off]`.
 

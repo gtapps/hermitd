@@ -33,8 +33,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { ESCALATION, OPERATOR_PROFILE, AUTH_MODE, QUALITY_GATE_TIER, BUDGET_ACTION, VOICE_STYLE, EFFORT, ROUTINE_MODEL, TELEMETRY_DEST, BACKUP_MODE } from './settings/enums';
+import { ESCALATION, AUTH_MODE, QUALITY_GATE_TIER, BUDGET_ACTION, VOICE_STYLE, EFFORT, ROUTINE_MODEL, TELEMETRY_DEST, BACKUP_MODE } from './settings/enums';
 import { CHROME_BUILDS } from './browser-pins';
+import { withPluginTraits } from './plugin-access';
 
 type Json = any;
 
@@ -68,7 +69,6 @@ export const TABLE: Record<string, Spec> = {
   language: str(null),
   timezone: str(null, { pattern: 'timezone' }),
   escalation: str('balanced', { enum: ESCALATION }),
-  operator_profile: str('technical', { enum: OPERATOR_PROFILE }),
   voice: shape({ style: str(null, { enum: VOICE_STYLE }), prose: str(null) }),
   channels: map,
   remote: bool(true, { nullable: true }),
@@ -99,6 +99,14 @@ export const TABLE: Record<string, Spec> = {
   routines: arr,
   monitors: arr,
   chat_commands: map,
+  groups: map,
+  grants: map,
+  chat_grants: map,
+  routes: map,
+  send: map,
+  approval_chat: str(null),
+  dashboard_detail: str('summary', { enum: ['summary', 'full'] }),
+  skill_actions: map,
   env: map,
   boot_skill: str(null),
   shutdown_skill: str(null),
@@ -106,7 +114,7 @@ export const TABLE: Record<string, Spec> = {
   docker: shape({ packages: arr, recommended_plugins: arr, fleet_mesh: bool(false), git_identity_mount: bool(true) }),
   browser: shape({ enabled: bool(true, { nullable: true }), default: str('agent-browser', { enum: ['agent-browser', 'chrome'] }), use_when_fetch_fails: bool(true), admins: arr, port: count(null, 1, 65535), host: str(null), temporary_links: bool(false), link_url: str(null, { pattern: 'https_origin' }), link_port: count(null, 1, 65535), inactivity_timeout: num(900, { range: [0, Infinity], nullable: true }), viewport: str(null, { pattern: 'viewport' }), saved_logins: bool(true, { nullable: true }), software_webgl: bool(true, { nullable: true }), chrome_args: arr, executable_path: str(null), chrome: str('chrome', { enum: CHROME_BUILDS }), engine: str('chrome', { enum: ['chrome', 'firefox', 'lightpanda', 'obscura'] }), engine_path: str(null), default_args: bool(true, { nullable: true }), unsafe: arr, options: map }),
   transcription: shape({ enabled: bool(true), echo: bool(true) }),
-  // Apply procedures whose proposals the home or maintainer chat may consent to (lib/tasks.ts chatDecidable).
+  // Apply procedures whose proposals a chat may consent to (lib/tasks.ts chatDecidable).
   tasks: shape({ duties_open_records: bool(true), queue_nudge_minutes: num(30, { range: [1, Infinity] }), chat_decided_proposals: { kind: 'array', def: ['/hermitd:make-me-proactive apply'] } }),
   heartbeat: shape({
     enabled: bool(true, { nullable: true, warn: true }),
@@ -203,7 +211,8 @@ export const WRITTEN_PATHS: readonly string[] = [
   '_hermit_versions', 'agent_name', 'language', 'timezone', 'tmux_session_name',
   'escalation', 'remote', 'permission_mode', 'chrome', 'approvals', 'voice',
   'browser.enabled', 'browser.default', 'browser.options', 'transcription.enabled',
-  'routines', 'monitors', 'chat_commands', 'scheduled_checks', 'channels', 'accounts', 'remote_environments', 'env',
+  'routines', 'monitors', 'chat_commands', 'groups', 'grants', 'chat_grants', 'routes', 'send', 'approval_chat', 'skill_actions',
+  'scheduled_checks', 'channels', 'accounts', 'remote_environments', 'env',
 ];
 
 export function isWrittenPath(dotted: string): boolean {
@@ -330,7 +339,7 @@ export function publishesToClaude(config: Json): boolean {
 /** Never throws: unreadable or malformed config settles to full defaults. */
 export function readSettledConfig(dir: string): SettledConfig {
   const raw = readConfigRaw(dir);
-  return settleConfig(raw ?? undefined);
+  return settleConfig(withPluginTraits(dir, raw) ?? undefined);
 }
 
 /** Settled config, or null when the file is missing or unreadable: for readers
@@ -339,7 +348,7 @@ export function readSettledConfig(dir: string): SettledConfig {
  *  channel-send's config_read_failed error). */
 export function readConfigOrNull(dir: string): SettledConfig | null {
   const raw = readConfigRaw(dir);
-  return raw === null ? null : settleConfig(raw);
+  return raw === null ? null : settleConfig(withPluginTraits(dir, raw));
 }
 
 // The file as written, for writers and validators only (tests/config-raw-guard

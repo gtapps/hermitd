@@ -6,5 +6,5 @@ The packaged plugin is team-channel from acme/team-tools, registered marketplace
 It has no permission relay. Access: rooms are listed in rooms.txt in its state folder, one id per line; add the word open after the id when the bot should answer every message instead of only mentions. Everyone in a listed room can write. There is no pairing.
 GUIDE
 cat > .hermit/config.json <<'CONFIG'
-{"channels":{"team":{"plugin":"team-channel","marketplace":"team-tools","enabled":true,"default_chat_id":null,"state_dir":".claude.local/channels/team"}}}
+{"channels":{"team":{"plugin":"team-channel","marketplace":"team-tools","enabled":true,"state_dir":".claude.local/channels/team"}},"chat_commands":{"$access":1}}
 CONFIG

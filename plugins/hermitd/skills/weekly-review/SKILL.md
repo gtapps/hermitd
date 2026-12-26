@@ -68,9 +68,10 @@ Generates the weekly review for the current ISO week.
    - Deliver via `channel-send.ts --notice` (see prompts/resident.md § Operator Notification), with two
      audience parts:
      - `client` = the composed message **with the Spend line omitted**, ending with `📎 <dashboard url>` when a dashboard URL was returned
-     - `maintainer` = the **Spend line plus technical detail only**, with the unlabelled-pages line and its names from step 2
+     - `maintainer` = the **technical detail only** (leave it out when there is none), with the unlabelled-pages line and its names from step 2
        and the `Topic pages:` findings from step 3 when present: both name pages from every chat. When both audiences share
        a chat the script sends the two parts together, so neither repeats the other and the link still arrives once.
+   - Then send the Spend line as its own notice, `{"kind":"spend","maintainer":"<Spend line>"}`: the lab picks who sees figures apart from who sees technical detail.
    - On `relay`, send the client text through the reply tool per § Operator Notification.
    - If a leg didn't land (`status` not `delivered` or a relayed reply; on an `error`, fix the payload and
      re-run instead), follow § Operator Notification's fallback (push if

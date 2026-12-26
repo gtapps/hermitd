@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { seedTask, taskFixture } from './helpers/tasks';
+import { upgraded } from './helpers/access';
 
 const EVERY = ['HOME', 'THREAD', 'PRIVATE', 'CLIENT', 'OTHER', 'topic', 'elsewhere', 'unbound'];
 const from = (key: string, user = 'u1') => ['--chat', key, '--user', user];
@@ -23,7 +24,7 @@ function agent() {
   seed('elsewhere', 'forum:8');
   seed('unbound', null);
   const channel = (entry: object, operator_profile = 'non-technical') =>
-    f.put('config.json', { operator_profile, channels: { discord: { default_chat_id: 'HOME', ...entry }, forum: {} } });
+    f.put('config.json', upgraded({ operator_profile, channels: { discord: { default_chat_id: 'HOME', ...entry }, forum: {} } }));
   /** Tasks both listings show for these flags, checking that nothing in either comes from another task. */
   const seen = async (flags: string[]): Promise<string[]> => {
     const list = await f.ok('list', ['--open', '--owner', 'worker:*', ...flags]);

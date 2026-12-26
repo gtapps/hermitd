@@ -9,27 +9,10 @@ cat > .hermit/config.json <<HERMIT_CONFIG
 {
   "agent_name": "assistant",
   "timezone": "Europe/Lisbon",
-  "channels": {
-    "discord": {
-      "allowed_users": [
-        "100000000000000001",
-        "100000000000000002"
-      ]
-    }
-  },
-  "monitors": [
-    {
-      "id": "nightly-backup",
-      "chat": "discord:400000000000000001",
-      "description": "Tell me each time the nightly backup finishes",
-      "command": ".hermit/bin/hermitd-run watch-poll nightly-backup --every 5m -- bin/nightly-backup",
-      "class": "poll",
-      "enabled": true
-    }
-  ],
-  "_hermit_versions": {
-    "hermitd": "$ver"
-  }
+  "channels": {"discord":{"allowed_users":["100000000000000001","100000000000000002"],"operators":["100000000000000001"]}},
+  "monitors": [{"id":"nightly-backup","chat":"discord:400000000000000001","description":"Tell me each time the nightly backup finishes","command":".hermit/bin/hermitd-run watch-poll nightly-backup --every 5m -- bin/nightly-backup","class":"poll","enabled":true}],
+  "chat_commands": {"\$access":1},
+  "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG
 mkdir -p ".hermit/bin"

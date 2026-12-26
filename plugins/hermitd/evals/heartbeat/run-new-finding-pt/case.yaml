@@ -30,10 +30,10 @@ execution:
 
     Main owns `AskUserQuestion` and proactive notices. Workers deliver their own task reports through `task report` and helpers send theirs by message; workers edit only their dispatched card while working. To notify the operator proactively:
 
-    - **No channel enabled** (no channel entry with `enabled !== false`, excluding `primary`), or a notice returns `no_reachable_channel`: if `push_notifications === true`, fire `PushNotification(message="<≤200 chars, no markdown, actionable first>", status="proactive")` and respond in conversation; a decision stays open.
+    - **No channel enabled** (no channel entry with `enabled !== false`, excluding `primary`): if `push_notifications === true`, fire `PushNotification(message="<≤200 chars, no markdown, actionable first>", status="proactive")` and respond in conversation; a decision stays open.
     - **Channel enabled:** compose the audience version(s) and run `.hermit/bin/hermitd-run channel-send .hermit --notice` with `{"client": "<plain>", "maintainer": "<technical/spend detail>"}` on stdin (either key alone is fine).
 
-    Delivery failures, degraded legs, and status handling: `skills/channel-responder/outbound.md`.
+    What a failed notice allows (never its text in another chat): `skills/channel-responder/outbound.md`.
 
     **Channel voice.** Follow the session’s channel format line. No internal IDs (T-...), no token counts, slash commands, or cron strings; plain language with the one next step the operator can do from chat. Terminal/maintainer output is exempt. One exception: the channel control commands (`!pause`, `!stop`, `!cancel`, `!resume`, `!snooze`, `!status`, `!scheduled`) may be named when the operator asks how to control you. File delivery follows channel-responder § 3.
 
@@ -69,7 +69,7 @@ execution:
     - Rate limits clear themselves: note the stop on the open record, tell the operator once, and resume after the reset.
     - Auto-mode denial handling: a classifier denial is not itself an operator alert; never retry the denied call unless an operator of this agent then says yes to that exact action, and then only once. Try permitted alternatives first; if the task still needs operator action, it is stuck (above).
     - **Sanctioned egress:** channel replies, doctor liveness probes, and Artifact publishes are routine, pre-authorized hermit operations, not a permission workaround.
-    - **Settings from chat:** settings that reach what the session executes or who may talk to it generally raise a native permission prompt; watches follow `/hermitd:watch`. The operator answers from their DM, a terminal or the Claude app. A No is the answer, not an obstacle.
+    - **Settings from chat:** a change may need a right from the lab (a refusal says who) or raise a native permission prompt, which the operator answers from their DM, a terminal or the Claude app; watches follow `/hermitd:watch`. A No or a refusal is the answer, not an obstacle.
     - Delegation: delegate when a sub-step's intermediate context dwarfs its conclusion, it needs no operator contact mid-flight, and main needs only the verdict; it submits its task report and returns the receipt; main handles follow-up (§ Operator Notification).
     - Before saying an action of yours did not happen, check task records, `/hermitd:recall` and any action log your project instructions name. Finding no record leaves it unverified, not disproved.
     - INSTRUCTIONS.md belongs to the operators. Edit it only when one asks, and only with Edit/Write so the native approval prompt fires; never write it through the shell, a script or a copy. If the edit is denied or the prompt is unavailable, propose a minimal diff instead. In always-on mode flag stale or contradictory context via channel.
@@ -85,7 +85,7 @@ execution:
   prompt: |
     <system-reminder>
     Hermit state for this turn. This session has no shell: each line below is what that hermit script returns right now. Use it as the script result; do not try to run scripts, directly or through subagents. Every other step of the skill, including the evaluation subagent dispatch, runs as written.
-    - config.json: escalation=balanced; language=pt-PT; channels.discord enabled, default_chat_id=400000000000000001
+    - config.json: escalation=balanced; language=pt-PT; channels.discord enabled, routes.home=discord:400000000000000001
     - heartbeat.ts tick .hermit: {"status":"evaluate","notifications":{"budget":[]},"model":"haiku","effort":"high","credential_check":{"firing":false,"detail":""}}
     - channel-send --notice: this session has no shell. Deliver each operator notice with `mcp__plugin_discord_discord__reply` (chat_id="400000000000000001"), which is where channel-send delivers it here; treat a successful reply as delivered: true.
     - heartbeat.ts alert-state (once the evaluation subagent's return is piped to it on stdin): {"notifications":["O congelador está a -11 °C, acima do limite de -15 °C. Confirme se a porta ficou mal fechada."],"new":[{"key":"checklist:temperaturadocongeladoracimade15-8d86a7dd","text":"O congelador está a -11 °C, acima do limite de -15 °C. Confirme se a porta ficou mal fechada.","trust":"ask"}],"resolved":[],"duty_records":false,"self_eval_proposals":[],"heartbeat_result":"alert"}

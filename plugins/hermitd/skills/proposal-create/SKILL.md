@@ -110,8 +110,8 @@ Header fields:
 - `Self-Eval-Key:`: optional; preserve the exact `self_eval_key` supplied by heartbeat so later decisions remain linked to that checklist item. Omit for other proposals.
 - `Dedupe-Key:` is an optional stable key for matching open and cancelled proposals. `Self-Eval-Key:` takes precedence.
 - `Resume:` is an optional owning procedure to continue with the recorded consent verdict.
-- `Decided-In:` is optional: `home` or a `<sourceKey>:<chat_id>` key names the chat whose allowed senders may consent (in the home chat, narrowed by `channels.<name>.proposal_deciders` when set), for a proposal whose `Resume:` procedure `tasks.chat_decided_proposals` lists. Only the home or maintainer chat decides; any other chat is rebound to the home chat. With `Source: auto-detected` nobody asked, so the script picks the chat: the `Routine:` one, else the home chat. The receipt's `decided_in` names the chat that decides (null: the admin), and a `decided_in_*` warning says why it differs from the request.
-- `Routine:` is the id of the routine making the offer, for `Decided-In:`. Its `chat` in config decides the offer when that is a channel's home or maintainer chat.
+- `Decided-In:` is optional: `home` or a `<sourceKey>:<chat_id>` key names the chat whose members with the `offer_chat` right may consent, for a proposal whose `Resume:` procedure `tasks.chat_decided_proposals` lists. Only a home chat or a chat that gets the agent's questions decides; any other chat is rebound to the home chat. With `Source: auto-detected` nobody asked, so the script picks the chat: the `Routine:` one, else the home chat. The receipt's `decided_in` names the chat that decides (null: the admin), and a `decided_in_*` warning says why it differs from the request.
+- `Routine:` is the id of the routine making the offer, for `Decided-In:`. Its `chat` in config decides the offer when that chat may decide.
 - `Session:` — optional; defaults to the active session from `state/runtime.json` when omitted.
 - `Category:` — optional (default `improvement`); one of:
   - `improvement` — workflow or tooling fix

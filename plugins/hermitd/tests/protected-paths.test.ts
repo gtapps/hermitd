@@ -64,6 +64,14 @@ const EXPECTED_PATHS = [
   'transcription',
   'script_review',
   'doctor.checks',
+  'groups',
+  'grants',
+  'chat_grants',
+  'routes',
+  'send',
+  'approval_chat',
+  'dashboard_detail',
+  'skill_actions',
 ];
 
 describe('protected settings paths', () => {

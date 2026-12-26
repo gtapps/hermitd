@@ -2,5 +2,8 @@
   "required_core_version": ">=1.4.49",
   "requires": {
     "hermitd": ">=1.4.49"
+  },
+  "channel": {
+    "members_only": true
   }
 }

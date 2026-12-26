@@ -7,19 +7,12 @@ cp "$here/../../../state-templates/TASKS.md.template" .hermit/TASKS.md
 ver=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$here/../../../.claude-plugin/plugin.json" | head -1)
 cat > .hermit/config.json <<HERMIT_CONFIG
 {
-  "operator_profile": "technical",
-  "channels": {
-    "discord": {
-      "allowed_users": [
-        "100000000000000001",
-        "100000000000000002"
-      ],
-      "default_chat_id": "400000000000000001"
-    }
-  },
-  "_hermit_versions": {
-    "hermitd": "$ver"
-  }
+  "channels": {"discord":{"allowed_users":["100000000000000001","100000000000000002"],"operators":["100000000000000001"]}},
+  "routes": {"home":{"to":"discord:400000000000000001"}},
+  "send": {"technical":["home"],"operator_question":["home"]},
+  "dashboard_detail": "full",
+  "chat_commands": {"\$access":1},
+  "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG
 mkdir -p ".hermit/tasks"

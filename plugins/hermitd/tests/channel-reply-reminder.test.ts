@@ -18,6 +18,7 @@ import path from 'node:path';
 import { runScript } from './helpers/run';
 import { setupWorkdir, type Workdir } from './helpers/workdir';
 import { rows as channelRows, logMessage } from '../scripts/lib/channel-log';
+import { upgraded, upgradedText } from './helpers/access';
 
 const hermit = (dir: string, ...p: string[]) => path.join(dir, '.hermit', ...p);
 const write = (p: string, content: string) => fs.writeFileSync(p, content);
@@ -25,7 +26,7 @@ const write = (p: string, content: string) => fs.writeFileSync(p, content);
 function withDir(fn: (dir: string) => Promise<void> | void, config?: string) {
   return async () => {
     const wd: Workdir = setupWorkdir();
-    write(hermit(wd.dir, 'config.json'), config ?? '{"channels":{"discord":{"allowed_users":["U1"]}}}');
+    write(hermit(wd.dir, 'config.json'), upgradedText(config ?? '{"channels":{"discord":{"allowed_users":["U1"]}}}'));
     try { await fn(wd.dir); } finally { wd.cleanup(); }
   };
 }
@@ -120,7 +121,7 @@ describe('channel-reply-reminder', () => {
   test('control verdicts retain reply routing without requesting a Skill call', withDir(async (dir) => {
     write(hermit(dir, 'state', 'runtime.json'), JSON.stringify({ runtime_mode: 'headless', tmux_session: 'hermit-test' }));
     for (const command of ['!permission-mode auto', '!pause', '!snooze 30m']) {
-      const result = await run(`<channel source="discord" chat_id="1" user="U1">${command}</channel>`, dir);
+      const result = await run(`<channel source="discord" chat_id="1" user="U1" user_id="U1">${command}</channel>`, dir);
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain('mcp__plugin_discord_discord__reply');
       expect(result.stdout).not.toContain('invoke `');
@@ -129,10 +130,10 @@ describe('channel-reply-reminder', () => {
       } else expect(result.stdout).toContain('Only the channel reply tool works');
     }
     for (const command of ['!resume', '!permission-mode plan']) {
-      const result = await run(`<channel source="discord" chat_id="1" user="U1">${command}</channel>`, dir);
+      const result = await run(`<channel source="discord" chat_id="1" user="U1" user_id="U1">${command}</channel>`, dir);
       expect(result.stdout).toContain('invoke `/hermitd:channel-responder` now');
     }
-  }));
+  }, '{"channels":{"discord":{"allowed_users":["U1"]}},"chat_commands":{"permission-mode":{"allow":["operators"]}}}'));
 
   // pause-gate denies the Skill call outright, and a denied call leaves no
   // PostToolUse record — so the request would repeat on every paused message.
@@ -140,11 +141,11 @@ describe('channel-reply-reminder', () => {
     write(hermit(dir, 'state', 'runtime.json'), JSON.stringify({ runtime_mode: 'headless', tmux_session: 'hermit-test' }));
     const message = '<channel source="discord" chat_id="1" user="U1">any update?</channel>';
     expect((await run(message, dir)).stdout).toContain('invoke `/hermitd:channel-responder` now');
-    await run('<channel source="discord" chat_id="1" user="U1">!pause</channel>', dir);
+    await run('<channel source="discord" chat_id="1" user="U1" user_id="U1">!pause</channel>', dir);
     const paused = await run(message, dir);
     expect(paused.stdout).toContain('mcp__plugin_discord_discord__reply');
     expect(paused.stdout).not.toContain('invoke `');
-    await run('<channel source="discord" chat_id="1" user="U1">!resume</channel>', dir);
+    await run('<channel source="discord" chat_id="1" user="U1" user_id="U1">!resume</channel>', dir);
     expect((await run(message, dir)).stdout).toContain('invoke `/hermitd:channel-responder` now');
   }));
 
@@ -234,7 +235,7 @@ describe('channel-reply-reminder', () => {
     ['display name imitating an operator id', 'source="plugin:discord:discord" chat_id="9" user="1" user_id="3"', 'not admitted'],
     ['duplicated user_id', 'source="plugin:discord:discord" chat_id="9" user="x" user_id="1" user_id="3"', 'not admitted'],
     ['mapped custom channel', 'source="plugin:acme:crm" room="9" msg="m-5" author="1"', 'message m-5 against this channel\'s access settings: an operator'],
-    ['non-technical client in the home chat', 'source="plugin:telegram:telegram" chat_id="7" user="x" user_id="5"', 'an admitted member who may also control the agent with chat commands, but not an operator. Act on it with that authority (`task answer` checks who may decide)'],
+    ['non-technical client in the home chat', 'source="plugin:telegram:telegram" chat_id="7" user="x" user_id="5"', 'an admitted member. Act on it with a member\'s authority'],
     ['non-technical client in another chat', 'source="plugin:telegram:telegram" chat_id="8" user="x" user_id="5"', 'an admitted member. Act on it with a member\'s authority'],
   ] as const) {
     test(`sender check: ${name}`, withDir(async (dir) => {
@@ -253,12 +254,12 @@ describe('channel-reply-reminder', () => {
   const cacheChats = (dir: string) => write(hermit(dir, 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats: CHATS } }));
   const from = (chat: string, user = '9', source = 'plugin:discord:discord') => `<channel source="${source}" chat_id="${chat}" message_id="77" user="x" user_id="${user}">hi</channel>`;
   for (const [name, entry, chat, user, verdict] of [
-    ['thread under the home chat', HOME, '10', '9', 'an operator'],
-    ['announcement thread under the maintainer chat', HOME, '13', '9', 'an operator'],
+    ['thread under the home chat', HOME, '10', '9', 'an admitted member'],
+    ['announcement thread under the maintainer chat', HOME, '13', '9', 'an admitted member'],
     ['thread under another chat', HOME, '11', '9', 'an admitted member'],
     ['private thread under the home chat', HOME, '12', '9', 'an admitted member'],
     ['channel that is not a thread', HOME, '3', '9', 'an admitted member'],
-    ['thread that is itself the home chat', { default_chat_id: '11' }, '11', '9', 'an operator'],
+    ['thread that is itself the home chat', { default_chat_id: '11' }, '11', '9', 'an admitted member'],
     ['operators list, unlisted sender in a home thread', { ...HOME, operators: ['1'] }, '10', '9', 'an admitted member'],
     ['operators list, listed sender in an unknown chat', { ...HOME, operators: ['1'] }, '99', '1', 'an operator'],
     ['operators list, unlisted sender in an unknown chat', { ...HOME, operators: ['1'] }, '99', '9', 'an admitted member'],
@@ -276,7 +277,7 @@ describe('channel-reply-reminder', () => {
     expect(senderCheck((await run(from('10', '9', 'plugin:telegram:telegram'), dir)).stdout)).toEqual([expect.stringContaining('an admitted member')]);
   }, JSON.stringify({ channels: { telegram: HOME } })));
 
-  test('sender check: an unresolved parent gives no verdict, keeps the reminder and is retried', withDir(async (dir) => {
+  test('sender check: an unresolved parent changes nothing about who the sender is, and is retried', withDir(async (dir) => {
     const token = path.join(dir, 'discord');
     fs.mkdirSync(token);
     write(path.join(token, '.env'), 'DISCORD_BOT_TOKEN=test-token\n');
@@ -292,22 +293,22 @@ describe('channel-reply-reminder', () => {
       for (mode of ['hang', 'error'] as const) {
         const r = await run(from('50'), dir, { ...env, HERMIT_DISCORD_LOOKUP_TIMEOUT_MS: mode === 'hang' ? '100' : '5000' });
         expect(r.exitCode).toBe(0);
-        expect(senderCheck(r.stdout)).toEqual([]);
+        expect(senderCheck(r.stdout)).toEqual([expect.stringContaining('an admitted member')]);
         expect(r.stdout).toContain('[channel reply reminder]');
         expect(r.stdout).toContain('channel-responder');
       }
       mode = 'ok';
       for (let i = 0; i < 2; i++) {
-        expect(senderCheck((await run(from('50'), dir, { ...env, HERMIT_DISCORD_LOOKUP_TIMEOUT_MS: '5000' })).stdout)).toEqual([expect.stringContaining('an operator')]);
+        expect(senderCheck((await run(from('50'), dir, { ...env, HERMIT_DISCORD_LOOKUP_TIMEOUT_MS: '5000' })).stdout)).toEqual([expect.stringContaining('an admitted member')]);
       }
       expect(requests).toBe(3); // One per failing message, then the resolved thread is cached.
     } finally { server.stop(true); }
   }, JSON.stringify({ channels: { discord: HOME } })));
 
-  test('sender check: a public thread without a parent id gives no verdict', withDir(async (dir) => {
+  test('sender check: a public thread without a parent id still says who the sender is', withDir(async (dir) => {
     write(hermit(dir, 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats: { '50': { type: 11, parent_id: null } } } }));
     const { stdout } = await run(from('50'), dir);
-    expect(senderCheck(stdout)).toEqual([]);
+    expect(senderCheck(stdout)).toEqual([expect.stringContaining('an admitted member')]);
     expect(stdout).toContain('[channel reply reminder]');
   }, JSON.stringify({ channels: { discord: HOME } })));
 
@@ -319,12 +320,12 @@ describe('channel-reply-reminder', () => {
       '50': { error: 503, fetched_at: new Date(Date.now() - 60_000).toISOString() } } } }));
     const server = Bun.serve({ port: 0, fetch: () => Response.json({ type: 11, parent_id: '1', guild_id: '2' }) });
     const env = { DISCORD_STATE_DIR: token, HERMIT_DISCORD_API_URL: server.url.toString().replace(/\/$/, ''), HERMIT_DISCORD_LOOKUP_TIMEOUT_MS: '5000' };
-    const discord = (extra: object) => write(hermit(dir, 'config.json'), JSON.stringify({ channels: { discord: { ...HOME, ...extra } } }));
+    const discord = (extra: object) => write(hermit(dir, 'config.json'), JSON.stringify(upgraded({ channels: { discord: { ...HOME, ...extra } } })));
     try {
       failed();
       discord({ instructions: [{ chat_id: '1', text: 'Answer in one line.' }] });
       const { stdout } = await run(from('50'), dir, env);
-      expect(senderCheck(stdout)).toEqual([expect.stringContaining('an operator')]);
+      expect(senderCheck(stdout)).toEqual([expect.stringContaining('an admitted member')]);
       expect(stdout).toContain('[chat instructions] Answer in one line.');
       failed();
       discord({ passive_chats: ['1'], bot_user_id: '7' });
@@ -350,7 +351,7 @@ describe('channel-reply-reminder', () => {
       expect(senderCheck(stdout)).toEqual([expect.stringContaining('an operator')]);
       expect(lookups).toBe(1);
     } finally { server.stop(true); }
-  }, JSON.stringify({ channels: { discord: { ...HOME, passive_chats: ['50'], bot_user_id: '7' } } })));
+  }, JSON.stringify({ channels: { discord: { ...HOME, operators: ['9'], passive_chats: ['50'], bot_user_id: '7' } } })));
 
   test('sender check: an unreadable config vouches for nobody', withDir(async (dir) => {
     const r = await run('<channel source="plugin:discord:discord" chat_id="9" message_id="77" user="x" user_id="3">hi</channel>', dir);
@@ -856,7 +857,7 @@ describe('protected chat instructions', () => {
 });
 
 test('incoming mapped threads are stored and unmapped thread attributes are ignored', withDir(async dir => {
-  write(hermit(dir, 'config.json'), JSON.stringify({ channels: { custom: { attributes: { thread_id: 'topic' } } } }));
+  write(hermit(dir, 'config.json'), JSON.stringify(upgraded({ channels: { custom: { attributes: { thread_id: 'topic' } } } })));
   expect((await run('<channel source="custom" chat_id="chat" user="U1" topic="one">hello</channel>', dir)).exitCode).toBe(0);
   expect(channelRows(hermit(dir)).rows[0].thread).toBe('one');
   expect((await run('<channel source="custom" chat_id="chat" user="U1" thread_id="two">hello</channel>', dir)).exitCode).toBe(0);

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PLUGIN_ROOT } from './helpers/run';
 import { setupWorkdir } from './helpers/workdir';
+import { upgraded } from './helpers/access';
 
 test('the command list respects sender, channel, thread and disabled entries', () => {
   const wd = setupWorkdir();
@@ -11,11 +12,11 @@ test('the command list respects sender, channel, thread and disabled entries', (
     const runner = path.join(dir, 'bin/hermitd-run');
     fs.mkdirSync(path.dirname(runner), { recursive: true });
     fs.copyFileSync(path.join(PLUGIN_ROOT, 'state-templates/bin/hermitd-run'), runner);
-    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({
       channels: { sample: { plugin: 'example', allowed_users: ['owner', 'guest'] } },
       chat_commands: { issues: {}, status: { enabled: false }, doctor: { enabled: false },
         local: { allow: ['chat:sample:room~one'], description: 'Local work' } },
-    }));
+    })));
     const run = (user: string, plugin = 'example', chat = 'room') => {
       const proc = Bun.spawnSync(['bash', runner, 'chat-command-list', dir, '--plugin', plugin,
         ...(user ? ['--user', user] : []), ...(chat ? ['--chat', chat] : []), '--thread', 'one'],

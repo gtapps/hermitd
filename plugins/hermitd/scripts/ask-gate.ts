@@ -39,16 +39,19 @@ process.stdout.on('error', () => {});
 import { hermitDir } from './lib/cc-compat';
 import { readSettledConfig } from './lib/config-read';
 import { channelLikelyDown } from './lib/channel-health';
-import { resolve as resolveOutboundChannel } from './resolve-outbound-channel';
+import { homeRoute } from './lib/access';
+import { parseKey } from './lib/conversation-key';
 import { runHook } from './lib/hook-input';
 
 const taskPath = "'" + `${import.meta.dir}/task.ts`.replaceAll("'", "'\\''") + "'";
 const REDIRECT_REASON =
   'No interactive operator on this surface (always-on channel session). Do not retry AskUserQuestion. ' +
-  'Send the question through the channel reply tool, then persist it with `bun ' + taskPath +
-  ' open .hermit --title "<question>" --done "Answer recorded" --requester agent --conversation "<chat>" ' +
-  '--waiting-on admin --decision \'{"purpose":"input","authority":"admin","generation":1,"resume":"<owning procedure>"}\' --asked`. ' +
+  'A question for the person who asked for the work: send it through the channel reply tool, then persist it with `bun ' + taskPath +
+  ' open .hermit --title "<question>" --done "Answer recorded" --requester "<channel>:<user>" --conversation "<chat>" ' +
+  '--waiting-on requester --decision \'{"purpose":"input","authority":"requester","generation":1,"resume":"<owning procedure>"}\' --asked`. ' +
   '--asked records that the question was sent to that chat; leave it out when the reply failed. ' +
+  'A question for whoever runs the agent: open it the same way with --requester agent, --waiting-on admin and "authority":"admin", without --asked, ' +
+  'then run `.hermit/bin/hermitd-run channel-send .hermit --notice --task <id>` once with {"maintainer":"<question>","fallback":"primary"} on stdin; do not put it in that chat yourself. ' +
   'For an existing task use task block --waiting-on --decision with its status and next step, and add --asked only when the reply went to that task\'s own chat. ' +
   'Answers go through task answer --chat --user; continue other work while waiting. ' +
   'An attending terminal operator may relaunch with HERMIT_ASK_GATE=off for that session.';
@@ -71,14 +74,14 @@ function main(payload: any): void {
   if (config.always_on !== true) return; // interactive/terminal session — untouched
   if (config.ask_gate === false) return; // explicit config escape hatch
 
-  const target = resolveOutboundChannel(config.channels);
+  const target = homeRoute(config);
   if (!target) return; // no redirect target — denying would strand the question
 
   // "Configured" is not "reachable": if the channel's recent sends have been
   // failing (e.g. a revoked bot token), don't deny toward a dead channel — allow
   // the question to render in the pane, where the watchdog stall backstop catches
   // it. Denying here would strand it (deny + undeliverable redirect = silence).
-  if (channelLikelyDown(dir, target.id)) return;
+  if (channelLikelyDown(dir, parseKey(target.to).source)) return;
 
   process.stderr.write(`${REDIRECT_REASON}\n`);
   process.exit(2);

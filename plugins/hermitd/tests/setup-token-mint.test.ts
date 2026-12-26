@@ -118,38 +118,6 @@ describe('mint renewal date rendering', () => {
   });
 });
 
-// PROP-059: code intake is pinned to the resolved primary reply route. The pin
-// itself (rowMatchesReplyRoute) is module-internal — the intake calls
-// findCode(inboundSince(...).filter(rowMatchesReplyRoute)). findCode is
-// deliberately chat-agnostic (text-only), so the chat_id gate is the caller's
-// filter; we reproduce that filter here to prove the composed behavior: a short
-// message from a DIFFERENT chat than the pinned route is dropped before findCode
-// sees it, so it can never be accepted as the login code.
-describe('mint code intake pins to the reply route', () => {
-  const PINNED = '12345';
-  const pinFilter = (r: { chat_id: string }) => String(r.chat_id) === PINNED;
-
-  test('a short code from a foreign chat is filtered out before findCode', () => {
-    const rows: { text: string; chat_id: string }[] = [
-      { text: 'reauth', chat_id: PINNED },
-      { text: 'ABC-123-XYZ', chat_id: '999' }, // another chat the bot can see
-    ];
-    expect(findCode(rows.filter(pinFilter))).toBeNull();
-  });
-
-  test('the code from the pinned chat is accepted', () => {
-    const rows: { text: string; chat_id: string }[] = [
-      { text: 'reauth', chat_id: PINNED },
-      { text: 'ABC-123-XYZ', chat_id: PINNED },
-    ];
-    expect(findCode(rows.filter(pinFilter))).toBe('ABC-123-XYZ');
-  });
-
-  test('findCode alone does not gate on chat_id — the upstream pin is what closes the hole', () => {
-    expect(findCode([{ text: 'ABC-123-XYZ', chat_id: '999' } as any])).toBe('ABC-123-XYZ');
-  });
-});
-
 describe('mint pane command', () => {
   test('login mode redirects the CLI at the staging dir, never the live one', () => {
     const cmd = mintCommand('login', '/home/agent/.claude/.hermit-login-staging');
@@ -314,15 +282,14 @@ describe('auth-mode verbs', () => {
     }
   });
 
-  test('a relay that cannot reach the operator stamps itself instead of looping', async () => {
+  test('a relay with no chat to ask stamps itself instead of looping', async () => {
     const { root, hermitDir, configDir } = fixture();
     try {
-      // No channels configured, so the ack send fails before anything is minted —
-      // which is the reachability test. Without the stamp the watchdog would spawn
+      // No chat is chosen for the request, so it waits on the host before anything is minted. Without the stamp the watchdog would spawn
       // this same doomed relay again on its next tick, forever.
       const out = await run(hermitDir, configDir, ['relay']);
       expect(out.exitCode).toBe(1);
-      expect(JSON.parse(out.stdout)).toEqual({ error: 'operator_unreachable' });
+      expect(JSON.parse(out.stdout)).toEqual({ error: 'waits_on_host' });
       const stamp = JSON.parse(
         fs.readFileSync(path.join(hermitDir, 'state', 'relay-unreachable.json'), 'utf8'),
       );

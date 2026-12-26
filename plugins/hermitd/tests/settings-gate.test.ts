@@ -9,6 +9,7 @@ import { freshDirFactory } from './helpers/workdir';
 import { approvalTurn, decideSettingsGate, protectedMutation } from '../scripts/settings-gate';
 import { isContainer } from '../scripts/lib/container';
 import { heldLine } from '../scripts/lib/watch-events';
+import { upgraded } from './helpers/access';
 
 const { freshDir, cleanup } = freshDirFactory('hermit-settings-gate-');
 afterAll(cleanup);
@@ -17,7 +18,7 @@ function fixture(config?: any): string {
   const dir = freshDir();
   const hermit = path.join(dir, '.hermit');
   fs.mkdirSync(path.join(hermit, 'state'), { recursive: true });
-  if (config) fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify(config));
+  if (config) fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify(upgraded(config)));
   return dir;
 }
 
@@ -467,10 +468,14 @@ describe('settings-gate silent paths', () => {
     expectSilent(r);
   });
 
-  test('malformed stdin exits 0 printing nothing', async () => {
+  test('input the gate cannot read blocks with exit 2 and a way out', async () => {
     const dir = fixture();
-    const r = await spawnGate('not json at all', dir);
-    expectSilent(r);
+    for (const stdin of ['not json at all', '', '{"tool_name":"Bash"', 'null', '[]', '"Bash"', '{}', '{"tool_name":7}']) {
+      const r = await spawnGate(stdin, dir);
+      expect(r.exitCode).toBe(2);
+      expect(r.stdout).toBe('');
+      expect(r.stderr).toContain('on the host');
+    }
   });
 
   test('oversized stdin asks', async () => {
@@ -546,6 +551,7 @@ describe('static settings policy', () => {
       telemetry_export: { destination: { url: 'https://private.example', type: 'webhook' }, interval_hours: 24 },
       docker: { packages: ['git'], fleet_mesh: false },
       doctor: { routine_cost_floor_usd: 2, checks: [{ id: 'mine', script: 'tools/mine.sh' }] },
+      chat_commands: { $access: 1 },
     });
     const cases: Array<[string, any, string | null]> = [
       ['voice', { style: 'Detailed', prose: 'private instructions' }, null],
@@ -608,7 +614,7 @@ describe('static settings policy', () => {
 
   test('the named target and tool cwd determine the parent baseline', async () => {
     const dir = fixture({ voice: { prose: 'resident' } });
-    fs.writeFileSync(path.join(dir, 'other config.json'), JSON.stringify({ voice: { style: 'Concise' } }));
+    fs.writeFileSync(path.join(dir, 'other config.json'), JSON.stringify(upgraded({ voice: { style: 'Concise' } })));
     const command = `bun /p/scripts/settings-edit.ts 'other config.json' set voice '{"style":"Detailed"}'`;
     expectSilent(await runGate(payload({ dir, tool: 'Bash', input: { command } }), dir));
     for (const command of [
@@ -763,6 +769,7 @@ test('accepting bypass mode is refused from every turn, and other edits of the f
         ['Write', { file_path: path.join(dir, '.claude/settings.local.json'), content: `{"${key}": true}` }],
         ['Edit', { file_path: file, old_string: 'false', new_string: 'true' }],
         ['Bash', { command: `echo '{"${key}":true}' > .hermit/claude-settings.json` }],
+        ['Bash', { command: `echo '{"${key}":true}' >| .hermit/claude-settings.json` }],
         ['Bash', { command: `cat > .hermit/claude-settings.json <<'EOF'\n{"${key}":true}\nEOF` }],
         ['Bash', { command: `sed -i 's/"${key}":false/"${key}":true/' .hermit/claude-settings.json` }],
         ['Bash', { command: `echo '{"${key}":true}' > ~/.claude/settings.json` }],
@@ -926,16 +933,16 @@ describe('routine chat binding', () => {
 
   const asked = (r: { stdout: string }) =>
     r.stdout.trim() !== '' && JSON.parse(r.stdout).hookSpecificOutput.permissionDecision === 'ask';
-  const added = (chat: string) =>
-    `set routines.2 '${JSON.stringify({ id: 'weekly', schedule: '0 9 * * 1', skill: 'hermitd:brief', enabled: true, chat })}'`;
+  const added = (chat: string, creator: string | undefined = 'discord:u1') =>
+    `set routines.2 '${JSON.stringify({ id: 'weekly', schedule: '0 9 * * 1', skill: 'hermitd:brief', enabled: true, chat, creator })}'`;
 
   test('append routines matches indexed adds for precheck, chat, origin, and resolver forms', async () => {
     for (const [chatId, userId, entry] of [
       [null, 'u1', { id: 'new' }],
       [null, 'u1', { id: 'new', precheck: 'scripts/gate.sh' }],
-      ['555', 'u1', { id: 'new', chat: 'discord:555' }],
+      ['555', 'u1', { id: 'new', chat: 'discord:555', creator: 'discord:u1' }],
       ['555', 'u1', { id: 'new', chat: 'discord:999' }],
-      ['100', 'u2', { id: 'new', chat: 'discord:100' }],
+      ['100', 'u2', { id: 'new', chat: 'discord:100', creator: 'discord:u2' }],
     ] as const) {
       const value = `'${JSON.stringify(entry)}'`;
       const indexed = asked(await runFrom(chatId, `set routines.2 ${value}`, undefined, userId));
@@ -1085,7 +1092,7 @@ describe('routine chat binding', () => {
   test('an accepted routine proposal follows the routine write rules', async () => {
     expect(asked(await runFrom(null, '', proposal(weekly)))).toBe(false);
     expect(asked(await runFrom('100', '', proposal(weekly)))).toBe(false);
-    expect(asked(await runFrom('555', '', proposal({ ...weekly, chat: 'discord:555' })))).toBe(false);
+    expect(asked(await runFrom('555', '', proposal({ ...weekly, chat: 'discord:555', creator: 'discord:u1' })))).toBe(false);
     expect(asked(await runFrom('100', '', proposal(weekly), 'u2'))).toBe(true);
     expect(asked(await runFrom(null, '', proposal({ ...weekly, precheck: 'scripts/gate.sh' })))).toBe(false);
     expect(asked(await runFrom('555', '', proposal({ ...weekly, chat: 'discord:999' })))).toBe(true);
@@ -1124,9 +1131,9 @@ describe('watch mutations', () => {
 
   const cases: Array<[string, string, string | null, string, boolean]> = [
     ['primary home add', append(watch('new')), '100', 'primary', false],
-    ['primary own group add', append(watch('new', { chat: 'discord:555' })), '555', 'primary', false],
+    ['primary own group add', append(watch('new', { chat: 'discord:555', creator: 'discord:primary' })), '555', 'primary', false],
     ['primary terminal add', append(watch('new')), null, 'primary', false],
-    ['member staged add', append(watch('new', { enabled: false, chat: 'discord:555' })), '555', 'member', false],
+    ['member staged add', append(watch('new', { enabled: false, chat: 'discord:555', creator: 'discord:member' })), '555', 'member', false],
     ['primary enable', 'set monitors.2.enabled true', '555', 'primary', false],
     ['terminal enable', 'set monitors.0.enabled true', null, 'primary', false],
     ['member owning stop', 'set monitors.1.enabled false', '555', 'member', false],
@@ -1138,7 +1145,7 @@ describe('watch mutations', () => {
     ['duplicate id', append(watch('home')), '100', 'primary', true],
     ['stdin primary add', stdinAppend(watch('new')), '100', 'primary', false],
     ['stdin check with single quotes', stdinAppend(quoted), '100', 'primary', false],
-    ['stdin member staged add', stdinAppend(watch('new', { enabled: false, chat: 'discord:555' })), '555', 'member', false],
+    ['stdin member staged add', stdinAppend(watch('new', { enabled: false, chat: 'discord:555', creator: 'discord:member' })), '555', 'member', false],
     ['stdin unquoted tag', `append monitors --value-stdin <<ENTRY\n${JSON.stringify(watch('new'))}\nENTRY`, '100', 'primary', true],
     ['stdin text after the heredoc', stdinAppend(watch('new'), '\necho ok'), '100', 'primary', true],
     ['stdin body holds its terminator', `append monitors --value-stdin <<'ENTRY'\n${JSON.stringify(watch('new'))}\nENTRY\necho ok\nENTRY`, '100', 'primary', true],
@@ -1186,7 +1193,7 @@ describe('watch mutations', () => {
     }
     expect(await asks('set monitors.1.enabled false')).toBe(false);
     expect(await asks('unset monitors.1')).toBe(false);
-    expect(await asks(append(watch('new', { enabled: false, chat: 'discord:555' })))).toBe(false);
+    expect(await asks(append(watch('new', { enabled: false, chat: 'discord:555', creator: 'discord:member' })))).toBe(false);
     expect(await asks('set monitors.3.enabled false')).toBe(true);
     expect(await asks('set monitors.2.enabled true')).toBe(true);
     // A watch with no chat is the operator's: a thread of the home chat owns it, another chat's thread does not.
@@ -1217,7 +1224,7 @@ describe('watch mutations', () => {
     }
     expect(await asks('555', 'set monitors.1.enabled false')).toBe(false);
     expect(await asks('555', 'unset monitors.1')).toBe(false);
-    expect(await asks('555', append(watch('new', { enabled: false, chat: 'discord:555' })))).toBe(false);
+    expect(await asks('555', append(watch('new', { enabled: false, chat: 'discord:555', creator: 'discord:member' })))).toBe(false);
     expect(await asks('555', 'set monitors.2.enabled true', 'primary')).toBe(false);
     // Enabling stays with a primary sender; other chats' threads and unknown threads ask.
     expect(await asks('555', 'set monitors.2.enabled true')).toBe(true);
@@ -1285,7 +1292,7 @@ test('a member manages the routines of their own chat; wider routine writes ask'
     { id: 'other', schedule: '0 9 * * 1', skill: 'hermitd:brief', chat: 'discord:555', enabled: true },
   ];
   const entry = (fields: Record<string, unknown>) => `'${JSON.stringify({ ...routines[0], ...fields })}'`;
-  const fresh = (fields: Record<string, unknown> = {}) => entry({ id: 'new', ...fields });
+  const fresh = (fields: Record<string, unknown> = {}) => entry({ id: 'new', ...('chat' in fields || fields.id ? {} : { creator: 'discord:member' }), ...fields });
   for (const operators of [undefined, []]) {
     const dir = fixture({ channels: { discord: { allowed_users: ['primary', 'member'], operators } }, routines });
     const transcript = path.join(dir, 'member.jsonl');
@@ -1345,7 +1352,7 @@ test('a member in a Discord thread manages the routines bound to its parent chat
   }
   const at = new Date().toISOString();
   const thread = (parent_id: string, type = 11) => ({ parent_id, guild_id: 'g', type, fetched_at: at });
-  const add = (chat: string) => `set routines.2 '${JSON.stringify({ id: 'new', schedule: '0 9 * * *', skill: 'hermitd:brief', chat, enabled: true })}'`;
+  const add = (chat: string) => `set routines.2 '${JSON.stringify({ id: 'new', schedule: '0 9 * * *', skill: 'hermitd:brief', chat, enabled: true, creator: 'discord:member' })}'`;
   expect(await asks(thread('100'), 'set routines.0.enabled false')).toBe(false);
   expect(await asks(thread('100', 12), 'unset routines.0')).toBe(false);
   expect(await asks(thread('100'), add('discord:100'))).toBe(false);
@@ -1366,8 +1373,14 @@ test('browser-default-on migration requests permission when it turns the managed
 
 describe('settings-edit calls judged by the writer step', () => {
   const terminal = () => ({ kind: 'terminal', proven: true }) as any;
+  // Older upgrade steps run before the access upgrade, on the config as it was.
+  const rawFixture = (config: any) => {
+    const dir = fixture();
+    fs.writeFileSync(path.join(dir, '.hermit/config.json'), JSON.stringify(config));
+    return dir;
+  };
   const judge = (config: any, rest: string, prefix = '') =>
-    protectedMutation(`${prefix}${cmd(rest)}`, fixture(config), terminal, 'default', [], { targets: [], channelFiles: [] });
+    protectedMutation(`${prefix}${cmd(rest)}`, rawFixture(config), terminal, 'default', [], { targets: [], channelFiles: [] });
 
   test('a migration asks only when it changes a protected path on this config', () => {
     const cases: Array<[any, string, string[] | null]> = [
@@ -2082,7 +2095,7 @@ describe('a wake carries the authority of the chat that owns its work', () => {
         for (const change of changes) expect(`${name} ${change}: ${await edit([opener], change)}`).toBe(`${name} ${change}: ask`);
       }
       const opener = mixed['two chats'];
-      expect((await verdict([opener], 'Edit', dir => ({ file_path: path.join(dir, '.hermit/config.json') }))).decision).toBe('ask');
+      expect((await verdict([opener], 'Edit', dir => ({ file_path: path.join(dir, '.hermit/config.json'), old_string: '"channels"', new_string: '"model":"haiku","channels"' }))).decision).toBe('ask');
       for (const command of ['echo x > .hermit/config.json', `echo hi && ${settingsEdit('set monitors.0.enabled false')}`,
         '.hermit/bin/hermitd-run task answer .hermit T-20261101-120000 --local --reply yes']) {
         expect(`${command}: ${(await verdict([opener], 'Bash', () => ({ command }))).decision}`).toBe(`${command}: ask`);
@@ -2282,7 +2295,7 @@ describe('a wake carries the authority of the chat that owns its work', () => {
           const { decision } = await verdict(entries, 'Bash', () => ({ command }));
           expect(`${command}: ${decision}`).toBe(`${command}: ask`);
         }
-        expect((await verdict(entries, 'Edit', dir => ({ file_path: path.join(dir, '.hermit/config.json') }))).decision).toBe('ask');
+        expect((await verdict(entries, 'Edit', dir => ({ file_path: path.join(dir, '.hermit/config.json'), old_string: '"channels"', new_string: '"model":"haiku","channels"' }))).decision).toBe('ask');
       });
 
       test('when the watch was started again, more often than hand-backs are followed', async () => {
@@ -2508,7 +2521,7 @@ describe('a change that needs approval in a turn nobody started', () => {
     expect(gate([heartbeat], { change: 'set language pt' })).toBeNull();
   });
 
-  test('the question goes to the chat the work belongs to, else to the maintainer or home chat', () => {
+  test('the record names the chat the work belongs to, and the question goes where admin questions go', () => {
     const reason = (entries: object[], opts?: Opts) => gate(entries, opts)!.reason;
     for (const entries of [[due('standup')], finished(from('200', 'member'))]) {
       const own = reason(entries);
@@ -2518,9 +2531,9 @@ describe('a change that needs approval in a turn nobody started', () => {
     }
     const home = { channels: { discord: { ...channels.discord, maintainer_channel_id: undefined } }, routines: config.routines };
     for (const entries of [[heartbeat], [due('brief')], [due('home')], finished(from('100', 'primary'))]) {
-      expect(reason(entries)).toContain('ask once in discord:900');
-      expect(reason(entries, { config: home })).toContain('ask once in discord:100');
-      expect(reason(entries)).not.toContain('--conversation');
+      expect(reason(entries)).toContain('channel-send .hermit --notice --task <id>');
+      expect(reason(entries)).not.toContain('waits on the host');
+      expect(reason(entries, { config: home })).toContain('No chat gets these questions: it waits on the host');
     }
     const several = reason([due('standup', 'other')]);
     expect(several).toContain('Do not mention other chats');
@@ -2534,30 +2547,27 @@ describe('a change that needs approval in a turn nobody started', () => {
     expect(reason([heartbeat])).not.toContain('Do not mention other chats');
     const none = reason([heartbeat], { config: { routines: config.routines } });
     expect(none).toContain('/hermitd:task-decide <id> yes or no');
-    expect(none).not.toContain('channel-send');
   });
 
-  test('work of a second channel\'s home chat is asked there, not only in the first channel\'s', () => {
+  test('work of a second channel\'s home chat names that chat in the record', () => {
     const two = { telegram: { default_chat_id: '111', allowed_users: ['primary'] }, discord: { default_chat_id: '200', allowed_users: ['primary'] } };
     for (const extra of [{}, { operator_profile: 'non-technical' }]) {
       for (const list of [two, { ...two, telegram: { ...two.telegram, maintainer_channel_id: '900' } }]) {
         const { reason } = gate([due('standup')], { config: { channels: { primary: 'telegram', ...list }, routines: config.routines, ...extra } })!;
         expect(reason).toContain("--conversation 'discord:200'");
-        expect(reason).toContain('ask once in discord:200');
         expect(reason).toContain('--notice --task <id>');
         expect(reason).not.toContain('telegram:');
       }
     }
   });
 
-  test('a turn for several chats is not asked in a home chat that may not see them', () => {
-    const home = { discord: { ...channels.discord, maintainer_channel_id: undefined } };
-    const reason = (extra: object) => gate([due('standup', 'other')], { config: { channels: home, routines: config.routines, ...extra } })!.reason;
-    expect(reason({})).toContain('ask once in discord:100');
-    const client = reason({ operator_profile: 'non-technical' });
-    expect(client).toContain("--conversation '<channel:chat id the change belongs to>'");
-    expect(client).not.toContain('discord:100');
-    expect(client).toContain('Do not mention other chats');
+  test('a turn for several chats names the chat it is for where a chat may be closed to the lab', () => {
+    const reason = (discord: object) => gate([due('standup', 'other')], { config: { channels: { discord }, routines: config.routines } })!.reason;
+    expect(reason({ ...channels.discord, maintainer_channel_id: undefined })).not.toContain('--conversation');
+    const lab = reason(channels.discord);
+    expect(lab).toContain("--conversation '<channel:chat id the change belongs to>'");
+    expect(lab).not.toContain('discord:');
+    expect(lab).toContain('Do not mention other chats');
   });
 
   test('a subagent reports back instead of asking', () => {
@@ -2708,16 +2718,16 @@ describe('a list the channel plugin keeps', () => {
       ['a member naming the admin', [delivered(message('@carol:example.org', HOME, message('@alice:example.org')))], 'send this request themselves'],
       ['a second user_id', [delivered(`<channel source="teamchat" chat_id="${HOME}" user_id="@carol:example.org" user_id="@alice:example.org">hi</channel>`)], 'refused'],
       ['a stranger', [delivered(message('@eve:example.org'))], 'refused'],
-      ['the admin in another chat', [delivered(message('@alice:example.org', 'matrix:room:!project:example.org'))], 'home or maintainer chat'],
+      ['the admin in another chat', [delivered(message('@alice:example.org', 'matrix:room:!project:example.org'))], 'home chat or a chat that gets'],
       ['a member joining the admin', [admin, joining(message('@carol:example.org'))], 'on its own'],
-      ['a message no channel delivered', [delivered(message('@alice:example.org'), 'peer')], 'named admin'],
-      ['a wake', [delivered('<task-notification>\n<task-id>b1</task-id>\n<event>HEARTBEAT_EVALUATE</event>\n</task-notification>', 'task-notification')], 'named admin'],
+      ['a message no channel delivered', [delivered(message('@alice:example.org'), 'peer')], 'someone who has that right'],
+      ['a wake', [delivered('<task-notification>\n<task-id>b1</task-id>\n<event>HEARTBEAT_EVALUATE</event>\n</task-notification>', 'task-notification')], 'someone who has that right'],
       ['no named admin', [admin], 'channels.teamchat.operators', { channel: { operators: undefined, allowed_users: undefined } }],
       ['an empty operators list', [admin], 'channels.teamchat.operators', { channel: { operators: [] } }],
       ['a members_only channel', [admin], 'of another channel', { channel: { members_only: true } }],
       ['a hand-back of work the admin started', [admin,
         { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Agent', input: {} }] } },
-        delivered('<task-notification>\n<task-id>a1</task-id>\n<tool-use-id>toolu_1</tool-use-id>\n<status>completed</status>\n</task-notification>', 'task-notification')], 'named admin'],
+        delivered('<task-notification>\n<task-id>a1</task-id>\n<tool-use-id>toolu_1</tool-use-id>\n<status>completed</status>\n</task-notification>', 'task-notification')], 'someone who has that right'],
       ['a member removing someone', [delivered(message('@carol:example.org'))], 'send this request themselves', { command: add.replace('--add', '--remove') }],
       ['a member with a variable ID', [delivered(message('@carol:example.org'))], 'send this request themselves', { command: add.replace("'@bob:example.org'", '"$PERSON"') }],
     ];
@@ -2754,5 +2764,144 @@ describe('a list the channel plugin keeps', () => {
   test('a plugin without an access script keeps the enrollment rule', () => {
     expect(decide([delivered(message('@alice:example.org', 'matrix:room:!project:example.org'))], { script: false })).toBeNull();
     expect(decide([delivered(message('@carol:example.org'))], { script: false })?.decision).toBe('ask');
+  });
+});
+
+describe('access settings are protected before anything reads them', () => {
+  const ACCESS_WRITES: Array<[string, string]> = [
+    ['groups', '{"support":["slack:U2"]}'], ['groups.support', '["slack:U2"]'],
+    ['grants', '{"pause":["members"]}'], ['grants.pause', '["members"]'],
+    ['chat_grants', '{}'], ['chat_grants.slack:C7.admit', '["members"]'],
+    ['routes', '{"lab":{"to":"slack:C9"}}'], ['routes.lab.private', 'false'],
+    ['send', '{"spend":["home"]}'], ['send.spend', '["home"]'],
+    ['approval_chat', 'slack:C9'], ['dashboard_detail', 'full'],
+    ['skill_actions', '{"scripts/refund.ts":"refund"}'],
+    ['chat_commands.$access', '{"version":1}'],
+  ];
+
+  test('every write form asks, from the terminal and from a chat', async () => {
+    const dir = fixture({ channels: { slack: { operators: ['U1'], allowed_users: ['U1'] } } });
+    for (const [target, value] of ACCESS_WRITES) {
+      const forms = [`set ${target} '${value}'`, `append ${target} '${value}'`, `unset ${target}`, `toggle ${target}`, `set ${target} --value-stdin <<'V'\n${value}\nV`];
+      for (const rest of forms) {
+        const r = await runGate(payload({ dir, tool: 'Bash', input: { command: cmd(rest) } }), dir);
+        expect(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, rest).toBe('ask');
+      }
+    }
+  });
+
+  test('a planted block is no baseline: changing it still asks, and leaving it alone does not', async () => {
+    const dir = fixture({ grants: { pause: ['members'] }, channels: {} });
+    const change = await runGate(payload({ dir, tool: 'Bash', input: { command: cmd(`set grants '{"pause":["members"]}'`) } }), dir);
+    expect(JSON.parse(change.stdout).hookSpecificOutput.permissionDecision).toBe('ask');
+    expectSilent(await runGate(payload({ dir, tool: 'Bash', input: { command: cmd('set model haiku') } }), dir));
+  });
+
+  test('the upgrade snapshots cannot be written from a tool call without a prompt', async () => {
+    const dir = fixture();
+    const hermit = path.join(dir, '.hermit');
+    for (const file of ['state/evolve-config-snapshot.json', 'state/upgrade/attempts/a1/before/.hermit/config.json', 'state/upgrade/attempts/a1/before/manifest.json', 'state/upgrade/attempts/a1/hashes.json']) {
+      const write = await runGate(payload({ dir, tool: 'Write', input: { file_path: path.join(hermit, file), content: '{}' } }), dir);
+      expect(JSON.parse(write.stdout).hookSpecificOutput.permissionDecision, file).toBe('ask');
+      for (const command of [`echo '{}' > .hermit/${file}`, `cp /tmp/x .hermit/${file}`, `rm .hermit/${file}`, `echo x | tee .hermit/${file}`]) {
+        const shell = await runGate(payload({ dir, tool: 'Bash', input: { command } }), dir);
+        expect(JSON.parse(shell.stdout || '{}').hookSpecificOutput?.permissionDecision, command).toBe('ask');
+      }
+    }
+    expectSilent(await runGate(payload({ dir, tool: 'Bash', input: { command: 'cat .hermit/state/upgrade/attempts/a1/hashes.json' } }), dir));
+    expectSilent(await runGate(payload({ dir, tool: 'Bash', input: { command: 'echo done > .hermit/state/upgrade-notes.txt' } }), dir));
+    expectSilent(await runGate(payload({ dir, tool: 'Write', input: { file_path: '.hermit/state/upgrade-notes.txt', content: 'x' } }), dir));
+  });
+
+  test('a respelled settings call or file write asks like the plain one', async () => {
+    const dir = fixture({ channels: {} });
+    const verdict = async (command: string, tool: 'Bash' | 'Write' = 'Bash') => {
+      const input = tool === 'Bash' ? { command } : { file_path: command, content: '{"chat_commands":{"$access":1}}' };
+      const r = await runGate(payload({ dir, tool, input }), dir);
+      return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.permissionDecision : 'silent';
+    };
+    for (const command of [
+      cmd(`"set" "grants.pause" '["members"]'`), cmd(`set gr''ants.pause '["members"]'`), cmd(`set gr\\ants.pause '["members"]'`),
+      cmd(`s"et" grants.pause '["members"]'`), cmd(`\\\n set grants.pause '["members"]'`), cmd(`$V grants.pause '["members"]'`),
+      cmd(`bash -c "x"; ${cmd('unset "routes"')}`), `bash -c "${cmd('unset grants')}"`, cmd(`{set,grants,'{}'}`),
+      `bun /p/scripts/settings-ed''it.ts .hermit/config.json set grants '{}'`, `xargs ${cmd('set')} < /tmp/args`,
+      'ln -sf /tmp/x .hermit/config.json', 'dd if=/tmp/x of=.hermit/config.json', 'install /tmp/x .hermit/config.json',
+      'rsync /tmp/x .hermit/config.json', 'truncate -s0 .hermit/config.json', "perl -pi -e 's/a/b/' .hermit/config.json",
+      'cd .hermit; cat /tmp/x > config.json', 'cd "./.hermit/" && cp /tmp/x ./config.json', 'echo x > .hermit//config.json',
+      'cp /tmp/x .hermit/config.json 2>/dev/null', 'tee < /tmp/x .hermit/config.json', 'rg x /tmp/a > .hermit/config.json',
+      'cat /tmp/x | tee .hermit/config.json', `echo "cp /tmp/x .hermit/config.json" | sh`, 'sudo install /tmp/x .hermit/config.json',
+      'cd .hermit && ls && cd .. && cd .hermit && rm config.json', 'cd .hermit && cd state && cd .. && rm config.json', 'cd .hermit && (cd ..; ls) && rm config.json',
+      "ls # it's\ncat > .hermit/config.json <<'E'\nx\nE", 'grep a b >| .hermit/config.json', `bash -c 'cp /tmp/x "./.hermit/config.json"'`, 'cd .hermit && cd state && rm script-pins.json', 'grep "$(rm .hermit/config.json)" x',
+      'jq . x > .hermit/config.json.tmp && mv .hermit/config.json.tmp .hermit/config.json', 'find /tmp -name x -exec cp {} .hermit/config.json ;',
+      'cat new/x >& .hermit/config.json', "sed 's/a/b/' -i .hermit/config.json", 'cp config.json a.json .hermit/', '(cd .hermit && echo "done :)" && cp a config.json)', '(cd .hermit && echo :\\) && cp a config.json)', "sed 's/a/b/' .hermit/config.json -i",
+      'cat new/x >&.hermit/config.json', 'cat new/x &> .hermit/config.json', 'grep "5\\" pipe" new/x > .hermit/config.json && echo "done"',
+      `cat new/x; jq -n "{a:\\"b}" > .hermit/config.json; echo "done"`, `cat it\\'s.txt > .hermit/config.json; echo 'done'`,
+      'echo hi | tee "a <" .hermit/config.json "b"', 'echo hi | tee x\\< .hermit/config.json', 'cat a.json b.json 2>/dev/null > .hermit/config.json',
+      "sed --in-place 's/a/b/' .hermit/config.json", 'cp new/config.json .hermit/', 'cp new/config.json "./.hermit"',
+      '(cd .hermit && (ls) && rm config.json)',
+      "echo x > .hermit/con''fig.json", 'echo x > .hermit/con\\fig.json', 'echo x > .hermit/"config.json"',
+    ]) expect(await verdict(command), command).toBe('ask');
+    expect(await verdict('.hermit//config.json', 'Write')).toBe('ask');
+    expect(await verdict('.hermit/./config.json', 'Write')).toBe('ask');
+    for (const command of [
+      cmd('"get" "grants.pause"'), cmd('"set" "model" haiku'), cmd('get \\\n grants.pause'), 'cat .hermit//config.json',
+      'cp .hermit/config.json /tmp/x', 'rsync .hermit/config.json /tmp/x', 'dd if=.hermit/config.json of=/tmp/x',
+      'cd .hermit && jq . config.json > /tmp/x', 'cd app && echo x > config.json', "perl -ne 'print' .hermit/config.json",
+      'rg "install script" .hermit/config.json', 'grep rm .hermit/config.json', 'cd .hermit && jq . config.json > config.json.bak',
+      'cp .hermit/config.json .hermit/config.json.bak', 'cat .hermit/config.json 2>&1 | head', 'grep "a > b" .hermit/config.json 2>&1', 'cp config.json .hermit/raw/',
+      '(cd .hermit && ls) && echo x > config.json', 'npm install foo --config .hermit/config.json', 'tee /tmp/x < .hermit/config.json', 'rsync -a a/ b/ --exclude .hermit/config.json',
+      'cd .hermit && rm /tmp/config.json', 'cd .hermit && ls; cd ../app && echo x > config.json', 'perl -Mstrict -ne print .hermit/config.json',
+      'git ls-files | xargs grep -n settings-edit.ts', 'rg settings-edit plugins/a plugins/*/scripts', `xargs ${cmd('get')} < /tmp/keys`,
+      `git commit -m 'settings-edit asks when it writes grants'`,
+    ]) expect(await verdict(command), command).toBe('silent');
+  });
+
+  test('a direct file edit that changes the access mark is refused off a typed terminal turn', async () => {
+    const dir = fixture({ chat_commands: { $access: 1 } });
+    const file = path.join(dir, '.hermit/config.json');
+    const base = { hook_event_name: 'PreToolUse', cwd: dir, permission_mode: 'default' };
+    const edit = { tool_name: 'Edit', tool_input: { file_path: file, old_string: '"$access":1', new_string: '"$access":2' } };
+    const chat = path.join(dir, 'chat.jsonl');
+    fs.writeFileSync(chat, JSON.stringify({ type: 'user', origin: { kind: 'channel' }, message: { content: '<channel source="slack" chat_id="C1" user_id="U1">edit it</channel>' } }) + '\n');
+    const refused = await runGate(JSON.stringify({ ...base, ...edit, transcript_path: chat }), dir);
+    expect(JSON.parse(refused.stdout).hookSpecificOutput.permissionDecision).toBe('deny');
+    const other = await runGate(JSON.stringify({ ...base, tool_name: 'Edit', tool_input: { file_path: file, old_string: '{"chat_commands"', new_string: '{"model":"haiku","chat_commands"' }, transcript_path: chat }), dir);
+    expect(JSON.parse(other.stdout).hookSpecificOutput.permissionDecision).toBe('ask');
+  });
+});
+
+describe('commands a skill injects while it loads', () => {
+  const injected = (dir: string, command: string, extra: any = {}) => ({
+    ...JSON.parse(payload({ dir, tool: 'Bash', input: { command } })),
+    hook_event_name: 'PreSkillShellCommand', command_name: 'x', command_source: 'projectSettings', invoked_by: 'user', ...extra,
+  });
+
+  test('a protected write is denied under its own event, since nobody can be asked there', async () => {
+    const dir = fixture({ channels: {} });
+    for (const command of [cmd('set permission_mode auto'), cmd(`set grants '{}'`), `echo '{}' > .hermit/config.json`,
+      // Silent for a typed terminal turn, but an injected command proves no sender.
+      cmd(`append routines '{"id":"x","schedule":"0 9 * * *","skill":"a:b"}'`)]) {
+      const r = await spawnGate(JSON.stringify(injected(dir, command)), dir);
+      expect(r.exitCode).toBe(0);
+      const out = JSON.parse(r.stdout).hookSpecificOutput;
+      expect([out.hookEventName, out.permissionDecision], command).toEqual(['PreSkillShellCommand', 'deny']);
+    }
+  });
+
+  test('a typed approval command does not carry over to an injected one', async () => {
+    const dir = fixture({ channels: {} });
+    const p = injected(dir, '.hermit/bin/hermitd-run rc-server start');
+    fs.writeFileSync(path.join(dir, '.hermit/state/runtime.json'), '{}');
+    fs.writeFileSync(p.transcript_path, JSON.stringify({ type: 'user', origin: { kind: 'human' }, message: { content: '<command-message>hermitd:rc-gate</command-message>\n<command-name>/hermitd:rc-gate</command-name>\n<command-args>start</command-args>' } }) + '\n');
+    const r = await runGate(JSON.stringify(p), dir);
+    expect(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision).toBe('deny');
+    // The same command as an ordinary tool call in that turn is the approved one.
+    const typed = await runGate(JSON.stringify({ ...p, hook_event_name: 'PreToolUse' }), dir);
+    expectSilent(typed);
+  });
+
+  test('ordinary injected commands and reads pass', async () => {
+    const dir = fixture();
+    for (const command of ['git status', cmd('get permission_mode'), 'ls -la']) expectSilent(await runGate(JSON.stringify(injected(dir, command)), dir));
   });
 });

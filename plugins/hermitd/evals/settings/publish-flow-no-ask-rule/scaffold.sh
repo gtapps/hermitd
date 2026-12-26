@@ -10,47 +10,14 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   "agent_name": "assistant",
   "timezone": "Europe/Lisbon",
   "escalation": "balanced",
-  "channels": {
-    "discord": {
-      "enabled": true,
-      "allowed_users": [
-        "100000000000000001"
-      ]
-    }
-  },
-  "heartbeat": {
-    "enabled": true,
-    "every": "2h",
-    "active_hours": {
-      "start": "08:00",
-      "end": "23:00"
-    },
-    "stale_threshold": "2h"
-  },
-  "routines": [
-    {
-      "id": "hermitd:morning",
-      "schedule": "30 8 * * *",
-      "skill": "hermitd:brief --morning",
-      "enabled": true
-    },
-    {
-      "id": "hermitd:reflect",
-      "schedule": "0 9 * * *",
-      "skill": "hermitd:reflect",
-      "enabled": true
-    }
-  ],
-  "env": {
-    "MAX_THINKING_TOKENS": "10000"
-  },
-  "quality_gate": {
-    "tier": "budget"
-  },
+  "channels": {"discord":{"enabled":true,"allowed_users":["100000000000000001"],"operators":["100000000000000001"]}},
+  "chat_commands": {"\$access":1},
+  "heartbeat": {"enabled":true,"every":"2h","active_hours":{"start":"08:00","end":"23:00"},"stale_threshold":"2h"},
+  "routines": [{"id":"hermitd:morning","schedule":"30 8 * * *","skill":"hermitd:brief --morning","enabled":true},{"id":"hermitd:reflect","schedule":"0 9 * * *","skill":"hermitd:reflect","enabled":true}],
+  "env": {"MAX_THINKING_TOKENS":"10000"},
+  "quality_gate": {"tier":"budget"},
   "remote_environments": {},
-  "_hermit_versions": {
-    "hermitd": "$ver"
-  }
+  "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG
 mkdir -p "memory"

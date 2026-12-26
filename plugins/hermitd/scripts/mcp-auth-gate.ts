@@ -1,8 +1,8 @@
 // Tool sign-in authority and delivery instructions, resolved at the tool boundary.
 import { runHook } from './lib/hook-input';
-import { turnConversation } from './settings-gate';
+import { originMay, turnConversation } from './settings-gate';
 
-const INSTRUCTION = 'Do not show the sign-in link: a callback pasted in chat cannot finish this sign-in. Tell the asker an admin must reconnect the tool from the agent\'s terminal. Notify the admin through .hermit/bin/hermitd-run channel-send .hermit --notice with JSON {"maintainer":<request to reconnect the tool with /mcp at the agent\'s terminal, without the link>} on stdin. Count it as sent only if status is delivered. Make the reply reflect the send result.';
+const INSTRUCTION = 'Do not show the sign-in link: a callback pasted in chat cannot finish this sign-in. Tell the asker an admin must reconnect the tool from the agent\'s terminal. Notify the admin through .hermit/bin/hermitd-run channel-send .hermit --notice with JSON {"kind":"operator_question","maintainer":<request to reconnect the tool with /mcp at the agent\'s terminal, without the link>} on stdin. Count it as sent only if status is delivered. Make the reply reflect the send result.';
 
 export function main(payload: any): void {
   const turn = turnConversation(payload);
@@ -11,7 +11,7 @@ export function main(payload: any): void {
   const wake = turn.kind !== 'unknown' && (!turn.proven || (turn.kind === 'channel' && turn.wake === true));
   const origin = wake ? { kind: 'unknown' as const } : turn;
   if (payload.hook_event_name === 'PreToolUse') {
-    if (origin.kind === 'terminal' || (origin.kind === 'channel' && origin.controller)) return;
+    if (origin.kind === 'terminal' || (origin.kind === 'channel' && originMay(origin, 'mcp_login'))) return;
     process.stdout.write(JSON.stringify({ hookSpecificOutput: {
       hookEventName: 'PreToolUse',
       permissionDecision: origin.kind === 'channel' ? 'deny' : 'ask',

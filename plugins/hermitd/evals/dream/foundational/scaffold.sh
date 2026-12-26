@@ -26,7 +26,7 @@ The harbor closes at midnight.
 HERMIT_FIXTURE
 mkdir -p ".hermit"
 cat > '.hermit/config.json' <<'HERMIT_FIXTURE'
-{"channels":{},"always_on":false}
+{"channels":{},"always_on":false,"chat_commands":{"$access":1}}
 HERMIT_FIXTURE
 mkdir -p ".hermit"
 cat > '.hermit/knowledge-schema.md' <<'HERMIT_FIXTURE'

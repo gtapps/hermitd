@@ -10,6 +10,7 @@
 // section while exit code stays 0. Real failures print {"error":"<token>"} with exit 1.
 
 import path from 'node:path';
+import { accessPolicy, channelChat } from './lib/access';
 import { pinStateDirOrExit } from './lib/cc-compat';
 import { failJson, printJson } from './lib/cli';
 import { alertStatePath, readAlertState } from './lib/alert-state';
@@ -232,11 +233,12 @@ function buildChannels(config: Json | null): Json {
   const channels = config.channels && typeof config.channels === 'object' && !Array.isArray(config.channels)
     ? config.channels
     : {};
+  const policy = accessPolicy(config);
   const items = Object.entries(channels)
     .filter(([name, entry]) => name !== 'primary' && entry !== null && typeof entry === 'object' && !Array.isArray(entry))
-    .map(([name, entry]: [string, Json]) => ({
+    .map(([name]: [string, Json]) => ({
       name,
-      ready: typeof entry?.default_chat_id === 'string' && entry.default_chat_id.trim().length > 0,
+      ready: channelChat(policy, 'home', name) !== undefined,
     }));
   return { status: 'ok', items };
 }

@@ -3,38 +3,48 @@ import { Database } from 'bun:sqlite';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, test, expect, afterEach } from 'bun:test';
-import { seedDefaultChatId, isEligibleInboundReply } from '../scripts/channel-hook';
+import { seedHomeChat, isEligibleInboundReply } from '../scripts/channel-hook';
 import { validate } from '../scripts/validate-config';
 import { withDir } from './helpers/workdir';
 import { runScript } from './helpers/run';
+import { upgraded, upgradedText } from './helpers/access';
 
-describe('seedDefaultChatId', () => {
-  for (const home of [undefined, null, '']) {
-    test(`seeds an empty home (${home}) and coerces numeric IDs`, () => {
-      const config: any = { channels: { discord: { default_chat_id: home } } };
-      expect(seedDefaultChatId(config, 'discord', 555, true)).toBe(true);
-      expect(config.channels.discord.default_chat_id).toBe('555');
-    });
-  }
-
-  test('never moves a seeded home', () => {
-    const config: any = { channels: { discord: { default_chat_id: 'HOME' } } };
-    expect(seedDefaultChatId(config, 'discord', 'OTHER', true)).toBe(false);
-    expect(config.channels.discord.default_chat_id).toBe('HOME');
+describe('seedHomeChat', () => {
+  test('coerces numeric IDs, never moves a saved home, and saves only what an inbound reply opened', () => {
+    const config = fresh();
+    expect(seedHomeChat(config, 'discord', 555, false)).toBe(false);
+    expect(seedHomeChat(config, 'discord', null, true)).toBe(false);
+    expect(config).toEqual(fresh());
+    expect(seedHomeChat(config, 'discord', 555, true)).toBe(true);
+    expect(seedHomeChat(config, 'discord', 'OTHER', true)).toBe(false);
+    expect(config.routes).toEqual({ home: { to: 'discord:555' } });
   });
 
-  for (const [chat, inbound] of [['M1', true], [555, true], ['OTHER', false], [null, true]] as const) {
-    test(`refuses ${chat} with inbound=${inbound}`, () => {
-      const config: any = { channels: { discord: { default_chat_id: '', maintainer_channel_id: chat === 555 ? '555' : 'M1' } } };
-      expect(seedDefaultChatId(config, 'discord', chat, inbound)).toBe(false);
-      expect(config.channels.discord.default_chat_id).toBe('');
-    });
-  }
-
-  test('validator warns when home equals maintainer', () => {
-    const { warnings } = validate({ channels: { discord: { default_chat_id: 'M1', maintainer_channel_id: 'M1' } } });
-    expect(warnings.some(w => w.includes('default_chat_id equals maintainer_channel_id'))).toBe(true);
+  // An agent on the lab's own keys keeps its home chat in `routes`; the first chat saved stays the agent's home.
+  const fresh = (extra: object = {}): any => ({ channels: { discord: {}, 'my-app': {} }, chat_commands: { $access: 1 }, ...extra });
+  test('a new agent saves the first chat as home and another channel\'s chat as its own pin', () => {
+    const config = fresh();
+    expect(seedHomeChat(config, 'my-app', 7, true)).toBe(true);
+    expect(seedHomeChat(config, 'discord', '9', true)).toBe(true);
+    expect(seedHomeChat(config, 'discord', '10', true)).toBe(false);
+    expect(config.routes).toEqual({ home: { to: 'my-app:7' }, home_discord: { to: 'discord:9' } });
+    expect(config.channels).toEqual({ discord: {}, 'my-app': {} });
   });
+
+  for (const [name, extra] of [
+    ['the lab chat', { routes: { lab: { to: 'discord:9' } } }],
+    ['a chat a route calls private', { routes: { ops: { to: 'discord:9', private: true } } }],
+    ['a members-only channel', { channels: { discord: { members_only: true } } }],
+    ['a pin name the lab uses for another chat', { routes: { home: { to: 'my-app:7' }, home_discord: { to: 'my-app:8' } } }],
+    ['any chat before the upgrade has run', { chat_commands: { $access: true } }],
+    ['a home the lab wrote that cannot be read', { routes: { home: 'discord' } }],
+  ] as const) test(`a new agent never takes ${name} as home`, () => {
+    const config = fresh(extra);
+    const before = structuredClone(config);
+    expect(seedHomeChat(config, 'discord', '9', true)).toBe(false);
+    expect(config).toEqual(before);
+  });
+
 });
 
 // isEligibleInboundReply reads a tail window of the transcript file named by
@@ -143,14 +153,14 @@ test('recall captures a full 8192-character helper report with multi-byte unicod
 
 
 test('configured mapped reply learns the inbound chat and logs outbound text', withDir(async (dir) => {
-  fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ channels: { custom: { attributes: { chat_id: 'channel_id' } } } }));
+  fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify(upgraded({ channels: { custom: { attributes: { chat_id: 'channel_id' } } } })));
   const transcript = path.join(dir, 'transcript.jsonl');
   fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: { role: 'user', content: '<channel source="plugin:custom:custom" channel_id="C1">hello</channel>' } }) + '\n');
   const result = await runScript('channel-hook.ts', { cwd: dir, env: { AGENT_DIR: hermit(dir) }, stdin: JSON.stringify({
     tool_name: 'mcp__plugin_custom_custom__reply', tool_input: { channel_id: 'C1', text: 'hello back' }, transcript_path: transcript,
   }) });
   expect(result.exitCode).toBe(0);
-  expect(JSON.parse(fs.readFileSync(hermit(dir, 'config.json'), 'utf8')).channels.custom.default_chat_id).toBe('C1');
+  expect(JSON.parse(fs.readFileSync(hermit(dir, 'config.json'), 'utf8')).routes.home).toEqual({ to: 'custom:C1' });
   const db = new Database(hermit(dir, 'state', 'channel-log.sqlite'), { readonly: true });
   try {
     expect(db.query("SELECT direction FROM messages WHERE source = 'custom' AND chat_id = 'C1'").all()).toEqual([{ direction: 'out' }]);
@@ -159,7 +169,7 @@ test('configured mapped reply learns the inbound chat and logs outbound text', w
 
 // A channel's `send_message` answers no prompt, so it is logged once per delivery and changes nothing else.
 test('send_message is logged once per delivery, never when refused or from another MCP server', withDir(async (dir) => {
-  const config = JSON.stringify({ channels: { custom: { plugin: 'custom-chat', attributes: { chat_id: 'room' } }, telegram: {} } });
+  const config = upgradedText(JSON.stringify({ channels: { custom: { plugin: 'custom-chat', attributes: { chat_id: 'room' } }, telegram: {} } }));
   fs.writeFileSync(hermit(dir, 'config.json'), config);
   const send = async (tool_name: string, delivery_id: string, status: string, text = delivery_id) => {
     const r = await runScript('channel-hook.ts', { cwd: dir, env: { AGENT_DIR: hermit(dir) }, stdin: JSON.stringify({
@@ -187,7 +197,7 @@ test('send_message is logged once per delivery, never when refused or from anoth
 
 for (const home of ['', 'HOME']) test(`hook home=${home} eligibility and audit`, withDir(async (dir) => {
   const configPath = hermit(dir, 'config.json');
-  const config = JSON.stringify({ channels: { discord: { default_chat_id: home } } });
+  const config = upgradedText(JSON.stringify({ channels: { discord: { default_chat_id: home } } }));
   fs.writeFileSync(configPath, config);
   const transcript = path.join(dir, 'transcript.jsonl');
   // A seeded pin must skip this unreadable transcript entirely. Reading a
@@ -204,13 +214,13 @@ for (const home of ['', 'HOME']) test(`hook home=${home} eligibility and audit`,
     expect(fs.readFileSync(configPath, 'utf8')).toBe(config);
     expect(fs.existsSync(hermit(dir, 'state/settings-audit.jsonl'))).toBe(false);
   } else {
-    expect(JSON.parse(fs.readFileSync(configPath, 'utf8')).channels.discord.default_chat_id).toBe('NEW');
+    expect(JSON.parse(fs.readFileSync(configPath, 'utf8')).routes.home).toEqual({ to: 'discord:NEW' });
     expect(fs.readFileSync(hermit(dir, 'state/settings-audit.jsonl'), 'utf8')).toContain('channel-hook');
   }
 }));
 
 for (const mapped of [true, false]) test(`outgoing thread capture with mapping=${mapped}`, withDir(async dir => {
-  fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ channels: { custom: { attributes: mapped ? { thread_id: 'topic' } : {} } } }));
+  fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify(upgraded({ channels: { custom: { attributes: mapped ? { thread_id: 'topic' } : {} } } })));
   const result = await runScript('channel-hook.ts', {
     cwd: dir, env: { AGENT_DIR: hermit(dir) }, stdin: JSON.stringify({
       tool_name: 'mcp__plugin_custom_custom__reply', tool_input: { chat_id: 'chat', topic: 'one', thread_id: 'two', text: 'hello' },

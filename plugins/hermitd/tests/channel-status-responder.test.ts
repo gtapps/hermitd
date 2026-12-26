@@ -21,13 +21,14 @@ import { runScript } from './helpers/run';
 import { setupWorkdir, type Workdir } from './helpers/workdir';
 import { startHttpStub } from './helpers/http-stub';
 import { writePtMessages } from './helpers/pt-messages';
-import { seedTask } from './helpers/tasks';
+import { seedTask, markAsked } from './helpers/tasks';
 import { decodeTask, encodeTask, mutateTask } from '../scripts/lib/tasks';
+import { upgraded } from './helpers/access';
 
 const hermit = (dir: string, ...p: string[]) => path.join(dir, '.hermit', ...p);
 const write = (p: string, content: string) => fs.writeFileSync(p, content);
 
-function seedDecisions(wd: Workdir, entries: any[]): void {
+function seedDecisions(wd: Workdir, entries: any[], asked?: string): void {
   for (const entry of entries) {
     if (entry.status !== 'pending') continue;
     mutateTask(hermit(wd.dir), 'open', undefined, { requester: 'agent', title: entry.question ?? entry.id ?? entry.key ?? 'Question', done: 'Answered',
@@ -35,10 +36,11 @@ function seedDecisions(wd: Workdir, entries: any[]): void {
       'waiting-on': 'admin', decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1 }),
     }, '');
   }
+  if (asked) markAsked(hermit(wd.dir), asked);
 }
 
 function envelope(body: string, user = 'u1', chatId = '12345'): string {
-  return `<channel source="telegram" chat_id="${chatId}" user="${user}">${body}</channel>`;
+  return `<channel source="telegram" chat_id="${chatId}" user="${user}" user_id="${user}">${body}</channel>`;
 }
 
 function payload(body: string, user = 'u1'): string {
@@ -64,16 +66,18 @@ async function waitOn(wd: Workdir, title: string, who: string): Promise<string> 
   return id;
 }
 
+const LAB_CHAT = { channels: { telegram: { enabled: true, default_chat_id: '12345', maintainer_channel_id: '12345', allowed_users: ['u1'], state_dir: '.claude.local/channels/telegram' } } };
+
 function setupChannelWorkdir(configExtra: object = {}): Workdir {
   const wd = setupWorkdir();
   const stateDir = path.join(wd.dir, '.claude.local', 'channels', 'telegram');
   fs.mkdirSync(stateDir, { recursive: true });
   fs.writeFileSync(path.join(stateDir, '.env'), 'TELEGRAM_BOT_TOKEN=test-token\n');
-  write(hermit(wd.dir, 'config.json'), JSON.stringify({
+  write(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({
     timezone: 'UTC',
     channels: { telegram: { enabled: true, default_chat_id: '12345', allowed_users: ['u1'], state_dir: '.claude.local/channels/telegram' } },
     ...configExtra,
-  }));
+  })));
   return wd;
 }
 
@@ -86,10 +90,10 @@ async function run(wd: Workdir, body: string, stubUrl: string, user = 'u1') {
 }
 
 describe('channel-status-responder', () => {
-  test('Rui sees his asking chat plus admin decisions at home; Ana sees no admin waits or approvals', async () => {
+  test('Rui sees his asking chat, and admin decisions where they are asked; Ana sees no admin waits or approvals', async () => {
     const stub = startHttpStub();
     const wd = setupChannelWorkdir({ channels: { telegram: {
-      enabled: true, default_chat_id: '12345', allowed_users: ['rui', 'ana'], state_dir: '.claude.local/channels/telegram',
+      enabled: true, default_chat_id: '12345', maintainer_channel_id: '900', allowed_users: ['rui', 'ana'], state_dir: '.claude.local/channels/telegram',
     } } });
     try {
       const report = await openTask(wd, 'DM report', 'resident', 'telegram:12345');
@@ -98,18 +102,19 @@ describe('channel-status-responder', () => {
       await taskCommand(wd, 'block', question, ['--waiting-on', 'admin', '--status-line', 'Answer', '--next', 'Reply']);
       seedDecisions(wd, [
         { id: 'MP-watch', status: 'pending', chat: 'telegram:loja' },
-      ]);
-      for (const [user, chat] of [['rui', '12345'], ['rui', 'loja'], ['ana', 'loja']]) {
+      ], 'telegram:900');
+      for (const [user, chat] of [['rui', '12345'], ['rui', 'loja'], ['ana', 'loja'], ['rui', '900']]) {
         const r = await runScript('user-prompt-pipeline.ts', { cwd: wd.dir, env: { HERMIT_TELEGRAM_API_URL: stub.url },
           stdin: JSON.stringify({ prompt: envelope('!status', user, chat) }) });
         expect(r.exitCode).toBe(0);
       }
       expect(stub.requests[0].body.text).toContain('DM report');
       expect(stub.requests[0].body.text).not.toContain('Loja');
-      // The home chat is where admin decisions are asked, so it counts the one waiting in the loja chat.
-      expect(stub.requests[0].body.text).toContain('1 waiting on admin.');
+      // Admin questions are asked in the lab chat, so it counts the one that came up in the loja chat, and no other chat does.
+      expect(stub.requests[0].body.text).not.toContain('waiting on admin.');
+      expect(stub.requests[3].body.text).toContain('1 waiting on admin.');
       expect(stub.requests[1].body.text).toContain('Loja question');
-      expect(stub.requests[1].body.text).toContain('1 waiting on admin.');
+      expect(stub.requests[1].body.text).not.toContain('waiting on admin.');
       expect(stub.requests[1].body.text).not.toContain('DM report');
       // Ana is the second allowed user, not an operator, so she gets the coarse reply.
       expect(stub.requests[2].body.text).toBe('Idle.');
@@ -339,9 +344,9 @@ describe('channel-status-responder', () => {
 
   test('pending micro-proposal -> reply names the reply hint', async () => {
     const stub = startHttpStub();
-    const wd = setupChannelWorkdir();
+    const wd = setupChannelWorkdir(LAB_CHAT);
     try {
-      seedDecisions(wd, [{ id: 'MP-20260705-0', status: 'pending', tier: 1, question: 'ok?' }]);
+      seedDecisions(wd, [{ id: 'MP-20260705-0', status: 'pending', tier: 1, question: 'ok?' }], 'telegram:12345');
       await run(wd, '!status', stub.url);
       expect(stub.requests[0].body.text).toContain('1 waiting on admin.');
     } finally {
@@ -426,7 +431,7 @@ describe('channel-status-responder', () => {
     try {
       const dir = hermit(wd.dir);
       const decision = mutateTask(dir, 'open', undefined, { requester: 'agent', kind: 'proposal', title: 'Global proposal', done: 'Done' }, '') as { id: string };
-      expect(mutateTask(dir, 'answer', decision.id, { chat: 'telegram:12345', user: 'u1', reply: 'yes' }, '')).toMatchObject({ status: 'match' });
+      expect(mutateTask(dir, 'answer', decision.id, { local: true, reply: 'yes' }, '')).toMatchObject({ status: 'match' });
       await openTask(wd, 'Chat assignment');
       await run(wd, '!status', stub.url);
       const text = stub.requests[0].body.text as string;
@@ -435,15 +440,15 @@ describe('channel-status-responder', () => {
     } finally { stub.stop(); wd.cleanup(); }
   });
 
-  test('home counts pending admin decisions of every chat, and chat-less entries as its own', async () => {
+  test('the chat admins are asked in counts the decisions of every chat, and chat-less entries as its own', async () => {
     const stub = startHttpStub();
-    const wd = setupChannelWorkdir();
+    const wd = setupChannelWorkdir(LAB_CHAT);
     try {
       seedDecisions(wd, [
         { id: 'MP-home', status: 'pending' },
         { id: 'MP-other', status: 'pending', chat: 'telegram:999' },
         { id: 'MP-resolved', status: 'resolved', chat: 'telegram:12345' },
-      ]);
+      ], 'telegram:12345');
       await run(wd, '!status', stub.url);
       const text = stub.requests[0].body.text as string;
       expect(text).toContain('• 2 waiting on admin.');
@@ -454,7 +459,7 @@ describe('channel-status-responder', () => {
     }
   });
 
-  test('chat-less approvals count in any chat when no home chat resolves', async () => {
+  test('an approval no chat gets is not counted in a chat', async () => {
     const stub = startHttpStub();
     const wd = setupChannelWorkdir({
       channels: { telegram: { enabled: true, allowed_users: ['u1'], state_dir: '.claude.local/channels/telegram' } },
@@ -464,7 +469,7 @@ describe('channel-status-responder', () => {
         { id: 'MP-legacy', status: 'pending' },
       ]);
       await run(wd, '!status', stub.url);
-      expect(stub.requests[0].body.text as string).toContain('• 1 waiting on admin.');
+      expect(stub.requests[0].body.text as string).not.toContain('waiting on admin');
     } finally {
       stub.stop();
       wd.cleanup();
@@ -473,7 +478,7 @@ describe('channel-status-responder', () => {
 
   test('limits the block to five items and counts hidden approvals', async () => {
     const stub = startHttpStub();
-    const wd = setupChannelWorkdir();
+    const wd = setupChannelWorkdir(LAB_CHAT);
     try {
       for (let i = 0; i < 7; i++) await waitOn(wd, `Item ${i}`, 'telegram:u1');
       await run(wd, '!status', stub.url);
@@ -484,7 +489,7 @@ describe('channel-status-responder', () => {
 
       seedDecisions(wd, [
         { id: 'MP-home', status: 'pending' },
-      ]);
+      ], 'telegram:12345');
       await run(wd, '!status', stub.url);
       const withApproval = (stub.requests[1].body.text as string).split('\n');
       expect(withApproval.filter(line => line.startsWith('• '))).toHaveLength(5);
@@ -495,7 +500,7 @@ describe('channel-status-responder', () => {
     }
   });
 
-  test('trusted home chat without a sender sees only operator waits', async () => {
+  test('a message in the home chat without a sender gets the coarse status', async () => {
     const stub = startHttpStub();
     const wd = setupChannelWorkdir({
       channels: { telegram: { enabled: true, default_chat_id: '12345', state_dir: '.claude.local/channels/telegram' } },
@@ -510,7 +515,7 @@ describe('channel-status-responder', () => {
       });
       expect(r.exitCode).toBe(0);
       const text = stub.requests[0].body.text as string;
-      expect(text).toContain('Operator wait: answer the question');
+      expect(text).not.toContain('Operator wait');
       expect(text).not.toContain('Personal wait');
     } finally {
       stub.stop();
@@ -665,7 +670,7 @@ describe('channel-status-responder', () => {
     const wd = setupChannelWorkdir();
     try {
       await openTask(wd, 'writing the plan');
-      const qualified = JSON.stringify({ prompt: '<channel source="plugin:telegram:telegram" chat_id="12345" user="u1">!status</channel>' });
+      const qualified = JSON.stringify({ prompt: '<channel source="plugin:telegram:telegram" chat_id="12345" user="u1" user_id="u1">!status</channel>' });
       const r = await runScript('user-prompt-pipeline.ts', { stdin: qualified, cwd: wd.dir, env: { HERMIT_TELEGRAM_API_URL: stub.url } });
       expect(r.exitCode).toBe(0);
       expect(JSON.parse(r.stdout.trim())).toMatchObject({ decision: 'block' });
@@ -686,9 +691,9 @@ test('mapped threaded status is sent through the project script in the asking th
   try {
     write(path.join(wd.dir, 'send.sh'), '#!/bin/sh\ncat > status.out\nprintf "%s" "$HERMIT_THREAD_ID" > thread.out\n');
     fs.chmodSync(path.join(wd.dir, 'send.sh'), 0o755);
-    write(hermit(wd.dir, 'config.json'), JSON.stringify({ channels: { custom: {
+    write(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({ channels: { custom: {
       send_script: 'send.sh', allowed_users: ['U1'], attributes: { chat_id: 'channel_id', thread_id: 'thread_ts' },
-    } } }));
+    } } })));
     await openTask(wd, 'Other thread work', 'resident', 'custom:C1~T2');
     await openTask(wd, 'This thread work', 'resident', 'custom:C1~T1');
     const result = await runScript('user-prompt-pipeline.ts', {
@@ -799,7 +804,7 @@ describe('!scheduled', () => {
       expect(stub.requests[0].body.text).toBe('Nada agendado nesta conversa.');
       const config = JSON.parse(fs.readFileSync(hermit(wd.dir, 'config.json'), 'utf8'));
       config.monitors = [{ id: 'deploy', description: 'Fim do deploy', enabled: false, command: 'watch-poll deploy -- bin/deploy' }];
-      write(hermit(wd.dir, 'config.json'), JSON.stringify(config));
+      write(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded(config)));
       seedDecisions(wd, [
         { status: 'pending', key: 'watch-enable:deploy', chat: 'telegram:12345' },
       ]);
@@ -827,16 +832,16 @@ describe('!scheduled', () => {
     try {
       write(path.join(wd.dir, 'send.sh'), '#!/bin/sh\ncat >> replies.out\n');
       fs.chmodSync(path.join(wd.dir, 'send.sh'), 0o755);
-      write(hermit(wd.dir, 'config.json'), JSON.stringify({
-        channels: { custom: { send_script: 'send.sh', allowed_users: ['U1'], attributes: { chat_id: 'channel_id', thread_id: 'thread_ts' } } },
+      write(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({
+        channels: { custom: { send_script: 'send.sh', allowed_users: ['U1'], maintainer_channel_id: 'C1', attributes: { chat_id: 'channel_id', thread_id: 'thread_ts' } } },
         routines: [{ id: 'thread-routine', schedule: '0 8 * * *', chat: 'custom:C1~T1' },
           { id: 'chat-routine', schedule: '0 9 * * *', chat: 'custom:C1' },
           { id: 'other-chat-routine', schedule: '0 10 * * *', chat: 'custom:C2' }],
         monitors: [{ id: 'chat-watch', description: 'deploy', enabled: true, chat: 'custom:C1',
           command: '.hermit/bin/hermitd-run watch-poll chat-watch -- curl -s example.test' }],
-      }));
+      })));
       seedDecisions(wd, [
-        { id: 'MP-1', status: 'pending', key: 'watch-enable:x', question: 'q?' }]);
+        { id: 'MP-1', status: 'pending', key: 'watch-enable:x', question: 'q?' }], 'custom:C1');
       for (const command of ['!scheduled', '!status']) {
         const r = await runScript('user-prompt-pipeline.ts', { cwd: wd.dir, env: { AGENT_DIR: hermit(wd.dir) },
           stdin: JSON.stringify({ prompt: `<channel source="custom" channel_id="C1" user_id="U1" thread_ts="T1">${command}</channel>` }) });

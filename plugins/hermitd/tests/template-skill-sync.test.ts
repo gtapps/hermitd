@@ -92,7 +92,7 @@ describe('nested artifacts.* keys are referenced in operator-facing docs', () =>
 describe('channel settings stay referenced in operator skills', () => {
   const VALIDATED_CHANNEL_KEYS = [
     'allowed_users', 'passive_chats', 'isolate_chats', 'log_chats',
-    'shared_chats', 'operators', 'instructions', 'maintainer_channel_id', 'default_chat_id',
+    'shared_chats', 'operators', 'instructions',
   ];
   const WIZARD_CHANNEL_KEYS = [
     'allowed_users', 'shared_chats',

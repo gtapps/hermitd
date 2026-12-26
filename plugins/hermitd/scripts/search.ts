@@ -23,7 +23,7 @@
 // Errors print `{"error":"<token>"}` (`usage`, `invalid_option`, `no_query`, `search_failed`) with exit 1.
 
 import path from 'node:path';
-import { search } from './lib/search';
+import { searchPlaced } from './lib/search';
 import { emitJson, exitError } from './lib/cli';
 import { lookupChat } from './lib/channel-chats';
 import { readConfigOrNull } from './lib/config-read';
@@ -66,7 +66,7 @@ if (import.meta.main) {
       // lookupChat answers from the cache first, so only a miss reaches Discord.
       if (chatId) await lookupChat(hermitDir, readConfigOrNull(hermitDir), chatId);
     }
-    hits = search(hermitDir, query, opts);
+    hits = await searchPlaced(hermitDir, query, opts);
   } catch {
     exitError('search_failed');
   }

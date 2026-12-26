@@ -49,6 +49,6 @@ async function notify(hermitDir: string, config: Json, message: 'script_reviewed
   try {
     const { sendOperatorNotice } = await import('./channel-send');
     const { loadMessages } = await import('./messages');
-    await sendOperatorNotice(hermitDir, { client: loadMessages(hermitDir, config?.language).t(message, { path: key }), timeoutMs: 8000 });
+    await sendOperatorNotice(hermitDir, { client: loadMessages(hermitDir, config?.language).t(message, { path: key }), kind: 'maintenance', timeoutMs: 8000 });
   } catch { /* fail-soft */ }
 }

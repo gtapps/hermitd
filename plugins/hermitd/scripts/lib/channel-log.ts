@@ -10,7 +10,7 @@
  * create the file, so a hermit with no channel traffic never gets one.
  *
  * Schema:
- *   messages(id, ts, source, chat_id, direction, sender, sender_id, message_id, text)
+ *   messages(id, ts, source, chat_id, direction, sender, sender_id, verified_id, message_id, text)
  *   messages_fts — external-content FTS5 index over messages.text, kept in
  *     sync by AFTER INSERT/DELETE triggers (external-content tables do not
  *     auto-sync).
@@ -25,6 +25,7 @@ import { Database } from 'bun:sqlite';
 import { readSettledConfig } from './config-read';
 import { channelEntry } from './channel-auth';
 import { canonicalTime } from './channel-envelope';
+import { conversationKey } from './conversation-key';
 import { clip, clipMiddle } from './sanitize';
 
 type Json = any;
@@ -41,6 +42,8 @@ interface LogInput {
   direction: 'in' | 'out';
   sender?: string | null;
   sender_id?: string | null;
+  /** The id the channel vouches for: `sender_id` can be a display name on a channel that sends no id. */
+  verified_id?: string | null;
   message_id?: string | null;
   thread?: string | null;
   text: string;
@@ -55,6 +58,7 @@ interface ChannelRow {
   direction: string;
   sender: string | null;
   sender_id: string | null;
+  verified_id?: string | null;
   message_id: string | null;
   thread?: string | null;
   thread_unknown?: true;
@@ -116,6 +120,7 @@ function ensureSchema(db: Json): void {
       direction TEXT NOT NULL,
       sender TEXT,
       sender_id TEXT,
+      verified_id TEXT,
       message_id TEXT,
       text TEXT NOT NULL
     )
@@ -152,8 +157,8 @@ function ensureSchema(db: Json): void {
       if (!/duplicate column/i.test(e?.message || '')) throw e;
     }
   }
-  if (!columns.some(c => c.name === 'thread')) {
-    try { db.run('ALTER TABLE messages ADD COLUMN thread TEXT'); }
+  for (const name of ['thread', 'verified_id'].filter(name => !columns.some(c => c.name === name))) {
+    try { db.run(`ALTER TABLE messages ADD COLUMN ${name} TEXT`); }
     catch (error: any) { if (!/duplicate column/i.test(error?.message || '')) throw error; }
   }
   if (db.query('PRAGMA user_version').get().user_version < 1) {
@@ -210,8 +215,8 @@ function logMessage(hermitDir: string, input: LogInput): { ok: boolean; error?: 
 
       const ts = input.ts || new Date().toISOString();
       db.query(
-        `INSERT INTO messages (ts, source, chat_id, direction, sender, sender_id, message_id, text, thread)
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
+        `INSERT INTO messages (ts, source, chat_id, direction, sender, sender_id, message_id, text, thread, verified_id)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
          WHERE ?4 <> 'out' OR NOT EXISTS (
            SELECT 1 FROM messages WHERE direction = 'out' AND source = ?2 AND chat_id = ?3 AND message_id = ?7)`
       ).run(
@@ -223,7 +228,8 @@ function logMessage(hermitDir: string, input: LogInput): { ok: boolean; error?: 
         input.sender_id ?? null,
         input.message_id ?? null,
         text,
-        input.thread ?? null
+        input.thread ?? null,
+        input.verified_id ?? null
       );
       return { ok: true };
     } finally {
@@ -276,11 +282,11 @@ function buildMatchExpr(terms: string[]): string {
  * Full-text search over the channel log, up to `limit` index matches plus, for terms
  * beyond ASCII, up to `limit` scanned ones. Returns [] (not an error) when the
  * DB doesn't exist yet — this is the feature-detect path search.ts relies on.
- * @param {object} [opts] - { since?: ISO date string, type?: string, limit?: number, scope?: { own: {source, chat_id}, channel?: string, shared: {source, chat_id}[] } }
+ * @param {object} [opts] - { since?: ISO date string, type?: string, limit?: number, scope?: { own: {source, chat_id}, channel?: string, shared: {source, chat_id}[], all?: true, closed?: (chat) => boolean } }
  */
 function searchLog(hermitDir: string, terms: string[], opts?: Json): ChannelRow[] {
   const o = opts || {};
-  if (o.scope && (!o.scope.own?.source || !o.scope.own?.chat_id)) return [];
+  if (o.scope && !o.scope.all && (!o.scope.own?.source || !o.scope.own?.chat_id)) return [];
   // A type filter that isn't 'channel' can never match rows from this source.
   if (o.type && o.type !== 'channel') return [];
   if (!terms || terms.length === 0) return [];
@@ -303,7 +309,7 @@ function searchLog(hermitDir: string, terms: string[], opts?: Json): ChannelRow[
       const params: (string | number)[] = [matchExpr];
       if (sinceIso) params.push(sinceIso);
       let scopeSql = '';
-      if (o.scope) {
+      if (o.scope && !o.scope.all) {
         const pairs = [o.scope.own, ...o.scope.shared];
         const clauses = pairs.map((pair) => {
           params.push(pair.source, pair.chat_id);
@@ -315,18 +321,23 @@ function searchLog(hermitDir: string, terms: string[], opts?: Json): ChannelRow[
         }
         scopeSql = ` AND (${clauses.join(' OR ')})`;
       }
-      params.push(limit);
-
-      const columns = 'm.id, m.ts, m.source, m.chat_id, m.direction, m.sender, m.message_id, m.text';
+      // `m.*`: a log no session has written since threads were added has no thread column.
+      const columns = 'm.*';
+      // A private chat's rows are skipped before the limit counts them.
+      const open = (row: ChannelRow) => !o.scope?.closed?.(conversationKey(row.source, row.chat_id, row.thread));
       const filters = `${sinceIso ? ' AND m.ts >= ?' : ''}${scopeSql}`;
-      const found = matchExpr === '' ? [] : db
+      const found: ChannelRow[] = [];
+      for (const row of matchExpr === '' ? [] : db
         .query(
           `SELECT ${columns}
            FROM messages_fts f JOIN messages m ON m.id = f.rowid
            WHERE messages_fts MATCH ?${filters}
-           ORDER BY rank LIMIT ?`
+           ORDER BY rank LIMIT ${o.scope?.closed ? -1 : Number(limit)}`
         )
-        .all(...params) as ChannelRow[];
+        .iterate(...params) as Iterable<ChannelRow>) {
+        if (found.length >= limit) break;
+        if (open(row)) found.push(row);
+      }
 
       // The index holds only whole space-separated words, so it misses words inside
       // Chinese, Japanese or Thai text and words with attached particles. Terms beyond
@@ -336,11 +347,11 @@ function searchLog(hermitDir: string, terms: string[], opts?: Json): ChannelRow[
       const seen = new Set(found.map((row) => row.id));
       const scan = db
         .query(`SELECT ${columns} FROM messages m WHERE 1${filters} ORDER BY m.id DESC`)
-        .iterate(...params.slice(1, -1)) as Iterable<ChannelRow>;
+        .iterate(...params.slice(1)) as Iterable<ChannelRow>;
       let scanned = 0;
       for (const row of scan) {
         if (scanned >= limit) break;
-        if (seen.has(row.id)) continue;
+        if (seen.has(row.id) || !open(row)) continue;
         const lower = row.text.toLowerCase();
         if (!scanTerms.some((t) => lower.includes(t))) continue;
         found.push(row);

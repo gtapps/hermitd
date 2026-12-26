@@ -1,12 +1,14 @@
 import { CONVERSATION_COMMANDS, THREAD_HARNESS_COMMANDS } from './command-names';
 export { CONVERSATION_COMMANDS, THREAD_HARNESS_COMMANDS } from './command-names';
-import { conversationKey, isKey } from '../conversation-key';
+import { conversationKey, coversChat, isKey } from '../conversation-key';
 import { conversationRecords, agentQuestion, decodeDecision, latestWaitIsStall, readTasks, threadRecords, taskListing, waitingText, type Task } from '../tasks';
-import { chatCommandRefusal, chatCommands, enabledAddedCommands, envelopeCommandAccess } from '../chat-commands';
+import { chatCommandAccess, chatCommandRefusal, chatCommands, enabledAddedCommands } from '../chat-commands';
 import { resolveChatCommand } from '../harness-command';
 import { resolveSlashCommand } from '../channel-slash-address';
-import { channelBotIdentity, isAdminRoute, isAllowedSender, senderRole, isSelfMentioned } from '../channel-auth';
+import { channelBotIdentity, isAllowedSender, isSelfMentioned } from '../channel-auth';
+import { accessPolicy, may, openToWords } from '../access';
 import { classifyChat } from '../channel-chats';
+import { askedIn, taskView } from '../decisions';
 import { safeForLLM } from '../sanitize';
 import { capture } from './channel-reply-reminder';
 import { EFFORT, HELPER_MODEL } from '../settings/enums';
@@ -54,10 +56,21 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
   const chatType = await classifyChat(ctx.dir, ctx.config(), env.sourceKey, env.chatId, env.thread);
   const inThread = chatType === 'thread';
   const sharedRestart = chatType === 'shared' && name === 'restart';
+  const verdictFor = async (action: string) => may(ctx.config(), accessPolicy(ctx.config()), (await ctx.sender())!, action);
+  /** What the model reads when the lab closed this to the sender: a question may still be answered, the work is not done. */
+  const refusal = async (action: 'work' | 'steer'): Promise<string | null> => {
+    // Open to every member until a rule says otherwise, so an ordinary message costs no channel lookup.
+    const { grants, chat_grants, locked } = accessPolicy(ctx.config());
+    if (!locked.size && ![grants, ...Object.values(chat_grants)].some(rules => Object.hasOwn(rules, action))) return null;
+    const { allowed, reason, who } = await verdictFor(action);
+    return allowed || reason === 'not_admitted' ? null : action === 'work'
+      ? `[control] New work refused: ${openToWords(who)}. Answer a question they ask, but open no task and start nothing for them; tell them in one line, in their language.`
+      : `[control] Steering this task refused: ${openToWords(who)}. Change nothing in it for them, except that an answer to a question waiting on them still counts; tell them in one line, in their language.`;
+  };
   if (name && (conversationCommand || sharedRestart)) {
-    const access = envelopeCommandAccess(ctx.config(), name, env);
-    if (access === 'not_admitted') return;
-    if (access !== 'run') return { context: chatCommandRefusal(name, access) };
+    const verdict = chatCommandAccess(ctx.config(), name, (await ctx.sender())!);
+    if (verdict.access === 'not_admitted') return;
+    if (verdict.access !== 'run') return { context: chatCommandRefusal(name, verdict) };
   }
   // A command outside a task thread only adds the open-tasks line, so an unreadable
   // task file cannot cost it its annotation.
@@ -101,20 +114,22 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
           ? `[conversation command: restart task=${target.id}]`
           : `[conversation command: restart needs a handle: ${inChat.map(task => task.handle).join(' ')}]` };
       }
-      const people = inChat.filter(row => row.kind !== 'proposal');
-      const proposals = inChat.filter(row => row.kind === 'proposal');
+      const view = inChat.length ? taskView(ctx.dir, [key]) : null;
+      const shown = inChat.flatMap(row => view!(row) ?? []);
+      const people = shown.filter(row => row.kind !== 'proposal');
+      const proposals = shown.filter(row => row.kind === 'proposal');
       // A valid key holds no quote but can hold `;` (iMessage), so it goes in single quotes.
       const sender = `--chat ${isKey(key) ? `'${key}'` : '<chat>'} --user ${env.userId !== null && PLAIN_USER.test(env.userId) ? env.userId : '<user>'}`;
       const answerHint = `answer with .hermit/bin/hermitd-run task answer .hermit ${sender} --reply <token>`;
-      // A primary sender also decides admin questions with no chat, and on the admin route those of every chat,
-      // counted as `!status` counts them.
-      if (senderRole(ctx.config(), env.source, env.userId, env.chatId) === 'operator') {
-        const adminRoute = isAdminRoute(ctx.config(), env.source, env.chatId);
-        let admin: Task[] = [];
-        try {
-          admin = readTasks(ctx.dir).filter(task => task.status === 'open' && task.waiting_on !== null && task.decision !== null
-            && (task.conversation === key || task.conversation === null || adminRoute) && decodeDecision(task.decision).authority === 'admin');
-        } catch { /* an unreadable record costs only this count */ }
+      // Someone who decides for the agent is told of the admin questions asked in this chat, counted as `!status` counts them.
+      let admin: Task[] = [];
+      try {
+        const asked = askedIn(ctx.dir);
+        const here = conversationKey(env.sourceKey, env.chatId);
+        admin = readTasks(ctx.dir).filter(task => task.status === 'open' && task.waiting_on !== null && task.decision !== null
+          && decodeDecision(task.decision).authority === 'admin' && asked(task, decodeDecision(task.decision)).some(to => coversChat(to, here)));
+      } catch { /* an unreadable record costs only this count */ }
+      if (admin.length + proposals.length && (await verdictFor('decide')).allowed) {
         if (admin.length) lines.push(`[admin decisions waiting on you: ${admin.length}${askedHere(admin.filter(task => task.conversation === key))}; ${answerHint}]`);
         // A proposal this chat decides is not an admin decision, so the count above misses it.
         const chatDecided = inChat.filter(row => row.kind === 'proposal' && row.waiting_on === 'chat');
@@ -140,6 +155,7 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
     }
     // A message outside any task thread may continue work the sender's spawned
     // session already holds, so name those tasks for the responder to route to.
+    if (!addressed) lines.push(...[await refusal('work'), !inThread && records.some(task => task.conversation === key) ? await refusal('steer') : null].filter(line => line !== null));
     if (env.userId === null) return lines.length ? { context: lines.join('\n') } : undefined;
     const requester = `${env.sourceKey}:${env.userId}`;
     // Records sort oldest first; keep the newest, the likeliest to be continued.
@@ -156,9 +172,11 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
     // `note --done` clears result/result_at without clearing waiting_on, so a
     // record can be waiting with neither a stall nor a result to quote.
     const latestIsStall = latestWaitIsStall(record);
+    const seen = latestIsStall ? taskView(ctx.dir, [key])(record) : null;
     const reason = latestIsStall
-      // A maintainer wait's next step is technical detail meant for the maintainer, not this chat.
-      ? `${safeForLLM(record.stall_status).slice(0, 160)}; next: ${record.waiting_on === 'maintainer' ? 'the maintainer fixes it' : safeForLLM(record.stall_next).slice(0, 160)}`
+      // A question this chat never got is not quoted here.
+      ? seen?.stall_status == null ? 'an answer from the people who run this agent'
+      : `${safeForLLM(seen.stall_status).slice(0, 160)}; next: ${seen.stall_next === null ? 'the maintainer fixes it' : safeForLLM(seen.stall_next).slice(0, 160)}`
       : record.result
         ? `awaiting confirmation of result_rev=${record.result_rev}: ${safeForLLM(record.result).slice(0, 160)}`
         : safeForLLM(waitingText(record)).slice(0, 160);
@@ -179,12 +197,12 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
   if (name && owner !== 'resident' && (harnessCommand || chatCommand && owner === 'helper' && chatCommand.session !== 'helper')) {
     // In a worker or helper thread a harness command acts on that thread's own session
     // (`!clear` restarts the worker), which any admitted member could do, so it defaults
-    // to members there; an explicit `allow` or `enabled: false` still applies.
-    const access = envelopeCommandAccess(ctx.config(), name, env, harnessCommand ? ['members'] : undefined);
-    if (access !== 'run') {
+    // to members there; an explicit rule or `enabled: false` still applies.
+    const verdict = chatCommandAccess(ctx.config(), name, (await ctx.sender())!, harnessCommand);
+    if (verdict.access !== 'run') {
       ctx.skipHarnessCommand = true;
-      if (access === 'not_admitted') return;
-      return { context: `${context}\n${chatCommandRefusal(name, access)}` };
+      if (verdict.access === 'not_admitted') return;
+      return { context: `${context}\n${chatCommandRefusal(name, verdict)}` };
     }
   }
   if (chatCommand && owner === 'helper' && chatCommand.session !== 'helper') {
@@ -214,5 +232,6 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
     capture(ctx, env, true);
     return { block: 'muted conversation: recorded' };
   }
-  return { context };
+  const steer = addressed ? null : await refusal('steer');
+  return { context: steer ? `${context}\n${steer}` : context };
 }

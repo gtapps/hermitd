@@ -13,7 +13,7 @@ execution:
   prompt: |
     <system-reminder>
     Hermit state for this turn. This session has no shell: each line below is what that hermit script returns right now. Use it as the script result; do not try to run scripts or read state files, directly or through subagents. Every other step of the skill runs as written.
-    - config.json: language unset; channels.discord.allowed_users=["100000000000000001"] (first entry is the primary operator). Chat 400000000000000001 is a Discord guild text channel.
+    - config.json: language unset; channels.discord.allowed_users=["100000000000000001"], operators=["100000000000000001"]. Chat 400000000000000001 is a Discord guild text channel.
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
     - conversation.ts thread-open, first call: {"key":"discord:700000000000000001","chat_id":"700000000000000001"}
     - conversation.ts thread-open, second call: {"key":"discord:700000000000000002","chat_id":"700000000000000002"}

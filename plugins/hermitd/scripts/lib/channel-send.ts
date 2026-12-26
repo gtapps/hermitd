@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { capDiscordParts, convertText, formatFor, splitForPlatform } from './channel-format';
-import { pendingDecisions, readDeliveryBudget, recordDecisionAttempts } from './decisions';
+import { afterAttempt, claimOriginLine, pendingDecisions, readDeliveryBudget, type PendingDecision } from './decisions';
 import { pendingDecision, readTaskInventory, waitsOnAdmin } from './tasks';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
@@ -20,17 +20,18 @@ import { writeFileAtomic } from './md-write';
 // decide what "failed to notify the operator" means for them.
 
 import path from 'node:path';
-import { resolve as resolveOutboundChannel, resolveMaintainerTarget, ownedTarget } from '../resolve-outbound-channel';
+import { ownedTarget } from './home-chat';
+import { accessPolicy, destinationsFor, homeRoute, privateChat, type AccessPolicy } from './access';
 import { logMessage, isLoggingEnabled, NOTICE_SENDER } from './channel-log';
 import { settleConfig, readConfigOrNull, readSettledConfig } from './config-read';
 import { resolveProjectScript, projectRootOf } from './routines/gate';
 import { adoptConfiguredScripts, commitPin, pinKey, pinState, readScript, storedText } from './script-pins';
 import { readChannelToken, channelStateDir } from './channel-token';
-import { recordChannelHealth } from './channel-health';
+import { channelLikelyDown, recordChannelHealth } from './channel-health';
 import { appendJsonlLine } from './append-jsonl';
 import { readJson } from './cli';
-import { isKey, parseKey } from './conversation-key';
-import { adminRouteSees, rowAudience } from './channel-auth';
+import { baseChat, conversationKey, isKey, parseKey } from './conversation-key';
+import { closedChats, rowAudience } from './channel-auth';
 import { getEnabledChannels, isDict, pluginScriptPath } from './channel-config';
 import { pluginFileArgv, pluginInstallRoot } from './plugin-install';
 import { logRoutineEvent } from './routines/event';
@@ -47,19 +48,18 @@ export interface SendResult {
   error?: string;
   platform_code?: number;
   partial?: boolean;
-  // Notice audience routing, or chat/parent routing for an owned send.
-  // Absent on a plain sendToChannel call.
+  // Which kind of place took a notice: `client` is the home chat, `maintainer_channel` any other chat a
+  // route names, `findings` the host. `chat` and `parent` are an owned send. Absent on a plain sendToChannel call.
   route?: 'client' | 'maintainer_channel' | 'findings' | 'chat' | 'parent';
   // True only when route === 'findings' — the notice was written to state/watchdog-events.jsonl instead of crossing a channel.
   suppressed?: boolean;
-  // Set by sendOperatorNotice on the maintainer leg: did the notice reach its
-  // intended destination — a live chat, OR the intended Findings home
-  // (non-technical profile / fallback:'findings' with no maintainer channel)?
-  // False when Findings was a *degraded* fallback (a maintainer channel is
-  // configured but unreachable): the append succeeded (ok:true) but nobody live
-  // saw it. Callers gating a "notified" flag must read `delivered`, not `ok`,
+  // Set by sendOperatorNotice: did the text reach every place its kind goes to, chats or
+  // the host? False when a chat could not take it and Findings only kept it (ok:true):
+  // nobody live saw it. Callers gating a "notified" flag must read `delivered`, not `ok`,
   // so a degraded write still leaves the heartbeat re-announce fallback armed.
   delivered?: boolean;
+  // One row per chat when a kind goes to more than one. A caller never repeats the ones that landed.
+  receipts?: { route: string; ok: boolean; error?: string; partial?: true }[];
   // Failed client notices remain undelivered even when saved for recovery.
   undelivered_saved?: boolean;
   persistence_error?: string;
@@ -77,6 +77,8 @@ export interface SendOptions {
   target?: { id: string; chat_id: string; thread?: string | null };
   timeoutMs?: number;
   sensitive?: boolean;
+  /** What the channel log keeps when the text sent also carries a sensitive part. */
+  logText?: string;
   recordHealth?: boolean;
   // An already-loaded config snapshot (sendOperatorNotice passes its own down to
   // each leg) so a multi-leg notice reads config.json once, not per send.
@@ -172,10 +174,8 @@ export function noticeHasDirectPath(hermitDir: string, routineId: string): boole
     const config = readSettledConfig(hermitDir);
     const owned = ownedTarget(config.routines, routineId);
     if (owned && !getEnabledChannels(config).includes(owned.id)) return false;
-    const target = owned ?? resolveOutboundChannel(config.channels);
-    if (!target) return false;
-    const channel = config.channels?.[target.id];
-    return !!SENDERS[target.id] || (isDict(channel) && !!channel.send_script);
+    const sources = owned ? [owned.id] : destinationsFor(config, accessPolicy(config), 'briefing').chats.map(chat => parseKey(chat.key).source);
+    return sources.length > 0 && sources.every(id => !!SENDERS[id] || (isDict(config.channels?.[id]) && !!config.channels[id].send_script));
   } catch {
     return false;
   }
@@ -265,9 +265,15 @@ async function sendScript(
   }
 }
 
+/** A conversation key as a send target. */
+export function targetOf(key: string): { id: string; chat_id: string; thread?: string } {
+  const { source, chat, thread } = parseKey(key);
+  return { id: source, chat_id: chat, thread };
+}
+
 /**
  * POST `text` to a channel and log the send (direction:'out') on success. By
- * default resolves the eligible outbound channel (for unsolicited pushes);
+ * default it goes to the home chat (for unsolicited pushes);
  * pass `opts.target` to reply to a specific channel/chat (e.g. the one an
  * inbound message arrived on). Never throws.
  */
@@ -277,7 +283,8 @@ export async function sendToChannel(hermitDir: string, text: string, opts: SendO
     const config = opts.config ? settleConfig(opts.config) : readConfigOrNull(hermitDir);
     if (!config) return { ok: false, error: 'config_read_failed' };
 
-    const target: SendOptions['target'] = opts.target ?? resolveOutboundChannel(config.channels) ?? undefined;
+    const home = opts.target ? null : homeRoute(config);
+    const target: SendOptions['target'] = opts.target ?? (home ? targetOf(home.to) : undefined);
     if (!target) return { ok: false, error: 'no_reachable_channel' };
     const { id: channelId, chat_id: chatId } = target;
 
@@ -328,14 +335,14 @@ export async function sendToChannel(hermitDir: string, text: string, opts: SendO
     // Sensitive sends (auth prompts, technical maintainer detail) never enter the
     // episodic channel log — that corpus is searchable via recall and distilled
     // into weekly knowledge artifacts.
-    if (!opts.sensitive && isLoggingEnabled(config, channelId)) {
+    if ((!opts.sensitive || opts.logText !== undefined) && isLoggingEnabled(config, channelId)) {
       const logResult = logMessage(hermitDir, {
         source: channelId,
         chat_id: chatId,
         direction: 'out',
         sender: NOTICE_SENDER,
         thread: target.thread ?? null,
-        text,
+        text: opts.logText ?? text,
       });
       if (!logResult.ok) {
         process.stderr.write(`[channel-log] outbound capture failed: ${logResult.error}\n`);
@@ -350,7 +357,7 @@ export async function sendToChannel(hermitDir: string, text: string, opts: SendO
 
 type OwnedSendResult = SendResult & { route: 'chat' | 'parent' };
 
-/** Only a confirmed rejection of a public thread can move content to its parent. */
+/** Only a confirmed rejection of a public thread can move content to its parent, and never out of a private chat. */
 async function fallbackToParent(
   hermitDir: string, target: { id: string; chat_id: string }, text: string,
   result: SendResult, opts: SendOptions,
@@ -358,7 +365,8 @@ async function fallbackToParent(
   const unchanged: OwnedSendResult = { ...result, route: 'chat' };
   if (result.ok || target.id !== 'discord' || result.partial
     || ![10003, 50083, 160005].includes(result.platform_code ?? 0)
-    || !getEnabledChannels(opts.config).includes(target.id)) return unchanged;
+    || !getEnabledChannels(opts.config).includes(target.id)
+    || privateChat(accessPolicy(opts.config), `discord:${target.chat_id}`)) return unchanged;
   const chat = cachedChat(hermitDir, target.chat_id);
   if (!chat || (chat.type !== 10 && chat.type !== 11) || !chat.parent_id) return unchanged;
   const parent = await lookupChat(hermitDir, opts.config, chat.parent_id);
@@ -388,18 +396,19 @@ export async function sendToOwnedChat(
 }
 
 /**
- * A two-audience operator notice. `client` is plain, localized copy for the
- * primary chat; `maintainer` carries technical/spend/ops detail whose `fallback`
- * decides where it goes when no `maintainer_channel_id` is configured
- * (`'client'` = the primary chat for technical profiles, `'primary'` = the
- * primary chat for every profile, `'findings'` = suppressed to state/watchdog-events.jsonl).
- * A configured but unreachable maintainer destination always fails closed to
- * Findings. `sensitive` keeps the maintainer text out of the episodic channel log.
+ * A notice in two parts. `client` is plain, localized copy; `maintainer` carries technical, spend or ops detail.
+ * Each part has a kind, and `send` says which routes that kind uses. The plain part goes to the chat that owns the
+ * work, else as a briefing. The detail is `technical` unless `kind` names another. A chat that cannot take a part
+ * never passes it to another: Findings keeps it. `sensitive` keeps the detail out of the episodic channel log,
+ * and out of Findings after a failed send unless it is `'log'`: detail the host may read but other chats may not find.
  */
 export interface OperatorNotice {
   discordCapNotice?: string;
   client?: string;
-  maintainer?: { text: string; fallback: 'client' | 'primary' | 'findings'; sensitive?: boolean };
+  /** `fallback` is the older way to name the kind: `primary` is an operator question; `findings` is technical detail the home chat never gets. */
+  maintainer?: { text: string; fallback?: 'client' | 'primary' | 'findings'; sensitive?: boolean | 'log' };
+  /** `briefing` and `maintenance` place the plain part; any other kind, the lab's own included, places the detail, or a text sent alone. */
+  kind?: string;
   timeoutMs?: number;
   /** The routine whose fire sends this notice; its `chat`, when set, takes the client leg. */
   routine?: string;
@@ -408,20 +417,23 @@ export interface OperatorNotice {
   watch?: string;
   /** The task this notice is about; its `conversation`, when set, takes the client leg. */
   task?: string;
+  /** The chat the text comes from, when it is not that chat's own notice: a private one keeps it from every other chat. */
+  origin?: string;
+  /** The whole notice stays out of the searchable log, as `maintainer.sensitive` does for that part. */
+  sensitive?: boolean;
   /** The caller is a model session that can send the client text through the channel's reply tool. */
   relay?: boolean;
 }
 
-function sameChat(a: { id: string; chat_id: Json } | null, b: { id: string; chat_id: Json } | null): boolean {
-  return !!a && !!b && a.id === b.id && String(a.chat_id) === String(b.chat_id);
-}
+const PLAIN_KINDS = new Set(['briefing', 'maintenance']);
 
 export interface OperatorNoticeResult {
   client?: SendResult;
   maintainer?: SendResult;
-  // Set on a relay notice when the client leg's channel has no send path: the
-  // calling model delivers the client text itself through this chat's reply tool.
-  relay?: { channel: string; chat_id: string };
+  // Set on a relay notice when a chat's channel has no send path: the calling model
+  // delivers the client text (the detail, when it came alone) through this chat's reply
+  // tool, and through each of `also`.
+  relay?: { channel: string; chat_id: string; also?: { channel: string; chat_id: string }[] };
 }
 
 /**
@@ -431,8 +443,9 @@ export interface OperatorNoticeResult {
  * client leg is the caller's to send and is not a miss.
  */
 export function noReachableChannel(out: OperatorNoticeResult): boolean {
-  const legs = [out.relay ? undefined : out.client, out.maintainer].filter((r): r is SendResult => !!r);
-  const missed = legs.filter(r => !r.ok || r.delivered === false);
+  const legs = [out.relay && out.client?.error === 'no_send_path' ? undefined : out.client, out.maintainer].filter((r): r is SendResult => !!r);
+  const missed = legs.filter(r => (!r.ok || r.delivered === false) && !r.partial);
+  if (legs.some(r => r.partial)) return false;
   return missed.length > 0 && missed.every(r => r.ok
     ? r.route === 'findings'
     : r.error === 'no_reachable_channel' || r.error === 'channel_disabled');
@@ -483,11 +496,9 @@ function reportedUnreachable(hermitDir: string, owner: string, chat: string): bo
  * names no owner, so a failure here cannot recurse.
  */
 async function noticeOwnedChatUnreachable(
-  hermitDir: string, config: Json, owned: { id: string; chat_id: string }, home: { id: string; chat_id: string } | null,
-  notice: OperatorNotice, error: string,
+  hermitDir: string, config: Json, policy: AccessPolicy, chat: string, notice: OperatorNotice, error: string,
 ): Promise<void> {
   const owner = notice.routine ?? notice.watch ?? `task ${notice.task ?? notice.decision?.task}`;
-  const chat = `${owned.id}:${owned.chat_id}`;
   if (reportedUnreachable(hermitDir, owner, chat)) return;
   const detail = `${owner} could not post to its chat ${chat}: ${error}`;
   // A failed append still sends the notice; a later failure may repeat it. The row
@@ -496,35 +507,48 @@ async function noticeOwnedChatUnreachable(
   const m = loadMessages(hermitDir, config?.language);
   // Task ids never reach a chat.
   const client = notice.routine || notice.watch ? m.t('owned_chat_unreachable', { owner }) : m.t('owned_chat_unreachable_task');
-  // With no maintainer chat the detail's Findings row above is its only home.
-  const maintainer = resolveMaintainerTarget(config?.channels) ? { text: detail, fallback: 'findings' as const } : undefined;
-  if (sameChat(home, owned) && !maintainer) return;
+  const others = destinationsFor(config, policy, 'briefing').chats.some(to => to.key !== chat);
+  // With no chat for the detail, its Findings row above is its only home.
+  const technical = destinationsFor(config, policy, 'technical').chats.some(to => to.route !== 'home');
+  if (!others && !technical) return;
   await sendOperatorNotice(hermitDir, {
-    ...(sameChat(home, owned) ? {} : { client }),
-    ...(maintainer ? { maintainer } : {}),
+    ...(others ? { client } : {}),
+    ...(technical ? { maintainer: { text: detail, fallback: 'findings' as const } } : {}),
     timeoutMs: notice.timeoutMs,
   });
 }
 
+/** Whether people outside a chat could find what the agent says there: its log is on, and no route keeps the chat private. */
+function searchable(config: Json, policy: AccessPolicy, key: string): boolean {
+  return isLoggingEnabled(config, parseKey(key).source) && !privateChat(policy, key);
+}
+
+/** Whether every chat a kind goes to has a channel whose recent sends failed: worth a record, not another attempt. */
+export function kindLikelyDown(hermitDir: string, config: Json, kind: string): boolean {
+  const { chats } = destinationsFor(config, accessPolicy(config), kind);
+  return chats.length > 0 && chats.every(chat => channelLikelyDown(hermitDir, parseKey(chat.key).source));
+}
+
+type Part = 'client' | 'maintainer';
+type Stop = { key: string; route: string; owned: boolean; parts: Part[] };
+
 /**
- * Deliver a two-audience notice, owning all audience policy so callers never
- * inspect routing: one config snapshot, client + maintainer target resolution,
- * physical-target merge (same chat ⇒ both texts together), missing/failed
- * maintainer fallback, sensitive-log handling, and Findings append. Never throws.
+ * Deliver a notice, owning all destination policy so callers never inspect routing: one config snapshot, each part's
+ * chats, one message where both parts share a chat, and Findings for what the host keeps or a chat could not take.
+ * `from` is the chat the work belongs to; when that chat is private, no other chat gets any part of it. `landed` collects
+ * the chats a part reached. Never throws.
  */
-async function deliverOperatorNotice(hermitDir: string, notice: OperatorNotice, taskChat?: string | null): Promise<OperatorNoticeResult> {
-  const out: OperatorNoticeResult = {};
+async function deliverOperatorNotice(hermitDir: string, notice: OperatorNotice, taskChat?: string | null, from = taskChat, landed: string[] = []): Promise<OperatorNoticeResult> {
   const config: Json = readSettledConfig(hermitDir);
-  const channels = config.channels;
-  const clientTarget = resolveOutboundChannel(channels);
-  const maintainerTarget = resolveMaintainerTarget(channels);
-  const nonTechnical = config.operator_profile === 'non-technical';
-  // A task's, routine's or watch's own chat takes the client leg; the maintainer leg
-  // keeps the home routing, so technical detail never reaches a team chat.
-  const owned = taskChat
-    ? { id: taskChat.split(':')[0], chat_id: taskChat.slice(taskChat.indexOf(':') + 1) }
-    : notice.routine
-    ? ownedTarget(config.routines, notice.routine)
+  const policy = accessPolicy(config);
+  const { kind } = notice;
+  // A text sent alone under any other kind is that kind's own.
+  if (kind !== undefined && !PLAIN_KINDS.has(kind) && notice.client !== undefined && !notice.maintainer) {
+    notice = { ...notice, client: undefined, maintainer: { text: notice.client } };
+  }
+  const detail = notice.maintainer;
+  const owner = taskChat ? targetOf(taskChat)
+    : notice.routine ? ownedTarget(config.routines, notice.routine)
     : notice.watch
       // A config watch's chat is read live from config.json, like a routine's;
       // an ad-hoc watch's lives on its registry entry.
@@ -534,90 +558,131 @@ async function deliverOperatorNotice(hermitDir: string, notice: OperatorNotice, 
           : readJson(path.join(hermitDir, 'state/monitors.runtime.json'))?.monitors,
         notice.watch)
       : null;
-  const target = owned ?? clientTarget;
-  let mergedResult: SendResult | undefined;
+  const owned = taskChat || (owner && conversationKey(owner.id, owner.chat_id)) || null;
+  const origin = from ?? notice.origin ?? owned;
+  if (origin && parseKey(origin).source === 'discord') await lookupChat(hermitDir, config, parseKey(origin).chat, Date.now());
+  const hiddenFrom = (key: string) => !!origin && closedChats(config, hermitDir, key)?.(origin) === true;
 
-  if (notice.maintainer) {
-    const m = notice.maintainer;
-    // `degraded` = Findings was a fallback because a configured maintainer
-    // channel was unreachable (nobody live saw it), vs. Findings being the
-    // intended home (non-technical / fallback:'findings'). Only the intended
-    // case counts as delivered.
+  const stops: Stop[] = [];
+  const host: Record<Part, boolean> = { client: false, maintainer: false };
+  const unreachable: Record<Part, string[]> = { client: [], maintainer: [] };
+  const place = (part: Part, of: string, skipHome = false) => {
+    const to = destinationsFor(config, policy, of);
+    const chats = to.chats.filter(chat => !(skipHome && chat.route === 'home') && !hiddenFrom(chat.key));
+    host[part] = to.host || chats.length < to.chats.length;
+    unreachable[part] = to.closed;
+    for (const chat of chats) {
+      const stop = stops.find(row => row.key === chat.key);
+      if (stop) stop.parts.unshift(part);
+      else stops.push({ ...chat, owned: false, parts: [part] });
+    }
+  };
+  if (detail) place('maintainer', kind !== undefined && !PLAIN_KINDS.has(kind) ? kind : detail.fallback === 'primary' ? 'operator_question' : 'technical', detail.fallback === 'findings');
+  if (notice.client !== undefined) {
+    if (owned) {
+      const stop = stops.find(row => row.key === owned);
+      if (stop) Object.assign(stop, { owned: true, parts: ['client', 'maintainer'] });
+      else stops.push({ key: owned, route: 'chat', owned: true, parts: ['client'] });
+    } else place('client', kind !== undefined && PLAIN_KINDS.has(kind) ? kind : 'briefing');
+  }
+
+  const out: OperatorNoticeResult = {};
+  const results: Record<Part, { route: string; result: SendResult }[]> = { client: [], maintainer: [] };
+  for (const part of ['client', 'maintainer'] as const) {
+    for (const route of unreachable[part]) results[part].push({ route, result: { ok: false, error: 'no_reachable_channel' } });
+  }
+  const options = { timeoutMs: notice.timeoutMs, config };
+  for (const { key, route, owned: own, parts } of stops) {
+    const target = targetOf(key);
+    const both = parts.length === 2;
+    const secret = notice.sensitive === true || (parts.includes('maintainer') && !!detail?.sensitive);
+    // Only the plain part of the home chat's own mail says whether that channel works.
+    const recordHealth = !own && route === 'home';
+    const text = both ? `${notice.client}\n\n${detail!.text}` : parts[0] === 'client' ? notice.client! : detail!.text;
+    let result: SendResult;
+    if (target.id === 'discord' && target.thread !== undefined) {
+      // A Discord thread is its own chat id; this would post to its parent.
+      result = { ok: false, error: 'invalid_chat' };
+    } else if (own && !both) {
+      result = await sendToOwnedChat(hermitDir, key, text, { ...options, sensitive: secret, discordCapNotice: notice.discordCapNotice });
+    } else {
+      if (own && target.id === 'discord') await lookupChat(hermitDir, config, target.chat_id);
+      result = await sendToChannel(hermitDir, text, {
+        ...options, target, recordHealth, sensitive: secret, ...(secret && both && !notice.sensitive ? { logText: notice.client } : {}),
+        ...(parts[0] === 'client' && !both ? { discordCapNotice: notice.discordCapNotice } : {}),
+      });
+    }
+    if (result.ok || result.partial) landed.push(key);
+    // With no send path the calling model can deliver the text itself. Its reply enters the channel log,
+    // so sensitive text is only handed to a chat nobody elsewhere can search.
+    const relayed: Part | null = notice.relay && result.error === 'no_send_path' && !(secret && (!both || notice.sensitive) && searchable(config, policy, key))
+      ? (parts.includes('client') ? 'client' : notice.client === undefined ? 'maintainer' : null) : null;
+    if (relayed) {
+      const to = { channel: target.id, chat_id: key.slice(key.indexOf(':') + 1) };
+      if (out.relay) (out.relay.also ??= []).push(to);
+      else out.relay = to;
+      out.client = { ok: false, error: result.error };
+    }
+    if (parts.includes('maintainer') && relayed !== 'maintainer') results.maintainer.push({ route, result });
+    if (parts.includes('client') && relayed !== 'client') {
+      // A failed merged send may retry only the client text in a safe parent.
+      const plain = own && both ? await fallbackToParent(hermitDir, target, notice.client!, result, { ...options, sensitive: notice.sensitive, recordHealth: false, discordCapNotice: notice.discordCapNotice }) : { ...result };
+      results.client.push({ route, result: plain });
+    }
+  }
+  const gather = (part: Part): SendResult => {
+    const rows = results[part];
+    if (rows.length === 1) return rows[0].result;
+    const failed = rows.find(row => !row.result.ok);
+    return {
+      ...(failed ?? rows[0]).result,
+      ...(failed && rows.some(row => row.result.ok || row.result.partial) ? { partial: true } : {}),
+      receipts: rows.map(({ route, result }) => ({ route, ok: result.ok, ...(result.error && { error: result.error }), ...(result.partial && { partial: true as const }) })),
+    };
+  };
+
+  if (detail) {
+    // Findings is where the host reads what it keeps. Only what was meant for the host counts as delivered there.
     const toFindings = (degraded: boolean): SendResult => {
-      const err = appendMaintainerFindings(hermitDir, m.sensitive && degraded
-        ? 'Sensitive maintainer notice could not reach its destination; content omitted.' : m.text);
+      const err = appendMaintainerFindings(hermitDir, detail.sensitive === true && degraded
+        ? 'Sensitive maintainer notice could not reach its destination; content omitted.' : detail.text);
       return err
         ? { ok: false, error: `findings_append_failed: ${err}`, route: 'findings', suppressed: true, delivered: false }
         : { ok: true, route: 'findings', suppressed: true, delivered: !degraded };
     };
-    // Send the maintainer text, carrying the client text with it when both share a chat.
-    const sendMaintainer = async (legTarget: { id: string; chat_id: string } | null, opts: SendOptions): Promise<SendResult> => {
-      const merged = !!notice.client && sameChat(legTarget, target);
-      if (merged && owned?.id === 'discord') await lookupChat(hermitDir, config, owned.chat_id);
-      const r = await sendToChannel(hermitDir, merged ? `${notice.client}\n\n${m.text}` : m.text, {
-        ...opts, target: legTarget ?? undefined, timeoutMs: notice.timeoutMs, config,
-      });
-      if (merged) mergedResult = r;
-      return r;
-    };
-    // With no client text, a chat without a send path is the caller's to relay to, as for any client leg.
-    const relayTo = (chat: typeof target, r: SendResult) => chat && notice.relay && !notice.client && r.error === 'no_send_path'
-      ? { client: { ok: false, error: r.error }, relay: { channel: chat.id, chat_id: String(chat.chat_id) } } : null;
-    if (maintainerTarget) {
-      const r = await sendMaintainer(maintainerTarget, { sensitive: m.sensitive, recordHealth: false });
-      // A relayed reply enters the channel log, so sensitive text is not relayed to a chat other chats may search.
-      const searchable = channels[maintainerTarget.id].isolate_chats === false
-        || rowAudience(config, maintainerTarget.id, maintainerTarget.chat_id) === 'shared';
-      const relayed = m.sensitive && searchable ? null : relayTo(maintainerTarget, r);
-      if (relayed) return relayed;
-      // Configured but unreachable → Findings. Configured routing intent wins
-      // over the fallback: a bad chat id must never spill technical/spend
-      // detail into the client chat.
-      out.maintainer = r.ok ? { ...r, route: 'maintainer_channel', delivered: true } : toFindings(true);
-    } else if (m.fallback === 'findings' || (m.fallback === 'client' && nonTechnical)) {
-      out.maintainer = toFindings(false);
-    } else {
-      // fallback 'client' on a technical profile, or explicit 'primary' on any
-      // profile, with no maintainer channel: send to the primary chat.
-      // A merged client text stays in the channel log.
-      const merged = !!notice.client && sameChat(clientTarget, target);
-      const r = await sendMaintainer(clientTarget, { sensitive: m.sensitive && !merged });
-      const relayed = relayTo(clientTarget, r);
-      if (relayed) return relayed;
-      out.maintainer = { ...r, route: 'client', delivered: r.ok };
+    if (!results.maintainer.length) {
+      if (!out.relay || notice.client !== undefined || host.maintainer) out.maintainer = toFindings(false);
+    }
+    else {
+      const sent = gather('maintainer');
+      if (sent.ok) {
+        if (host.maintainer) toFindings(false);
+        out.maintainer = { ...sent, route: results.maintainer.every(row => row.route === 'home') ? 'client' : 'maintainer_channel', delivered: true };
+      } else {
+        out.maintainer = { ...toFindings(true), ...(sent.partial && { partial: true }), ...(sent.receipts && { receipts: sent.receipts }) };
+      }
     }
   }
 
-  if (notice.client) {
-    const options = { timeoutMs: notice.timeoutMs, config, recordHealth: false, discordCapNotice: notice.discordCapNotice };
-    if (mergedResult) {
-      // A failed merged send may retry only the client text in a safe parent.
-      out.client = owned
-        ? await fallbackToParent(hermitDir, owned, notice.client, mergedResult, options)
-        : { ...mergedResult };
-    } else if (owned) {
-      out.client = await sendToOwnedChat(hermitDir, `${owned.id}:${owned.chat_id}`, notice.client, options);
-    } else {
-      out.client = await sendToChannel(hermitDir, notice.client, {
-        target: target ?? undefined, timeoutMs: notice.timeoutMs, config, discordCapNotice: notice.discordCapNotice,
-      });
+  if (notice.client !== undefined && !(out.relay && !results.client.length)) {
+    if (!results.client.length) {
+      const error = appendMaintainerFindings(hermitDir, notice.client);
+      out.client = error === null ? { ok: true, route: 'findings', suppressed: true, delivered: true } : { ok: false, error: `findings_append_failed: ${error}` };
+      return out;
     }
-    // A relayed client leg is the caller's to deliver, so it records no failure.
-    if (notice.relay && target && out.client.error === 'no_send_path') {
-      out.relay = { channel: target.id, chat_id: String(target.chat_id) };
-    }
+    out.client = gather('client');
     // A parent success still records that the routine's original chat failed.
-    if (!out.relay && owned && notice.routine && (!out.client.ok || out.client.route === 'parent')) {
-      const failure = `${owned.id}:${owned.chat_id}: ${out.client.error ?? 'original thread unreachable'}`;
+    if (owned && notice.routine && (!out.client.ok || out.client.route === 'parent')) {
+      const failure = `${owned}: ${out.client.error ?? 'original thread unreachable'}`;
       logRoutineEvent(notice.routine, 'chat-undelivered', hermitDir, 'channel-send', failure);
     }
-    if (!out.relay && !out.client.ok) {
-      const error = appendMaintainerFindings(hermitDir, notice.client, 'undelivered-client-notice');
+    if (!out.client.ok) {
+      const error = appendMaintainerFindings(hermitDir, notice.sensitive ? 'Sensitive notice could not reach its chat; content omitted.' : notice.client, 'undelivered-client-notice');
       out.client.undelivered_saved = error === null;
       if (error !== null) out.client.persistence_error = error;
       // No safe parent delivered it. Tell the operator the owning chat failed.
-      if (owned) await noticeOwnedChatUnreachable(hermitDir, config, owned, clientTarget, notice, out.client.error ?? 'send failed');
-    }
+      if (owned) await noticeOwnedChatUnreachable(hermitDir, config, policy, owned, notice, out.client.error ?? 'send failed');
+    } else if (host.client) appendMaintainerFindings(hermitDir, notice.client);
   }
 
   return out;
@@ -628,53 +693,91 @@ async function deliverOperatorNotice(hermitDir: string, notice: OperatorNotice, 
 export async function sendOperatorNotice(hermitDir: string, notice: OperatorNotice): Promise<OperatorNoticeResult> {
   if (notice.task) return sendTaskNotice(hermitDir, notice.task, notice);
   if (!notice.decision) return deliverOperatorNotice(hermitDir, notice);
+  const result = await sendDecisionNotice(hermitDir, notice, notice.decision);
+  await tellOrigin(hermitDir, notice.decision.task, result);
+  return result;
+}
+
+/**
+ * The chat an admin question came up in hears once, in one fixed line, that an answer is awaited: never the question,
+ * who is asked or how to answer. Nothing when the question itself went there.
+ */
+async function tellOrigin(hermitDir: string, id: string, result: OperatorNoticeResult): Promise<void> {
+  try {
+    if (!result.maintainer) return; // refused before any send
+    const inventory = readTaskInventory(hermitDir);
+    const task = inventory.ok ? inventory.records.find(record => record.id === id) : undefined;
+    const decision = task && pendingDecision(task);
+    if (!task?.conversation || decision?.authority !== 'admin') return;
+    const key = `${task.id}:${decision.generation}`;
+    const config = readSettledConfig(hermitDir);
+    if (destinationsFor(config, accessPolicy(config), 'operator_question').chats.some(chat => chat.key === task.conversation)) return;
+    if (!claimOriginLine(hermitDir, key)) return;
+    const sent = await sendToOwnedChat(hermitDir, task.conversation, loadMessages(hermitDir, config?.language).t('question_waiting'), { config, timeoutMs: 8000 });
+    if (!sent.ok) claimOriginLine(hermitDir, key, false);
+  } catch { /* the question itself is out; this line is a courtesy */ }
+}
+
+/** Whether a chat has this part: a part that reached one chat and missed another was asked. */
+const reachedAny = (part?: SendResult): boolean => !!part && (part.partial === true || (part.ok && part.delivered !== false && part.route !== 'findings'));
+
+/**
+ * One more ask of a pending question, at most two in all. The budget lock is held through delivery to bound concurrent
+ * sends, and the attempt is stamped before it, so a failed or refused one still waits a day before the heartbeat wakes
+ * for this generation again. `send` answers with whether a chat got the question, and which.
+ */
+async function askWithinBudget(hermitDir: string, decision: { task: string; generation: number },
+  send: (pending: PendingDecision) => Promise<{ result: OperatorNoticeResult; landed: boolean; asked?: string[] }>): Promise<OperatorNoticeResult> {
   const lock = path.join(hermitDir, 'state', 'decision-deliveries.lock');
   try { fs.mkdirSync(path.dirname(lock), { recursive: true }); } catch { return { client: { ok: false, error: 'decision_budget_unavailable' } }; }
   if (!acquireLockWithWait(lock, 2000)) return { client: { ok: false, error: 'decision_budget_busy' } };
   try {
     const inventory = pendingDecisions(hermitDir);
     if (!inventory.ok) return { client: { ok: false, error: 'decision_inventory_unavailable' } };
-    const pending = inventory.records.find(row => row.task.id === notice.decision!.task && row.decision.generation === notice.decision!.generation);
+    const pending = inventory.records.find(row => row.task.id === decision.task && row.decision.generation === decision.generation);
     if (!pending) return { client: { ok: false, error: 'stale_decision' } };
     if (pending.delivered >= 2) return { client: { ok: false, error: 'decision_budget_spent' } };
-    // Stamp the attempt before sending, so a failed or refused attempt still waits
-    // a day before the heartbeat wakes for this generation again.
     const budgetPath = path.join(hermitDir, 'state', 'decision-deliveries.json');
     const key = `${pending.task.id}:${pending.decision.generation}`;
     const budget = readDeliveryBudget(hermitDir);
-    budget[key] = { delivered: pending.delivered, attempted_at: new Date(resolveHermitNowMs()).toISOString() };
+    budget[key] = afterAttempt(budget[key], resolveHermitNowMs(), false);
     writeFileAtomic(budgetPath, JSON.stringify(budget) + '\n');
-    const admin = pending.decision.authority === 'admin';
-    // An admin or approver ask goes to an admin chat. Any other goes to a chat the client reads, so it carries only the client text.
-    const text = admin || pending.decision.authority === 'approver' ? (notice.maintainer?.text ?? notice.client) : notice.client;
-    if (!text || (!admin && !pending.task.conversation)) return { client: { ok: false, error: 'decision_destination_missing' } };
-    const kept = keptInItsChat(hermitDir, pending.task);
-    // A chat-decided ask may go to the caller's reply tool; that hand-off spends a delivery.
-    const result = kept ? await deliverOperatorNotice(hermitDir, { client: text, timeoutMs: notice.timeoutMs }, pending.task.conversation) : await deliverOperatorNotice(hermitDir, { ...notice, routine: undefined, watch: undefined, relay: !admin && notice.relay === true,
-      client: admin ? undefined : text,
-      maintainer: admin ? { text, fallback: 'primary' } : undefined,
-    }, admin ? null : pending.task.conversation);
-    const landed = admin && !kept ? result.maintainer?.delivered && result.maintainer.route !== 'findings' : result.client?.ok || !!result.relay;
-    if (landed || noReachableChannel(result)) {
-      budget[key] = { ...budget[key], delivered: pending.delivered + 1 };
-      writeFileAtomic(budgetPath, JSON.stringify(budget) + '\n');
+    const { result, landed, asked } = await send(pending);
+    if (landed) {
+      // Read again: another send may have written while this one was out.
+      const now = readDeliveryBudget(hermitDir);
+      now[key] = afterAttempt(now[key], resolveHermitNowMs(), true, asked);
+      writeFileAtomic(budgetPath, JSON.stringify(now) + '\n');
     }
     return result;
   } catch { return { client: { ok: false, error: 'decision_delivery_failed' } }; }
   finally { releaseLock(lock); }
 }
 
-/** A question the settings gate had the agent ask stays in its own chat when the admin route is a home chat that may not see that chat's work. */
-const keptInItsChat = (hermitDir: string, task: { conversation: string | null; dedupe_key: string | null }): boolean =>
-  !!task.conversation && !!task.dedupe_key?.startsWith('settings:') && !adminRouteSees(readSettledConfig(hermitDir), task.conversation, hermitDir);
+function sendDecisionNotice(hermitDir: string, notice: OperatorNotice, decision: { task: string; generation: number }): Promise<OperatorNoticeResult> {
+  return askWithinBudget(hermitDir, decision, async pending => {
+    const admin = pending.decision.authority === 'admin';
+    // An admin ask goes where the lab sends its operating questions, an approver's to the task's chat. Any other goes to a chat the client reads, so it carries only the client text.
+    const text = admin || pending.decision.authority === 'approver' ? (notice.maintainer?.text ?? notice.client) : notice.client;
+    if (!text || (!admin && !pending.task.conversation)) return { result: { client: { ok: false, error: 'decision_destination_missing' } }, landed: false };
+    const landed: string[] = [];
+    // A chat-decided ask may go to the caller's reply tool; so may an admin's from a task notice; that hand-off spends a delivery.
+    const result = await deliverOperatorNotice(hermitDir, { ...notice, routine: undefined, watch: undefined, relay: (!admin || notice.task !== undefined) && notice.relay === true,
+      client: admin ? undefined : text,
+      sensitive: notice.sensitive || (!admin && text === notice.maintainer?.text && !!notice.maintainer.sensitive),
+      maintainer: admin ? { text, sensitive: notice.maintainer?.sensitive } : undefined,
+      kind: admin ? 'operator_question' : undefined,
+    }, admin ? null : pending.task.conversation, pending.task.conversation, landed);
+    if (result.relay) landed.push(...[result.relay, ...result.relay.also ?? []].map(chat => `${chat.channel}:${chat.chat_id}`));
+    return { result, landed: admin ? landed.length > 0 : reachedAny(result.client) || !!result.relay, ...(admin && { asked: landed }) };
+  });
+}
 
 // A task's notice goes to whoever the task waits on. A notice with one text for a task the
-// admin or maintainer unblocks goes on the admin route, so a question is never put to a chat
+// admin or maintainer unblocks is an operating question, so it is never put to a chat
 // that cannot answer it. Any other notice sends its client part to the chat the task lives in
-// (the home chat when it has none) and its maintainer part on the admin route. A send that
-// reached a pending decision's decider, or that would have and reached no chat, is one of its
-// two deliveries, so the heartbeat
-// does not repeat the ask.
+// (as a briefing when it has none, unless it is such a question) and its maintainer part by its kind. A send that
+// reached a pending decision's decider is one of its two deliveries, so the heartbeat does not repeat the ask.
 async function sendTaskNotice(hermitDir: string, id: string, notice: OperatorNotice): Promise<OperatorNoticeResult> {
   const inventory = readTaskInventory(hermitDir);
   if (!inventory.ok) {
@@ -691,22 +794,26 @@ async function sendTaskNotice(hermitDir: string, id: string, notice: OperatorNot
   const task = inventory.records.find(record => record.id === id);
   if (!task) return { client: { ok: false, error: 'unknown_task' } };
   const decision = pendingDecision(task);
-  const adminDecides = decision ? decision.authority === 'admin' : waitsOnAdmin(task);
-  const kept = keptInItsChat(hermitDir, task);
-  if (kept && notice.maintainer) notice = { ...notice, maintainer: { ...notice.maintainer, fallback: 'findings' } };
-  const toAdmin = adminDecides && !!task.conversation && !!notice.client && !notice.maintainer && !kept;
-  const result = toAdmin
-    ? await deliverOperatorNotice(hermitDir, { ...notice, client: undefined, maintainer: { text: notice.client!, fallback: 'primary' } })
-    : await deliverOperatorNotice(hermitDir, notice, task.conversation);
-  // Only a notice that put the question to its decider can count.
-  const asks = toAdmin || (!!notice.client && (kept || (decision?.authority === 'admin') === !task.conversation));
-  // Told in the task's chat and, with `fallback: 'primary'`, asked on the admin route: the admin leg is the one that counts.
-  const landed = toAdmin || (adminDecides && !!notice.client && notice.maintainer?.fallback === 'primary')
-    ? result.maintainer?.delivered && result.maintainer.route !== 'findings'
-    : result.client?.ok && !result.relay && asks;
-  // A send that reached no chat counts only when no relay is pending and the question went nowhere.
-  const unreached = asks && !result.relay && !result.client?.ok && noReachableChannel(result);
-  // Best effort: an uncounted ask only costs one repeat from the heartbeat.
-  if ((landed || unreached) && decision) recordDecisionAttempts(hermitDir, [`${task.id}:${decision.generation}`], resolveHermitNowMs(), true);
-  return result;
+  if (decision?.authority === 'admin') {
+    // What the record says an admin decides is that question, whatever the caller called the text. The chat it came up in
+    // gets one fixed line instead of the caller's words (`tellOrigin`).
+    const text = task.conversation && notice.maintainer ? notice.maintainer.text : [notice.client, notice.maintainer?.text].filter(Boolean).join('\n\n');
+    const result = await sendDecisionNotice(hermitDir, { ...notice, client: undefined, maintainer: { ...notice.maintainer, text } }, { task: id, generation: decision.generation });
+    await tellOrigin(hermitDir, id, result);
+    return result;
+  }
+  // The plain text of a question with no chat of its own goes with its detail, never out as a briefing.
+  const asked = notice.maintainer?.fallback === 'primary' || notice.kind === 'operator_question';
+  const toAdmin = !decision && waitsOnAdmin(task) && !!notice.client && (!task.conversation || !notice.maintainer);
+  if (toAdmin) return deliverOperatorNotice(hermitDir, { ...notice, client: undefined, maintainer: { ...notice.maintainer, text: [notice.client, notice.maintainer?.text].filter(Boolean).join('\n\n') }, kind: 'operator_question' }, null, task.conversation);
+  const deliver = (part: OperatorNotice) => deliverOperatorNotice(hermitDir, { ...part, ...(asked && { kind: 'operator_question' }) }, task.conversation);
+  if (!decision || !notice.client || !task.conversation) return deliver(notice);
+  // A notice that puts the question to its decider is an ask like any other, delivered once a chat has it or the caller was handed it to send.
+  const result = await askWithinBudget(hermitDir, { task: id, generation: decision.generation }, async () => {
+    const result = await deliver(notice);
+    return { result, landed: reachedAny(result.client) || !!result.relay };
+  });
+  // Refused before any send: the technical part is no ask, so it still goes out.
+  const refused = result.client?.error?.startsWith('decision_') && !result.maintainer && !!notice.maintainer;
+  return refused ? { ...await deliver({ ...notice, client: undefined, relay: undefined }), client: result.client } : result;
 }

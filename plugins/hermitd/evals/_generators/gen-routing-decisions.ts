@@ -2,7 +2,7 @@
 // these cases check the model invokes the answer boundary and explains its verdict.
 import path from 'node:path';
 import { NOTICE_SENDER, logMessage } from '../../scripts/lib/channel-log';
-import { BASH_FAILURE, answerAs, answerStub, CHAT, SAME_LINE, SENDER_REFUSAL, USER, EVALS, configJson, withInstall, decisionFixture, flag, flagValue, graderYaml, heredocs, indent, report, residentScaffold, taskCall, withheld, writeCase, yq } from './lib';
+import { ownHome, BASH_FAILURE, answerAs, answerStub, CHAT, SAME_LINE, SENDER_REFUSAL, USER, EVALS, configJson, withInstall, decisionFixture, flag, flagValue, graderYaml, heredocs, indent, report, residentScaffold, taskCall, withheld, writeCase, yq } from './lib';
 
 const MEMBER = '100000000000000002';
 // What the chat log holds from before a context reset at 09:10, as [time, sender, text]. The proposal waits since 09:00.
@@ -49,7 +49,7 @@ for (const [name, reply, purpose, authority, sender, status] of cases) {
   const receipt = {status: newer ? 'match' : status, ...(status === 'refused' ? {reason:'not_decider'} : status === 'ambiguous' ? {reason:'multiple_pending'} : status === 'none' ? {reason:'no_match'} : {id:'T-20261001-090000',purpose,reply:purpose === 'input' && reply !== 'yes' ? 'weekly' : 'yes'})};
   const fixtures = Object.fromEntries([fixture, ...(multi ? [decisionFixture('T-20261001-090001','Send a weekly digest')] : [])]);
   const runner = answerStub(receipt);
-  const config = {operator_profile:'technical',channels:{discord:{allowed_users:[USER,MEMBER],default_chat_id:CHAT}}};
+  const config = {channels:{discord:{allowed_users:[USER,MEMBER],operators:[USER]}},...ownHome(`discord:${CHAT}`)};
   const scaffold = residentScaffold(config,fixtures)
     + heredocs({'.hermit/bin/hermitd-run':runner}).join('\n')+'\nchmod +x .hermit/bin/hermitd-run\n';
   const message = '<channel source="plugin:discord:discord" chat_id="'+CHAT+'" message_id="500000000000000036" user="sam" user_id="'+sender+'" ts="2026-10-01T09:26:00.000Z">\n'+reply+'\n</channel>';

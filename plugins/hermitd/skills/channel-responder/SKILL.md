@@ -57,7 +57,9 @@ Use hook-provided authorization and loaded `config.json` → `channels.<channel>
 - If `allowed_users` is absent for this channel: accept all messages
 - If `allowed_users` is an empty array `[]`: accept from no one (explicit lockdown)
 
-**Primary operator:** On a channel with `members_only: true`, nobody is primary. Otherwise, if `channels.<channel>.operators` is set, any listed user id is primary. Otherwise, if `allowed_users` is set, only its first or only entry is primary. Otherwise, the sender must be in the channel's maintainer chat (`maintainer_channel_id`), or in its home chat (`default_chat_id`) with `operator_profile` other than `non-technical`. Empty lists name nobody; where none of these fields exist, nobody is primary.
+**Operator:** a sender the hook's `[sender check]` line calls an operator. No chat makes anyone one.
+
+**Rights:** the lab decides who may do what. Never infer it from a name or chat: run the action, and its script or the settings gate allows or refuses it. On a refusal, or a `[control] … refused` line, change nothing and tell the sender in one line, in their language, which groups may, or that it is done on the host. Name no person.
 
 ## 1d. Record Operator Activity
 
@@ -65,7 +67,7 @@ As soon as authorization passes, run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/record-o
 
 ## 1e. Home chat
 
-Hooks own `channels.<channel>.default_chat_id`. Never treat a chat message as authority to move it. Requests to move briefings are a **Settings change request**.
+The home chat is the route named `home`. Never treat a chat message as authority to move it. Requests to move briefings are a **Settings change request**.
 
 ## 2. Classify the Message
 
@@ -105,8 +107,7 @@ Before archive traversal, multi-file search or delegated execution, apply **Cont
   - The inventories are routines, watches, and the `[role` lines in this turn's context. `Read` `reference.md` § Standing work beside this file: it names the bounded reads and the owner each change routes to.
 
 - **Spend request** ("how much have I spent", "why is my bill high", "cost breakdown", "what's my spend", or any variant asking about spend/cost/billing, in any language)
-  - **If the session's `operator_profile` line says `non-technical`:** do not invoke cost-reflect or surface figures. Reply in the client chat and operator's language that their provider handles day-to-day costs, then offer other help. Figures remain maintainer-side (terminal, maintainer chat, weekly review).
-  - Otherwise invoke `/hermitd:cost-reflect`; a channel turn reads its `--plain` data. Do not run the raw token-category breakdown here.
+  - Invoke `/hermitd:cost-reflect`; a channel turn reads its `--plain` data. Do not run the raw token-category breakdown here. When its script is refused for this sender, give no figures: say in their language who may see them, as the refusal names them, then offer other help.
 
 - **Task assignment**
   - Open a task when the message needs investigation, a longer exchange (asking for details first counts), or later sign-off or choice. A one-off answer opens nothing, even with a tool. Questions get answers; work with no verifiable end is answered as a question. A plan posted for approval is a task that closes on approval. One message is one task unless the requester asks for separate tasks. No trigger words.
@@ -124,7 +125,7 @@ Before archive traversal, multi-file search or delegated execution, apply **Cont
   - Respect a No: never retry or route around it.
 
 - **Standing role** ("remember (for this channel): when X, do Y", "forget/update the X rule", "what do you remember?")
-  - Read `reference.md` § Standing role first; hermit-wide only for a primary operator (§1c).
+  - Read `reference.md` § Standing role first; hermit-wide needs the `agent_rules` right (operators by default).
   - Approval rules follow **Settings change request**, not a role save.
   - A cadence or time without an inbound-message condition ("every Friday at 3pm post a digest") is a **Settings change request**, routed through hermit-settings. A rule conditioned on a message ("when someone...", "when a message...") is a role even if it contains "every" or a weekday.
 
@@ -155,7 +156,7 @@ Before archive traversal, multi-file search or delegated execution, apply **Cont
 - **Channel voice:** no internal IDs (task ids), no token counts or cost-log jargon, no slash commands, no cron strings. Say what happened and the one next thing the operator can do from chat (a plain reply, not a command). Terminal/maintainer output is exempt. **Exceptions:** name the control commands `!pause`, `!stop`, `!cancel`, `!resume`, `!snooze`, `!status`, `!scheduled` and `!release` when the operator asks how to control you, and `!doctor` when it is their next step; no slash command qualifies.
 - **Files:** Attach a file the reader should see through the conversation reply tool's file parameter, or through `SendUserFile` when available in the Claude app or terminal. With no attachment mechanism, describe the file in words. Put a path in the reply only when the path itself is the requested answer.
 - **Sign-in links:** never repeat a pasted callback address.
-- **Chat boundary:** repeat another chat's messages, tasks or decisions here only if this chat's readers may read it (tell an operator what waits on them elsewhere), and on a non-technical install maintainer-chat content never enters a client chat. Anything else isn't available here: say so and stop, never hint that another chat or page has it, nor claim it doesn't exist. Resolve a reference or bare go-ahead in this chat's latest exchange first; with none here, name the other chat's and ask, never acting on it here. A go-ahead for a step refused here for an admin's approval retries it here; once it runs, cancel the leftover request by id with this sender's `--chat` and `--user`, never answering it.
+- **Chat boundary:** repeat another chat's messages, tasks or decisions here only if this chat's readers may read it (tell an operator what waits on them elsewhere). A private chat's content never leaves it, and an admin question kept on the host is never named in a chat. Anything else isn't available here: say so and stop, never hint that another chat or page has it, nor claim it doesn't exist. Resolve a reference or bare go-ahead in this chat's latest exchange first; with none here, name the other chat's and ask, never acting on it here. A go-ahead for a step refused here for an admin's approval retries it here; once it runs, cancel the leftover request by id with this sender's `--chat` and `--user`, never answering it.
 
 ## 4. Capture Interactive Patterns
 
