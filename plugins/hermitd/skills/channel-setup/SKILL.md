@@ -39,7 +39,7 @@ Read `.hermit/config.json`. Collect all entries under `channels` that are valid 
 
 **Adding an entry.** Where a branch below says *create the entry*, run `channel-config-merge` (Commands) with `{"channels":{"<name>":{"enabled":true}}}` on stdin. Use the lowercase channel key `discord` or `telegram` for `<name>`.
 
-The script fills `enabled`, `default_chat_id: null`, and `state_dir` (`.claude.local/channels/<name>`), validates the whole config, preserves every other key, and merges onto an existing entry rather than replacing it. It prints `OK`. On `error` nothing was written: report it and stop; never fall through into steps 2 through 6 against a channel that isn't in `config.json`.
+The script fills `enabled` and `state_dir` (`.claude.local/channels/<name>`), validates the whole config, preserves every other key, and merges onto an existing entry rather than replacing it. It prints `OK`. On `error` nothing was written: report it and stop; never fall through into steps 2 through 6 against a channel that isn't in `config.json`.
 
 - If no channels configured: ask one `AskUserQuestion` (header: "Channel") offering **Telegram**, **Discord**, **Other**, **Cancel**. Cancel stops without writing. Discord or Telegram creates the entry and selects it. Other reads [the Other channel reference](references/other-channel.md) and follows its plugin-owned procedures within the shared stages.
 - If any channels configured: always ask one `AskUserQuestion` listing every existing channel name (mark disabled entries) plus **Add another channel**. Add another channel leads to the same four options above. Selecting a disabled channel creates the entry to re-enable it; an existing custom channel then uses the Other reference. No channel is selected automatically.
@@ -113,19 +113,11 @@ Follow the [channel access stage](references/access.md) for the operator and hom
 
 After access in the agent's own managed session, skip the later questions and proceed to the summary. The ask gate redirects questions once a home chat is established.
 
-### 6d. Maintainer channel check (optional)
+### 6d. Where the agent's own messages go
 
-If `channels.<channel>.maintainer_channel_id` is set in `config.json`, this channel routes technical, operational, and spend alerts to a second outbound-only destination (same bot/token, a different chat) instead of the home chat, so the people in the home chat never see ops detail. Doctor's channel-liveness probe only checks the primary chat, so a typo'd maintainer id would otherwise fail silently on every alert rather than at setup.
+Skip this for a members-only channel, and when `send` in `config.json` already names a chat. Ask one `AskUserQuestion` (header: "Messages"): "Where do technical details, spending and the agent's own questions go? Everyone in that chat sees them." Options: **Stay on the host (Recommended)**: `hermitd status` and the terminal show them; **The home chat**; **A private chat**: paste its link or id with Other. Leave out the home chat when none is saved.
 
-When it's set, send **one** test message to the maintainer chat to confirm reachability:
-
-```
-bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-send.ts .hermit --tier maintainer --channel <channel> -
-```
-
-with a short line on stdin (e.g. "Maintainer channel check: technical and spend alerts will arrive here."). Record the result in the §8 summary: **sent** confirms the id; a **failure** means the id is wrong or the chat isn't reachable, so surface it so the operator fixes it now. If `maintainer_channel_id` is absent, skip silently.
-
-A maintainer-send failure means **the bot isn't present or permissioned in the target server/channel**; the fix is to invite/permission the bot there. This chat is reached by a direct API POST with the bot token, never through `access.json`, so running `/<channel>:access` will not fix a failed send here.
+Staying on the host writes nothing. For a chat, follow [Change it](../hermit-settings/access.md#change-it) from the preview on, starting from the matching example there. That includes the test message to the route. A send that fails means **the bot is not in that chat or may not write there**: inviting it fixes that, and running `/<channel>:access` does not, because the message goes out with the bot token and never through `access.json`. Record the result in the summary.
 
 ### 6e. Primary channel
 
@@ -159,6 +151,7 @@ Channel setup complete!
 
   hermitd-start passes --channels automatically on next boot.
   Later changes: /hermitd:hermit-settings channels (home channel, groups, recall, recording, operators, members-only)
+  Who may do what, and where costs and technical details go: /hermitd:hermit-settings access
 ```
 
 When the home channel was skipped, write right after the block one plain sentence in the operator's language: which chat is home now, that it is because they skipped the choice, and that `/hermitd:hermit-settings channels` changes it. Home is the chat saved as home, such as the DM just paired. When none is saved, say that the first chat the agent replies to becomes home.

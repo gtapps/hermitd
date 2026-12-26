@@ -55,7 +55,7 @@ Quick replaces Step 4 entirely and applies these defaults silently at the shared
 | Advanced 5a Phase 4b equivalent | `voice` | After config and INSTRUCTIONS.md, apply Default and render, or adopt an existing `hermit-voice.md`; ask no style question |
 | Step 5 (end) | persist hatch options | run `ensure-target` with this run's final `hatch_target` before settings or CLAUDE writes |
 | Step 5b | fixed-text localization | run verbatim: generate both translated tables only when `language` is set and not `en`; skip silently otherwise |
-| Advanced Phase 4 equivalent | channels.<name>.* | state_dir + enabled + default_chat_id=null |
+| Advanced Phase 4 equivalent | channels.<name>.* | state_dir + enabled |
 | Quick Turn 2 channel choice | push_notifications | default (true); don't override |
 | Advanced Phase 5 browser equivalent | `browser` | template defaults: enabled, default `agent-browser`; ask no browser question, keep the template transcription default |
 | Advanced Phase 5 equivalent | permission_mode, routines | permission_mode = `auto`; routines = morning 08:30 + evening 22:30 |

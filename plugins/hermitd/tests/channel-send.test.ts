@@ -2187,7 +2187,7 @@ test('failed sensitive notice records failure without the sign-in link', async (
 });
 
 
-test('maintainer test sends target only the selected channel and fail without fallback', async () => {
+test('a route test send goes to that route alone and fails without fallback', async () => {
   const wd = setupChannelWorkdir({ maintainer_channel_id: 'good' });
   const stub = startHttpStub();
   try {
@@ -2201,20 +2201,20 @@ test('maintainer test sends target only the selected channel and fail without fa
     fs.writeFileSync(sender, '#!/bin/sh\ncat >/dev/null\nexit 1\n', { mode: 0o755 });
     config.channels.second.send_script = 'second-send.sh';
     fs.writeFileSync(configFile, JSON.stringify(config));
-    const failed = await run(['--tier', 'maintainer', '--channel', 'second', 'test']);
+    const failed = await run(['--route', 'lab_second', 'test']);
     expect(failed.exitCode).toBe(1);
     expect(JSON.parse(failed.stdout)).toHaveProperty('error');
     expect(stub.requests).toHaveLength(0);
     // A wrong maintainer id must not mark the client route down.
     expect(fs.existsSync(channelHealthPath(hermit(wd.dir)))).toBe(false);
-    const missing = await run(['--tier', 'maintainer', '--channel', 'missing', 'test']);
+    const missing = await run(['--route', 'missing', 'test']);
     expect(missing.exitCode).toBe(1);
     expect(stub.requests).toHaveLength(0);
-    const ok = await run(['--tier', 'maintainer', '--channel', 'telegram', 'test']);
+    const ok = await run(['--route', 'lab', 'test']);
     expect(ok.exitCode).toBe(0);
     expect(ok.stdout.trim()).toBe('OK');
     expect(stub.requests[0].body.chat_id).toBe('good');
-    for (const flags of [['--channel', 'telegram'], ['--notice', '--channel', 'telegram'], ['--tier', 'client', '--channel', 'telegram']]) {
+    for (const flags of [['--route', 'host'], ['--notice', '--route', 'lab'], ['--tier', 'client', '--route', 'lab']]) {
       expect((await run([...flags, 'test'])).exitCode).toBe(1);
     }
   } finally { stub.stop(); wd.cleanup(); }

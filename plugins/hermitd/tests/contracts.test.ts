@@ -319,7 +319,7 @@ describe('stderr sanitization', () => {
       cwd: dir,
       env: { CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT },
     });
-    expect(r.stderr).toContain('seeded discord.default_chat_id');
+    expect(r.stderr).toContain('discord home chat not saved');
     expect(r.stderr).not.toContain('\x1b');
     expect(r.stderr).not.toContain('\nFAKE');
   }));
@@ -2197,7 +2197,7 @@ const DOCTOR_CHECK_IDS = [
   'runtime', 'config', 'accounts', 'hooks', 'state', 'cost', 'keep-alive', 'proposals', 'dependencies', 'version-currency',
   'permission-rules', 'docker-security', 'docker-approval', 'reflect', 'scheduler', 'watchdog', 'linger', 'tmux', 'context-age',
   'routine-cost', 'heartbeat', 'routine-monitor', 'routine-precheck', 'script-pins', 'stale-plugin-path', 'raw-size', 'credential-expiry', 'chrome-auth', 'browser', 'transcription', 'model-pricing-known',
-  'memory-size', 'passive-chats', 'channel-send-path', 'maintainer-deciders', 'context-scan', 'voice-carrier', 'message-catalog', 'overlay-hooks', 'harness-mod', 'classifier-denials', 'channel-liveness', 'peer-inbox', 'connector', 'browser-link',
+  'memory-size', 'passive-chats', 'channel-send-path', 'chat-access', 'context-scan', 'voice-carrier', 'message-catalog', 'overlay-hooks', 'harness-mod', 'classifier-denials', 'channel-liveness', 'peer-inbox', 'connector', 'browser-link',
   'backup',
 ];
 

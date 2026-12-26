@@ -1,10 +1,11 @@
 /**
- * A channel plugin that keeps its own list of who may write can ship a script that reads and
- * changes it, declared in its `.claude-plugin/hermit-meta.json`:
- *   { "channel": { "access_script": "access.ts" } }
- * The contract is in docs/channel-plugins.md § Access script. A light module: the settings gate loads it.
+ * What a channel plugin declares about itself in its `.claude-plugin/hermit-meta.json`:
+ *   { "channel": { "access_script": "access.ts", "members_only": true } }
+ * `access_script` reads and changes the plugin's own list of who may write. `members_only` makes every sender a plain
+ * member, like the setting of that name. The contract is in docs/channel-plugins.md. A light module: the settings gate loads it.
  */
 import path from 'node:path';
+import { isDict } from './channel-config';
 import { channelStateDir } from './channel-token';
 import { readJson } from './cli';
 import { pluginFileArgv, pluginInstallRoot } from './plugin-install';
@@ -34,10 +35,24 @@ export function channelPluginRoot(hermitDir: string, channel: string, entry: Jso
   return pluginInstallRoot(hermitDir, `${entry?.plugin ?? channel}@${entry?.marketplace ?? 'claude-plugins-official'}`);
 }
 
+const channelMeta = (root: string | null): Json => root === null ? undefined : readJson(path.join(root, '.claude-plugin', 'hermit-meta.json'))?.channel;
+
+/** Does the channel's installed plugin declare that all its senders are plain members? */
+export const declaresMembersOnly = (hermitDir: string, channel: string, entry: Json): boolean =>
+  channelMeta(channelPluginRoot(hermitDir, channel, entry))?.members_only === true;
+
+/** The config with what each channel's plugin declares about it, for readers. It is never written to the file. */
+export function withPluginTraits(hermitDir: string, config: Json): Json {
+  const declared = Object.entries<Json>(isDict(config?.channels) ? config.channels : {})
+    .filter(([name, entry]) => isDict(entry) && entry.members_only !== true && declaresMembersOnly(hermitDir, name, entry));
+  return declared.length === 0 ? config : { ...config, channels: { ...config.channels,
+    ...Object.fromEntries(declared.map(([name, entry]) => [name, { ...entry, members_only: true }])) } };
+}
+
 /** The access script the channel's plugin declares, as a path inside `root`, or null when it declares none. */
 export function accessScript(hermitDir: string, channel: string, entry: Json): { root: string; file: string } | null {
   const root = channelPluginRoot(hermitDir, channel, entry);
-  const file = root && readJson(path.join(root, '.claude-plugin', 'hermit-meta.json'))?.channel?.access_script;
+  const file = channelMeta(root)?.access_script;
   return typeof file === 'string' && file.trim() ? { root: root!, file: file.trim() } : null;
 }
 

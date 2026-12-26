@@ -16,12 +16,12 @@ Read the plugin's guide first: how people are admitted, what their user ids look
 
 - **Operator shortcuts,** at most two so the question keeps four options: when the plugin lists people it already admits, **Account `<id>`** for each, with none recommended, since any of them may be someone else. Otherwise, when the guide says it pairs people, **The account I pair next (Recommended)**. With neither, or more than two people listed, show no shortcut.
 - **Pasted ids** are the full list. Keep each one exactly as the plugin sends it, never derive one from a name, and read the list back.
-- **Already set:** when the channel names operators (`operators`, else the first `allowed_users` entry), **Keep current (<ids>)** replaces the shortcuts, first and recommended. An empty `operators` list is also an answer: **Keep current (nobody in chat)**. When it has a `default_chat_id`, put **Keep current (<id>)** first in Home, recommended. Keeping writes nothing.
-- **Save the operators before anyone is admitted,** with step 1 of **Save the answers**, unless the answer is the account paired next. Pairing can make the paired person's DM the home chat, and with no operators saved, whoever writes in the home chat can count as one.
-- **Home:** to show where the id is, give the id steps from [the questionnaire's step 1](group-enrollment.md#questionnaire) for Discord and Telegram, without its question, and the plugin's guide otherwise. When the plugin has only one-to-one chats, ask which of those chats is home. Settle the chat id before pairing: resolve a pasted link with the plugin's guide, and ask when it is unclear which part is the id. If the id is the channel's `maintainer_channel_id`, say that chat already receives the maintenance notices and ask for another.
+- **Already set:** when the channel names operators (`operators`, else the first `allowed_users` entry), **Keep current (<ids>)** replaces the shortcuts, first and recommended. An empty `operators` list is also an answer: **Keep current (nobody in chat)**. When a `routes` entry named `home` or `home_<channel>` holds a chat on this channel, put **Keep current (<id>)** first in Home, recommended. Keeping writes nothing.
+- **Save the operators before anyone is admitted,** with step 1 of **Save the answers**, unless the answer is the account paired next. It decides who may run the agent from the first message on.
+- **Home:** to show where the id is, give the id steps from [the questionnaire's step 1](group-enrollment.md#questionnaire) for Discord and Telegram, without its question, and the plugin's guide otherwise. When the plugin has only one-to-one chats, ask which of those chats is home. Settle the chat id before pairing: resolve a pasted link with the plugin's guide, and ask when it is unclear which part is the id. If a route already marks that chat `private`, say it is the lab's own chat and ask for another.
 - **Mention:** use this answer only when a new channel or group is enrolled. Leave the question out for a plugin with only one-to-one chats.
 - **Home skipped:** say in one line that the paired DM, or else the first chat the agent replies to, becomes home, and that `/hermitd:hermit-settings channels` changes it.
-- **Members-only channel (`members_only: true`):** ask none of these. It has no operators and no home chat.
+- **Members-only channel** (`members_only: true` in its entry, or declared by its plugin): ask none of these. It has no operators and no home chat.
 
 ## Admission
 
@@ -68,7 +68,7 @@ Write each part with `channel-config-merge` (Commands), with `{"channels":{"<cha
 
 1. **Operators,** unless already saved or kept: `operators` is the list of ids as strings: the chosen or pasted ids, the id the plugin reports for the account just paired (`sender_id` in the receipt), or `[]` for **Nobody in chat**. When that account was never paired, save `[]` and say that nobody runs the agent from chat until someone is named with `/hermitd:hermit-settings channels`. When `allowed_users` is already a list, include it in the same write with any missing operator ids appended, because it decides who the agent answers. Otherwise leave it unset: everyone the plugin admits can talk to the agent.
 2. **Home channel:** skip this when Home is kept or skipped. A one-to-one chat needs no enrollment. For a channel or group, enroll it as in [From setup](group-enrollment.md#from-setup).
-3. **Home chat,** for a new answer: once the chat needs no enrollment or is enrolled, write `default_chat_id` as a string. If it failed, leave the home chat as it is, and report which chat is home now.
+3. **Home chat,** for a new answer: once the chat needs no enrollment or is enrolled, write `home` as a string. If it failed, leave the home chat as it is, and report which chat is home now.
 
 Report the operators, the home chat and whether it needs a mention.
 

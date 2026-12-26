@@ -14,7 +14,7 @@ import { loadWaiting } from '../scripts/lib/dashboard';
 import { briefDigest } from '../scripts/lib/brief-digest';
 import { settleConfig, dropDefaults } from '../scripts/lib/config-read';
 import { validate } from '../scripts/validate-config';
-import { checkMaintainerDeciders, resolvePaths } from '../scripts/doctor-check';
+import { checkChatAccess, resolvePaths } from '../scripts/doctor-check';
 import { applyEdit } from '../scripts/settings-edit';
 
 const HOME = 'telegram:12345';
@@ -420,17 +420,17 @@ describe('who answers in the maintainer chat', () => {
   });
 
   for (const [name, telegram, paired, status, detail] of [
-    ['no list', { allowed_users: undefined }, ['a', 'b'], 'warn', 'nobody may answer'],
+    ['no list', { allowed_users: undefined }, ['a', 'b'], 'ok', 'as set'],
     ['paired outside operators', { operators: ['owner'], allowed_users: undefined }, ['owner', 'helper'], 'warn', '1 paired person'],
-    ['all paired listed', { operators: ['owner', 'helper'], allowed_users: undefined }, ['owner', 'helper'], 'ok', 'match'],
-    ['empty operators', { operators: [] }, [], 'warn', 'nobody may answer'],
-    ['first allowed user of a non-technical profile', {}, ['owner', 'staff'], 'warn', 'nobody may answer'],
-  ] as const) test(`doctor maintainer-deciders: ${name}`, () => {
+    ['all paired listed', { operators: ['owner', 'helper'], allowed_users: undefined }, ['owner', 'helper'], 'ok', 'as set'],
+    ['empty operators', { operators: [] }, [], 'ok', 'as set'],
+    ['first allowed user of a non-technical profile', {}, ['owner', 'staff'], 'ok', 'as set'],
+  ] as const) test(`doctor chat-access: ${name}`, () => {
     const wd = setup(telegram);
     try {
       fs.writeFileSync(path.join(wd.dir, '.claude.local', 'channels', 'telegram', 'access.json'), JSON.stringify({ dmPolicy: 'allowlist', allowFrom: paired, groups: {} }));
-      const result = checkMaintainerDeciders(resolvePaths(wd.hermit, path.resolve(import.meta.dir, '..')));
-      expect(result).toMatchObject({ id: 'maintainer-deciders', status });
+      const result = checkChatAccess(resolvePaths(wd.hermit, path.resolve(import.meta.dir, '..')));
+      expect(result).toMatchObject({ id: 'chat-access', status });
       expect(result.detail).toContain(detail);
     } finally { wd.cleanup(); }
   });

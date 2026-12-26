@@ -1720,7 +1720,7 @@ function readRefusal(command: string, origin: () => RoutineOrigin): string | nul
     const [, verb, target] = args;
     const rights = name === 'cost-report' ? ['see_costs']
       : name === 'doctor-check' ? ['technical_detail', 'doctor']
-      : name === 'settings-edit' ? (verb === 'show' || (verb === 'get' && !/^[\w-]/.test(target ?? '')) ? ['technical_detail'] : null)
+      : name === 'settings-edit' ? (verb === 'access-setup' ? ['grants_manage', 'routes_manage'] : verb === 'show' || (verb === 'get' && !/^[\w-]/.test(target ?? '')) ? ['technical_detail'] : null)
       : name === 'access' ? (verb === 'show' || verb === 'routes' ? ['technical_detail'] : null)
       : name === 'skills' ? (args.some(arg => /^(?:pin|unpin|rollback)$/.test(arg)) ? ['learned_skill_manage'] : null)
       : name === 'search' ? ['recall_all'] : null;
@@ -1735,6 +1735,28 @@ function readRefusal(command: string, origin: () => RoutineOrigin): string | nul
     return rights.some(right => originMay(o, right)) ? NOT_ALONE : closedTo(rights[0], verdictOf(o, rights[0])!.who);
   }
   return null;
+}
+
+/** A quoted heredoc that is this call's stdin: the shell passes its body unchanged. */
+const SETUP_HEREDOC = /^(?:[^\n;&|<>]*[ \t])?<<[ \t]*(['"])([A-Za-z_]\w*)\1[ \t]*\n([\s\S]*?)\n\2(?:\n|$)/;
+
+/**
+ * Every entry an `access-setup apply` proposal would change, so each takes its own right and the prompt shows it whole.
+ * A proposal that cannot be read here counts as a change of all it could hold. `file` is null when the config may differ by the time it runs.
+ */
+function setupLabels(rest: string, file: string | null): string[] {
+  const { parseProposal, setupChanges, SETUP_KEYS } = require('./lib/access-setup') as typeof import('./lib/access-setup');
+  try {
+    const proposal = parseProposal(SETUP_HEREDOC.exec(rest)![3].trim());
+    const config = file ? readConfigOrNull(resolveProjection(path.dirname(file))) : null;
+    const changes = setupChanges(config, proposal);
+    // Naming the chat for the agent's questions again ends the hold the upgrade kept on them, so it is a change too.
+    const again = proposal.send.operator_question;
+    if (Array.isArray(again) && !changes.some(change => change.path === 'send.operator_question')) changes.push({ path: 'send.operator_question', before: again, after: again });
+    return changes.map(({ path: name, after }) => after === null ? `${name} removed` : `${name}=${JSON.stringify(after)}`);
+  } catch {
+    return [...SETUP_KEYS];
+  }
 }
 
 /** A saved standing rule is one memory file: `feedback_role_<channel>_<chat>_…` for one chat, `feedback_role_…` for everywhere. */
@@ -1970,6 +1992,12 @@ export function protectedMutation(
         ? edit.changed.filter(field => field !== entry && !field.startsWith(`${entry}.`))
         : ['docker.recommended_plugins'];
       for (const field of others) if (!shown.includes(field)) shown.push(field);
+      continue;
+    }
+    if (verb === 'access-setup') {
+      // The preview only answers; `readRefusal` checks who may see it.
+      if (t === 'preview') continue;
+      for (const field of setupLabels(command.slice(m.index + m[0].length), simulable ? path.resolve(cwd, file) : null)) if (!shown.includes(field)) shown.push(field);
       continue;
     }
     if (SHELL_EXPANDS.test(t)) {

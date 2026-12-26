@@ -34,7 +34,7 @@ describe('applyEdit', () => {
   const run = (config: any, op: string, ...args: string[]) => ({ outcome: applyEdit(config, op, args, hermitDir), config });
 
   test('write verbs change the config in place and ask to persist', () => {
-    expect(run({}, 'set', 'a.b', '3')).toEqual({ outcome: { write: true }, config: { a: { b: 3 } } });
+    expect(run({}, 'set', 'a.b', '3')).toEqual({ outcome: { write: true, stated: ['a.b'] }, config: { a: { b: 3 } } });
     expect(run({ a: 1 }, 'set', 'a', 'none').config).toEqual({ a: null });
     expect(run({ l: [1] }, 'append', 'l', '2').config).toEqual({ l: [1, 2] });
     expect(run({ a: 1, b: 2 }, 'unset', 'a').config).toEqual({ b: 2 });
@@ -44,7 +44,7 @@ describe('applyEdit', () => {
   test('outcomes that write nothing stop with their reply', () => {
     expect(run({}, 'unset', 'a').outcome).toEqual({ stop: { status: 'none', reason: 'not_set' } });
     expect(run({}, 'apply-known', 'no-such-setting', 'x').outcome).toMatchObject({ stop: { status: 'refused', reason: 'unknown_setting' } });
-    const registered = { channels: { c: { plugin: 'p', enabled: true, default_chat_id: null, state_dir: '.claude.local/channels/c' } } };
+    const registered = { channels: { c: { plugin: 'p', enabled: true, state_dir: '.claude.local/channels/c' } } };
     expect(run(registered, 'channel-register', 'c', '{"plugin":"p"}').outcome).toEqual({ stop: { status: 'unchanged' } });
   });
 
@@ -177,7 +177,7 @@ describe('settings-edit.ts CLI', () => {
     const file = seedConfig(freshDir(), {});
     const register = (payload: any) => runEdit({ args: [file, 'channel-register', 'custom', JSON.stringify(payload)] });
     expect((await register({ plugin: 'bridge', marketplace: 'registered' })).stdout.trim()).toBe('OK');
-    expect(readConfig(file).channels.custom).toEqual({ plugin: 'bridge', marketplace: 'registered', enabled: true, default_chat_id: null, state_dir: '.claude.local/channels/custom' });
+    expect(readConfig(file).channels.custom).toEqual({ plugin: 'bridge', marketplace: 'registered', enabled: true, state_dir: '.claude.local/channels/custom' });
     const config = readConfig(file);
     Object.assign(config.channels.custom, { default_chat_id: 'home', allowed_users: ['owner'], operators: ['owner'], state_dir: 'private/channel', unknown: { keep: true } });
     fs.writeFileSync(file, JSON.stringify(config));
@@ -195,7 +195,7 @@ describe('settings-edit.ts CLI', () => {
     const file = seedConfig(freshDir(), {});
     const result = await runEdit({ args: [file, 'channel-register', 'custom', JSON.stringify({ plugin: 'bridge', members_only: true })] });
     expect(result.stdout.trim()).toBe('OK');
-    expect(readConfig(file).channels.custom).toEqual({ plugin: 'bridge', members_only: true, enabled: true, default_chat_id: null, state_dir: '.claude.local/channels/custom' });
+    expect(readConfig(file).channels.custom).toEqual({ plugin: 'bridge', members_only: true, enabled: true, state_dir: '.claude.local/channels/custom' });
   });
 
   test('channel-register refuses invalid payloads without writing', async () => {
@@ -373,7 +373,7 @@ describe('settings registry', () => {
     const tableArgs = new Set(tableSettings().map(s => s.arg));
     // A branch that is also a scalar argument means the prose was left behind.
     for (const b of branches) expect(tableArgs.has(b)).toBe(false);
-    expect(branches.length).toBe(19); // 10 stateful + browser-chrome-args + browser-options + 3 side-effecting + history + voice + messages + rules
+    expect(branches.length).toBe(20); // 11 stateful + browser-chrome-args + browser-options + 3 side-effecting + history + voice + messages + rules
   });
 
   test('every Usage argument has one home, and SKILL.md points at each sibling section', () => {

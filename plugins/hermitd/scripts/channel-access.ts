@@ -2,9 +2,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pinStateDirOrExit } from './lib/cc-compat';
-import { accessPolicy, admitted, standingOf } from './lib/access';
+import { accessPolicy, admitted, channelChat, homeBlock, setHome, standingOf } from './lib/access';
 import { isThreadChannelType, lookupChat } from './lib/channel-chats';
-import { homeSeedBlock, isDict } from './lib/channel-config';
+import { isDict } from './lib/channel-config';
 import { channelStateDir } from './lib/channel-token';
 import { auditConfigChange } from './lib/config-audit';
 import { readConfigOrNull } from './lib/config-read';
@@ -12,6 +12,7 @@ import { persistConfig } from './lib/config-write';
 import { writeFileAtomic } from './lib/md-write';
 import { type AccessList, accessScript, channelPluginRoot, runAccessScript } from './lib/plugin-access';
 import { failJson, printJson } from './lib/cli';
+import { conversationKey } from './lib/conversation-key';
 
 export const CODE_RE = /^[A-Za-z0-9]{6}$/;
 // Dot segments cannot name an approval file or a Discord API path.
@@ -146,6 +147,9 @@ function persistGroupConfig(dir: string, mutate: Parameters<typeof persistConfig
   if (result.newErrors.length > 0) throw new Error('invalid_config');
   for (const warning of result.newWarnings) console.error(`Warning: ${warning}`);
 }
+
+const isLabChat = (config: any, channel: string, id: string): boolean =>
+  channelChat(accessPolicy(config), 'lab', channel)?.to === conversationKey(channel, id);
 
 function configuredIds(value: unknown): string[] {
   return isStringArray(value) ? value : [];
@@ -297,16 +301,14 @@ async function main(): Promise<void> {
     // the home here lets unattended sends reach it before the first inbound message.
     const channelConfig = config.channels?.[channel];
     let home = 'kept';
-    if (channelConfig && homeSeedBlock(channelConfig, pending.chatId) === null) {
+    if (channelConfig && homeBlock(config, channel, pending.chatId) === null) {
       // The code is already consumed, so a failed seed must not fail the pairing.
       try {
         let changed = false;
         const result = persistConfig({
           hermitDir: dir, actor: 'channel-access',
           mutate(config) {
-            const nextChannel = config?.channels?.[channel];
-            if (!nextChannel || homeSeedBlock(nextChannel, pending.chatId) !== null) return null;
-            nextChannel.default_chat_id = pending.chatId;
+            if (!config?.channels?.[channel] || setHome(config, channel, pending.chatId) !== null) return null;
             changed = true;
             return { after: config };
           },
@@ -409,7 +411,7 @@ async function main(): Promise<void> {
     const passive = passiveChats.includes(value);
     const shared = sharedChats.includes(value);
     if (verb === 'group-remove') {
-      if (channelConfig.maintainer_channel_id === value) throw new Error('maintainer_chat');
+      if (isLabChat(config, channel, value)) throw new Error('maintainer_chat');
       // A repeat after a partial write can finish removing the config references.
       if (!group && !passive && !shared) throw new Error('chat_not_enrolled');
       if (group) {
@@ -474,14 +476,14 @@ async function main(): Promise<void> {
 
   if (!value) throw new Error('invalid_id');
   const { entry, shared, passive, nicknames, ackOff } = options(args);
-  if (config.channels?.[channel]?.maintainer_channel_id === value) throw new Error('maintainer_chat');
+  if (isLabChat(config, channel, value)) throw new Error('maintainer_chat');
   if (readAccess(file).dmPolicy === 'disabled') throw new Error('policy_disabled');
   const chatId = value;
   persistGroupConfig(dir, (config) => {
     if (config == null) throw new Error('no_config');
     const channelConfig = config.channels?.[channel];
     if (!channelConfig) throw new Error('no_channel_config');
-    if (channelConfig.maintainer_channel_id === chatId) throw new Error('maintainer_chat');
+    if (isLabChat(config, channel, chatId)) throw new Error('maintainer_chat');
     for (const [key, include] of [['passive_chats', passive], ['shared_chats', shared]] as const) {
       const ids: string[] = channelConfig[key] ?? [];
       channelConfig[key] = include ? [...new Set([...ids, chatId])] : ids.filter(id => id !== chatId);

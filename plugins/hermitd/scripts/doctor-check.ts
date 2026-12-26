@@ -4,7 +4,7 @@ import { composeFiles } from './lib/compose-files';
 import { readTaskInventory } from './lib/tasks';
 import { isLoggingEnabled } from './lib/channel-log';
 import { readAccess } from './channel-access';
-import { accessPolicy, may, questionChats, ruleFor } from './lib/access';
+import { accessPolicy, admitted, destinationsFor, heldRoutes, isPerson, may, questionChats, ruleFor, SEND_KINDS } from './lib/access';
 import { parseKey } from './lib/conversation-key';
 // Fail-open: a failing check records "fail" in its own entry; the orchestrator
 // never crashes and the process always exits 0.
@@ -1992,32 +1992,44 @@ function checkPassiveChats(p: DoctorPaths = PATHS) {
   }
 }
 
-// The maintainer chat answers the agent's decisions only from operators: with an `operators`
-// list (or `allowed_users`, whose first entry is the operator) a paired person outside it can
-// approve tool use there but cannot answer a pending decision.
-function checkMaintainerDeciders(p: DoctorPaths = PATHS) {
-  const id = 'maintainer-deciders';
+// Who may do what and where messages go, where the lab's settings do not have the effect they read as. An empty list is
+// a choice, and work kept on the host is too, so neither is a warning.
+function checkChatAccess(p: DoctorPaths = PATHS) {
+  const id = 'chat-access';
   const tier = 2;
   try {
-    const config = readConfigOrNull(p.hermitDir);
-    const warnings: string[] = [];
+    const config = readConfigOrNull(p.hermitDir) ?? {};
     const policy = accessPolicy(config);
+    if (policy.state === 'damaged') return { id, tier, status: 'warn', detail: 'the access record in config.json is damaged, so only member rights work in chat; the owner restores it on the host' };
+    const warnings: string[] = [];
+    if (policy.locked.size) warnings.push(`only the owner can do this until its rule is fixed: ${[...policy.locked].join(', ')}`);
+    if (policy.state === 'configured' && policy.record.pending_keys.length) warnings.push(`settings waiting for the owner to adopt them: ${policy.record.pending_keys.join(', ')}`);
+    for (const kind of new Set([...SEND_KINDS.keys(), ...Object.keys(policy.send)])) {
+      // No home chat yet is how every agent starts.
+      const closed = destinationsFor(config, policy, kind).closed.filter(name => name !== 'home' || Object.hasOwn(policy.routes, name));
+      if (closed.length) warnings.push(`${kind} messages cannot reach ${closed.join(', ')}: the chat's channel is off or missing`);
+    }
+    for (const { route, primary, taken } of heldRoutes(config, policy)) warnings.push(`the ${route} chat did not move to ${primary}, because the route name ${taken} is in use`);
+    const named = [policy.groups, policy.grants, ...Object.values(policy.chat_grants)].flatMap(map => Object.values(map).flat()).filter(isPerson);
+    const shutOut = [...new Set([...named, ...Object.entries(policy.operators).flatMap(([channel, ids]) => ids.map(user => `${channel}:${user}`))])]
+      .filter(person => { const { source } = parseKey(person); return config.channels?.[source]?.enabled !== false && !admitted(config, source, person.slice(source.length + 1)); });
+    if (shutOut.length) warnings.push(`named in a rule but not in the channel's allowed_users, so the agent does not answer them: ${shutOut.join(', ')}`);
     for (const chat of questionChats(config, policy)) {
       const { source: name, chat: chatId } = parseKey(chat);
-      const channel = config?.channels?.[name];
+      const channel = config.channels?.[name];
       if (!channel || channel.enabled === false) continue;
       const place = { source: name, conversation: chat, chatId, parent: { status: 'none' as const } };
-      const named = (item: string) => item === 'members' || item.includes(':') || (item === 'operators' ? policy.operators[name] : policy.groups[item])?.length;
-      if (!ruleFor(config, policy, place, 'decide').lists?.every(list => list.some(named))) { warnings.push(`${name}: nobody may answer the agent's decisions in the maintainer chat; name people in channels.${name}.operators`); continue; }
+      const holds = (item: string) => item === 'members' || item.includes(':') || (item === 'operators' ? policy.operators[name] : policy.groups[item])?.length;
+      if (!ruleFor(config, policy, place, 'decide').lists?.every(list => list.some(holds))) continue;
       let paired: string[] = [];
       try { paired = readAccess(path.join(channelStateDir(p.hermitDir, name, channel), 'access.json')).allowFrom ?? []; } catch { continue; }
       // The same rule `task answer` decides with.
       const missing = paired.filter(user => !may(config, policy, { ...place, user, verified: user, alone: true }, 'decide').allowed);
-      if (missing.length) warnings.push(`${name}: ${missing.length} paired ${missing.length === 1 ? 'person' : 'people'} can approve tool use but cannot answer the agent's decisions; add them to channels.${name}.operators if they should`);
+      if (missing.length) warnings.push(`${name}: ${missing.length} paired ${missing.length === 1 ? 'person' : 'people'} can approve tool use but cannot answer the agent's questions; give them the decide right if they should`);
     }
-    return { id, tier, status: warnings.length ? 'warn' : 'ok', detail: warnings.join('; ') || 'maintainer chat deciders match the operators list' };
+    return { id, tier, status: warnings.length ? 'warn' : 'ok', detail: warnings.join('; ') || 'who may do what and where messages go work as set' };
   } catch {
-    return { id, tier, status: 'warn', detail: 'could not verify who answers decisions in the maintainer chat. Check access with /hermitd:channel-access' };
+    return { id, tier, status: 'warn', detail: 'could not check who may do what. See it with /hermitd:channel-access' };
   }
 }
 
@@ -2773,7 +2785,7 @@ async function runAllChecks(p: DoctorPaths = PATHS, repair = true, outbound = tr
     checkMemorySize(p),
     checkPassiveChats(p),
     checkChannelSendPath(p),
-    checkMaintainerDeciders(p),
+    checkChatAccess(p),
     checkContextScan(p),
     checkVoiceCarrier(p),
     checkMessageCatalog(p),
@@ -2985,7 +2997,7 @@ export {
   verdictLine,
   checkPassiveChats,
   checkChannelSendPath,
-  checkMaintainerDeciders,
+  checkChatAccess,
   checkPermissionRules,
   checkRuntime, checkConfig, checkAccounts, checkHooks, checkStateFiles,
   checkCost, checkProposals, checkDependencies, checkVersionCurrency,

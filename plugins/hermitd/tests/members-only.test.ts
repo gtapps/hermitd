@@ -8,7 +8,7 @@ import { describe, test, expect } from 'bun:test';
 import {
   isAllowedSender, senderRole, atLeast, recallScope,
 } from '../scripts/lib/channel-auth';
-import { seedDefaultChatId } from '../scripts/channel-hook';
+import { seedHomeChat } from '../scripts/channel-hook';
 import { eligible, resolve } from '../scripts/resolve-outbound-channel';
 import { validate } from '../scripts/validate-config';
 
@@ -65,7 +65,7 @@ describe('members_only authority', () => {
 describe('members_only routing', () => {
   test('a reply never pins a home', () => {
     const on: any = config({ members_only: true, default_chat_id: null });
-    expect(seedDefaultChatId(on, 'connector', HOME, true)).toBe(false);
+    expect(seedHomeChat(on, 'connector', HOME, true)).toBe(false);
     expect(on.channels.connector.default_chat_id).toBeNull();
   });
 

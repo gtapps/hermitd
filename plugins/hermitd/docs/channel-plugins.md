@@ -85,7 +85,7 @@ The [`hermitd-relay`](../../hermitd-relay/README.md) plugin is a conforming chan
 
 ## Approval and installation
 
-For the connector, register `plugin`, the registered `marketplace` and `members_only: true` together with one approved `channel-register connector` write. On Docker include `docker_source: "gtapps/hermitd"` in that write. [Connector setup runbook](../../hermitd-connector/docs/setup.md)
+For the connector, register `plugin`, the registered `marketplace` and `"requires":["members_only"]` together with one approved `channel-register connector` write. On Docker include `docker_source: "gtapps/hermitd"` in that write. [Connector setup runbook](../../hermitd-connector/docs/setup.md)
 
 A channel needs the optional `claude/channel/permission` capability to relay native permission prompts to chat. Without it, chat replies cannot answer a prompt, which waits at the terminal. Core cannot tell whether a plugin relayed a prompt, so its waiting notice says to answer in the chat that shows the request, else at the terminal or in the Claude app. A channel that relays prompts shows `tool_name`, `description` and `input_preview` before the answer or one action away, then waits for the answer, and sends the prompt only to authenticated senders who may approve, since anyone who can reply can approve tool use. The answer carries only the request id and the verdict, never who gave it. See [permission relay](https://code.claude.com/docs/en/channels-reference#relay-permission-prompts).
 
@@ -127,6 +127,16 @@ Use the plugin's documented marketplace source and the [recommended plugin schem
 At boot, channel keys whose uppercase `<KEY>_STATE_DIR` matches `^[A-Z_][A-Z0-9_]*$` receive a state directory environment variable. Keys containing hyphens do not. Set `state_dir` for the channel's documented location. Other non-secret variables belong in `config.env`. Store tokens in the plugin's documented ignored credential files. A send wrapper must explicitly load the credentials it needs.
 
 Core manages access for any configured channel plugin that uses the official `access.json` file. It recognizes a JSON object containing at least one of `dmPolicy` (string), `allowFrom` (array of string IDs), `pending` (object), or `groups` (chat IDs mapped to objects with optional boolean `requireMention` and string-array `allowFrom`). Every present field in that list must have the expected type. For another format, the plugin can ship an [access script](#access-script); without one, follow the plugin's own access and pairing procedures. State in the plugin's `README.md` how to let someone write, which file or place holds the list and whether a restart is needed: when someone asks for access in chat, the agent reads that file and passes the step on. Permission relay and live access reload depend on the plugin. See the [access model](access-model.md).
+
+## Members-only channels
+
+A plugin whose senders the operator does not vet one by one can declare it in `.claude-plugin/hermit-meta.json`:
+
+```json
+{ "channel": { "members_only": true } }
+```
+
+Every sender is then a plain member, a listed operator included, and the channel gets no home chat and no notices, like the [`members_only` setting](config-reference.md#channels). A core from before this declaration ignores it, so have the setup command register the channel with `"requires":["members_only"]`: a core that does not support it refuses the registration, and one that does also saves the setting.
 
 ## Access script
 

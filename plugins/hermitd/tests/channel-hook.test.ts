@@ -3,33 +3,60 @@ import { Database } from 'bun:sqlite';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, test, expect, afterEach } from 'bun:test';
-import { seedDefaultChatId, isEligibleInboundReply } from '../scripts/channel-hook';
+import { seedHomeChat, isEligibleInboundReply } from '../scripts/channel-hook';
+import { freshAccessRecord } from '../scripts/lib/access';
 import { validate } from '../scripts/validate-config';
 import { withDir } from './helpers/workdir';
 import { runScript } from './helpers/run';
 
-describe('seedDefaultChatId', () => {
+describe('seedHomeChat', () => {
   for (const home of [undefined, null, '']) {
     test(`seeds an empty home (${home}) and coerces numeric IDs`, () => {
       const config: any = { channels: { discord: { default_chat_id: home } } };
-      expect(seedDefaultChatId(config, 'discord', 555, true)).toBe(true);
+      expect(seedHomeChat(config, 'discord', 555, true)).toBe(true);
       expect(config.channels.discord.default_chat_id).toBe('555');
     });
   }
 
   test('never moves a seeded home', () => {
     const config: any = { channels: { discord: { default_chat_id: 'HOME' } } };
-    expect(seedDefaultChatId(config, 'discord', 'OTHER', true)).toBe(false);
+    expect(seedHomeChat(config, 'discord', 'OTHER', true)).toBe(false);
     expect(config.channels.discord.default_chat_id).toBe('HOME');
   });
 
   for (const [chat, inbound] of [['M1', true], [555, true], ['OTHER', false], [null, true]] as const) {
     test(`refuses ${chat} with inbound=${inbound}`, () => {
       const config: any = { channels: { discord: { default_chat_id: '', maintainer_channel_id: chat === 555 ? '555' : 'M1' } } };
-      expect(seedDefaultChatId(config, 'discord', chat, inbound)).toBe(false);
+      expect(seedHomeChat(config, 'discord', chat, inbound)).toBe(false);
       expect(config.channels.discord.default_chat_id).toBe('');
     });
   }
+
+  // An agent on the lab's own keys keeps its home chat in `routes`; the first chat saved stays the agent's home.
+  const fresh = (extra: object = {}): any => ({ channels: { discord: {}, 'my-app': {} }, chat_commands: { $access: freshAccessRecord() }, ...extra });
+  test('a new agent saves the first chat as home and another channel\'s chat as its own pin', () => {
+    const config = fresh();
+    expect(seedHomeChat(config, 'my-app', 7, true)).toBe(true);
+    expect(seedHomeChat(config, 'discord', '9', true)).toBe(true);
+    expect(seedHomeChat(config, 'discord', '10', true)).toBe(false);
+    expect(config.routes).toEqual({ home: { to: 'my-app:7' }, home_discord: { to: 'discord:9' } });
+    expect(config.channels).toEqual({ discord: {}, 'my-app': {} });
+  });
+
+  for (const [name, extra] of [
+    ['the lab chat', { routes: { lab: { to: 'discord:9' } } }],
+    ['a chat a route calls private', { routes: { ops: { to: 'discord:9', private: true } } }],
+    ['a members-only channel', { channels: { discord: { members_only: true } } }],
+    ['a pin name the lab uses for another chat', { routes: { home: { to: 'my-app:7' }, home_discord: { to: 'my-app:8' } } }],
+    ['routes waiting for the owner', { routes: {}, chat_commands: { $access: { ...freshAccessRecord(), pending_keys: ['routes'] } } }],
+    ['a damaged access record', { chat_commands: { $access: true } }],
+    ['a home the lab wrote that cannot be read', { routes: { home: 'discord' } }],
+  ] as const) test(`a new agent never takes ${name} as home`, () => {
+    const config = fresh(extra);
+    const before = structuredClone(config);
+    expect(seedHomeChat(config, 'discord', '9', true)).toBe(false);
+    expect(config).toEqual(before);
+  });
 
   test('validator warns when home equals maintainer', () => {
     const { warnings } = validate({ channels: { discord: { default_chat_id: 'M1', maintainer_channel_id: 'M1' } } });

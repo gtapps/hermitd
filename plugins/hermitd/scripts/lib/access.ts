@@ -583,8 +583,58 @@ export const homeRoute = (config: Json, policy: AccessPolicy = accessPolicy(conf
 
 /** A channel's own lab chat, when the agent may write there. */
 export function labOf(config: Json, policy: AccessPolicy, channel: string): Route | null {
-  const main = Object.hasOwn(policy.routes, 'lab') && parseKey(policy.routes.lab.to).source === channel ? policy.routes.lab : pinOf(policy.routes, 'lab', channel);
+  const main = channelChat(policy, 'lab', channel);
   return main && routeOpen(config, main) ? main : null;
+}
+
+/** A channel's own home or lab chat as saved, whether or not the agent may write there now. */
+export const channelChat = (policy: AccessPolicy, kind: 'home' | 'lab', channel: string): Route | undefined =>
+  Object.hasOwn(policy.routes, kind) && parseKey(policy.routes[kind].to).source === channel ? policy.routes[kind] : pinOf(policy.routes, kind, channel);
+
+/** Why a chat cannot be this channel's home. Only `pinned` gives way to an explicit choice. */
+export type HomeBlock = 'pinned' | 'lab_chat' | 'members_only' | 'name_taken' | 'locked' | 'invalid_chat';
+
+/** Where this channel's home chat is saved: `home` unless another channel's chat holds it, then the channel's own pin. */
+const homeName = (config: Json, policy: AccessPolicy, channel: string): string =>
+  !Object.hasOwn(config.routes ?? {}, 'home') || parseKey(policy.routes.home?.to ?? '').source === channel ? 'home' : pinName('home', channel);
+
+/** Why the first chat seen on a channel does not become its home, or null when it does. */
+export function homeBlock(config: Json, channel: string, id: string): HomeBlock | null {
+  if (membersOnly(config, channel)) return 'members_only';
+  const policy = accessPolicy(config);
+  const chat = conversationKey(channel, id);
+  if (channelChat(policy, 'home', channel)) return 'pinned';
+  if (!isChat(chat)) return 'invalid_chat';
+  if (channelChat(policy, 'lab', channel)?.to === chat || privateChat(policy, chat)) return 'lab_chat';
+  if (policy.state === 'legacy') return null;
+  // Routes the owner has not adopted, or that cannot be read, are never written over.
+  if (policy.state === 'damaged' || policy.record.pending_keys.includes('routes')
+    || (config.routes !== undefined && !isPlainObject(config.routes))
+    || (Object.hasOwn(config.routes ?? {}, 'home') && !policy.routes.home)) return 'locked';
+  const name = homeName(config, policy, channel);
+  return name !== 'home' && pinTaken({ ...config, routes: config.routes ?? {} }, name, { to: chat }) ? 'name_taken' : null;
+}
+
+/**
+ * Saves a channel's home chat in place, and says why when it cannot. The first one saved is the agent's home; a chat on
+ * another channel after that is that channel's own pin, used while the home channel is off. `moved` is an explicit new choice.
+ */
+export function setHome(config: Json, channel: string, id: string, { moved = false }: { moved?: boolean } = {}): HomeBlock | null {
+  const policy = accessPolicy(config);
+  const old = moved ? channelChat(policy, 'home', channel) : undefined;
+  const name = old && Object.keys(policy.routes).find(key => policy.routes[key] === old);
+  // Judged as if the chat being replaced were not there.
+  const block = homeBlock(old ? withoutHome(config, policy, channel, name!) : config, channel, id);
+  if (block && !(old && block === 'name_taken')) return block;
+  if (policy.state === 'legacy') config.channels[channel].default_chat_id = id;
+  else config.routes = { ...config.routes, [name ?? homeName(config, policy, channel)]: { to: conversationKey(channel, id) } };
+  return null;
+}
+
+function withoutHome(config: Json, policy: AccessPolicy, channel: string, name: string): Json {
+  if (policy.state === 'legacy') return { ...config, channels: { ...config.channels, [channel]: { ...config.channels[channel], default_chat_id: null } } };
+  const { [name]: _, ...routes } = config.routes;
+  return { ...config, routes };
 }
 
 /** The private chat a conversation is in, if any: one route calling a chat private is enough, whatever other routes say. */
@@ -660,6 +710,13 @@ export function accessProblems(config: Json): { errors: string[]; warnings: stri
       || (route.private !== undefined && typeof route.private !== 'boolean')) {
       errors.push(`routes.${name}: expected {"to": "<channel>:<chat id>", "private": true or false}`);
     } else channelKnown(route.to, `routes.${name}`);
+  }
+  // Shared with every chat and private cannot both hold.
+  const apart = map('routes').map(([, route]) => route).filter(route => isPlainObject(route) && route.private === true && isChat(route.to));
+  for (const [name, entry] of channelsOf(config)) {
+    for (const id of Array.isArray(entry.shared_chats) ? entry.shared_chats : []) {
+      if (apart.some(route => coversChat(route.to, conversationKey(name, String(id))))) errors.push(`channels.${name}.shared_chats: ${JSON.stringify(id)} is a chat a route calls private`);
+    }
   }
   for (const [kind, names] of map('send')) {
     if (!NAME.test(kind)) errors.push(`send.${kind}: invalid name`);

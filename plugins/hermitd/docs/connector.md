@@ -16,7 +16,7 @@ person in their AI app ──> your public HTTPS address (your tunnel)
 
 - The trusted server keeps sign-in state and the message record in `~/.claude/hermitd/connector/<project>/`. On Docker the server runs in its own network namespace and keeps that store outside the agent's reach. The agent connects through a read-only socket mount.
 - Each paired person gets their own chat. The agent sees one channel event per message with that person's label.
-- `members_only: true` on the channel entry turns off every elevated path for it, the operator included: control commands, primary-operator and sign-in authority, unscoped recall, home pinning and notice routing. See the [config reference](config-reference.md).
+- The plugin declares its channel [members-only](channel-plugins.md#members-only-channels), which turns off every elevated path for it, the operator included: control commands, primary-operator and sign-in authority, unscoped recall, home pinning and notice routing. See the [config reference](config-reference.md).
 
 ## Enable it
 
@@ -52,7 +52,7 @@ Another app can connect only once its sign-in callback address is added to the t
 - A message sent just before an agent restart may be lost; the person is told and decides whether to repeat it.
 - If the agent restarts while a Claude app task is running, the person may see the message delivery notice only when the task ends, up to 30 minutes later.
 - Only the documented sign-in callbacks of the supported apps are accepted.
-- Script alerts have no send path on this channel, and with `members_only` it is never chosen for notices.
+- Script alerts have no send path on this channel, and as a members-only channel it is never chosen for notices.
 - `enable` is refused for Docker agents on host networking.
 - A flood of sign-in attempts on the public address can stop new sign-ins until it ends; people already paired keep working. Protection at the tunnel is yours.
   Apps on MCP 2026-07-28 send `Mcp-Method` and `Mcp-Name` headers, so a tunnel or WAF rule can rate-limit their `tools/call` requests to `agent_message` without reading request bodies. Apps on the older handshake send neither header, so such a rule does not cover them.

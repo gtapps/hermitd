@@ -9,7 +9,7 @@ import { TASK_ID } from './lib/tasks';
 // Usage (first form of USAGE below, printed by --help):
 //   --tier     client (default) sends a briefing; maintainer sends technical detail.
 //              `send` in config.json says which routes each uses.
-//   --channel  with --tier maintainer, tests that channel's own lab chat and no other.
+//   --route    tests the chat of that one route in config.json and no other.
 //   <text|- >  literal text, or "-" to read the message from stdin (avoids
 //              argv length/newline edges — the form spawnSync callers use).
 //   Prints `OK` when delivered, else {"error":"<token>"} at exit 1. Findings counts as
@@ -47,12 +47,12 @@ import { TASK_ID } from './lib/tasks';
 import { pinStateDirOrExit } from './lib/cc-compat';
 import { noReachableChannel, sendToChannel, sendOperatorNotice, type SendResult } from './lib/channel-send';
 import { readConfigOrNull, readSettledConfig } from './lib/config-read';
-import { accessPolicy, labOf } from './lib/access';
+import { accessPolicy, routeTarget } from './lib/access';
 import { parseKey } from './lib/conversation-key';
 import { emit, emitJson, exitError, failJson, isHelp, printUsage } from './lib/cli';
 
 const USAGE = [
-  "channel-send <hermit-dir> [--tier client|maintainer [--channel <id>]] '<text>' | -   send text, or stdin with -",
+  "channel-send <hermit-dir> [--tier client|maintainer | --route <name>] '<text>' | -   send text, or stdin with -",
   'channel-send <hermit-dir> --notice [--routine <id> | --watch <id> | --task <id>]   JSON payload on stdin: {client?, maintainer?, sensitive?, fallback?, kind?, decision?}',
 ];
 
@@ -66,13 +66,13 @@ async function readStdin(): Promise<string> {
 // leaving the hermit-dir (and text, for --tier mode) positionals in order.
 function parseArgs(
   argv: string[],
-): { mode: 'tier'; tier: 'client' | 'maintainer'; channel?: string; positionals: string[] }
+): { mode: 'tier'; tier: 'client' | 'maintainer'; route?: string; positionals: string[] }
   | { mode: 'notice'; routine?: string; watch?: string; task?: string; positionals: string[] }
   | { error: string } {
   const positionals: string[] = [];
   let tier: 'client' | 'maintainer' | null = null;
   let notice = false;
-  let channel: string | undefined;
+  let route: string | undefined;
   let routine: string | undefined;
   let watch: string | undefined;
   let task: string | undefined;
@@ -82,9 +82,9 @@ function parseArgs(
       if (v !== 'client' && v !== 'maintainer') return { error: `invalid --tier value: ${v ?? '(missing)'}` };
       tier = v;
       i++;
-    } else if (argv[i] === '--channel') {
-      channel = argv[++i];
-      if (!channel || channel.startsWith('--')) return { error: 'missing --channel value' };
+    } else if (argv[i] === '--route') {
+      route = argv[++i];
+      if (!route || route.startsWith('--')) return { error: 'missing --route value' };
     } else if (argv[i] === '--notice') {
       notice = true;
     } else if (argv[i] === '--routine') {
@@ -103,14 +103,14 @@ function parseArgs(
       positionals.push(argv[i]);
     }
   }
-  if (channel !== undefined && (notice || tier !== 'maintainer')) return { error: '--channel requires --tier maintainer' };
+  if (route !== undefined && (notice || tier !== null)) return { error: '--route goes without --notice or --tier' };
   if (notice && tier !== null) return { error: '--notice and --tier are mutually exclusive' };
   if ([routine, watch, task].filter(owner => owner !== undefined).length > 1) return { error: '--routine, --watch and --task are mutually exclusive' };
   if (watch !== undefined && !notice) return { error: '--watch requires --notice' };
   if (routine !== undefined && !notice) return { error: '--routine requires --notice' };
   if (task !== undefined && !notice) return { error: '--task requires --notice' };
   if (notice) return { mode: 'notice', routine, watch, task, positionals };
-  return { mode: 'tier', tier: tier ?? 'client', channel, positionals };
+  return { mode: 'tier', tier: tier ?? 'client', route, positionals };
 }
 
 interface NoticePayload {
@@ -241,19 +241,20 @@ async function main(): Promise<void> {
   const text = textArg === '-' ? (await readStdin()).trim() : textArg;
   if (!text) exitError('empty_text');
 
+  if (parsed.route !== undefined) {
+    const config = readSettledConfig(stateDir);
+    const policy = accessPolicy(config);
+    // The named route alone: another chat standing in for it would hide that it cannot be reached.
+    const route = routeTarget(config, policy, parsed.route);
+    if (!route || route !== policy.routes[parsed.route]) exitError('no_such_route');
+    const { source, chat, thread } = parseKey(route.to);
+    const result = await sendToChannel(stateDir, text, { config, target: { id: source, chat_id: chat, thread }, recordHealth: false });
+    if (result.ok) emit('OK');
+    failJson(result.error, 'send_failed');
+    return;
+  }
+
   if (parsed.tier === 'maintainer') {
-    if (parsed.channel !== undefined) {
-      const config = readSettledConfig(stateDir);
-      const lab = labOf(config, accessPolicy(config), parsed.channel);
-      if (!lab) exitError('no_maintainer_channel');
-      const { source, chat, thread } = parseKey(lab.to);
-      const result = await sendToChannel(stateDir, text, {
-        config, target: { id: source, chat_id: chat, thread }, recordHealth: false,
-      });
-      if (result.ok) emit('OK');
-      failJson(result.error, 'send_failed');
-      return;
-    }
     const res = await sendOperatorNotice(stateDir, { maintainer: { text } });
     const m = res.maintainer;
     if (m?.delivered) emit('OK');
