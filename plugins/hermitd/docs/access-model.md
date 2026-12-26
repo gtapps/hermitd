@@ -137,7 +137,7 @@ An agent set up before the lab could define access has its old settings moved on
 | Before | Now |
 |---|---|
 | `channels.<name>.default_chat_id` | `routes.home`, or `routes.home_<name>` when another channel's chat is the main one. It keeps `recall_all`, unless it was a client's (`operator_profile: "non-technical"`) or the channel was `members_only`. |
-| `channels.<name>.maintainer_channel_id` | `routes.lab`, or `routes.lab_<name>` in the same way, private unless the channel's `shared_chats` names it. Technical details, spending, the agent's questions and its sign-in go there, as before. |
+| `channels.<name>.maintainer_channel_id` | `routes.lab`, or `routes.lab_<name>` in the same way, private unless the channel's `shared_chats` names it. Technical details, spending and the agent's questions go there, as before. The agent's sign-in does too when this is also the home chat. |
 | `channels.<name>.operators` | Unchanged. Where it was missing, the first person in `allowed_users` is written there, except for a client. |
 | `channels.<name>.proposal_deciders` | `chat_grants.<home chat>.offer_chat` |
 | `chat_commands.<name>.allow` | `grants` and `chat_grants` |
@@ -147,7 +147,7 @@ These do not carry over by themselves. Set them with `/hermitd:hermit-settings a
 
 | On the list | What happens now | To restore it |
 |---|---|---|
-| `send.agent_login` | The agent asks to be signed in on the host. | `send.agent_login` with a chat, and `grants.agent_login` with who may answer |
+| `send.agent_login` | The agent asks to be signed in on the host, where it asked in the home chat before. | `send.agent_login` with a chat, and `grants.agent_login` with who may answer |
 | `send.operator_question` | The agent's questions wait on the host. | `send.operator_question` with a chat |
 | `chat_commands.permission-mode` | Nobody can use `!permission-mode` in chat. | `grants.permission-mode` |
 | `channels.<name>.operators` | That channel has no operators, so nobody there runs the agent. | `channels.<name>.operators` |

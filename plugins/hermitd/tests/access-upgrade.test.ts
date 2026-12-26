@@ -58,12 +58,19 @@ describe('typical setups', () => {
 
   test('a client home with a lab chat: briefings at home, everything technical in the lab chat', () => {
     const now = upgraded(CLIENT);
-    expect(sends(now)).toEqual({ briefing: 'discord:100', technical: 'discord:300', spend: 'discord:300', operator_question: 'discord:300', maintenance: 'discord:100', agent_login: 'discord:300' });
+    expect(sends(now)).toEqual({ briefing: 'discord:100', technical: 'discord:300', spend: 'discord:300', operator_question: 'discord:300', maintenance: 'discord:100', agent_login: 'host' });
     expect(now.routes).toEqual({ home: { to: 'discord:100' }, lab: { to: 'discord:300', private: true } });
     expect(now.approval_chat).toBe('discord:300');
     expect(allowed(now, at('discord:300', 'LAB'), OPERATOR)).toEqual(OPERATOR.split(' ').filter(action => action !== 'see_costs'));
     expect(allowed(now, at('discord:100', 'C1'), OPERATOR)).toEqual([]);
     expect(now.dashboard_detail).toBeUndefined();
+  });
+
+  test('sign-in requests went to the home chat, so a separate lab chat does not start getting them', () => {
+    expect(names(CLIENT)).toContain('send.agent_login');
+    const one = { channels: { discord: { operators: ['LAB'], default_chat_id: '300', maintainer_channel_id: '300' } } };
+    expect(sends(upgraded(one)).agent_login).toBe('discord:300');
+    expect(names(one)).not.toContain('send.agent_login');
   });
 
   test('a client home nobody was named in keeps pause, stop and resume, and lists the rest', () => {

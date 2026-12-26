@@ -128,9 +128,11 @@ export function convertAccess(config: Json, directPersonOf: (source: string, cha
   }
   if (commands['permission-mode']?.enabled !== false && !grants['permission-mode']) left('chat_commands.permission-mode');
 
-  if (mainLab) Object.assign(send, { technical: ['lab'], spend: ['lab'], operator_question: ['lab'], agent_login: ['lab'] });
+  // Sign-in requests went to the home chat, whoever was in it. They stay in chat only when that is also the lab's own.
+  if (mainLab && mainLab.lab === mainHome?.home) send.agent_login = ['lab'];
+  else if (mainHome) left('send.agent_login');
+  if (mainLab) Object.assign(send, { technical: ['lab'], spend: ['lab'], operator_question: ['lab'] });
   else if (mainHome) {
-    left('send.agent_login');
     if (!client) Object.assign(send, { technical: ['home'], spend: ['home'] });
     // A question may be about another chat's work, so it stays in a home chat only when that is one operator's own.
     const id = mainHome.home!.slice(mainHome.name.length + 1);
