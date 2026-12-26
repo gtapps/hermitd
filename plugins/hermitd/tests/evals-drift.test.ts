@@ -44,7 +44,7 @@ describe('eval case copies of live text', () => {
     expect(approvals).toHaveLength(8);
     for (const c of approvals) {
       const scaffold = fs.readFileSync(path.join(EVALS, path.dirname(c.file), 'scaffold.sh'), 'utf-8');
-      expect(c.prompt).toContain(scaffold.includes('_shared/dispatcher.sh') ? REAL_SCRIPTS : BASH_FAILURE);
+      expect(c.prompt).toContain(c.tags.includes('core') || scaffold.includes('_shared/dispatcher.sh') ? REAL_SCRIPTS : BASH_FAILURE);
     }
   });
   test('every append_system_prompt is a shipped agent body or the shipped resident prompt', () => {
