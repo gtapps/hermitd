@@ -2,7 +2,7 @@ import { CONVERSATION_COMMANDS, THREAD_HARNESS_COMMANDS } from './command-names'
 export { CONVERSATION_COMMANDS, THREAD_HARNESS_COMMANDS } from './command-names';
 import { conversationKey, isKey } from '../conversation-key';
 import { conversationRecords, agentQuestion, decodeDecision, latestWaitIsStall, readTasks, threadRecords, taskListing, waitingText, type Task } from '../tasks';
-import { chatCommandRefusal, chatCommands, enabledAddedCommands, envelopeCommandAccess } from '../chat-commands';
+import { chatCommandAccess, chatCommandRefusal, chatCommands, enabledAddedCommands } from '../chat-commands';
 import { resolveChatCommand } from '../harness-command';
 import { resolveSlashCommand } from '../channel-slash-address';
 import { channelBotIdentity, isAdminRoute, isAllowedSender, senderRole, isSelfMentioned } from '../channel-auth';
@@ -55,9 +55,9 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
   const inThread = chatType === 'thread';
   const sharedRestart = chatType === 'shared' && name === 'restart';
   if (name && (conversationCommand || sharedRestart)) {
-    const access = envelopeCommandAccess(ctx.config(), name, env);
-    if (access === 'not_admitted') return;
-    if (access !== 'run') return { context: chatCommandRefusal(name, access) };
+    const verdict = chatCommandAccess(ctx.config(), name, (await ctx.sender())!);
+    if (verdict.access === 'not_admitted') return;
+    if (verdict.access !== 'run') return { context: chatCommandRefusal(name, verdict) };
   }
   // A command outside a task thread only adds the open-tasks line, so an unreadable
   // task file cannot cost it its annotation.
@@ -179,12 +179,12 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
   if (name && owner !== 'resident' && (harnessCommand || chatCommand && owner === 'helper' && chatCommand.session !== 'helper')) {
     // In a worker or helper thread a harness command acts on that thread's own session
     // (`!clear` restarts the worker), which any admitted member could do, so it defaults
-    // to members there; an explicit `allow` or `enabled: false` still applies.
-    const access = envelopeCommandAccess(ctx.config(), name, env, harnessCommand ? ['members'] : undefined);
-    if (access !== 'run') {
+    // to members there; an explicit rule or `enabled: false` still applies.
+    const verdict = chatCommandAccess(ctx.config(), name, (await ctx.sender())!, harnessCommand);
+    if (verdict.access !== 'run') {
       ctx.skipHarnessCommand = true;
-      if (access === 'not_admitted') return;
-      return { context: `${context}\n${chatCommandRefusal(name, access)}` };
+      if (verdict.access === 'not_admitted') return;
+      return { context: `${context}\n${chatCommandRefusal(name, verdict)}` };
     }
   }
   if (chatCommand && owner === 'helper' && chatCommand.session !== 'helper') {

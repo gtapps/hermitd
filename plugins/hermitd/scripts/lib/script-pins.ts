@@ -19,6 +19,7 @@
 
 import { chatCommands } from './chat-commands';
 import { projectSendScript } from './channel-config';
+import { isPlainObject } from './config-read';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -30,8 +31,8 @@ import { resolveGate } from './routines/gate';
 
 type Json = any;
 
-export type PinKind = 'gate' | 'send' | 'mod' | 'command' | 'check';
-const PIN_KINDS = new Set<PinKind>(['gate', 'send', 'mod', 'command', 'check']);
+export type PinKind = 'gate' | 'send' | 'mod' | 'command' | 'check' | 'skill';
+const PIN_KINDS = new Set<PinKind>(['gate', 'send', 'mod', 'command', 'check', 'skill']);
 
 export type PinEntry = {
   /** The approved text's hash; empty while no text was ever approved. */
@@ -296,7 +297,7 @@ export function doctorChecks(config: Json): Json[] {
   return Array.isArray(checks) ? checks.filter(c => typeof c?.script === 'string' && c.script.trim()) : [];
 }
 
-/** Every configured gate, send, command and doctor check script and every listed agent mod, by pin key. */
+/** Every configured gate, send, command, doctor check and lab skill script and every listed agent mod, by pin key. */
 export function configuredScripts(config: Json, hermitDir: string): Map<string, PinKind> {
   const out = new Map<string, PinKind>();
   const projectRoot = path.dirname(path.resolve(hermitDir));
@@ -319,6 +320,10 @@ export function configuredScripts(config: Json, hermitDir: string): Map<string, 
   for (const check of doctorChecks(config)) {
     const key = pinKey(hermitDir, check.script);
     if (key && !out.has(key)) out.set(key, 'check');
+  }
+  for (const script of Object.keys(isPlainObject(config.skill_actions) ? config.skill_actions : {})) {
+    const key = pinKey(hermitDir, script);
+    if (key && !out.has(key)) out.set(key, 'skill');
   }
   for (const name of listedMods(projectRoot)) if (!out.has(modKey(name))) out.set(modKey(name), 'mod');
   return out;

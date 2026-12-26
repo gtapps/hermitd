@@ -432,6 +432,14 @@ function includes(policy: AccessPolicy, config: Json, actor: Sender, list: strin
     : item.includes(':') ? item === person : policy.groups[item]?.includes(person) === true);
 }
 
+/** Whether the sender is one of the channel's operators, and the lab's own groups that name them. */
+export function standingOf(config: Json, policy: AccessPolicy, actor: Pick<Sender, 'source' | 'verified'>): { operator: boolean; groups: string[] } {
+  const { source, verified } = actor;
+  if (verified === null || membersOnly(config, source)) return { operator: false, groups: [] };
+  return { operator: policy.operators[source]?.includes(verified) === true,
+    groups: Object.keys(policy.groups).filter(name => policy.groups[name].includes(`${source}:${verified}`)) };
+}
+
 const defaultList = (action: string, local: boolean): string[] | undefined => {
   if (action.startsWith('command:') || action.startsWith('skill:')) return ['operators'];
   const def = local && LOCAL_COMMANDS.has(action) ? 'members' : ACTIONS.get(action);

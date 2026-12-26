@@ -15,7 +15,7 @@ function fixture(prompt = 'Hello') {
   const marker = path.join(dir, 'state/first-chat-pending.json');
   fs.writeFileSync(marker, JSON.stringify({ private_chats: [{ channel: 'telegram', chat_id: '1', sender_id: '2' }] }));
   const ctx: StageContext = { dir, prompt, sessionId: 'resident', envelope: parseChannelEnvelope(prompt), transcriptPath: null,
-    config: () => ({}), runtime: () => ({ cc_session_id: 'resident' }) };
+    config: () => ({}), sender: async () => null, runtime: () => ({ cc_session_id: 'resident' }) };
   return { ctx, marker };
 }
 

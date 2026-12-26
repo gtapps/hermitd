@@ -36,6 +36,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { resolveCommand, mayRun } from './lib/prompt-stages/harness-command';
 import { markUnfinished } from './lib/channel-recovery';
+import { envelopeSender } from './lib/chat-commands';
 import { conversationKey } from './lib/conversation-key';
 import { isLoggingEnabled } from './lib/channel-log';
 import { isAllowedSender } from './lib/channel-auth';
@@ -130,6 +131,7 @@ export async function runPromptPipeline(raw: string, harnessMode = false,
 
     let configCache: any;
     let configRead = false;
+    let senderCache: ReturnType<StageContext['sender']> | undefined;
     let runtimeCache: any;
     let runtimeRead = false;
     let envelopeCache: ReturnType<typeof parseChannelEnvelope> | undefined;
@@ -151,6 +153,9 @@ export async function runPromptPipeline(raw: string, harnessMode = false,
         if (!configRead) { configRead = true; try { configCache = readConfigOrNull(dir); } catch { configCache = null; } }
         return configCache;
       },
+      sender() {
+        return senderCache ??= ctx.envelope ? envelopeSender(dir, ctx.config(), ctx.envelope) : Promise.resolve(null);
+      },
       runtime() {
         if (!runtimeRead) { runtimeRead = true; try { runtimeCache = readRuntimeJson(path.join(dir, 'state')); } catch { runtimeCache = null; } }
         return runtimeCache;
@@ -162,7 +167,7 @@ export async function runPromptPipeline(raw: string, harnessMode = false,
       const env = ctx.envelope;
       const parsed = resolveCommand(ctx);
       if (!env || !parsed || !('session' in parsed) && !['/model', '/effort', '/compact', '/clear', '/advisor', '/doctor', '/cancel', '/mcp', '/context', '/reload-plugins'].includes(parsed.command)
-        || mayRun(parsed, env, ctx.config()) !== 'run') return;
+        || (await mayRun(ctx, parsed)).access !== 'run') return;
     }
     const guest = isGuest(path.join(dir, 'state'), sessionId);
     residentAdmitted = !guest;

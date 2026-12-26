@@ -77,7 +77,7 @@ For a single value, [settings-edit.ts](../scripts/settings-edit.ts) with `get he
 
 ## Access and delivery
 
-The lab names its own groups, says what each may do, and picks where messages go. Every key is optional and protected: a change asks for native approval. Nothing reads these keys yet; `chat_commands` and the `channels.<name>` lists still decide.
+The lab names its own groups, says what each may do, and picks where messages go. Every key is optional and protected: a change asks for native approval. An agent set up before these keys existed follows its old settings until its owner upgrades it.
 
 ```json
 {
@@ -97,7 +97,9 @@ The lab names its own groups, says what each may do, and picks where messages go
 - A custom command's action is `command:<name>`, and a lab skill's is `skill:<name>`.
 - `routes` names destinations as `{"to": "<channel>:<chat id>", "private": true}`. `host` is built in and means the machine the agent runs on. `home_<channel>` and `lab_<channel>` are that channel's own home and lab chat: they take over when the active one's channel is off, and become `home` and `lab` when you make that channel primary. If the name that would keep the old chat is already used for something else, the route stays where it was, and `access routes` lists it under `not_moved_to_primary`.
 - `send` maps a kind of message to route names or `host`. An empty list means `host`.
-- `skill_actions` maps a project-relative script to the one action it needs.
+- `skill_actions` maps a project-relative script to the one action it needs. The agent runs it with `access run <action> [arguments]`, only while its text is the [reviewed one](security.md#script-pins).
+
+The same right covers every way to do a thing: `model` and `effort` also cover saving those settings from chat, and `skill:<name>` also covers calling the script by its path. A request that waits its turn is checked again before it runs.
 
 ---
 
@@ -110,26 +112,21 @@ An optional `description` supplies the command menu label in one line of at most
 {
   "chat_commands": {
     "model": { "enabled": false },
-    "clear": { "allow": ["chat:example:home"] },
-    "cancel": { "allow": ["operators", "user:example:123"] }
-  }
+    "refund": { "script": ".hermit/commands/refund" }
+  },
+  "grants": { "clear": ["members"], "command:refund": ["operators", "support"] },
+  "chat_grants": { "slack:C7": { "cancel": ["support"] } }
 }
 ```
 
 - `enabled` is a boolean and defaults to `true`.
-- `allow` lists who can run the command. An empty list grants nobody access.
 - `session` is `"resident"` by default. Set it to `"helper"` for an added mod command that runs in a helper.
-- `script` is a project-relative path for an added script command. Use `script-save command` to save and pin it. A script command runs in the resident. Built-ins accept only `enabled` and `allow`.
+- `script` is a project-relative path for an added script command. Use `script-save command` to save and pin it. A script command runs in the resident. Built-ins accept only `enabled`.
 - An added entry with no `script` that names another Claude Code built-in command or bundled skill, such as `usage` or `plugin`, is refused in chat, because a built-in can open a terminal panel that holds the agent's command queue until someone closes it. Use a script command for them.
 
-An admitted sender can run a command when any `allow` item matches:
+Who can run a command is set in [`grants` and `chat_grants`](#access-and-delivery): a built-in by its name, an added command as `command:<name>`. Removing a command removes its rules too, so a new command of the same name starts with none.
 
-- `"operators"` matches chat controllers, including the pinned home fallback described in the [access model](access-model.md#control-commands).
-- `"members"` matches every admitted sender.
-- `"chat:<conversation key>"` matches a chat and its threads, or just the named thread when the key includes a thread.
-- `"user:<channel>:<id>"` matches a sender by channel key and user ID.
-
-An omitted `allow` defaults to `["operators"]` for `pause`, `stop`, `resume`, `snooze`, `cancel`, `release`, `model`, `effort`, `advisor`, `permission-mode`, `compact`, `clear`, `doctor`, `mcp`, `context`, `reload-plugins`, and added commands. It defaults to `["members"]` for `status`, `scheduled`, `help`, `mute`, `unmute`, and `restart`. Status and schedule detail still follows the sender's role.
+Without a rule, these answer every admitted sender: `status`, `scheduled`, `help`, `mute`, `unmute` and `restart`. The other built-ins and added commands answer the channel's `operators`. `permission-mode` answers nobody in chat until you grant it. In a task thread with its own worker, `clear`, `model` and `effort` act on that worker and are open to members unless a rule says otherwise. How much `status` and `scheduled` show, and whether they show spending, follows `status_detail`, `scheduled_detail` and `see_costs`.
 
 ## Settings Change History
 

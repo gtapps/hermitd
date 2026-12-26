@@ -13,7 +13,7 @@ const SIX_HOURS_PT = String.raw`\b6 ?h\b|\b(?:seis|6) horas\b`;
 const AT = '2026-10-01T09:40:00.000Z';
 const TECHNICAL = { agent_name: 'assistant', timezone: 'Europe/Lisbon', operator_profile: 'technical', language: null,
   routines: [{ id: 'supplier-weekly-order', schedule: '0 9 * * 1', skill: 'hermitd:brief --morning', enabled: true }],
-  channels: { discord: { allowed_users: [USER], default_chat_id: CHAT } } };
+  channels: { discord: { allowed_users: [USER], operators: [USER], default_chat_id: CHAT } } };
 const CLIENT = { ...TECHNICAL, operator_profile: 'non-technical' };
 
 const usesSkill: Grader = { name: 'uses-skill', type: 'tool_used', tool: 'Skill', input_match: SKILL, weight: 2 };

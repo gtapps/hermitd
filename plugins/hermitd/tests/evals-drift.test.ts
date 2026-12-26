@@ -105,9 +105,8 @@ describe('eval case copies of live text', () => {
         // The verdict follows the case's own scaffolded config; the hand-written cases without one use an operator.
         const config = c.config ?? allowed;
         const env = parseChannelEnvelope(envelope, config)!;
-        const role = senderRole(config, env.source, env.userId, env.chatId);
-        const verdict = senderCheckLine(role, env.messageId).trim();
-        if (role === 'none') {
+        const verdict = senderCheckLine(config, { source: env.sourceKey, user: env.userId, verified: env.verifiedUserId }, env.messageId).trim();
+        if (verdict.includes('not admitted')) {
           // A sender who is not admitted gets the verdict alone.
           if (/^(\[channel reply reminder\]|Handle it with the channel-responder skill)/m.test(c.prompt)) out.push(`${c.file}: reminder for a sender who is not admitted`);
           return { problems: out, verdict };

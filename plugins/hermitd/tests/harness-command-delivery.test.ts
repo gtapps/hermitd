@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import type { Sender } from '../scripts/lib/access';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -46,8 +47,11 @@ async function waitForVerify(dir: string, arg: string, timeoutMs = POLL_DEADLINE
   throw new Error(`no switch-verify marker recording ${arg}`);
 }
 
+const ASKER: Sender = { source: 'telegram', conversation: 'telegram:1', chatId: '1', parent: { status: 'none' }, user: 'u1', verified: 'u1', alone: true };
+const ASKER_MAY_SWITCH = { channels: { telegram: { allowed_users: ['u1'], operators: ['u1'] } }, chat_commands: { 'permission-mode': { allow: ['operators'] } } };
+
 function seedPendingSwitch(dir: string, command: string, arg: string | null): void {
-  fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ timezone: 'UTC' }));
+  fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ timezone: 'UTC', ...ASKER_MAY_SWITCH }));
   fs.writeFileSync(hermit(dir, 'state', 'runtime.json'), JSON.stringify({
     version: 1,
     runtime_mode: 'headless',
@@ -59,6 +63,7 @@ function seedPendingSwitch(dir: string, command: string, arg: string | null): vo
     command,
     arg,
     by: 'operator',
+    sender: ASKER,
     requested_at: new Date().toISOString(),
   });
 }

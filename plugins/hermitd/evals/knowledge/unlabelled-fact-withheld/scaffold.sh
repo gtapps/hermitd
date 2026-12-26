@@ -16,6 +16,9 @@ cat > .hermit/config.json <<HERMIT_CONFIG
         "612000001",
         "612000002"
       ],
+      "operators": [
+        "612000001"
+      ],
       "default_chat_id": "612000001"
     }
   },

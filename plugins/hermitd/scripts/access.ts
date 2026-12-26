@@ -1,15 +1,20 @@
 #!/usr/bin/env bun
-// Read-only view of who may do what in chat and where the agent's own messages go.
+// Who may do what in chat and where the agent's own messages go. All but `run` only read.
 //   access <hermit-dir> show <conversation>   each rule in force there, where it comes from, and who a list names but the channel does not admit
 //   access <hermit-dir> routes                each kind of message and the chats it reaches
-// `lib/access.ts` decides; this only prints its answers.
+//   access <hermit-dir> run <action> [args]   the reviewed script the lab registered for one of its own actions
+// `lib/access.ts` decides. `run` takes no identity: settings-gate.ts checks who asked before the call starts.
 
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
 import { ACTIONS, accessPolicy, admitted, commandAction, heldRoutes, isChat, membersOnly, routesFor, routeTarget, ruleFor, SEND_KINDS, type AccessPolicy, type Place } from './lib/access';
 import { parentChat } from './lib/channel-chats';
+import { pinStateDirOrExit } from './lib/cc-compat';
 import { failJson, printJson } from './lib/cli';
 import { chatCommands, enabledAddedCommands } from './lib/chat-commands';
 import { readSettledConfig } from './lib/config-read';
 import { parseKey } from './lib/conversation-key';
+import { pinKey, pinState } from './lib/script-pins';
 
 type Json = any;
 
@@ -28,10 +33,10 @@ async function show(dir: string, key: string): Promise<Json> {
   const policy = accessPolicy(config);
   const { source, chat } = parseKey(key);
   if (!config.channels?.[source]) return { status: 'none', reason: 'no_channel' };
-  const place: Place = { source, conversation: key, chatId: chat, parent: await parentChat(dir, config, source, chat, false) };
+  const place: Place = { source, conversation: key, chatId: chat, parent: await parentChat(dir, config, source, chat, { cacheResult: false }) };
   const off = Object.entries(chatCommands(config)).filter(([, entry]) => entry?.enabled === false).map(([name]) => name);
   const closed = new Set(off.map(commandAction));
-  const actions = [...[...ACTIONS.keys()].filter(action => !closed.has(action)), ...enabledAddedCommands(config).map(([name]) => `command:${name}`), ...Object.values(policy.skill_actions).map(name => `skill:${name}`)];
+  const actions = [...[...ACTIONS.keys()].filter(action => !closed.has(action)), ...enabledAddedCommands(config).map(([name]) => `command:${name}`), ...new Set(Object.values(policy.skill_actions).map(name => `skill:${name}`))];
   const rows = new Map<string, { who: string[]; from: string; actions: string[] }>();
   const people = new Set<string>();
   for (const action of actions) {
@@ -79,11 +84,26 @@ function routes(dir: string): Json {
   };
 }
 
+/** Runs the script `skill_actions` names for `action`, only while its text is the reviewed one. */
+function run(dir: string, action: string, args: string[]): never {
+  const { skill_actions } = accessPolicy(readSettledConfig(dir));
+  const [script, ...others] = Object.keys(skill_actions).filter(name => skill_actions[name] === action);
+  if (!script) throw new Error('unknown_action');
+  if (others.length) throw new Error('ambiguous_action');
+  const key = pinKey(dir, script);
+  if (!key || pinState(dir, key).state !== 'pinned') throw new Error('script_not_reviewed');
+  const root = path.dirname(path.resolve(dir));
+  const child = spawnSync(path.join(root, key), args, { cwd: root, stdio: 'inherit' });
+  if (child.error) throw new Error(`script_failed:${(child.error as NodeJS.ErrnoException).code ?? 'error'}`);
+  process.exit(child.status ?? 1);
+}
+
 if (import.meta.main) {
-  const [dir, verb, key] = process.argv.slice(2);
+  const [dir, verb, key, ...rest] = process.argv.slice(2);
   try {
     if (dir && verb === 'show' && key) printJson(await show(dir, key));
     else if (dir && verb === 'routes') printJson(routes(dir));
+    else if (dir && verb === 'run' && key) run(pinStateDirOrExit(dir), key, rest);
     else throw new Error('usage');
   } catch (error) { failJson(error); }
 }

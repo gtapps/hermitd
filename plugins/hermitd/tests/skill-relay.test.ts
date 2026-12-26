@@ -14,6 +14,7 @@ function context(dir: string, prompt = '/doctor'): StageContext {
     envelope: null,
     transcriptPath: null,
     config: () => null,
+    sender: async () => null,
     runtime: () => null,
   };
 }

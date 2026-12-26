@@ -37,7 +37,7 @@ function setRuntime(dir: string, extra: object = {}) {
   fs.writeFileSync(path.join(dir, 'state/runtime.json'), JSON.stringify({ version: 1, cc_session_id: 'resident', runtime_mode: 'interactive', ...extra }));
 }
 function envelope(body: string, user = 'u1') {
-  return `<channel source="telegram" chat_id="12345" user="${user}">${body}</channel>`;
+  return `<channel source="telegram" chat_id="12345" user="${user}" user_id="${user}">${body}</channel>`;
 }
 async function call(wd: Workdir, verb: string, payload = '', session = 'resident', env = {}) {
   const result = await runScript('harness-mod.ts', { cwd: wd.dir,
@@ -46,7 +46,8 @@ async function call(wd: Workdir, verb: string, payload = '', session = 'resident
   return JSON.parse(result.stdout);
 }
 const listing = (dir: string, sub: string) => { try { return fs.readdirSync(path.join(dir, 'state', sub)); } catch { return []; } };
-const chat = (commands: { command: string; arg: string | null }[] = [{ command: '/effort', arg: 'low' }]) => ({ source: 'chat' as const, by: 'u1', commands, reply_to: { source: 'telegram', chat_id: '12345' } });
+const sender = { source: 'telegram', conversation: 'telegram:12345', chatId: '12345', parent: { status: 'none' as const }, user: 'u1', verified: 'u1', alone: true };
+const chat = (commands: { command: string; arg: string | null }[] = [{ command: '/effort', arg: 'low' }]) => ({ source: 'chat' as const, by: 'u1', sender, commands, reply_to: { source: 'telegram', chat_id: '12345' } });
 function idleExecution(dir: string) {
   fs.writeFileSync(path.join(dir, 'state/execution.json'), JSON.stringify({
     state: 'idle', turn_id: 't', at: new Date(Date.now() - 120_000).toISOString(), source: 'heartbeat', cc_session_id: 'resident', reason: null,
@@ -148,7 +149,7 @@ test('concurrent enqueue and claim under the lock lose nothing and claim once', 
   const script = path.join(wd.dir, 'race.ts');
   fs.writeFileSync(script, `import { enqueue, claim } from ${JSON.stringify(path.resolve(import.meta.dir, '../scripts/lib/harness-mod.ts'))};
 const [dir, mode] = process.argv.slice(2);
-if (mode === 'enqueue') enqueue(dir, { source: 'chat', commands: [{ command: '/effort', arg: 'low' }] });
+if (mode === 'enqueue') enqueue(dir, { source: 'chat', sender: ${JSON.stringify(sender)}, commands: [{ command: '/effort', arg: 'low' }] });
 else { const e = claim(dir, 'resident', 'v'); console.log(e ? e.id : ''); }
 `);
   const run = (mode: string) => Bun.spawn(['bun', script, dir, mode], { stdout: 'pipe' });
@@ -393,7 +394,7 @@ test('worker-owned thread passes before audit; resident-owned thread queues', as
     config.channels.telegram.attributes = { thread_id: 'message_thread_id' };
     fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config));
     expect(seedTask(dir, 'open', undefined, ['--title', 'Review result', '--done', 'Result verified', '--owner', owner, '--requester', 'telegram:u1', '--conversation', 'telegram:12345~7']).id).toMatch(/^T-/);
-    const inThread = '<channel source="telegram" chat_id="12345" message_thread_id="7" user="u1">!clear</channel>';
+    const inThread = '<channel source="telegram" chat_id="12345" message_thread_id="7" user="u1" user_id="u1">!clear</channel>';
     expect((await call(wd, 'intake', inThread)).decision).toBe(owner === 'resident' ? 'queued' : 'pass');
     expect(fs.existsSync(path.join(dir, 'state/last-operator-action.json'))).toBe(owner === 'resident');
   }
@@ -756,7 +757,8 @@ test('intake refuses during a lifecycle transition', async () => {
 test('doctor relay writes the reply target and a failed start clears it', async () => {
   const { wd, dir } = fixture();
   const configPath = path.join(dir, 'config.json');
-  fs.writeFileSync(configPath, JSON.stringify({ ...JSON.parse(fs.readFileSync(configPath, 'utf8')), operator_profile: 'non-technical' }));
+  fs.writeFileSync(configPath, JSON.stringify({ ...JSON.parse(fs.readFileSync(configPath, 'utf8')), operator_profile: 'non-technical',
+    channels: { telegram: { enabled: true, allowed_users: ['u1'], operators: ['u1'], default_chat_id: '12345' } } }));
   expect((await call(wd, 'intake', envelope('!doctor'))).decision).toBe('queued');
   const request = await call(wd, 'claim');
   expect(request).toMatchObject({ decision: 'run', commands: [{ command: '/doctor', arg: null }], reply_to: { source: 'telegram', chat_id: '12345' } });
@@ -1166,7 +1168,7 @@ test('!mcp queues a named action, answers usage otherwise and gates channel serv
   // A member is refused by access before any usage text.
   expect((await intake('!mcp', 'u2')).decision).toBe('pass');
   const member = await runPromptPipelineText(dir, envelope('!mcp', 'u2'));
-  expect(member).toContain('!mcp refused: it is not open to this sender.');
+  expect(member).toContain('!mcp refused: it is open only to operators.');
   expect(member).not.toContain('Usage');
   for (const body of ['!mcp reconnect plugin:telegram:telegram', '!mcp enable plugin:telegram:telegram', '!mcp disable github',
     '!mcp disable plugin:off:off', '!mcp disable claude.ai Slack']) {
@@ -1196,7 +1198,7 @@ test('helper chat forwarding uses its own task handoff, cloud binding, or name',
   expect(seedTask(dir, 'open', undefined, ['--title', 'Review result', '--done', 'Result verified', '--owner', 'helper:review', '--requester', 'telegram:u1', '--conversation', 'telegram:12345~7']).id).toMatch(/^T-/);
   const { readTasks, encodeTask } = await import('../scripts/lib/tasks');
   const task = readTasks(dir)[0];
-  const prompt = '<channel source="telegram" chat_id="12345" message_thread_id="7" user="u1">!issues x</channel>';
+  const prompt = '<channel source="telegram" chat_id="12345" message_thread_id="7" user="u1" user_id="u1">!issues x</channel>';
   expect(await call(wd, 'intake', prompt)).toMatchObject({ decision: 'forward', to: 'review', helper: 'review', args: 'x' });
   task.body = task.body.replace('## Progress\n', '## Progress\n- Handed to helper review (12345678-aaaa-bbbb)\n');
   fs.writeFileSync(path.join(dir, 'tasks', `${task.id}.md`), encodeTask(task));

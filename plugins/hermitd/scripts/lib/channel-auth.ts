@@ -122,22 +122,6 @@ export function senderRole(config: Json, source: string, userId: string | null, 
   return !!ch?.default_chat_id && String(ch.default_chat_id) === String(chatId) ? 'controller' : 'member';
 }
 
-/**
- * `senderRole` for an inbound message, where a public Discord thread also speaks for its parent chat, as it does
- * for `task answer`. Only the home or maintainer chat can make a sender an operator, so a sender neither would
- * raise costs no lookup. Null when Discord could not say what the chat is (bounded by the lookup timeout).
- */
-export async function inboundSenderRole(hermitDir: string, config: Json, sourceKey: string, userId: string | null, chatId: string): Promise<SenderRole | null> {
-  const role = senderRole(config, sourceKey, userId, chatId);
-  const isOperator = (chat: string | null) => senderRole(config, sourceKey, userId, chat) === 'operator';
-  const entry = channelEntry(config, sourceKey);
-  if (sourceKey !== 'discord' || role === 'operator'
-    || ![entry?.default_chat_id, entry?.maintainer_channel_id].some(isOperator)) return role;
-  const parent = await threadParent(hermitDir, config, sourceKey, chatId, performance.timeOrigin);
-  if (parent.status === 'unresolved') return null;
-  return parent.status === 'public' && isOperator(parent.parent) ? 'operator' : role;
-}
-
 /** The home or maintainer chat, where admin decisions are asked; a `members_only` channel has neither. */
 export function isAdminRoute(config: Json, source: string, chatId: string | null): boolean {
   const ch = channelEntry(config, source);

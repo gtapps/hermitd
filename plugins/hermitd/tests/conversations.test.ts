@@ -13,7 +13,7 @@ async function cli(dir: string, args: string[], env?: typeof process.env) {
   return { stdout, code };
 }
 
-test('the channel library wrappers answer history and is-trusted', async () => {
+test('the channel library wrappers answer history', async () => {
   const dir = freshDir();
   const tokenDir = path.join(dir, 'discord');
   fs.mkdirSync(tokenDir, { recursive: true });
@@ -39,10 +39,7 @@ test('the channel library wrappers answer history and is-trusted', async () => {
     expect(JSON.parse((await run('history', '--source', 'discord', '--chat-id', '999')).stdout)).toEqual({ rows: [] });
     expect(await run('history', '--source', 'discord')).toEqual({ stdout: '{"error":"missing_chat_id"}\n', code: 1 });
     expect(await run('history', '--source', 'discord', '--chat-id', '123', '--limit', '0')).toEqual({ stdout: '{"error":"invalid_limit"}\n', code: 1 });
-    expect(await run('is-trusted', '--source', 'discord', '--user-id', 'u1', '--chat-id', '123')).toEqual({ stdout: 'OK\n', code: 0 });
-    expect(await run('is-trusted', '--source', 'discord', '--user-id', 'u2', '--chat-id', '123')).toEqual({ stdout: '{"status":"untrusted"}\n', code: 0 });
-    expect(await run('is-trusted', '--source', 'discord', '--user-id', 'u1', '--chat-id', '123', '--name', 'x')).toEqual({ stdout: '{"error":"invalid_options"}\n', code: 1 });
-    for (const verb of ['bind', 'update', 'unbind', 'lookup', 'list', 'prune', 'helper-status', 'await-agent', 'chat-lookup', 'thread-create']) {
+    for (const verb of ['is-trusted', 'bind', 'update', 'unbind', 'lookup', 'list', 'prune', 'helper-status', 'await-agent', 'chat-lookup', 'thread-create']) {
       expect(await run(verb, '--chat-id', '123')).toEqual({ stdout: '{"error":"unknown_verb"}\n', code: 1 });
     }
   } finally {
@@ -112,7 +109,7 @@ test('thread-open keys bind threaded messages without binding the top-level chat
   mutateTask(dir, 'open', undefined, { owner: 'resident', requester: 'slack:U1', conversation: key, title: 'Threaded task', done: 'Task complete' }, '');
   const makeContext = (thread: string) => ({
     dir, prompt: '', envelope: parseChannelEnvelope(`<channel source="slack" chat_id="C0123" user_id="U1" ${thread}>hello</channel>`, config),
-    transcriptPath: null, config: () => config, runtime: () => ({}),
+    transcriptPath: null, config: () => config, sender: async () => null, runtime: () => ({}),
   });
   const threaded = makeContext('thread_ts="1712345678.123456"');
   expect((await run(threaded))?.context).toContain(`task thread ${key}`);

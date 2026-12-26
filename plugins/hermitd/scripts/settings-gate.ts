@@ -19,7 +19,7 @@
 // chat). What the text does show is judged strictly: a target the shell would
 // expand at run time is asked, because the hook cannot know what it names.
 
-import { ACCESS_RECORD, accessRecord } from './lib/access';
+import { ACCESS_RECORD, accessPolicy, accessRecord, may, type Sender } from './lib/access';
 import { chatCommandEntry, chatCommands, isChatCommandAllow } from './lib/chat-commands';
 import { PROTECTED_FILES, PROTECTED_FOLDERS } from './lib/settings/protected-files';
 import { parseDecideArgs, canonicalDecideCommand } from './lib/task-decide-args';
@@ -35,7 +35,7 @@ import { isSecretPath } from './lib/config-audit';
 import { approvalConsole, isApprover } from './lib/approvers';
 import { resolve as resolveOutboundChannel, resolveMaintainerTarget } from './resolve-outbound-channel';
 import { adminRouteSees, senderRole, atLeast } from './lib/channel-auth';
-import { cachedChat, isThreadChannelType } from './lib/channel-chats';
+import { cachedChat, cachedParentChat, isThreadChannelType } from './lib/channel-chats';
 import { sha256 } from './lib/hash';
 import { conversationKey, coversChat, isKey, parseKey } from './lib/conversation-key';
 import { parseChannelEnvelope } from './lib/channel-envelope';
@@ -213,6 +213,8 @@ const isInjected = (payload: Json): boolean => payload?.hook_event_name === 'Pre
 type RoutineOrigin = { kind: 'terminal'; proven: boolean }
   | { kind: 'unknown' }
   | { kind: 'channel'; key: string; primary: boolean; controller: boolean; proven: boolean; requester?: string; user: string | null;
+    /** Who asked and where, for an access decision; none on a wake bound to a chat. */
+    sender?: Sender;
     /** Read from a wake (a fire, a watch event, a hand-back), not from a message a sender wrote in this turn. */
     wake?: true;
     /** Opened by a Monitor the agent armed, or by work such a turn handed off. */
@@ -268,6 +270,8 @@ function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: numbe
       primary: role === 'operator',
       controller: atLeast(role, 'controller'),
       user: env.userId,
+      sender: { source: env.sourceKey, conversation: conversationKey(env.sourceKey, env.chatId, env.thread), chatId: env.chatId,
+        parent: cachedParentChat(hermitDir(), env.sourceKey, env.chatId), user: env.userId, verified: env.verifiedUserId, alone: !prompt.joined },
       // A display name is sender-chosen, so the ID that sent it rides along.
       requester: env.userName ? clip(safeForLLM(env.userName).trim(), 100) : undefined,
       proven: !prompt.joined };
@@ -425,6 +429,50 @@ function turnChannelSenders(payload: Json): SenderClaim[] | null {
   } catch {
     return null;
   }
+}
+
+/** `access <dir> run <action>`, the lab's own scripts (scripts/access.ts), read with quotes removed. */
+const ACTION_RUN = /(?:\bhermitd-run\s+access|\baccess\.ts)\s[^\n;&|]*?\brun\b(?:\s+([^\s;&|<>]+))?/g;
+
+/**
+ * Why this command may not run for whoever asked, when it does what a chat action covers: the saved model or
+ * effort, or a script the lab registered in `skill_actions`, called through `access run` or by its own path.
+ * A person at the terminal always may. A turn that cannot show one admitted person asking may not.
+ */
+function actionRefusal(command: string, settingsText: string, origin: () => RoutineOrigin, joined: () => boolean): string | null {
+  const wanted = new Set<string>();
+  // Writing the saved model or effort is the change `!model` and `!effort` make.
+  for (const [, verb, target = ''] of settingsText.includes('model') || settingsText.includes('effort') || /['"\\]/.test(settingsText)
+    ? unspliced(withoutReads(settingsText)).matchAll(SETTINGS_EDIT_WORDS) : []) {
+    const [plainVerb, name] = [verb, target].map(word => word.replace(/['"\\]/g, ''));
+    if (WRITE_VERBS.has(plainVerb) && /^(?:model|effort)$/.test(resolveTarget(plainVerb, name))) wanted.add(resolveTarget(plainVerb, name));
+  }
+  const config = readConfigOrNull(hermitDir());
+  const policy = accessPolicy(config);
+  const lab = Object.entries(policy.skill_actions);
+  if (lab.length || command.includes('access')) {
+    // Text in a quoted heredoc is data, unless a substitution could splice it back in.
+    const blanked = literalShellText(command);
+    const text = (COMMAND_SUBSTITUTION.test(blanked) ? command : blanked).replace(/['"\\]/g, '');
+    for (const [, name] of text.matchAll(ACTION_RUN)) wanted.add(`skill:${name ?? ''}`);
+    for (const [script, action] of lab) {
+      const file = path.posix.basename(script).replace(/[.*+?^${}()|[\]]/g, '\\$&');
+      if (new RegExp(`(?<![\\w.-])${file}(?![\\w.-])`).test(text)) wanted.add(`skill:${action}`);
+    }
+  }
+  if (!wanted.size) return null;
+  const o = origin();
+  for (const action of wanted) {
+    // The agent's own upkeep may change the model or effort; a lab's script always needs a person.
+    if (o.kind === 'terminal' && (o.proven || (!action.startsWith('skill:') && !joined()))) continue;
+    if (o.kind === 'channel' && o.sender && !o.wake && o.proven) {
+      const { allowed, who } = may(config, policy, o.sender, action);
+      if (allowed) continue;
+      return `This sender may not do this (${action}). ${who.includes('host') ? 'Only the owner can, on the host.' : `Open to: ${who.join(', ')}.`} Tell them in one line, in their language.`;
+    }
+    return `This turn does not show one person asking for this (${action}), so it did not run. Ask whoever wants it to send that request in a message of its own.`;
+  }
+  return null;
 }
 
 /** `routines`, or one routine and any of its fields: `routines.<n>[.<field>]`. */
@@ -593,6 +641,9 @@ function configScripts(): ConfigScript[] {
   let root: string;
   try { root = fs.realpathSync(path.dirname(dir)); } catch { return []; }
   const scripts: ConfigScript[] = [];
+  for (const script of Object.keys(isPlainObject(config.skill_actions) ? config.skill_actions : {})) {
+    scripts.push({ path: resolvedTarget(script, root), setting: 'skill_actions', display: script });
+  }
   if (Array.isArray(config.monitors)) {
     config.monitors.forEach((monitor: Json, index: number) => {
       if (typeof monitor?.command !== 'string') return;
@@ -629,10 +680,18 @@ function scriptWriteLabel(target: string, cwd: string, scripts: ConfigScript[]):
 }
 
 // A pin can serve several command names. Every audience must belong to this chat.
-function commandOwnersAsk(config: Json, dir: string, key: string, asking: string): boolean {
+function commandOwnersAsk(config: Json, dir: string, key: string, asking: string, sender: Sender | undefined): boolean {
   const pins = require('./lib/script-pins') as typeof import('./lib/script-pins');
-  for (const entry of Object.values(chatCommands(config))) {
+  const policy = accessPolicy(config);
+  for (const [name, entry] of Object.entries(chatCommands(config))) {
     if (typeof entry?.script !== 'string' || pins.pinKey(dir, entry.script) !== key) continue;
+    if (policy.state !== 'legacy') {
+      const action = `command:${name}`;
+      const chats = Object.keys(policy.chat_grants).filter(chat => Object.hasOwn(policy.chat_grants[chat], action));
+      if ((policy.grants[action] ?? []).some(item => item !== 'operators') || [...policy.locked].some(rule => rule === action || rule.endsWith(` ${action}`))
+        || !chats.length || chats.some(chat => !ownsChat(chat, asking)) || !sender || !may(config, policy, sender, action).allowed) return true;
+      continue;
+    }
     const allow = entry.allow;
     if (!Array.isArray(allow)) return true;
     const bindings = allow.filter(item => item !== 'operators');
@@ -1454,7 +1513,7 @@ export function protectedMutation(
       // A new name does not establish ownership of a redirected target.
       if (!key || (!entry && key !== defaultPath)) return true;
       const kind = pins.configuredScripts(config, dir).get(key);
-      return (kind !== undefined && kind !== 'command') || sharesCheck(config, key) || commandOwnersAsk(config, dir, key, o.key);
+      return (kind !== undefined && kind !== 'command') || sharesCheck(config, key) || commandOwnersAsk(config, dir, key, o.key, o.sender);
     };
     let asks = true;
     if (sub === 'review-commit') asks = false;
@@ -1484,7 +1543,7 @@ export function protectedMutation(
         if (sharesCheck(config ?? {}, key)) asks = sendAsks();
         else if (hasCommand) {
           asks = o.kind === 'unknown' || (o.kind === 'channel' && !o.primary
-            && (!o.proven || kind !== 'command' || commandOwnersAsk(config ?? {}, dir, key, o.key)));
+            && (!o.proven || kind !== 'command' || commandOwnersAsk(config ?? {}, dir, key, o.key, o.sender)));
         } else asks = kind === 'send' ? sendAsks()
           : kind === 'gate' ? gateAsks(currentRoutines().findIndex(r => r?.precheck != null && pins.pinKey(dir, String(r.precheck)) === key))
           : kind === 'mod' || kind === 'check' ? sendAsks()
@@ -1746,6 +1805,14 @@ function main(payload: any): void {
     if (channelAccess.length) {
       const value = origin();
       if (value.kind === 'channel') requester = value.requester;
+    }
+    const action = actionRefusal(command, settingsText, origin, () => {
+      const tPath = transcriptPath(payload);
+      return !tPath || currentTurn(tPath).prompt.joined === true;
+    });
+    if (action) {
+      deny(action);
+      return;
     }
     asked = protectedMutation(command, cwd, origin, payload.permission_mode, channelAccess, inspectedWrites, settingsText);
   } else {

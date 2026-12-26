@@ -248,8 +248,8 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
       // A cancel ends the running turn without pausing; it carries no command to run.
       const cancel = decision.commands[0]?.command === CANCEL_COMMAND;
       const queued = enqueue(dir, cancel
-        ? { source: 'cancel', by: decision.by, commands: [], reply_to: decision.reply_to }
-        : { source: 'chat', by: decision.by, commands: decision.commands, reply_to: decision.reply_to });
+        ? { source: 'cancel', by: decision.by, commands: [], reply_to: decision.reply_to, sender: decision.sender }
+        : { source: 'chat', by: decision.by, commands: decision.commands, reply_to: decision.reply_to, sender: decision.sender });
       return queued.status === 'queued'
         ? { decision: 'queued', id: queued.id }
         : { decision: 'refuse', reason: REFUSALS[queued.reason] ?? queued.reason, reply_to: decision.reply_to };

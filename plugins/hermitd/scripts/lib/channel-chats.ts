@@ -62,7 +62,9 @@ export function cachedGuildRoles(hermitDir: string, guildId: string): GuildRoles
 async function lookup(hermitDir: string, config: Json, bucket: Bucket, id: string, retryError: boolean | number = false, cacheResult = true): Promise<Entry | null> {
   try {
     const cached = cachedEntry(hermitDir, bucket, id);
-    const retry = typeof retryError === 'number' ? Date.parse(cached?.fetched_at ?? '') < retryError : retryError;
+    // A refusal (no access, no such chat) will not change by the next message; an outage or a rate limit can.
+    const passing = !!cached && 'error' in cached && !(typeof cached.error === 'number' && cached.error < 500 && cached.error !== 429);
+    const retry = typeof retryError === 'number' ? passing && Date.parse(cached?.fetched_at ?? '') < retryError : retryError;
     if (cached && !('error' in cached && retry)) return 'error' in cached ? null : cached;
     let entry: Entry;
     const fetched_at = new Date().toISOString();
@@ -98,7 +100,7 @@ async function lookup(hermitDir: string, config: Json, bucket: Bucket, id: strin
 
 // `retryError` refetches past a cached failure. A task open asks for it, since a day-long
 // cached timeout would otherwise refuse every task in that chat. A time (epoch ms) retries only
-// failures recorded before it, so one hook run does not wait on the same dead lookup twice.
+// passing failures recorded before it, so one hook run does not wait on the same dead lookup twice.
 export async function lookupChat(hermitDir: string, config: Json, chatId: string, retryError: boolean | number = false, cacheResult = true): Promise<Chat | null> {
   return await lookup(hermitDir, config, 'chats', chatId, retryError, cacheResult) as Chat | null;
 }
@@ -129,9 +131,16 @@ export async function threadParent(hermitDir: string, config: Json, source: stri
 }
 
 /** The chat a Discord thread belongs to and whether everyone there can read it; other channels put the thread in the key. */
-export async function parentChat(hermitDir: string, config: Json, source: string, chatId: string, cacheResult = true): Promise<ParentChat> {
-  if (source !== 'discord') return { status: 'none' };
-  const chat = await lookupChat(hermitDir, config, chatId, false, cacheResult);
+export async function parentChat(hermitDir: string, config: Json, source: string, chatId: string,
+  { retryError = false, cacheResult = true }: { retryError?: boolean | number; cacheResult?: boolean } = {}): Promise<ParentChat> {
+  return source === 'discord' ? parentOf(await lookupChat(hermitDir, config, chatId, retryError, cacheResult)) : { status: 'none' };
+}
+
+/** `parentChat` from what earlier lookups stored, for a hook that cannot wait. */
+export const cachedParentChat = (hermitDir: string, source: string, chatId: string): ParentChat =>
+  source === 'discord' ? parentOf(cachedChat(hermitDir, chatId)) : { status: 'none' };
+
+function parentOf(chat: Chat | null): ParentChat {
   if (!chat) return { status: 'unresolved' };
   if (!isThreadChannelType(chat)) return { status: 'none' };
   return chat.parent_id ? { status: chat.type === 12 ? 'private' : 'public', key: `discord:${chat.parent_id}` } : { status: 'unresolved' };

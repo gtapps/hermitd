@@ -1573,7 +1573,7 @@ function checkScriptPins(p: DoctorPaths = PATHS) {
       if (state === 'pinned' || state === 'missing' || (state === 'unpinned' && kind === 'send')) continue;
       off.push(`${key} (${state})`);
     }
-    const counts = ['gate', 'send', 'command', 'check', 'mod'].map(kind => `${[...scripts.values()].filter(k => k === kind).length} ${kind}`).join(', ');
+    const counts = ['gate', 'send', 'command', 'check', 'skill', 'mod'].map(kind => `${[...scripts.values()].filter(k => k === kind).length} ${kind}`).join(', ');
     if (!off.length && !early.length) return { id: 'script-pins', status: 'ok', detail: `script-pins: ${counts}; all match their reviewed text` };
     const parts: string[] = [];
     if (off.length) parts.push(`${off.join(', ')} not the reviewed text. A changed gate holds its routine, a changed send script sends with the approved text, a changed command script is checked before it runs, a changed mod stays off, until a review approves it; a changed doctor check is skipped until it is restored or approved. Restore with \`hermitd-run script-save restore <path>\` or approve with \`hermitd-run script-save approve <path>\`.`);

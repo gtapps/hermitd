@@ -11,6 +11,7 @@ import path from 'node:path';
 import { PERMISSION_MODE } from './settings/enums';
 import { resolveSlashCommand } from './channel-slash-address';
 import { chatCommandEntry } from './chat-commands';
+import type { Sender } from './access';
 import type { ChannelBotIdentity } from './channel-auth';
 import { CANCEL_COMMAND, PAUSE_COMMANDS, STATUS_COMMANDS, CONVERSATION_COMMANDS, THREAD_HARNESS_COMMANDS, REMOTE_CONTROL_COMMANDS } from './prompt-stages/command-names';
 
@@ -177,6 +178,8 @@ export type PendingCommand = {
   command: string;
   arg: string | null;
   by: string;
+  /** Who asked in chat, checked again when the switch is applied. */
+  sender: Sender;
   requested_at: string;
 };
 

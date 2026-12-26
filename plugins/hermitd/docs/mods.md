@@ -24,7 +24,7 @@ Each mod is pinned as a whole folder. A mod changed by any route other than `mod
 
 ## Chat commands
 
-Only controllers may run mod commands. They run after the current turn, and their output enters the session's transcript. A small mod can register a command and return text:
+Mod commands answer the channel's operators, or whoever you [grant](config-reference.md#chat_commands) `command:<name>`. They run after the current turn, and their output enters the session's transcript. A small mod can register a command and return text:
 
 ```ts
 import type { Register } from 'claude-code';

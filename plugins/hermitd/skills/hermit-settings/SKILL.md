@@ -7,7 +7,7 @@ description: View or change configuration and approval rules, and explain or sto
 
 View or modify the hermit configuration for this project.
 
-For creating or revising a chat command, use `/hermitd:chat-commands`. Manage its `chat_commands` access and enabled state here.
+For creating or revising a chat command, use `/hermitd:chat-commands`. Manage who may run it and its enabled state here: `set chat_commands.<name>.enabled false` turns it off, `set grants.<action> '["operators","<group>"]'` says who may do something everywhere, and `set chat_grants.<conversation key>.<action> '[...]'` says it for one chat. An added command's action is `command:<name>`; a built-in's is its name. Before changing one, run `.hermit/bin/hermitd-run access .hermit show <conversation key>` and tell the person who has it now. The keys are in [the configuration reference](../../docs/config-reference.md#access-and-delivery).
 
 ## Commands
 - `accounts`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/accounts.ts`

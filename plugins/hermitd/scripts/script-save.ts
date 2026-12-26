@@ -15,6 +15,7 @@
 // reviews it before it is saved. `approve` and `pin-existing` skip that review, so the
 // settings gate asks for them natively.
 
+import { accessRecord } from './lib/access';
 import { chatCommandEntry, chatCommands, withChatCommands } from './lib/chat-commands';
 import { pluginScriptPath } from './lib/channel-config';
 import path from 'node:path';
@@ -79,13 +80,18 @@ async function saveCommand(argv: string[], name: string, config: Json): Promise<
       const entries = chatCommands(current);
       const previous = chatCommandEntry(current, name);
       const entry = { ...previous, script };
-      if (chat) {
+      const action = `command:${name}`;
+      const here = chat ? current?.chat_grants?.[chat] : undefined;
+      let grant = false;
+      if (chat && accessRecord(current) !== undefined) grant = !previous || !Object.hasOwn(here ?? {}, action); // an existing command keeps its rule
+      else if (chat) {
         const allow = previous?.allow ?? ['operators'];
         const binding = `chat:${chat}`;
         if (!allow.includes(binding)) entry.allow = [...allow, binding];
       }
-      if (JSON.stringify(previous) === JSON.stringify(entry)) return null;
-      return { after: withChatCommands(current, { ...entries, [name]: entry }) };
+      if (!grant && JSON.stringify(previous) === JSON.stringify(entry)) return null;
+      const after = withChatCommands(current, { ...entries, [name]: entry });
+      return { after: grant ? { ...after, chat_grants: { ...current.chat_grants, [chat!]: { ...here, [action]: ['members'] } } } : after };
     },
   });
   if (result.newErrors.length) return exitError(`config_rejected:${result.newErrors[0]}`);

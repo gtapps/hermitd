@@ -38,6 +38,7 @@ function seed(dir: string, opts: { runtime?: Runtime; requestedAt?: string } = {
     command: '/permission-mode',
     arg: 'auto',
     by: 'operator',
+    sender: { source: 'telegram', conversation: 'telegram:1', chatId: '1', parent: { status: 'none' }, user: 'u1', verified: 'u1', alone: true },
     requested_at: opts.requestedAt ?? new Date().toISOString(),
   });
 }

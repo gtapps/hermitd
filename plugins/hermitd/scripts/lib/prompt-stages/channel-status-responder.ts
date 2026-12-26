@@ -1,4 +1,4 @@
-import { chatCommandRefusal, envelopeCommandAccess } from '../chat-commands';
+import { chatCommandAccess, chatCommandRefusal } from '../chat-commands';
 import { STATUS_COMMANDS } from './command-names';
 export { STATUS_COMMANDS } from './command-names';
 // UserPromptSubmit stage: deterministic status and scheduled-work replies.
@@ -16,7 +16,8 @@ export { STATUS_COMMANDS } from './command-names';
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { senderRole, atLeast, channelBotIdentity, isAdminRoute } from '../channel-auth';
+import { accessPolicy, may } from '../access';
+import { senderRole, channelBotIdentity, isAdminRoute } from '../channel-auth';
 import { resolveSlashCommand } from '../channel-slash-address';
 import { isPaused, pauseReasonLabel } from '../pause';
 import { resolveTimezone, budgetLine } from '../spend-status';
@@ -165,6 +166,8 @@ function nextRoutineLine(config: Json, chatKey: string | undefined, timezone: st
 
 export function composeStatusReply(dir: string, config: Json, opts: {
   redact?: boolean;
+  /** Whether the asker may see spending. */
+  costs?: boolean;
   senderKey?: string | null;
   chatKey?: string;
   primary?: boolean;
@@ -191,7 +194,7 @@ export function composeStatusReply(dir: string, config: Json, opts: {
   // The age lets the operator judge whether long-running work has stalled.
   if (current) lines.push(m.t('status_working_on', { task: current.title, age: relativeAge(Date.parse(current.opened_at), m) }));
 
-  const budget = budgetLine(dir, config, timezone, m);
+  const budget = opts.costs === false ? null : budgetLine(dir, config, timezone, m);
   if (budget) lines.push(budget);
 
   const routine = nextRoutineLine(config, opts.chatKey, timezone, m);
@@ -271,17 +274,21 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
   if (!addressed || !STATUS_COMMANDS.includes(addressed.command) || addressed.rest.length > 0) return;
 
   const name = addressed.command.slice(1);
-  const access = envelopeCommandAccess(config, name, envelope);
-  if (access === 'not_admitted') return;
-  if (access !== 'run') return { context: chatCommandRefusal(name, access) };
+  const sender = (await ctx.sender())!;
+  const verdict = chatCommandAccess(config, name, sender);
+  if (verdict.access === 'not_admitted') return;
+  if (verdict.access !== 'run') return { context: chatCommandRefusal(name, verdict) };
+  const policy = accessPolicy(config);
+  const allowed = (action: string) => may(config, policy, sender, action).allowed;
   const role = senderRole(config, envelope.source, envelope.userId, envelope.chatId);
 
-  // Full status only for a controller; any other admitted sender gets a redacted, coarse reply.
-  const trusted = atLeast(role, 'controller');
   const chatKey = conversationKey(envelope.sourceKey, envelope.chatId, envelope.thread);
   const scheduled = addressed.command === '/scheduled';
+  // Anyone else gets a coarse reply.
+  const trusted = allowed(scheduled ? 'scheduled_detail' : 'status_detail');
   const reply = scheduled ? composeScheduledReply(dir, config, chatKey, trusted) : composeStatusReply(dir, config, {
     redact: !trusted,
+    costs: allowed('see_costs'),
     senderKey: envelope.userId === null ? null : `${envelope.sourceKey}:${envelope.userId}`,
     chatKey,
     primary: role === 'operator',

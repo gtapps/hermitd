@@ -38,7 +38,7 @@ function seedDecisions(wd: Workdir, entries: any[]): void {
 }
 
 function envelope(body: string, user = 'u1', chatId = '12345'): string {
-  return `<channel source="telegram" chat_id="${chatId}" user="${user}">${body}</channel>`;
+  return `<channel source="telegram" chat_id="${chatId}" user="${user}" user_id="${user}">${body}</channel>`;
 }
 
 function payload(body: string, user = 'u1'): string {
@@ -495,7 +495,7 @@ describe('channel-status-responder', () => {
     }
   });
 
-  test('trusted home chat without a sender sees only operator waits', async () => {
+  test('a message in the home chat without a sender gets the coarse status', async () => {
     const stub = startHttpStub();
     const wd = setupChannelWorkdir({
       channels: { telegram: { enabled: true, default_chat_id: '12345', state_dir: '.claude.local/channels/telegram' } },
@@ -510,7 +510,7 @@ describe('channel-status-responder', () => {
       });
       expect(r.exitCode).toBe(0);
       const text = stub.requests[0].body.text as string;
-      expect(text).toContain('Operator wait: answer the question');
+      expect(text).not.toContain('Operator wait');
       expect(text).not.toContain('Personal wait');
     } finally {
       stub.stop();
@@ -665,7 +665,7 @@ describe('channel-status-responder', () => {
     const wd = setupChannelWorkdir();
     try {
       await openTask(wd, 'writing the plan');
-      const qualified = JSON.stringify({ prompt: '<channel source="plugin:telegram:telegram" chat_id="12345" user="u1">!status</channel>' });
+      const qualified = JSON.stringify({ prompt: '<channel source="plugin:telegram:telegram" chat_id="12345" user="u1" user_id="u1">!status</channel>' });
       const r = await runScript('user-prompt-pipeline.ts', { stdin: qualified, cwd: wd.dir, env: { HERMIT_TELEGRAM_API_URL: stub.url } });
       expect(r.exitCode).toBe(0);
       expect(JSON.parse(r.stdout.trim())).toMatchObject({ decision: 'block' });

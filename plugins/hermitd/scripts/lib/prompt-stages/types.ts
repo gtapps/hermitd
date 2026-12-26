@@ -8,6 +8,7 @@
 // Re-exported, never redeclared: parseChannelEnvelope is the only producer, and
 // a structurally-compatible copy here silently drifts from it (a field added to
 // the parser stayed invisible to every stage until a typecheck caught it).
+import type { Sender } from '../access';
 import type { ChannelEnvelope } from '../channel-envelope';
 export type { ChannelEnvelope };
 
@@ -34,6 +35,8 @@ export interface StageContext {
   transcriptPath: string | null;
   /** config.json, read at most once per prompt regardless of how many stages ask. */
   config(): any;
+  /** Who sent the channel message, for an access decision; null without an envelope. Resolved at most once per prompt. */
+  sender(): Promise<Sender | null>;
   /** state/runtime.json, read at most once per prompt. */
   runtime(): any;
 }
