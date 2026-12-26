@@ -132,7 +132,7 @@ For each enabled Docker-compatible channel with a configured credential from Ste
 
 If the operator reports that the bot sent no code, run `docker compose "${COMPOSE_FILES[@]}" exec -T hermit tmux capture-pane -t <session> -p`, show the output, and continue setup with the next channel.
 
-Later changes: `/hermitd:hermit-settings channels` (groups, recall, recording, operators).
+Later changes: `/hermitd:hermit-settings channels` (home channel, groups, recall, recording, operators).
 
 ### 8b. Finalize — clean restart
 
