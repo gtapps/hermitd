@@ -20,7 +20,7 @@
 2. Read `artifacts` in `.hermit/config.json` and tell the operator how a page someone asks for now arrives:
    - `delivery` is `file`: as a file in the chat, and it is not published. To get links, they ask the agent to send pages as links.
    - `delivery` is `link`: still as a link, because publishing was approved. To get files, they ask the agent to send pages as files.
-   - `dashboard` is `true`: also say that the dashboard is still published and keeps updating (on claude.ai, now without a permission prompt), and that they can ask the agent to turn it off.
+   - `dashboard` is `true`: also say that the dashboard is still published and keeps updating, and that they can ask the agent to turn it off. Only when `backend` is absent or `claude`, add that it now updates on claude.ai without a permission prompt.
    - `delivery` is `file`, `dashboard` is not `true` and `backend` is absent or `claude`: also say that pages a routine published on claude.ai stop updating.
    - `dashboard` is `false`: also say that the dashboard is off, that this upgrade turns it off where publishing was declined, and that they can ask the agent to turn it on, which allows publishing it.
    The change takes full effect once the agent restarts.
