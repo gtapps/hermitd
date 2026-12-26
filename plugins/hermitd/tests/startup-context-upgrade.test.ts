@@ -41,7 +41,7 @@ describe('startup-context upgrade section', () => {
     for (const source of ['startup', 'resume', 'clear', 'compact']) {
       const out = await run({ always_on, _hermit_versions: { 'hermitd': '0.0.0' } }, source, false);
       expect(out).toContain('---Upgrade Available---');
-      expect(out).toContain(`${NOT_LOADED} Tell the operator so, and run no routines until the upgrade finishes.`);
+      expect(out).toContain(`${NOT_LOADED} Tell the operator so, and run no routines until the upgrade finishes. A restart after that loads them: if none follows by itself, ask the operator for one.`);
       expect(out).not.toContain('Continue normally');
       expect(out.split('---Upgrade Available---')).toHaveLength(2);
       if (source !== 'compact') expect(out.indexOf(NOT_LOADED)).toBeLessThan(out.indexOf('---Task policy'));
@@ -54,6 +54,10 @@ describe('startup-context upgrade section', () => {
       expect(await run({ always_on: true, _hermit_versions: { 'hermitd': '0.0.0' } }, source)).not.toContain(NOT_LOADED);
     }
     expect(await run({ always_on: true, _hermit_versions: { 'hermitd': '0.0.0' } })).toContain('Continue normally');
+  });
+
+  test('a stale runtime without INSTRUCTIONS.md adds nothing to a compaction', async () => {
+    expect(await run({ always_on: true, _hermit_versions: { 'hermitd': '99.0.0' } }, 'compact', false)).not.toContain('Stale Plugin Runtime');
   });
 
   test('no gap -> no upgrade section', async () => {

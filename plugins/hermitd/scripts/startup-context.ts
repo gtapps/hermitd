@@ -381,7 +381,7 @@ const hasInstructions = () => fs.existsSync(path.resolve(AGENT_DIR, 'INSTRUCTION
 
 // check-upgrade.sh prints the facts (its header says why stale_plugin_runtime never gets an
 // evolve directive); the install path goes last so a very long path truncates, not the instruction.
-function upgradeNotice(): { title: string; text: string } | null {
+function upgradeNotice(): { title: string; text: string; missing: boolean } | null {
   try {
     const out = execSync(
       `bash "${path.join(PLUGIN_ROOT, 'scripts', 'check-upgrade.sh')}" "${PLUGIN_ROOT}"`,
@@ -406,8 +406,8 @@ function upgradeNotice(): { title: string; text: string } | null {
     }
     if (!title) return null;
     text = text.slice(0, BUDGETS.upgrade);
-    if (missing) text += "\nThe operator's instructions are not loaded in this session. Tell the operator so, and run no routines until the upgrade finishes. The next restart after that loads them.";
-    return { title, text };
+    if (missing) text += "\nThe operator's instructions are not loaded in this session. Tell the operator so, and run no routines until the upgrade finishes. A restart after that loads them: if none follows by itself, ask the operator for one.";
+    return { title, text, missing };
   } catch {
     return null; // Non-fatal
   }
@@ -442,7 +442,7 @@ function emitCompactCapsule(): void {
     const operator = readOperatorContext();
     if (operator) process.stdout.write(`---Agent Instructions (INSTRUCTIONS.md)---\n${operator}\n`);
     const notice = hasInstructions() ? null : upgradeNotice();
-    if (notice) process.stdout.write(`---${notice.title}---\n${notice.text}\n`);
+    if (notice?.missing) process.stdout.write(`---${notice.title}---\n${notice.text}\n`);
   }
 }
 
