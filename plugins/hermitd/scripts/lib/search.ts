@@ -21,12 +21,13 @@
 
 import path from 'node:path';
 import { globDirRecursive, readFileWithFrontmatter } from './frontmatter';
+import { isChat } from './access';
 import { searchLog } from './channel-log';
 import { audienceVisible, recallScope } from './channel-auth';
 import { cachedParentChat } from './channel-chats';
 import { iterChannelConfigs } from './channel-config';
 import { readConfigOrNull } from './config-read';
-import { baseChat, isKey, parseKey } from './conversation-key';
+import { baseChat, parseKey } from './conversation-key';
 import { taskView } from './decisions';
 import { safeForLLM } from './sanitize';
 import { decodeTask, type Task } from './tasks';
@@ -188,7 +189,7 @@ function leftOut(hermitDir: string, config: Json, reader: string): (chat: unknow
     return [key, baseChat(key), ...('key' in parent ? [parent.key] : [])];
   };
   for (const own of withParents(reader)) listed.delete(own);
-  return chat => isKey(chat) && withParents(chat).some(key => listed.has(key));
+  return chat => isChat(chat) && withParents(chat).some(key => listed.has(key));
 }
 
 /**

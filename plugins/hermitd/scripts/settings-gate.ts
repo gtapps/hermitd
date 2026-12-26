@@ -531,13 +531,18 @@ function labActions(command: string, policy: AccessPolicy): string[] {
  */
 function actionRefusal(command: string, settingsText: string, origin: () => RoutineOrigin, joined: () => boolean): string | null {
   const wanted = new Set<string>();
-  // Writing the saved model or effort is the change `!model` and `!effort` make.
-  for (const [, verb, target] of settingsText.matchAll(/settings-edit(?:\.ts)?["']?\s+(?:'[^']*'|"[^"]*"|\S+)\s+([a-z-]+)\s+([^\s;&|<>]+)/g)) {
-    const name = resolveTarget(verb, stripQuotes(target));
-    if (WRITE_VERBS.has(verb) && /^(?:model|effort)$/.test(name)) wanted.add(name);
-  }
   const config = readConfigOrNull(hermitDir());
   const policy = accessPolicy(config);
+  // Writing the saved model or effort is the change `!model` and `!effort` make. Turning a saved watch on runs its check.
+  for (const [, verb, target, value] of settingsText.matchAll(/settings-edit(?:\.ts)?["']?\s+(?:'[^']*'|"[^"]*"|\S+)\s+([a-z-]+)\s+([^\s;&|<>]+)[ \t]*([^\s;&|<>]*)/g)) {
+    const name = resolveTarget(verb, stripQuotes(target));
+    if (!WRITE_VERBS.has(verb)) continue;
+    if (/^(?:model|effort)$/.test(name)) wanted.add(name);
+    const watch = config?.monitors?.[/^monitors\.(\d+)\.enabled$/.exec(name)?.[1] ?? ''];
+    if (watch?.enabled === false && typeof watch.command === 'string' && stripQuotes(value) !== 'false') {
+      for (const action of labActions(watch.command, policy)) wanted.add(action);
+    }
+  }
   // `harness-request <command> [--then <command>]` queues what the chat commands of those names do.
   for (const { name, args } of rightsScripts(command)) {
     if (name === 'harness-request') for (const arg of args) if (arg.startsWith('/') && ACTIONS.has(commandAction(arg.slice(1)))) wanted.add(commandAction(arg.slice(1)));

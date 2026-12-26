@@ -111,6 +111,14 @@ describe('a lab script runs only for whoever its action is open to', () => {
     }
   });
 
+  test('turning on a saved watch that runs the script takes the right to that action, and turning one off does not', () => {
+    const watch = (enabled: boolean) => lab({ groups: { support: ['slack:HELPER'], ops: ['slack:HELPER', 'slack:GUEST'] }, grants: { 'skill:refund': ['support'], watch_global: ['ops'] },
+      monitors: [{ id: 'late', description: 'Late refunds', command: `.hermit/bin/hermitd-run watch-poll late --every 5m -- ${REFUND} 12`, enabled }] });
+    for (const on of ['set monitors.0.enabled true', 'unset monitors.0.enabled', 'toggle monitors.0.enabled']) expect(gate(edit(on), [from('GUEST')], watch(false)), on).toContain('(skill:refund)');
+    expect(gate(edit('set monitors.0.enabled true'), [from('HELPER')], watch(false))).toBe('silent');
+    expect(gate(edit('set monitors.0.enabled false'), [from('GUEST')], watch(true))).toBe('silent');
+  });
+
   test('naming the script without running it is no action', () => {
     for (const command of [`cat ${REFUND}`, 'git add src/run.sh', './src/run.sh', 'grep run.sh docs', 'git diff access.ts run', `git log -- ${REFUND}`, 'bash src/run.sh', 'git commit -m "fix (run.sh) x"', 'echo harness-request /model haiku', 'bash -n src/run.sh', 'grep -c "run.sh" docs', `git grep -c "${REFUND}" file`]) {
       expect(gate(command, [from('GUEST')], open), command).toBe('silent');

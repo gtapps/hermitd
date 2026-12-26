@@ -83,5 +83,10 @@ it('a chat in unsearchable_chats is found from its own chat, its threads and the
     expect(found('slack:C1')).toEqual([]);
     expect(found('discord:fix')).toEqual(own('it', 'fix'));
     expect(found()).toEqual(own('it', 'fix', 'staff', 'open'));
+    // Ids are compared the way each channel writes them.
+    for (const chat of ['!ops:example.org', '!team:example.org']) logMessage(f.dir, { source: 'matrix', chat_id: chat, direction: 'in', text: `Room ${chat}` });
+    f.put('config.json', { channels: { matrix: { isolate_chats: false, unsearchable_chats: ['!ops:example.org'] } } });
+    const rooms = (chat: string) => ['!ops', '!team'].filter(room => JSON.stringify(search(f.dir, 'Room', { chat })).includes(room));
+    expect([rooms('matrix:!team:example.org'), rooms('matrix:!ops:example.org')]).toEqual([['!team'], ['!ops', '!team']]);
   } finally { f.cleanup(); }
 });
