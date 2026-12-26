@@ -7,9 +7,9 @@ import { runScript } from './helpers/run';
 import { markAsked } from './helpers/tasks';
 import { mutateTask } from '../scripts/lib/tasks';
 import { relayElicitation } from '../scripts/elicitation-gate';
-import { freshAccessRecord } from '../scripts/lib/access';
 import type { OperatorNotice, SendOptions } from '../scripts/lib/channel-send';
 import { QUEUE_PROTOCOL } from '../scripts/model-switch-gate';
+import { upgraded } from './helpers/access';
 
 const { freshDir, cleanup } = freshDirFactory('hermit-elicitation-');
 afterAll(cleanup);
@@ -67,9 +67,9 @@ function hookFixture(approvals = 'personal') {
   const channel = path.join(cwd, 'channel');
   fs.mkdirSync(channel);
   fs.writeFileSync(path.join(channel, 'access.json'), JSON.stringify({ allowFrom: ['admin'] }));
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({
     approvals, channels: { discord: { state_dir: channel, default_chat_id: 'home', maintainer_channel_id: 'maintainer', allowed_users: ['admin', 'sender'] } },
-  }));
+  })));
   function origin(kind: string, content: string) {
     fs.writeFileSync(transcript, JSON.stringify({ type: 'user', origin: { kind }, message: { content } }) + '\n');
   }
@@ -235,7 +235,7 @@ test('a form too large for hook context sends the admin to the terminal', async 
   expect(context.length).toBeLessThan(1000);
 });
 
-test('sign-in sends the link only to the lab chat that is one admin\'s own, and never in hook context', async () => {
+test('sign-in sends the link only where the agent\'s questions go, and never in hook context', async () => {
   const { dir, run, own } = hookFixture();
   own();
   const url = 'https://auth.example.com/sign-in?flow=confidential';
@@ -250,8 +250,7 @@ test('sign-in sends the link only to the lab chat that is one admin\'s own, and 
   }, send)).toEqual({ hookSpecificOutput: cancel });
   expect(requests).toHaveLength(1);
   expect(requests[0]).toMatchObject({
-    dir, options: { target: { id: 'discord', chat_id: 'maintainer' }, sensitive: true,
-      config: { channels: { discord: { maintainer_channel_id: 'maintainer' } } } },
+    dir, options: { target: { id: 'discord', chat_id: 'maintainer' }, sensitive: true },
   });
   const sent = requests[0].text;
   for (const text of ['test.server', 'auth.example.com', 'Sign into the service', url, 'Reply here once you have signed in']) expect(sent).toContain(text);
@@ -282,7 +281,7 @@ test('private and non-HTTPS links, missing target and failed sends use the termi
   expect(attempts).toBe(0);
   await request(publicUrl);
   expect(attempts).toBe(1);
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ channels: { discord: { default_chat_id: 'home' } } }));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ channels: { discord: { default_chat_id: 'home' } } })));
   await request(publicUrl);
   expect(attempts).toBe(1);
 });
@@ -293,8 +292,8 @@ test('a sign-in link goes where the lab sends its questions, else it stays on th
   // The work was asked for by a member in discord:group.
   const attempt = async (extra: object, channel: object = {}) => {
     const { dir, run } = hookFixture();
-    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ channels: { discord: { operators: ['admin'], members: ['sender'], ...channel }, telegram: { members: ['9'] } },
-      routes, chat_commands: { $access: freshAccessRecord() }, ...extra }));
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ channels: { discord: { operators: ['admin'], members: ['sender'], ...channel }, telegram: { members: ['9'] } },
+      routes, chat_commands: { $access: 1 }, ...extra })));
     const sent: string[] = [];
     await run('PreToolUse', toolPayload);
     await relayElicitation(dir, new ElicitationStore(dir, 'boot'), { ...formPayload, mode: 'url', url }, async (_dir: string, text: string, options: SendOptions = {}) => {
@@ -336,8 +335,8 @@ test('background elicitation sends one sensitive maintainer notice per server pe
   expect(sent.every(text => text.includes(formPayload.message))).toBe(true);
   // With no technical chat, or one the lab turned off, it goes to no chat.
   for (const config of [{}, { channels: { discord: { default_chat_id: 'home' } } },
-    { routes: { home: { to: 'discord:home' }, lab: { to: 'discord:maintainer' } }, send: { technical: [] }, channels: { discord: {} }, chat_commands: { $access: freshAccessRecord() } }]) {
-    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config));
+    { routes: { home: { to: 'discord:home' }, lab: { to: 'discord:maintainer' } }, send: { technical: [] }, channels: { discord: {} }, chat_commands: { $access: 1 } }]) {
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded(config)));
     await relay('new-boot', 'third');
     expect(sent).toHaveLength(3);
   }

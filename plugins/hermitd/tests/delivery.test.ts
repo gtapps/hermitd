@@ -9,7 +9,7 @@ import path from 'node:path';
 import { runScript } from './helpers/run';
 import { markAsked } from './helpers/tasks';
 import { setupWorkdir } from './helpers/workdir';
-import { accessPolicy, freshAccessRecord, may } from '../scripts/lib/access';
+import { accessPolicy, may } from '../scripts/lib/access';
 import { audienceVisible, briefVisibility, recallScope, rowAudience } from '../scripts/lib/channel-auth';
 import { logMessage, rows } from '../scripts/lib/channel-log';
 import { sendOperatorNotice, type OperatorNotice } from '../scripts/lib/channel-send';
@@ -48,8 +48,8 @@ function lab(extra: any = {}): any {
   const token = path.join(wd.dir, 'discord');
   fs.mkdirSync(token, { recursive: true });
   fs.writeFileSync(path.join(token, '.env'), 'DISCORD_BOT_TOKEN=test-token\n');
-  const { discord, record, ...top } = extra;
-  const config = { routes, ...top, chat_commands: { $access: { ...freshAccessRecord(), ...record } }, channels: { discord: { enabled: true, operators: ['BOSS'], state_dir: token, ...discord }, ...top.channels } };
+  const { discord, ...top } = extra;
+  const config = { routes, ...top, chat_commands: { $access: 1 }, channels: { discord: { enabled: true, operators: ['BOSS'], state_dir: token, ...discord }, ...top.channels } };
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config));
   return config;
 }
@@ -138,20 +138,6 @@ describe('operating questions', () => {
     expect((await notice({ client: 'May I?', task: two.id })).sent).toEqual([]);
     expect((await notice({ client: 'May I?', decision: two.decision })).sent).toEqual([]);
     expect(delivered(two.id)).toBe(0);
-  });
-
-  test.serial('a settings question the old home chat could not see stays on the host until the lab picks a route', async () => {
-    const hold = { source: 'discord', home: 'C1', shared: ['discord:C8'], channel_wide: false };
-    const send = { operator_question: ['home'] };
-    for (const [record, chat, goes] of [[{ settings_hold: hold }, 'C5', false], [{ settings_hold: hold }, 'C8', true], [{ settings_hold: { ...hold, channel_wide: true } }, 'C5', true], [{}, 'C5', true]] as const) {
-      lab({ send, record });
-      const { decision, id } = ask(`discord:${chat}`, { 'dedupe-key': `settings:${chat}${JSON.stringify(record).length}` });
-      expect((await notice({ client: 'May I?', decision })).sent.filter(asked)).toEqual(goes ? [['C1', 'May I?']] : []);
-      expect((await notice({ client: 'May I?', task: id })).sent.filter(asked)).toEqual(goes ? [['C1', 'May I?']] : []);
-    }
-    const old = ask('discord:C5');
-    lab({ send, record: { held_questions: [`${old.id}:1`] } });
-    expect((await notice({ client: 'May I?', decision: old.decision })).sent.filter(asked)).toEqual([]);
   });
 
   test.serial('the chat it came up in hears once that an answer is awaited, in its language, never what was asked', async () => {
@@ -388,44 +374,6 @@ test.serial('a brief that goes to several chats shows what every one of them may
   const ids = async (routine: string) => (await briefView(dir, config, { routine }, records)).visible.map(row => row.id);
   expect(await ids('brief')).not.toContain(desk);
   expect(await ids('desk')).toContain(desk);
-});
-
-describe('a home chat that is one admin\'s own, before the host converts the settings', () => {
-  const old = (channel: string, chat: string, extra = {}, top = {}) => {
-    const state_dir = path.join(wd.dir, 'discord');
-    fs.mkdirSync(state_dir, { recursive: true });
-    fs.writeFileSync(path.join(state_dir, '.env'), 'DISCORD_BOT_TOKEN=test-token\nTELEGRAM_BOT_TOKEN=test-token\n');
-    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ channels: { [channel]: { enabled: true, operators: ['100200'], default_chat_id: chat, state_dir, ...extra } }, ...top }));
-  };
-  const open = (extra = {}) => task(undefined, { 'waiting-on': 'admin', title: 'Open the vault?', decision: '{"purpose":"input","authority":"admin","generation":1}', ...extra });
-
-  test.serial('admin questions stay there when the channel proves whose chat it is, and on the host when it does not', async () => {
-    for (const [chat, goes] of [['D1', true], ['D2', false], ['D3', false], ['D4', false], ['C1', false], ['GONE', false]] as const) {
-      fs.rmSync(path.join(dir, 'state/channel-chats.json'), { force: true });
-      old('discord', chat);
-      const id = open();
-      expect((await notice({ client: 'May I?', decision: { task: id, generation: 1 } })).sent, chat).toEqual(goes ? [[chat, 'May I?']] : []);
-      expect(waitingOnHost(dir).some(row => row.id === id), chat).toBe(!goes);
-      expect((mutateTask(dir, 'answer', id, { chat: `discord:${chat}`, user: '100200', reply: 'yes' }, '') as any).status, chat).toBe(goes ? 'match' : 'refused');
-    }
-    // A chat stored before anyone asked who it is with is looked up again.
-    fs.writeFileSync(path.join(dir, 'state/channel-chats.json'), JSON.stringify({ discord: { chats: { D1: { type: 1 } } } }));
-    old('discord', 'D1');
-    expect((await notice({ client: 'May I?', decision: { task: open(), generation: 1 } })).sent).toEqual([['D1', 'May I?']]);
-  });
-
-  test.serial('Telegram proves it by the id alone; a channel that cannot say keeps it on the host', () => {
-    for (const [channel, chat, goes] of [['telegram', '100200', true], ['telegram', '-100200', false], ['telegram', '300', false], ['someother', '100200', false], ['someother', '42', false]] as const) {
-      old(channel, chat, chat === '42' ? { operators: ['42'] } : {});
-      const id = open();
-      expect(waitingOnHost(dir).some(row => row.id === id), `${channel} ${chat}`).toBe(!goes);
-    }
-    // A settings question that chat could not see before stays on the host.
-    old('telegram', '100200', {}, { operator_profile: 'non-technical' });
-    const [settings, other] = [open({ conversation: 'telegram:-5', 'dedupe-key': 'settings:x' }), open({ conversation: 'telegram:-5' })];
-    expect(waitingOnHost(dir).map(row => row.id)).toContain(settings);
-    expect(waitingOnHost(dir).map(row => row.id)).not.toContain(other);
-  });
 });
 
 describe('spending and upkeep', () => {

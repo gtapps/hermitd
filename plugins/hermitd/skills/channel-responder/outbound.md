@@ -39,5 +39,5 @@ Use this protocol for proactive notifications (`prompts/resident.md` § Operator
     question stays open and is tried again. Do not repeat the text in this or any other chat: say here only that a
     message could not be delivered and that the owner can read it on the host. In a terminal conversation you may show it.
     If `push_notifications === true`, push that same line without the text.
-    For an empty `default_chat_id`, tell the operator to send the bot any message so it learns the chat; a pairing code in reply means pairing goes through `/hermitd:channel-setup`.
+    With no home chat saved, tell the operator to send the bot any message so it learns the chat; a pairing code in reply means pairing goes through `/hermitd:channel-setup`.
 - Send a proactive notice through a channel reply tool only when the script returns `relay`, and never advise `/<channel>:access`: home chats are learned from pairing or a message, and the other chats are reached by direct API POST, not `access.json` pairing.

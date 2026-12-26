@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { briefVisibility } from './channel-auth';
 import { baseChat, conversationKey, isKey } from './conversation-key';
-import { ownedTarget } from '../resolve-outbound-channel';
+import { ownedTarget } from './home-chat';
 import { HELPER_OWNER, readTasks, taskListing, workerOf } from './tasks';
 import { runningSubagentIds } from './turn-state';
 import { taskReport, selectTodayReports, type TaskReport } from './task-report';

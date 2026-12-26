@@ -5,7 +5,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { accessPolicy, destinationsFor, freshAccessRecord, may } from '../scripts/lib/access';
+import { accessPolicy, destinationsFor, may } from '../scripts/lib/access';
 import { checkChatAccess, resolvePaths } from '../scripts/doctor-check';
 import { readSettledConfig } from '../scripts/lib/config-read';
 import { decideSettingsGate } from '../scripts/settings-gate';
@@ -17,7 +17,7 @@ const { freshDir, cleanup } = freshDirFactory('hermit-access-setup-');
 afterAll(cleanup);
 
 const channels = { slack: { allowed_users: ['BOSS', 'FIN', 'MEM', 'U3'], operators: ['BOSS'] } };
-const base = (extra: object = {}): any => ({ channels, routes: { home: { to: 'slack:HOME' } }, chat_commands: { $access: freshAccessRecord() }, ...extra });
+const base = (extra: object = {}): any => ({ channels, routes: { home: { to: 'slack:HOME' } }, chat_commands: { $access: 1 }, ...extra });
 
 function agent(config: any) {
   const dir = freshDir();
@@ -136,36 +136,10 @@ describe('access-setup', () => {
     expect((await agent(base()).setup('{"groups":{"finance":["slack:x\\":",":y"]}}', 'preview')).error ?? '').not.toContain('twice');
   });
 
-  test('an agent the upgrade has not converted, a damaged record and settings waiting for the owner refuse it', async () => {
-    for (const [config, reason] of [[{ channels }, 'not_converted'], [base({ chat_commands: { $access: true } }), 'access_record_damaged'],
-      [base({ chat_commands: { $access: { ...freshAccessRecord(), pending_keys: ['grants'] } } }), 'waiting_for_owner']] as const) {
-      expect(await agent(config).setup(FINANCE, 'preview')).toMatchObject({ status: 'refused', reason });
+  test('an agent the upgrade has not converted refuses it', async () => {
+    for (const config of [{ channels }, base({ chat_commands: { $access: true } })]) {
+      expect(await agent(config).setup(FINANCE, 'preview')).toMatchObject({ status: 'refused', reason: 'not_converted' });
     }
-  });
-});
-
-describe('a choice the lab makes ends the exception the upgrade kept', () => {
-  const hold = { source: 'slack', home: 'HOME', shared: [], channel_wide: false };
-  const rows = [{ chat: 'slack:C1', action: 'pause', match: 'raw' as const }, { chat: 'slack:C1', action: 'stop', match: 'raw' as const }];
-  const converted = () => base({ chat_grants: { 'slack:C1': { pause: ['members'], stop: ['members'] } }, send: { operator_question: ['home'] },
-    chat_commands: { $access: { ...freshAccessRecord(), settings_hold: hold, legacy_matches: rows } } });
-  const record = (a: ReturnType<typeof agent>) => a.config().chat_commands.$access;
-
-  test('naming the same chat for questions again counts', async () => {
-    const a = agent(converted());
-    expect(await a.apply({ send: { operator_question: ['home'] } })).toEqual({ saved: [] });
-    expect(record(a)).toEqual({ ...freshAccessRecord(), settings_hold: null, legacy_matches: rows });
-    const b = agent(converted());
-    await b.edit(['set', 'send.operator_question', '["home"]']).catch(() => null);
-    expect(record(b).settings_hold).toBeNull();
-  });
-
-  test('a rule written anew drops only its own row, and any other change drops nothing', async () => {
-    const a = agent(converted());
-    await a.edit(['set', 'chat_grants.slack:C1.pause', '["operators"]']).catch(() => null);
-    expect(record(a)).toEqual({ ...freshAccessRecord(), settings_hold: hold, legacy_matches: [rows[1]] });
-    await a.edit(['set', 'agent_name', 'Aria']).catch(() => null);
-    expect(record(a).settings_hold).toEqual(hold);
   });
 });
 
@@ -280,9 +254,8 @@ describe('doctor chat-access', () => {
     expect(check(base({ channels: { slack: { operators: [] } }, routes: {}, grants: { decide: [], see_costs: [] } })).status).toBe('ok');
   });
   for (const [name, config, detail] of [
-    ['a damaged record', base({ chat_commands: { $access: { version: 1 } } }), 'the access record in config.json is damaged'],
+    ['settings the upgrade has not moved', base({ chat_commands: {} }), 'the upgrade has not moved the access settings yet'],
     ['a rule that cannot be read', base({ grants: { pause: ['gone'] } }), 'pause'],
-    ['settings waiting for the owner', base({ chat_commands: { $access: { ...freshAccessRecord(), pending_keys: ['grants'] } } }), 'waiting for the owner'],
     ['a chat on a channel that is off', base({ channels: { ...channels, app: { enabled: false } }, routes: { ops: { to: 'app:1' } }, send: { spend: ['ops'] } }), 'spend messages cannot reach ops'],
     ['a named person the channel does not admit', base({ groups: { finance: ['slack:OUT'] } }), 'slack:OUT'],
   ] as const) test(`warns about ${name}`, () => {

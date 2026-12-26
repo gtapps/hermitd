@@ -31,6 +31,7 @@ import { EN_MESSAGES } from '../scripts/lib/messages';
 import { operatorAutoModeFingerprint } from '../scripts/lib/settings/operator-auto-mode';
 import { PT } from './helpers/pt-messages';
 import { noRestartEffects } from './helpers/watchdog-world';
+import { upgraded, upgradedText } from './helpers/access';
 
 // The one line to flip when hermitd-watchdog is ported to TypeScript.
 // (Absolute bun path via process.execPath: Bun.spawn resolves the executable
@@ -95,14 +96,14 @@ function setupHermit(): Hermit {
 }
 
 function writeConfig(h: Hermit, every = '2h', watchdogExtra: Record<string, unknown> = {}): void {
-  fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'), JSON.stringify({
+  fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'), JSON.stringify(upgraded({
     watchdog: { enabled: true, stale_factor: 2, escalate_after: 3, operator_grace: '15m', ...watchdogExtra },
     heartbeat: {
       enabled: true, every,
       active_hours: { start: '00:00', end: '24:00' },
       stale_threshold: '2h',
     },
-  }, null, 2) + '\n');
+  }), null, 2) + '\n');
 }
 
 function patchRuntime(h: Hermit, patch: Record<string, unknown>): void {
@@ -225,7 +226,7 @@ async function waitForStartMarker(h: Hermit, timeoutMs = 20_000): Promise<boolea
 
 test('watchdog disabled → exit 0, no events', withHermit(async (h) => {
   fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'),
-    '{"watchdog": {"enabled": false}}\n');
+    upgradedText('{"watchdog": {"enabled": false}}\n'));
   writeFakeTmux(h, 0);
   writeFakePgrep(h, 1);
   const r = await watchdog(h, 'run');
@@ -686,7 +687,7 @@ function configureChannel(h: Hermit): void {
   const cfg = readJson(p);
   cfg.timezone = 'UTC';
   cfg.channels = { telegram: { enabled: true, default_chat_id: '12345', state_dir: '.claude.local/channels/telegram' } };
-  fs.writeFileSync(p, JSON.stringify(cfg, null, 2) + '\n');
+  fs.writeFileSync(p, JSON.stringify(upgraded(cfg), null, 2) + '\n');
   const stateDir = path.join(h.dir, '.claude.local', 'channels', 'telegram');
   fs.mkdirSync(stateDir, { recursive: true });
   fs.writeFileSync(path.join(stateDir, '.env'), 'TELEGRAM_BOT_TOKEN=test-token\n');
@@ -697,7 +698,7 @@ function configureMaintainerChannel(h: Hermit): void {
   const p = path.join(h.dir, '.hermit', 'config.json');
   const cfg = readJson(p);
   cfg.channels.telegram.maintainer_channel_id = '99999';
-  fs.writeFileSync(p, JSON.stringify(cfg, null, 2) + '\n');
+  fs.writeFileSync(p, JSON.stringify(upgraded(cfg), null, 2) + '\n');
 }
 
 describe('watchdog state-write failure', () => {
@@ -3035,11 +3036,11 @@ for (const scenario of [
 }
 
 const writeRoutineMonitorConfig = (h: Hermit) =>
-  fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'), JSON.stringify({
+  fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'), JSON.stringify(upgraded({
     watchdog: { enabled: true, stale_factor: 2, escalate_after: 3, operator_grace: '15m' },
     heartbeat: { enabled: true, every: '2h', active_hours: { start: '00:00', end: '24:00' } },
     routines: [{ id: 'scheduled-checks', enabled: true, schedule: '*/30 * * * *' }],
-  }, null, 2) + '\n');
+  }), null, 2) + '\n');
 
 for (const execution of ['idle', 'in_flight', 'unknown']) {
   test(`monitor-dead supervisor with execution ${execution}`, withHermit(async (h) => {
@@ -3720,22 +3721,22 @@ function setLastRun(h: Hermit, iso: string | null): void {
 
 function writeDoctorConfig(h: Hermit, enabled = true): void {
   fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'),
-    JSON.stringify({
+    JSON.stringify(upgraded({
       watchdog: enabled
         ? { enabled: true, stale_factor: 2, escalate_after: 3, operator_grace: '15m' }
         : { enabled: false },
       ...DOCTOR_BASE,
-    }, null, 2) + '\n');
+    }), null, 2) + '\n');
 }
 
 test('doctor checkWatchdog: disabled → ok', withHermit(async (h) => {
   // context_hygiene is explicitly off: absent keys now
   // settle to template defaults (on), which would mean the tick is needed.
   fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'),
-    JSON.stringify({
+    JSON.stringify(upgraded({
       watchdog: { enabled: false },
       context_hygiene: { clear: { enabled: false }, compact: { enabled: false } }, ...DOCTOR_BASE,
-    }, null, 2) + '\n');
+    }), null, 2) + '\n');
   const w = await doctorWatchdogCheck(h);
   expect(w.status).toBe('ok');
   expect(w.detail).toContain('disabled');
@@ -3790,7 +3791,7 @@ test('run stamps last_run before the enabled gate (enabled:false)', withHermit(a
   // Hygiene tiers explicitly off: absent keys now settle to template defaults
   // (on), which would send this minimal fixture down tmux-dependent paths.
   fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'),
-    '{"watchdog": {"enabled": false}, "context_hygiene": {"compact": {"enabled": false}}}\n');
+    upgradedText('{"watchdog": {"enabled": false}, "context_hygiene": {"compact": {"enabled": false}}}\n'));
   const r = await watchdog(h, 'run');
   expect(r.exitCode).toBe(0);
   const ws = readWatchdogStateFile(h);
@@ -3850,7 +3851,7 @@ test('doctor checkWatchdog: stale last_run + recent restart → not-firing wins,
 test('doctor checkWatchdog: restart tier disabled but standalone clear active → liveness still checked',
   withHermit(async (h) => {
     fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'),
-      JSON.stringify({ watchdog: { enabled: false }, context_hygiene: { clear: { enabled: true } }, ...DOCTOR_BASE }, null, 2) + '\n');
+      JSON.stringify(upgraded({ watchdog: { enabled: false }, context_hygiene: { clear: { enabled: true } }, ...DOCTOR_BASE }), null, 2) + '\n');
     setLastRun(h, isoAgo(1)); // stale — the hygiene tier still needs a live scheduler tick
     const w = await doctorWatchdogCheck(h);
     expect(w.status).toBe('warn');
@@ -3861,11 +3862,11 @@ test('doctor checkWatchdog: restart tier disabled but standalone clear active �
 test('doctor checkWatchdog: scheduler_enabled false → ok, opted out, no install remedy',
   withHermit(async (h) => {
     fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'),
-      JSON.stringify({
+      JSON.stringify(upgraded({
         watchdog: { enabled: true, scheduler_enabled: false },
         context_hygiene: { clear: { enabled: true } },
         ...DOCTOR_BASE,
-      }, null, 2) + '\n');
+      }), null, 2) + '\n');
     setLastRun(h, isoAgo(1));
     const w = await doctorWatchdogCheck(h);
     expect(w.status).toBe('ok');
@@ -3879,10 +3880,10 @@ test('doctor checkWatchdog: scheduler_enabled false → ok, opted out, no instal
 test('doctor checkWatchdog: scheduler_enabled false + docker → still warns on a dead tick',
   withHermit(async (h) => {
     fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'),
-      JSON.stringify({
+      JSON.stringify(upgraded({
         watchdog: { enabled: true, scheduler_enabled: false },
         ...DOCTOR_BASE,
-      }, null, 2) + '\n');
+      }), null, 2) + '\n');
     patchRuntime(h, { runtime_mode: 'docker' });
     setLastRun(h, isoAgo(1));
     const w = await doctorWatchdogCheck(h);
@@ -3894,11 +3895,11 @@ test('doctor checkWatchdog: scheduler_enabled false + docker → still warns on 
 test('doctor checkWatchdog: restart tier disabled + hygiene active + fresh tick → ok, labels the tier split',
   withHermit(async (h) => {
     fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'),
-      JSON.stringify({
+      JSON.stringify(upgraded({
         watchdog: { enabled: false },
         context_hygiene: { compact: { enabled: true, min_context_tokens: 150000, min_interval: '4h' } },
         ...DOCTOR_BASE,
-      }, null, 2) + '\n');
+      }), null, 2) + '\n');
     setLastRun(h, new Date().toISOString());
     const w = await doctorWatchdogCheck(h);
     expect(w.status).toBe('ok');
@@ -4361,11 +4362,11 @@ function writeClearMarker(h: Hermit): void {
 
 // watchdog.enabled: false verifies clear fires independently of the watchdog restart path
 function writePostCloseClearConfig(h: Hermit): void {
-  fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'), JSON.stringify({
+  fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'), JSON.stringify(upgraded({
     post_close_clear: true,
     watchdog: { enabled: false },
     heartbeat: { enabled: true, every: '2h', active_hours: { start: '00:00', end: '24:00' } },
-  }, null, 2) + '\n');
+  }), null, 2) + '\n');
 }
 
 test('retired post-close marker does not dispatch a clear', withHermit(async (h) => {
@@ -4381,11 +4382,11 @@ test('retired post-close marker does not dispatch a clear', withHermit(async (h)
 
 test('standalone clear: frozen status cache cannot trigger a spurious compact',
   withHermit(async (h) => {
-    fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'), JSON.stringify({
+    fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'), JSON.stringify(upgraded({
       watchdog: { enabled: false },
       context_hygiene: { compact: { enabled: true, min_context_tokens: 150000, min_interval: '4h' } },
       heartbeat: { enabled: true, every: '2h', active_hours: { start: '00:00', end: '24:00' } },
-    }, null, 2) + '\n');
+    }), null, 2) + '\n');
     // The retired status cache is frozen and ignored by context hygiene.
     patchRuntime(h, { session_id: CC_SESSION_ID, cc_session_id: CC_SESSION_ID });
     writeState(h, 'execution.json', { state: 'idle', cc_session_id: CC_SESSION_ID, at: isoAgo(1) });
@@ -4476,7 +4477,7 @@ function writeContextCompactConfig(h: Hermit, opts: {
   minContextTokens?: number; minInterval?: string;
   routines?: unknown[]; timezone?: string; withClear?: boolean;
 } = {}): void {
-  fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'), JSON.stringify({
+  fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'), JSON.stringify(upgraded({
     watchdog: { enabled: false },
     context_hygiene: {
       compact: {
@@ -4490,7 +4491,7 @@ function writeContextCompactConfig(h: Hermit, opts: {
     heartbeat: { enabled: true, every: '2h', active_hours: { start: '00:00', end: '24:00' } },
     routines: opts.routines ?? [],
     timezone: opts.timezone ?? 'UTC',
-  }, null, 2) + '\n');
+  }), null, 2) + '\n');
   // The resident is idle past the execution boundary, so compaction may type into it.
   if (!opts.withClear) writeState(h, 'execution.json', { state: 'idle', cc_session_id: CC_SESSION_ID, at: new Date(Date.now() - 61000).toISOString() });
 }
@@ -5023,7 +5024,7 @@ describe('composeRestartMessage / composeWedgeMessage / composePauseMessage', ()
  *  tmux resolves to the host's, and a snap-packaged tmux costs ~3s per call, which alone
  *  pushes the test past bun's 5s default timeout. */
 function writeTelemetryConfig(h: Hermit, url: string): void {
-  fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'), JSON.stringify({
+  fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'), JSON.stringify(upgraded({
     watchdog: { enabled: false },
     telemetry_export: {
       enabled: true,
@@ -5031,7 +5032,7 @@ function writeTelemetryConfig(h: Hermit, url: string): void {
       interval_hours: 24,
       redact_operator_text: true,
     },
-  }, null, 2) + '\n');
+  }), null, 2) + '\n');
 }
 
 describe('telemetry export (step 0d)', () => {
@@ -5082,9 +5083,9 @@ describe('telemetry export (step 0d)', () => {
     let calls = 0;
     const server = Bun.serve({ port: 0, fetch: () => { calls++; return new Response('ok', { status: 200 }); } });
     try {
-      fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'), JSON.stringify({
+      fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'), JSON.stringify(upgraded({
         watchdog: { enabled: false },
-      }, null, 2) + '\n');
+      }), null, 2) + '\n');
       const r = await watchdog(h, 'run');
       expect(r.exitCode).toBe(0);
       expect(calls).toBe(0);
@@ -5102,11 +5103,11 @@ describe('telemetry export (step 0d)', () => {
 describe('state backup (step 0e)', () => {
   /** Backup enabled, watchdog recovery off — the tick must still evaluate the cron. */
   function writeBackupConfig(h: Hermit, backup: Record<string, unknown>): void {
-    fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'), JSON.stringify({
+    fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'), JSON.stringify(upgraded({
       watchdog: { enabled: false },
       timezone: 'UTC',
       backup: { enabled: true, mode: 'workspace', schedule: '* * * * *', remote: null, push: false, include: [], ...backup },
-    }, null, 2) + '\n');
+    }), null, 2) + '\n');
   }
 
   const scheduleFile = (h: Hermit) => state(h, 'backup-schedule.json');
@@ -5148,9 +5149,9 @@ describe('state backup (step 0e)', () => {
   test('no backup block → no schedule file, no event', withHermit(async (h) => {
     writeFakeTmux(h, 0);
     writeFakePgrep(h, 1);
-    fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'), JSON.stringify({
+    fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'), JSON.stringify(upgraded({
       watchdog: { enabled: false },
-    }, null, 2) + '\n');
+    }), null, 2) + '\n');
 
     const r = await watchdog(h, 'run');
 
@@ -5961,7 +5962,7 @@ describe('await-upgrade', () => {
       now: () => clock, pollMs: 15, evolveCapMs: 30, quietCapMs: 30,
       sleep: async (ms) => {
         clock += ms;
-        fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ _hermit_versions: { hermitd: 'new' } }));
+        fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify(upgraded({ _hermit_versions: { hermitd: 'new' } })));
       },
       boundary: () => { checked.push(clock); return clock >= 30 ? { ok: true } : { ok: false, reason: 'worker-running' }; },
     })).toEqual({ status: 'ready' });

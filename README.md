@@ -197,7 +197,7 @@ Tune from a terminal with `/hermit-settings`, or change permitted settings from 
 | Key | Default / options (default **bold**) |
 |-----|--------------------------------------|
 | `agent_name` | your assistant's name |
-| `operator_profile` | primary-chat audience: **`technical`** / `non-technical` |
+| `groups`, `grants` | the lab's own groups, and who may do what |
 | `timezone` | machine's zone stored at setup; must be usable by the scheduler |
 | `language` | unset until chosen or learned in the first conversation |
 | `escalation` | how much it does before asking: `conservative` / **`balanced`** / `autonomous` |
@@ -207,10 +207,10 @@ Tune from a terminal with `/hermit-settings`, or change permitted settings from 
 | `AGENT_HOOK_PROFILE` | guardrail profile: `minimal` / **`standard`** (interactive) / **`strict`** (always-on) |
 | `channels` | Discord / Telegram / iMessage / third-party channel plugins (+ `allowed_users`) |
 | `channels.primary` | which channel gets outbound pings |
-| `channels.<name>.maintainer_channel_id` | optional separate chat for technical alerts, diagnostics, and usage details |
+| `routes`, `send` | which chat gets briefings, technical detail, spending and the agent's questions; everything but briefings stays on the **host** until you choose |
 | `push_notifications` | native/mobile push on alerts: **`true`** |
 | `remote` | remote control; `false` also requires approval for cross-machine peer messages; **`true`** |
-| `approvals` | auto-mode approval policy: **`personal`** (existing behavior) or `team` (typed turns and DM-paired approvers in chats on the maintainer chat's channel, narrowed to the maintainer chat by `approval_chats: "console"`; chat prompts close after 60 seconds); effective at next start |
+| `approvals` | auto-mode approval policy: **`personal`** (existing behavior) or `team` (typed turns and DM-paired approvers in chats on the approval chat's channel, narrowed to that chat by `approval_chats: "console"`; chat prompts close after 60 seconds); effective at next start |
 | `ask_gate` | route unattended questions to a paired channel: **`true`** |
 | `budget` | optional daily / weekly / monthly caps; **`alert`** or binding `pause` action |
 | `artifacts` | dashboard page: **off**, turn on with `/hermit-settings artifact-dashboard` |

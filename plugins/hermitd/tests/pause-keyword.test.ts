@@ -24,6 +24,7 @@ import { runScript } from './helpers/run';
 import { setupWorkdir, type Workdir } from './helpers/workdir';
 import { browserLease } from '../scripts/lib/browser-lease';
 import { isPaused } from '../scripts/lib/pause';
+import { upgradedText } from './helpers/access';
 
 const hermit = (dir: string, ...p: string[]) => path.join(dir, '.hermit', ...p);
 const write = (p: string, content: string) => fs.writeFileSync(p, content);
@@ -34,7 +35,7 @@ function withDir(fn: (dir: string) => Promise<void> | void) {
     // Default config: the operator's DM is chat_id "1" (matching the test envelopes).
     // The channel names U1 as its operator; the allowlist
     // tests below overwrite this config with their own.
-    write(hermit(wd.dir, 'config.json'), '{"channels":{"discord":{"default_chat_id":"1","operators":["U1"]}}}');
+    write(hermit(wd.dir, 'config.json'), upgradedText('{"channels":{"discord":{"default_chat_id":"1","operators":["U1"]}}}'));
     try { await fn(wd.dir); } finally { wd.cleanup(); }
   };
 }
@@ -103,7 +104,7 @@ describe('pause-keyword', () => {
   }));
 
   test('unauthorized sender (allowlist configured, sender not listed) — silent no-op', withDir(async (dir) => {
-    write(hermit(dir, 'config.json'), '{"channels":{"discord":{"allowed_users":["ALLOWED_ID"]}}}');
+    write(hermit(dir, 'config.json'), upgradedText('{"channels":{"discord":{"allowed_users":["ALLOWED_ID"]}}}'));
     const r = await run('<channel source="discord" chat_id="1" user="INTRUDER" user_id="INTRUDER">!pause</channel>', dir);
     expect(r.exitCode).toBe(0);
     expect(r.stdout).not.toContain('[pause]');
@@ -111,14 +112,14 @@ describe('pause-keyword', () => {
   }));
 
   test('allowlist configured, sender listed — acts', withDir(async (dir) => {
-    write(hermit(dir, 'config.json'), '{"channels":{"discord":{"allowed_users":["ALLOWED_ID"]}}}');
+    write(hermit(dir, 'config.json'), upgradedText('{"channels":{"discord":{"allowed_users":["ALLOWED_ID"]}}}'));
     const r = await run('<channel source="discord" chat_id="1" user="ALLOWED_ID" user_id="ALLOWED_ID">!pause</channel>', dir);
     expect(r.exitCode).toBe(0);
     expect(isPaused(hermit(dir)).paused).toBe(true);
   }));
 
   test('a second listed sender is refused with a line for the model; the first still acts', withDir(async (dir) => {
-    write(hermit(dir, 'config.json'), '{"channels":{"discord":{"allowed_users":["FIRST","SECOND"]}}}');
+    write(hermit(dir, 'config.json'), upgradedText('{"channels":{"discord":{"allowed_users":["FIRST","SECOND"]}}}'));
     const refused = await run('<channel source="discord" chat_id="1" user="SECOND" user_id="SECOND">!pause</channel>', dir);
     expect(refused.stdout).toContain('[control] !pause refused');
     expect(isPaused(hermit(dir)).paused).toBe(false);
@@ -129,14 +130,14 @@ describe('pause-keyword', () => {
   }));
 
   test('allowed_users=[] lockdown — silent no-op even with a user id', withDir(async (dir) => {
-    write(hermit(dir, 'config.json'), '{"channels":{"discord":{"allowed_users":[]}}}');
+    write(hermit(dir, 'config.json'), upgradedText('{"channels":{"discord":{"allowed_users":[]}}}'));
     const r = await run('<channel source="discord" chat_id="1" user="ANYONE" user_id="ANYONE">!pause</channel>', dir);
     expect(r.stdout).not.toContain('[pause]');
     expect(isPaused(hermit(dir)).paused).toBe(false);
   }));
 
   test('no user attribute, allowlist configured — rejected (unverifiable identity)', withDir(async (dir) => {
-    write(hermit(dir, 'config.json'), '{"channels":{"discord":{"allowed_users":["ALLOWED_ID"]}}}');
+    write(hermit(dir, 'config.json'), upgradedText('{"channels":{"discord":{"allowed_users":["ALLOWED_ID"]}}}'));
     const r = await run('<channel source="discord" chat_id="1">!pause</channel>', dir);
     expect(r.stdout).not.toContain('[pause]');
     expect(isPaused(hermit(dir)).paused).toBe(false);
@@ -200,14 +201,14 @@ describe('pause-keyword', () => {
     const withHandle = '{"channels":{"discord":{"default_chat_id":"1","bot_username":"ourbot","operators":["U1"]}}}';
 
     test('suffix naming this bot — acts', withDir(async (dir) => {
-      write(hermit(dir, 'config.json'), withHandle);
+      write(hermit(dir, 'config.json'), upgradedText(withHandle));
       const r = await run('<channel source="discord" chat_id="1" user="U1" user_id="U1">!pause@ourbot</channel>', dir);
       expect(r.exitCode).toBe(0);
       expect(isPaused(hermit(dir)).paused).toBe(true);
     }));
 
     test('suffix naming a different bot — silent no-op', withDir(async (dir) => {
-      write(hermit(dir, 'config.json'), withHandle);
+      write(hermit(dir, 'config.json'), upgradedText(withHandle));
       const r = await run('<channel source="discord" chat_id="1" user="U1" user_id="U1">!pause@otherbot</channel>', dir);
       expect(r.exitCode).toBe(0);
       expect(r.stdout).not.toContain('[pause]');
@@ -224,14 +225,14 @@ describe('pause-keyword', () => {
     }));
 
     test('unsuffixed command still works when a handle is stored', withDir(async (dir) => {
-      write(hermit(dir, 'config.json'), withHandle);
+      write(hermit(dir, 'config.json'), upgradedText(withHandle));
       const r = await run('<channel source="discord" chat_id="1" user="U1" user_id="U1">!pause</channel>', dir);
       expect(r.exitCode).toBe(0);
       expect(isPaused(hermit(dir)).paused).toBe(true);
     }));
 
     test('addressed snooze keeps its duration argument', withDir(async (dir) => {
-      write(hermit(dir, 'config.json'), withHandle);
+      write(hermit(dir, 'config.json'), upgradedText(withHandle));
       const r = await run('<channel source="discord" chat_id="1" user="U1" user_id="U1">!snooze@ourbot 2h</channel>', dir);
       expect(r.exitCode).toBe(0);
       expect(isPaused(hermit(dir)).until).not.toBeNull();
@@ -247,14 +248,14 @@ describe('pause-keyword', () => {
       `{"channels":{"discord":{"default_chat_id":"1","bot_username":"ourbot","bot_user_id":"${SELF_ID}","operators":["U1"]}}}`;
 
     test('Discord mention of this bot before the command — acts', withDir(async (dir) => {
-      write(hermit(dir, 'config.json'), withIdentity);
+      write(hermit(dir, 'config.json'), upgradedText(withIdentity));
       const r = await run(`<channel source="discord" chat_id="1" user="U1" user_id="U1"><@${SELF_ID}> !pause</channel>`, dir);
       expect(r.exitCode).toBe(0);
       expect(isPaused(hermit(dir)).paused).toBe(true);
     }));
 
     test('mention of a different account — silent no-op', withDir(async (dir) => {
-      write(hermit(dir, 'config.json'), withIdentity);
+      write(hermit(dir, 'config.json'), upgradedText(withIdentity));
       const r = await run('<channel source="discord" chat_id="1" user="U1" user_id="U1"><@999999999999999999> !pause</channel>', dir);
       expect(r.exitCode).toBe(0);
       expect(r.stdout).not.toContain('[pause]');
@@ -271,7 +272,7 @@ describe('pause-keyword', () => {
     }));
 
     test('a mention does not rescue a bare control word', withDir(async (dir) => {
-      write(hermit(dir, 'config.json'), withIdentity);
+      write(hermit(dir, 'config.json'), upgradedText(withIdentity));
       const r = await run(`<channel source="discord" chat_id="1" user="U1" user_id="U1"><@${SELF_ID}> pause</channel>`, dir);
       expect(r.exitCode).toBe(0);
       expect(r.stdout).not.toContain('[pause]');
@@ -279,14 +280,14 @@ describe('pause-keyword', () => {
     }));
 
     test('mentioned snooze keeps its duration argument', withDir(async (dir) => {
-      write(hermit(dir, 'config.json'), withIdentity);
+      write(hermit(dir, 'config.json'), upgradedText(withIdentity));
       const r = await run(`<channel source="discord" chat_id="1" user="U1" user_id="U1"><@${SELF_ID}> !snooze 2h</channel>`, dir);
       expect(r.exitCode).toBe(0);
       expect(isPaused(hermit(dir)).until).not.toBeNull();
     }));
 
     test('Telegram @handle mention before the command — acts', withDir(async (dir) => {
-      write(hermit(dir, 'config.json'), withIdentity);
+      write(hermit(dir, 'config.json'), upgradedText(withIdentity));
       const r = await run('<channel source="discord" chat_id="1" user="U1" user_id="U1">@ourbot !pause</channel>', dir);
       expect(r.exitCode).toBe(0);
       expect(isPaused(hermit(dir)).paused).toBe(true);
@@ -298,7 +299,7 @@ describe('pause-keyword', () => {
   // name — these pin the fix in lib/channel-auth.ts's channelEntry resolution.
   describe('plugin-qualified envelope source (#634)', () => {
     test('allowlist match on a qualified source against bare-keyed config — sets flag', withDir(async (dir) => {
-      write(hermit(dir, 'config.json'), '{"channels":{"discord":{"allowed_users":["ALLOWED_ID"]}}}');
+      write(hermit(dir, 'config.json'), upgradedText('{"channels":{"discord":{"allowed_users":["ALLOWED_ID"]}}}'));
       const r = await run('<channel source="plugin:discord:discord" chat_id="1" user="ALLOWED_ID" user_id="ALLOWED_ID">!pause</channel>', dir);
       expect(r.exitCode).toBe(0);
       expect(isPaused(hermit(dir)).paused).toBe(true);
@@ -311,7 +312,7 @@ describe('pause-keyword', () => {
     }));
 
     test('stranger against an allowlist, qualified source — silent no-op', withDir(async (dir) => {
-      write(hermit(dir, 'config.json'), '{"channels":{"discord":{"allowed_users":["ALLOWED_ID"]}}}');
+      write(hermit(dir, 'config.json'), upgradedText('{"channels":{"discord":{"allowed_users":["ALLOWED_ID"]}}}'));
       const r = await run('<channel source="plugin:discord:discord" chat_id="1" user="INTRUDER" user_id="INTRUDER">!pause</channel>', dir);
       expect(r.exitCode).toBe(0);
       expect(r.stdout).not.toContain('[pause]');
@@ -330,14 +331,14 @@ describe('pause-keyword', () => {
       // Off-convention config keyed solely by the qualified form: the auth gate
       // resolves by the normalized bare name (matching the send path), so this
       // trusts nobody and the pause is not applied.
-      write(hermit(dir, 'config.json'), '{"channels":{"plugin:discord:discord":{"default_chat_id":"1"}}}');
+      write(hermit(dir, 'config.json'), upgradedText('{"channels":{"plugin:discord:discord":{"default_chat_id":"1"}}}'));
       const r = await run('<channel source="plugin:discord:discord" chat_id="1" user="U1" user_id="U1">!pause</channel>', dir);
       expect(r.exitCode).toBe(0);
       expect(isPaused(hermit(dir)).paused).toBe(false);
     }));
 
     test('genericity pin: an unrecognized custom channel plugin normalizes the same way', withDir(async (dir) => {
-      write(hermit(dir, 'config.json'), '{"channels":{"crm":{"default_chat_id":"1","operators":["U1"]}}}');
+      write(hermit(dir, 'config.json'), upgradedText('{"channels":{"crm":{"default_chat_id":"1","operators":["U1"]}}}'));
       const r = await run('<channel source="plugin:acme-crm:crm" chat_id="1" user="U1" user_id="U1">!pause</channel>', dir);
       expect(r.exitCode).toBe(0);
       expect(isPaused(hermit(dir)).paused).toBe(true);
@@ -352,7 +353,7 @@ describe('pause-keyword', () => {
     const idConfig = `{"channels":{"discord":{"allowed_users":["${ID}"]}}}`;
 
     test('id-based allowlist, real wire shape — pauses, attributed to the display name', withDir(async (dir) => {
-      write(hermit(dir, 'config.json'), idConfig);
+      write(hermit(dir, 'config.json'), upgradedText(idConfig));
       const r = await run(
         `<channel source="plugin:discord:discord" chat_id="1" user="display-name" user_id="${ID}">!pause</channel>`,
         dir,
@@ -364,7 +365,7 @@ describe('pause-keyword', () => {
     }));
 
     test('display name mimicking an allowlisted id — silent no-op', withDir(async (dir) => {
-      write(hermit(dir, 'config.json'), idConfig);
+      write(hermit(dir, 'config.json'), upgradedText(idConfig));
       const r = await run(
         `<channel source="plugin:discord:discord" chat_id="1" user="${ID}" user_id="EVIL">!pause</channel>`,
         dir,

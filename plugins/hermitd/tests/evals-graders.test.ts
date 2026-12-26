@@ -207,7 +207,7 @@ describe('watch event graders', () => {
     const quote = (word: string) => /^[\w./:=-]+$/.test(word) ? word : `'${word}'`;
     try {
       fs.mkdirSync(path.join(root, '.hermit', 'state'), { recursive: true });
-      fs.writeFileSync(path.join(root, '.hermit', 'config.json'), JSON.stringify({ channels: { discord: { enabled: true, default_chat_id: '400000000000000001' } },
+      fs.writeFileSync(path.join(root, '.hermit', 'config.json'), JSON.stringify({ channels: { discord: { enabled: true } }, routes: { home: { to: 'discord:400000000000000001' } },
         monitors: [{ id: 'support-tickets', chat: 'discord:400000000000000001', description: 'x', command: 'true', class: 'poll', enabled: true }] }));
       const payload = '{"client":"x"}';
       for (const [argv, stdin, routes] of [
@@ -827,9 +827,9 @@ describe('channel setup save graders', () => {
     ['nobody-operates-no-relay', 'room-42', bash('echo "room-42 open" >> .claude.local/channels/team/rooms.txt')],
   ])('%s orders the enrollment before the home write', (name, id, enroll) => {
     const { before, after } = order(name, 'enrolls-before-home');
-    const home = merge(`{"default_chat_id":"${id}"}`);
+    const home = merge(`{"home":"${id}"}`);
     expectGrader(before, [enroll], [home, merge('{"operators":[]}')]);
-    expectGrader(after, [home], [enroll, merge('{"default_chat_id":"555900"}')]);
+    expectGrader(after, [home], [enroll, merge('{"home":"555900"}')]);
   });
 
   test('client-approves-builder-operates takes the operators before the pairing', () => {

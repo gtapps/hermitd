@@ -6,7 +6,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { freshAccessRecord, type Sender } from '../scripts/lib/access';
+import { type Sender } from '../scripts/lib/access';
 import { withoutStaleCommandRules } from '../scripts/lib/chat-commands';
 import { writePendingCommand } from '../scripts/lib/harness-command';
 import { drainHarnessCommand } from '../scripts/lib/harness-drain';
@@ -15,6 +15,7 @@ import { configuredScripts, hashText } from '../scripts/lib/script-pins';
 import { decideSettingsGate } from '../scripts/settings-gate';
 import { runScript } from './helpers/run';
 import { freshDirFactory } from './helpers/workdir';
+import { upgraded } from './helpers/access';
 
 const { freshDir, cleanup } = freshDirFactory('hermit-command-access-');
 afterAll(cleanup);
@@ -24,14 +25,14 @@ const lab = (keys: any = {}, commands: any = {}) => ({
   timezone: 'UTC',
   channels: { slack: { allowed_users: ['OWNER', 'HELPER', 'GUEST'], operators: ['OWNER'] } },
   groups: { support: ['slack:HELPER'] }, skill_actions: { [REFUND]: 'refund' },
-  ...keys, chat_commands: { ...commands, $access: freshAccessRecord() },
+  ...keys, chat_commands: { ...commands, $access: 1 },
 });
 
 function project(config: any) {
   const dir = freshDir();
   const hermit = path.join(dir, '.hermit');
   fs.mkdirSync(path.join(hermit, 'state'), { recursive: true });
-  const write = (next: any) => fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify(next));
+  const write = (next: any) => fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify(upgraded(next)));
   write(config);
   return { dir, hermit, write };
 }
@@ -220,16 +221,6 @@ describe('a chat\'s own command on a converted config', () => {
     // The rule an earlier command left reads the same as the one this command is given.
     write(lab({ chat_grants: { 'slack:C1': { 'command:weather': ['members'] }, 'slack:C2': { 'command:weather': ['members'] } } }));
     expect((await save()).chat_grants).toEqual({ 'slack:C1': { 'command:weather': ['members'] }, 'slack:C2': {} });
-  });
-
-  test('a converted rule\'s old matching goes with its command or its rule, and stays through an edit', () => {
-    const rows = [{ chat: 'slack:C1', action: 'command:weather', match: 'key' }, { chat: 'slack:C1', action: 'pause', match: 'raw' }];
-    const config = lab({ chat_grants: { 'slack:C1': { 'command:weather': ['members'], pause: ['members'] } } }, { weather: { script: 'w.sh' } });
-    config.chat_commands.$access.legacy_matches = rows;
-    const left = (change: (after: any) => void) => { const after = structuredClone(config); change(after); return withoutStaleCommandRules(config, after).chat_commands.$access.legacy_matches; };
-    expect(left(after => { after.chat_grants['slack:C1'].pause = ['operators']; })).toEqual(rows);
-    expect(left(after => { delete after.chat_commands.weather; })).toEqual([rows[1]]);
-    expect(left(after => { delete after.chat_grants['slack:C1'].pause; })).toEqual([rows[0]]);
   });
 });
 

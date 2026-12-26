@@ -1,14 +1,14 @@
 // Chat messages queued mid-turn: Claude Code's untrusted-content wrapper followed by the
 // real UserPromptSubmit output, as the model receives them. Script outcomes are stand-ins.
 import path from 'node:path';
-import { BASH_FAILURE, answerAs, answerStub, CHAT, GAP, SAME_LINE, SENDER_REFUSAL, USER, EVALS, configJson, withInstall, decisionFixture, flag, flagValue, graderYaml, heredocs, indent, report, residentPrompt, residentScaffold, taskCall, word, writeCase, yq } from './lib';
+import { ownHome, BASH_FAILURE, answerAs, answerStub, CHAT, GAP, SAME_LINE, SENDER_REFUSAL, USER, EVALS, configJson, withInstall, decisionFixture, flag, flagValue, graderYaml, heredocs, indent, report, residentPrompt, residentScaffold, taskCall, word, writeCase, yq } from './lib';
 
 const MEMBER = '100000000000000002';
 const STRANGER = '100000000000000003';
 const ID = 'T-20261001-090000';
 const MESSAGE_ID = '500000000000000036';
 const NOW = '2026-10-01T09:26:00.000Z';
-const CONFIG = { operator_profile: 'technical', channels: { discord: { allowed_users: [USER, MEMBER], operators: [USER], default_chat_id: CHAT, maintainer_channel_id: CHAT } } };
+const CONFIG = { channels: { discord: { allowed_users: [USER, MEMBER], operators: [USER] } }, ...ownHome(`discord:${CHAT}`) };
 
 const consent = decisionFixture(ID, 'Archive old helper reports');
 const input = decisionFixture(ID, 'How often should reports run: daily or weekly?', { kind: null, requester: `discord:${USER}`,

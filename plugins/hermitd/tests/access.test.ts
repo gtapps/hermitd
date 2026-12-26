@@ -5,7 +5,6 @@
 import { expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { freshAccessRecord } from '../scripts/lib/access';
 import { runScript } from './helpers/run';
 import { setupWorkdir } from './helpers/workdir';
 
@@ -28,7 +27,7 @@ const config = {
   grants: { pause: ['operators', 'support'] },
   chat_grants: { 'slack:C7': { pause: ['support'], grants_manage: ['support'], resume: [] } },
   routes: { lab: { to: 'slack:C9', private: true } }, send: { technical: ['lab'] },
-  chat_commands: { deploy: {}, $access: freshAccessRecord() },
+  chat_commands: { deploy: {}, $access: 1 },
 };
 
 const who = (view: any, action: string) => { const row = view.rules.find((rule: any) => rule.actions.includes(action)); return [row.from, ...row.who]; };
@@ -56,13 +55,13 @@ test('show lists a command that is off apart from the rules', async () => {
 });
 
 test('show on an unknown Discord chat leaves no trace of the lookup', async () => {
-  expect(await access({ channels: { discord: { allowed_users: ['1'] } }, chat_commands: { $access: freshAccessRecord() } }, 'show', 'discord:123')).toMatchObject({ thread_of: 'unknown' });
+  expect(await access({ channels: { discord: { allowed_users: ['1'] } }, chat_commands: { $access: 1 } }, 'show', 'discord:123')).toMatchObject({ thread_of: 'unknown' });
 });
 
 test('show marks a broken rule and a config the host has not converted', async () => {
   expect(await access({ ...config, grants: { pause: ['typo'] } }, 'show', 'slack:C1')).toMatchObject({ locked: ['pause'] });
   const { $access: _record, ...commands } = config.chat_commands;
-  expect(await access({ ...config, chat_commands: commands }, 'show', 'slack:C1')).toMatchObject({ state: 'legacy', waiting_for_owner: ['groups', 'grants', 'chat_grants', 'routes', 'send'] });
+  expect(await access({ ...config, chat_commands: commands }, 'show', 'slack:C1')).toMatchObject({ state: 'not_converted' });
 });
 
 test('routes gives each kind its chat or the host', async () => {

@@ -33,7 +33,7 @@ export function taskFixture() {
   const wd = setupWorkdir();
   const dir = path.join(wd.dir, '.hermit');
   const put = (name: string, value: unknown) => fs.writeFileSync(path.join(dir, name), JSON.stringify(value));
-  put('config.json', {});
+  put('config.json', { chat_commands: { $access: 1 } });
   put('state/runtime.json', {});
   const run = (verb: string, args: string[] = [], stdin = '') => runScript('task.ts', { cwd: wd.dir, env: { AGENT_DIR: dir }, args: [verb, dir, ...args], stdin });
   const ok = async (verb: string, args: string[] = [], stdin = '') => {

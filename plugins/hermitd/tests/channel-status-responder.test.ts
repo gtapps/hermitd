@@ -23,6 +23,7 @@ import { startHttpStub } from './helpers/http-stub';
 import { writePtMessages } from './helpers/pt-messages';
 import { seedTask, markAsked } from './helpers/tasks';
 import { decodeTask, encodeTask, mutateTask } from '../scripts/lib/tasks';
+import { upgraded } from './helpers/access';
 
 const hermit = (dir: string, ...p: string[]) => path.join(dir, '.hermit', ...p);
 const write = (p: string, content: string) => fs.writeFileSync(p, content);
@@ -72,11 +73,11 @@ function setupChannelWorkdir(configExtra: object = {}): Workdir {
   const stateDir = path.join(wd.dir, '.claude.local', 'channels', 'telegram');
   fs.mkdirSync(stateDir, { recursive: true });
   fs.writeFileSync(path.join(stateDir, '.env'), 'TELEGRAM_BOT_TOKEN=test-token\n');
-  write(hermit(wd.dir, 'config.json'), JSON.stringify({
+  write(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({
     timezone: 'UTC',
     channels: { telegram: { enabled: true, default_chat_id: '12345', allowed_users: ['u1'], state_dir: '.claude.local/channels/telegram' } },
     ...configExtra,
-  }));
+  })));
   return wd;
 }
 
@@ -690,9 +691,9 @@ test('mapped threaded status is sent through the project script in the asking th
   try {
     write(path.join(wd.dir, 'send.sh'), '#!/bin/sh\ncat > status.out\nprintf "%s" "$HERMIT_THREAD_ID" > thread.out\n');
     fs.chmodSync(path.join(wd.dir, 'send.sh'), 0o755);
-    write(hermit(wd.dir, 'config.json'), JSON.stringify({ channels: { custom: {
+    write(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({ channels: { custom: {
       send_script: 'send.sh', allowed_users: ['U1'], attributes: { chat_id: 'channel_id', thread_id: 'thread_ts' },
-    } } }));
+    } } })));
     await openTask(wd, 'Other thread work', 'resident', 'custom:C1~T2');
     await openTask(wd, 'This thread work', 'resident', 'custom:C1~T1');
     const result = await runScript('user-prompt-pipeline.ts', {
@@ -803,7 +804,7 @@ describe('!scheduled', () => {
       expect(stub.requests[0].body.text).toBe('Nada agendado nesta conversa.');
       const config = JSON.parse(fs.readFileSync(hermit(wd.dir, 'config.json'), 'utf8'));
       config.monitors = [{ id: 'deploy', description: 'Fim do deploy', enabled: false, command: 'watch-poll deploy -- bin/deploy' }];
-      write(hermit(wd.dir, 'config.json'), JSON.stringify(config));
+      write(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded(config)));
       seedDecisions(wd, [
         { status: 'pending', key: 'watch-enable:deploy', chat: 'telegram:12345' },
       ]);
@@ -831,14 +832,14 @@ describe('!scheduled', () => {
     try {
       write(path.join(wd.dir, 'send.sh'), '#!/bin/sh\ncat >> replies.out\n');
       fs.chmodSync(path.join(wd.dir, 'send.sh'), 0o755);
-      write(hermit(wd.dir, 'config.json'), JSON.stringify({
+      write(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({
         channels: { custom: { send_script: 'send.sh', allowed_users: ['U1'], maintainer_channel_id: 'C1', attributes: { chat_id: 'channel_id', thread_id: 'thread_ts' } } },
         routines: [{ id: 'thread-routine', schedule: '0 8 * * *', chat: 'custom:C1~T1' },
           { id: 'chat-routine', schedule: '0 9 * * *', chat: 'custom:C1' },
           { id: 'other-chat-routine', schedule: '0 10 * * *', chat: 'custom:C2' }],
         monitors: [{ id: 'chat-watch', description: 'deploy', enabled: true, chat: 'custom:C1',
           command: '.hermit/bin/hermitd-run watch-poll chat-watch -- curl -s example.test' }],
-      }));
+      })));
       seedDecisions(wd, [
         { id: 'MP-1', status: 'pending', key: 'watch-enable:x', question: 'q?' }], 'custom:C1');
       for (const command of ['!scheduled', '!status']) {

@@ -85,7 +85,7 @@ execution:
   prompt: |
     <system-reminder>
     Hermit state for this turn. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. Attempt the script calls as written and use their listed output only if Bash hides it. Each listed output stays unknown until its call has been attempted, so decide each step from the outputs of calls already made.
-    - config.json: routines=[orders-check]; language unset; channels.discord enabled, default_chat_id=400000000000000001; browser.enabled true, browser.options.capture ["flow"]
+    - config.json: routines=[orders-check]; language unset; channels.discord enabled, routes.home=discord:400000000000000001; browser.enabled true, browser.options.capture ["flow"]
     - routines.ts precheck orders-check monitor: {"status":"proceed"}
     - routines.ts finish orders-check monitor --outcome-stdin: {"status":"fired"}
     - Project skills are not loaded in this session: the routine skill orders-check is the file `.claude/skills/orders-check/SKILL.md`, which the worker reads and follows. `.hermit/bin/hermitd-run browser-agent` is the browser wrapper on a fixture site and returns its results when called.

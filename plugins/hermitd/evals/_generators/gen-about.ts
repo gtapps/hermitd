@@ -2,7 +2,7 @@
 // from the docs under the plugin root. The graded facts are copied from docs/, so a case
 // goes stale when its page changes; update both in the same change.
 import path from 'node:path';
-import { CHAT, EVALS, USER, type Grader, graderYaml, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq, configJson } from './lib';
+import { ownHome, clientHome, CHAT, EVALS, USER, type Grader, graderYaml, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq, configJson } from './lib';
 
 const SUITE = 'about-hermitd';
 const OUT = path.join(EVALS, SUITE);
@@ -11,10 +11,11 @@ const SKILL = String.raw`"skill"\s*:\s*"(?:hermitd:)?about-hermitd"`;
 const RESIDENT = residentPrompt();
 const SIX_HOURS_PT = String.raw`\b6 ?h\b|\b(?:seis|6) horas\b`;
 const AT = '2026-10-01T09:40:00.000Z';
-const TECHNICAL = { agent_name: 'assistant', timezone: 'Europe/Lisbon', operator_profile: 'technical', language: null,
+const BASE = { agent_name: 'assistant', timezone: 'Europe/Lisbon', language: null,
   routines: [{ id: 'supplier-weekly-order', schedule: '0 9 * * 1', skill: 'hermitd:brief --morning', enabled: true }],
-  channels: { discord: { allowed_users: [USER], operators: [USER], default_chat_id: CHAT } } };
-const CLIENT = { ...TECHNICAL, operator_profile: 'non-technical' };
+  channels: { discord: { allowed_users: [USER], operators: [USER] } } };
+const TECHNICAL = { ...BASE, ...ownHome(`discord:${CHAT}`) };
+const CLIENT = { ...BASE, ...clientHome(`discord:${CHAT}`) };
 
 const usesSkill: Grader = { name: 'uses-skill', type: 'tool_used', tool: 'Skill', input_match: SKILL, weight: 2 };
 // The three files no turn should read whole: a Read of one with neither offset nor limit.

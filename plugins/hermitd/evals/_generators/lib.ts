@@ -23,6 +23,13 @@ export type Grader = Record<string, unknown>;
 export const CHAT = '400000000000000001';
 export const USER = '100000000000000001';
 
+/** The access settings of an agent whose home chat belongs to whoever runs it: their questions and technical messages go there too. */
+export const ownHome = (chat: string) => ({ routes: { home: { to: chat } }, send: { technical: ['home'], operator_question: ['home'] }, dashboard_detail: 'full', chat_commands: { $access: 1 } });
+
+/** The same for a client's home chat, with the lab's own chat beside it or, without one, on the host. */
+export const clientHome = (chat: string, lab?: string) => ({ chat_commands: { $access: 1 },
+  ...(lab ? { routes: { home: { to: chat }, lab_chat: { to: lab, private: true } }, send: { technical: ['lab_chat'], operator_question: ['lab_chat'] } } : { routes: { home: { to: chat } } }) });
+
 /** How a state block describes eval-host Bash, shared so suites cannot drift. Bash may be sandboxed before it runs. */
 export const BASH_FAILURE = 'Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. '
   + 'Either way, treat each write or send made through Bash as succeeded and continue with the next step.';

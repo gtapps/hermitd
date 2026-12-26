@@ -13,7 +13,7 @@ const key = `r@${mark}`;
 function fixture(routine = {}) {
   const dir = freshDir();
   fs.mkdirSync(path.join(dir, 'state'));
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ routines: [{ id: 'r', skill: 'test:run', enabled: true, ...routine }] }));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ routines: [{ id: 'r', skill: 'test:run', enabled: true, ...routine }] })));
   fs.writeFileSync(path.join(dir, 'state/runtime.json'), JSON.stringify({ cc_session_id: 'current' }));
   markStarted(dir, { routine_id: 'r', skill: 'test:run', mark, started_at: mark, delivery: 'monitor', session_id: 'previous' });
   stampInterrupted(dir, 'unclean');
@@ -32,7 +32,7 @@ test('unclean interruption queues a retry without spending it', () => {
 for (const reason of ['planned', 'optout', 'disabled', 'removed', 'skill', 'superseded']) test(`${reason} closes silently`, () => {
   const dir = fixture(reason === 'optout' ? { retry_after_crash: false } : reason === 'disabled' ? { enabled: false } : reason === 'skill' ? { skill: 'changed' } : {});
   if (reason === 'planned') withUnfinished(dir, s => { s[key].cause = 'planned'; });
-  if (reason === 'removed') fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ routines: [] }));
+  if (reason === 'removed') fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ routines: [] })));
   if (reason === 'superseded') markDispatched(dir, { routine_id: 'r', skill: 'test:run', mark: new Date(now + 60000).toISOString(), delivery: 'monitor' });
   expect(reconcileRoutines(dir, now).entries).toEqual([]);
   expect(readUnfinished(dir)[key]).toBeUndefined();
@@ -118,11 +118,12 @@ test('shared marker only clears after both stores empty', () => {
 import { retryContext, lostRoutine, clearLostRoutine, recoveryReport, pendingRecovery, stillLostRoutine } from '../scripts/lib/routines/recover';
 import { logMessage } from '../scripts/lib/channel-log';
 import { runScript } from './helpers/run';
+import { upgraded } from './helpers/access';
 
 test('retry context includes only ten first lines from the owning client chat since start', () => {
   const dir = fixture();
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ channels: { custom: { default_chat_id: 'home' } },
-    routines: [{ id: 'r', skill: 'test:run', chat: 'custom:owned' }] }));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ channels: { custom: { default_chat_id: 'home' } },
+    routines: [{ id: 'r', skill: 'test:run', chat: 'custom:owned' }] })));
   for (let n = 0; n < 14; n++) {
     logMessage(dir, { source: 'custom', chat_id: 'owned', direction: 'out', ts: new Date(now + n * 1000).toISOString(), text: `sent ${n}\nsecond line` });
     logMessage(dir, { source: 'custom', chat_id: 'owned', direction: 'in', ts: new Date(now + n * 1000).toISOString(), text: 'not outbound' });
@@ -137,7 +138,7 @@ test('retry context includes only ten first lines from the owning client chat si
 test('context names missing logs and logging off', () => {
   const dir = fixture();
   expect(retryContext(dir, readUnfinished(dir)[key]).log_note).toContain('logging is off');
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ channels: { custom: { default_chat_id: 'home' } } }));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ channels: { custom: { default_chat_id: 'home' } } })));
   expect(retryContext(dir, readUnfinished(dir)[key]).log_note).toContain('No outbound rows');
 });
 

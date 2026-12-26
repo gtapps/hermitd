@@ -12,6 +12,7 @@ import { setupWorkdir } from './helpers/workdir';
 import { runChatScript } from '../scripts/lib/command-run';
 import { pinState, recordBlocked } from '../scripts/lib/script-pins';
 import { decideSettingsGate } from '../scripts/settings-gate';
+import { upgraded } from './helpers/access';
 
 const hermit = (dir: string, ...p: string[]) => path.join(dir, '.hermit', ...p);
 const readJson = (p: string): any => { try { return JSON.parse(fs.readFileSync(p, 'utf-8')); } catch { return null; } };
@@ -20,9 +21,9 @@ function withDir(fn: (dir: string) => Promise<void> | void) {
   return async () => {
     const wd = setupWorkdir();
     try {
-      fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({
+      fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({
         timezone: 'UTC', channels: { telegram: { enabled: true, allowed_users: ['u1', 'u2'], default_chat_id: '12345' } },
-      }));
+      })));
       fs.writeFileSync(hermit(wd.dir, 'state', 'script-pins.json'), '{}');
       await fn(wd.dir);
     } finally { wd.cleanup(); }
@@ -41,10 +42,11 @@ describe('script-save command', () => {
   test('writes the script, pins it and lists the command, bound to a chat', withDir(async dir => {
     expect(await save(dir, ['weather', '--chat', 'telegram:12345'], '#!/bin/sh\necho hi\n'))
       .toEqual({ status: 'saved', path: '.hermit/commands/weather', name: 'weather', chat: 'telegram:12345' });
-    expect(readJson(hermit(dir, 'config.json')).chat_commands).toEqual({ weather: { script: '.hermit/commands/weather', allow: ['operators', 'chat:telegram:12345'] } });
+    expect(readJson(hermit(dir, 'config.json')).chat_commands).toEqual({ weather: { script: '.hermit/commands/weather' }, $access: 1 });
+    expect(readJson(hermit(dir, 'config.json')).chat_grants['telegram:12345']).toMatchObject({ 'command:weather': ['members'] });
     expect(pinState(hermit(dir), '.hermit/commands/weather').state).toBe('pinned');
     expect(await save(dir, ['weather'], '#!/bin/sh\necho v2\n')).toMatchObject({ status: 'saved' });
-    expect(Object.keys(readJson(hermit(dir, 'config.json')).chat_commands)).toEqual(['weather']);
+    expect(Object.keys(readJson(hermit(dir, 'config.json')).chat_commands).sort()).toEqual(['$access', 'weather']);
     expect(await save(dir, ['pause'], 'x')).toEqual({ error: 'invalid_name' });
     expect(await save(dir, ['w2', '--chat', 'nope'], 'x')).toEqual({ error: 'invalid_chat' });
   }));
@@ -52,25 +54,25 @@ describe('script-save command', () => {
   test('binding an unbound command retains default operator access', withDir(async dir => {
     const file = hermit(dir, 'config.json');
     await save(dir, ['weather'], 'echo hi');
-    expect(readJson(file).chat_commands.weather.allow).toBeUndefined();
     await save(dir, ['weather', '--chat', 'example:room'], 'echo hi');
-    expect(readJson(file).chat_commands.weather.allow).toEqual(['operators', 'chat:example:room']);
+    expect(readJson(file)).not.toHaveProperty('grants');
+    expect(readJson(file).chat_grants['example:room']).toEqual({ 'command:weather': ['members'] });
   }));
 
-  test('rebinding preserves explicit access and adds each chat once', withDir(async dir => {
+  test('rebinding preserves explicit access and adds each chat', withDir(async dir => {
     const file = hermit(dir, 'config.json');
-    const allow = ['members', 'chat:example:first'];
-    const weather = { script: '.hermit/commands/weather', allow };
-    fs.writeFileSync(file, JSON.stringify({ ...readJson(file), chat_commands: { weather } }));
+    const weather = { script: '.hermit/commands/weather', allow: ['members', 'chat:example:first'] };
+    fs.writeFileSync(file, JSON.stringify(upgraded({ ...readJson(file), chat_commands: { weather } })));
     for (const args of [['--chat', 'example:next'], ['--chat', 'example:next'], []]) {
       expect(await save(dir, ['weather', ...args], 'echo hi')).toMatchObject({ status: 'saved' });
-      expect(readJson(file).chat_commands.weather.allow).toEqual([...allow, 'chat:example:next']);
+      expect(readJson(file).grants).toEqual({ 'command:weather': ['members'] });
+      expect(readJson(file).chat_grants).toMatchObject({ 'example:first': { 'command:weather': ['members'] }, 'example:next': { 'command:weather': ['members'] } });
     }
   }));
 
   test('a name a mod command uses is not taken over', withDir(async dir => {
     const config = readJson(hermit(dir, 'config.json'));
-    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ ...config, chat_commands: { issues: {} } }));
+    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify(upgraded({ ...config, chat_commands: { issues: {} } })));
     expect(await save(dir, ['issues'], '#!/bin/sh\necho x\n')).toEqual({ error: 'name_in_use' });
   }));
 });
@@ -137,7 +139,8 @@ describe('settings gate on script-save command', () => {
   const other = 'chat:telegram:777';
   const configure = (dir: string, chat_commands: object, extra = {}) => {
     const file = hermit(dir, 'config.json');
-    fs.writeFileSync(file, JSON.stringify({ ...readJson(file), chat_commands, ...extra }));
+    const { grants: _grants, chat_grants: _chats, ...config } = readJson(file);
+    fs.writeFileSync(file, JSON.stringify(upgraded({ ...config, chat_commands, ...extra })));
   };
 
   test('only an existing local audience permits member edits with or without a binding', withDir(dir => {

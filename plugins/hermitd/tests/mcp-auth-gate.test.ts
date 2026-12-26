@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { runScript } from './helpers/run';
 import { freshDirFactory } from './helpers/workdir';
+import { upgraded } from './helpers/access';
 
 const { freshDir, cleanup } = freshDirFactory('hermit-auth-gate-');
 afterAll(cleanup);
@@ -13,7 +14,7 @@ async function gate(event: string, prompt: string | null, entry: any = {}, origi
   const dir = freshDir();
   const hermit = path.join(dir, '.hermit');
   fs.mkdirSync(hermit, { recursive: true });
-  fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify({ operator_profile: 'non-technical', channels: { custom: entry } }));
+  fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify(upgraded({ operator_profile: 'non-technical', channels: { custom: entry } })));
   const transcript = path.join(dir, 'turn.jsonl');
   if (prompt !== null) fs.writeFileSync(transcript, [{ type: 'user', origin, ...opener, message: { content: prompt } }, ...(joined ? [joined] : [])].map(row => JSON.stringify(row)).join('\n') + '\n');
   const result = await runScript('mcp-auth-gate.ts', {
@@ -94,9 +95,9 @@ test('a fire or hand-back read as its chat still cannot finish a sign-in', async
   const dir = freshDir();
   const hermit = path.join(dir, '.hermit');
   fs.mkdirSync(hermit, { recursive: true });
-  fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify({ operator_profile: 'non-technical',
+  fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify(upgraded({ operator_profile: 'non-technical',
     channels: { custom: { default_chat_id: 'home' } },
-    routines: [{ id: 'digest', schedule: '0 9 * * *', skill: 'hermitd:brief', chat: 'custom:home', enabled: true }] }));
+    routines: [{ id: 'digest', schedule: '0 9 * * *', skill: 'hermitd:brief', chat: 'custom:home', enabled: true }] })));
   const notice = (inner: string) => ({ type: 'user', origin: { kind: 'task-notification' }, message: { content: `<task-notification>\n${inner}\n</task-notification>` } });
   const turns: Record<string, any[]> = {
     fire: [notice('<event>ROUTINE_DUE [hermit-routine:digest]</event>')],

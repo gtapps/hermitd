@@ -8,6 +8,7 @@
 //
 // Usage: bun run test hermitd -- tests/hooks.contract.test.ts   (from the repo root)
 
+import { upgradedText } from './helpers/access';
 import { hookArgs } from '../scripts/lib/isolated-bun';
 import { heartbeatCommand, heartbeatInterval } from '../scripts/lib/heartbeat/monitor-cmd';
 import { routineCommand } from '../scripts/lib/routines/arm';
@@ -215,21 +216,21 @@ describe('channel-hook', () => {
   }
 
   test('channel-hook (persist default_chat_id)', withDir(async (dir) => {
-    write(hermit(dir, 'config.json'), '{"channels":{"discord":{"enabled":true,"default_chat_id":null}}}');
+    write(hermit(dir, 'config.json'), upgradedText('{"channels":{"discord":{"enabled":true,"default_chat_id":null}}}'));
     const r = await runScript('channel-hook.ts', {
       stdin: inboundReply(dir, 'mcp__discord__reply', 'plugin:discord:discord', '123456'), cwd: dir,
     });
     expect(r.exitCode).toBe(0);
-    expect(readJson(hermit(dir, 'config.json')).channels.discord.default_chat_id).toBe('123456');
+    expect(readJson(hermit(dir, 'config.json')).routes.home).toEqual({ to: 'discord:123456' });
   }));
 
   test('channel-hook (proactive reply does not learn default_chat_id)', withDir(async (dir) => {
-    write(hermit(dir, 'config.json'), '{"channels":{"discord":{"enabled":true,"default_chat_id":"D1"}}}');
+    write(hermit(dir, 'config.json'), upgradedText('{"channels":{"discord":{"enabled":true,"default_chat_id":"D1"}}}'));
     const r = await runScript('channel-hook.ts', {
       stdin: '{"tool_name":"mcp__discord__reply","tool_input":{"chat_id":"briefs-chat"}}', cwd: dir,
     });
     expect(r.exitCode).toBe(0);
-    expect(readJson(hermit(dir, 'config.json')).channels.discord.default_chat_id).toBe('D1');
+    expect(readJson(hermit(dir, 'config.json')).routes.home).toEqual({ to: 'discord:D1' });
   }));
 
   test('channel-hook (skip unconfigured)', withDir(async (dir) => {
@@ -252,12 +253,12 @@ describe('channel-hook', () => {
   }));
 
   test('channel-hook (plugin_ prefix)', withDir(async (dir) => {
-    write(hermit(dir, 'config.json'), '{"channels":{"discord":{"enabled":true,"default_chat_id":null}}}');
+    write(hermit(dir, 'config.json'), upgradedText('{"channels":{"discord":{"enabled":true,"default_chat_id":null}}}'));
     const r = await runScript('channel-hook.ts', {
       stdin: inboundReply(dir, 'plugin_discord_discord_reply', 'plugin:discord:discord', '789'), cwd: dir,
     });
     expect(r.exitCode).toBe(0);
-    expect(readJson(hermit(dir, 'config.json')).channels.discord.default_chat_id).toBe('789');
+    expect(readJson(hermit(dir, 'config.json')).routes.home).toEqual({ to: 'discord:789' });
   }));
 
   test('channel-hook (empty stdin)', withDir(async (dir) => {
@@ -266,12 +267,12 @@ describe('channel-hook', () => {
   }));
 
   test('channel-hook (iMessage persist default_chat_id)', withDir(async (dir) => {
-    write(hermit(dir, 'config.json'), '{"channels":{"imessage":{"enabled":true,"default_chat_id":null}}}');
+    write(hermit(dir, 'config.json'), upgradedText('{"channels":{"imessage":{"enabled":true,"default_chat_id":null}}}'));
     const r = await runScript('channel-hook.ts', {
       stdin: inboundReply(dir, 'mcp__imessage__reply', 'plugin:imessage:imessage', '+15550001234'), cwd: dir,
     });
     expect(r.exitCode).toBe(0);
-    expect(readJson(hermit(dir, 'config.json')).channels.imessage.default_chat_id).toBe('+15550001234');
+    expect(readJson(hermit(dir, 'config.json')).routes.home).toEqual({ to: 'imessage:+15550001234' });
   }));
 
   test('channel-hook (channel-replies.jsonl single entry)', withDir(async (dir) => {
@@ -905,7 +906,7 @@ Rota body.
     write(hermit(dir, 'state', 'micro-proposals.json'),
       '{"pending":[{"id":"MP-20260701-0","status":"pending"},{"id":"MP-20260701-1","status":"resolved"}]}');
     write(hermit(dir, 'config.json'),
-      '{"channels":{"primary":"discord","discord":{"enabled":true,"default_chat_id":"999888"}}}');
+      upgradedText('{"channels":{"primary":"discord","discord":{"enabled":true,"default_chat_id":"999888"}}}'));
     const r = await runScript('startup-context.ts', {
       cwd: dir, env: ENV, stdin: JSON.stringify({ source: 'compact', session_id: 'x' }),
     });

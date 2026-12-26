@@ -5,6 +5,7 @@ import { taskFixture } from './helpers/tasks';
 import { runScript } from './helpers/run';
 import { readTasks, encodeTask, type Task } from '../scripts/lib/tasks';
 import { briefContext, briefDigest, type BriefMode } from '../scripts/lib/brief-digest';
+import { upgraded } from './helpers/access';
 
 // Tests that spawn brief-digest.ts pay one Bun cold start per call; under a loaded
 // parallel run several of them exceed Bun's 5s default.
@@ -55,14 +56,14 @@ test('local day selection, newest latest, all owners in records and recent decis
     base.owner = 'helper:research';
     base.body = '## Decisions\n- 2026-10-20T11:00:00Z telegram:actor: Keep this\n- invalid No stamp\n- 2026-10-18T11:00:00Z actor: Old\n';
     save(f.dir, base);
-    f.put('config.json', { timezone: 'Europe/Lisbon' });
+    f.put('config.json', upgraded({ timezone: 'Europe/Lisbon' }));
     const local = await briefDigest(f.dir, 'evening', reference, { agent: true });
     if (!('records' in local)) throw new Error('Expected evening records');
     expect(local.records).toHaveLength(1);
     expect(local.records![0].id).toBe(base.id);
     expect(local.records![0]).not.toHaveProperty('decisions');
     expect(local.open[0].state).toBe('delegated');
-    f.put('config.json', { timezone: 'UTC' });
+    f.put('config.json', upgraded({ timezone: 'UTC' }));
     const daily = await briefDigest(f.dir, 'daily', reference, { agent: true });
     if (!('records' in daily)) throw new Error('Expected daily records');
     expect(daily.records).toEqual([]);
@@ -141,7 +142,7 @@ test('all oversized sections pack below exact stdout ceiling including escaped c
     const base = await seed(f);
     const huge = '\u0001'.repeat(2000);
     const routines = Array.from({ length: 30 }, (_, i) => ({ id: `${i}${huge}`, schedule: huge }));
-    f.put('config.json', { routines, channels: { discord: { default_chat_id: 'home', maintainer_channel_id: 'lab' } } });
+    f.put('config.json', upgraded({ routines, channels: { discord: { default_chat_id: 'home', maintainer_channel_id: 'lab' } } }));
     fs.mkdirSync(path.join(f.dir, 'proposals'), { recursive: true });
     f.put('state/proposals-index.json', { sentinel: true });
     const before = fs.readFileSync(path.join(f.dir, 'state/proposals-index.json'));
@@ -216,7 +217,7 @@ test('brief selectors scope all record sections and suppress agent-wide sections
   const f = taskFixture();
   try {
     const base = await seed(f);
-    f.put('config.json', { channels: { discord: { default_chat_id: 'home', maintainer_channel_id: 'lab', shared_chats: ['grant'] } }, routines: [{ id: 'group', chat: 'discord:group' }, { id: 'home' }] });
+    f.put('config.json', upgraded({ channels: { discord: { default_chat_id: 'home', maintainer_channel_id: 'lab', shared_chats: ['grant'] } }, routines: [{ id: 'group', chat: 'discord:group' }, { id: 'home' }] }));
     f.put('state/channel-chats.json', { discord: { chats: {
       group: { type: 0 }, child: { type: 11, parent_id: 'group' }, private: { type: 12, parent_id: 'group' },
       category: { type: 0, parent_id: 'group' }, grant: { type: 0 }, sibling: { type: 11, parent_id: 'grant' },
@@ -259,7 +260,7 @@ test('brief selectors scope all record sections and suppress agent-wide sections
       expect(result.exitCode).toBe(1);
       expect(JSON.parse(result.stdout)).toHaveProperty('error');
     }
-    f.put('config.json', { operator_profile: 'non-technical', channels: { discord: { default_chat_id: 'group' } } });
+    f.put('config.json', upgraded({ operator_profile: 'non-technical', channels: { discord: { default_chat_id: 'group' } } }));
     const home = await briefDigest(f.dir, 'morning', reference, { chat: 'discord:group~topic' });
     expect(home.scope).toBe('chat');
     expect(home.agent_steps).toBe(true);
@@ -271,7 +272,7 @@ test('scoped briefs skip closed unresolved records and bound morning candidates 
   const f = taskFixture();
   try {
     const base = await seed(f);
-    f.put('config.json', { channels: { discord: { default_chat_id: 'home' } }, routines: [{ id: 'group', chat: 'discord:group' }] });
+    f.put('config.json', upgraded({ channels: { discord: { default_chat_id: 'home' } }, routines: [{ id: 'group', chat: 'discord:group' }] }));
     const chats: Record<string, unknown> = { group: { type: 0 } };
     const closed = (i: number, audience: string) => ({ ...base, id: `T-20261019-${String(100000 + i)}`, audience, status: 'closed' as const,
       opened_at: '2026-10-19T08:00:00Z', created: '2026-10-19T08:00:00Z', closed_at: `2026-10-19T${String(9 + Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}:00Z`,
@@ -292,7 +293,7 @@ test('labels summary sources, pending decisions, latest status and routine duty 
   const f = taskFixture();
   try {
     const base = await seed(f);
-    f.put('config.json', { channels: { discord: { default_chat_id: 'home', maintainer_channel_id: 'lab' } }, routines: [{ id: 'skip', schedule: '0 8 * * *' }, { id: 'fail', schedule: '0 9 * * *' }, { id: 'quiet', schedule: '0 10 * * *' }, { id: 'paused', schedule: '0 11 * * *' }] });
+    f.put('config.json', upgraded({ channels: { discord: { default_chat_id: 'home', maintainer_channel_id: 'lab' } }, routines: [{ id: 'skip', schedule: '0 8 * * *' }, { id: 'fail', schedule: '0 9 * * *' }, { id: 'quiet', schedule: '0 10 * * *' }, { id: 'paused', schedule: '0 11 * * *' }] }));
     fs.writeFileSync(path.join(f.dir, 'state/routine-metrics.jsonl'), [
       { ts: '2026-10-20T08:00:00Z', routine_id: 'skip', event: 'skipped-precheck' },
       { ts: '2026-10-20T09:00:00Z', routine_id: 'fail', event: 'failed-reported' },

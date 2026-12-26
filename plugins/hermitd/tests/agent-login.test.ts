@@ -10,12 +10,13 @@ import path from 'node:path';
 import { useFakeClaude } from './helpers/auth-status';
 import { PLUGIN_ROOT } from './helpers/run';
 import { setupWorkdir } from './helpers/workdir';
-import { accessPolicy, freshAccessRecord } from '../scripts/lib/access';
+import { accessPolicy } from '../scripts/lib/access';
 import { loginChats, loginReplies, readLoginNeeded } from '../scripts/lib/agent-login';
 import { logMessage, rows } from '../scripts/lib/channel-log';
 import { projectStatus, renderStatus } from '../scripts/lib/hermit-status';
 import { loadMessages } from '../scripts/lib/messages';
 import { decideSettingsGate } from '../scripts/settings-gate';
+import { upgraded } from './helpers/access';
 
 const LINK = 'https://claude.com/cai/oauth/authorize?code=true&state=abc';
 const TOKEN = 'sk-ant-oat01-abcdefghijklmnopqrstuvwxyz0123456789';
@@ -39,8 +40,8 @@ function lab(extra: object = IT): Lab {
   fs.mkdirSync(token);
   fs.mkdirSync(path.join(wd.dir, 'claude'));
   fs.writeFileSync(path.join(token, '.env'), 'DISCORD_BOT_TOKEN=test-token\n');
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ auth_mode: 'token', ...extra, chat_commands: { $access: freshAccessRecord() },
-    channels: { discord: { enabled: true, operators: ['BOSS'], members: ['IT', 'ANA', 'BOSS'], state_dir: token }, telegram: { enabled: true, members: ['IT'] } } }));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ auth_mode: 'token', ...extra, chat_commands: { $access: 1 },
+    channels: { discord: { enabled: true, operators: ['BOSS'], members: ['IT', 'ANA', 'BOSS'], state_dir: token }, telegram: { enabled: true, members: ['IT'] } } })));
   // Stands in for the pane that prints the link, then the credential once the code is pasted.
   const bin = path.join(wd.dir, 'bin');
   fs.mkdirSync(bin);
@@ -151,12 +152,6 @@ test('a home chat that was asked gets no second line, and a renewal says nothing
     expect(projectStatus(r.root, false, true).login).toBeNull();
   } finally { r.cleanup(); }
 }, 30_000);
-
-test('before the conversion only the lab\'s own maintainer chat is asked', () => {
-  const at = (discord: object) => accessPolicy({ channels: { discord: { enabled: true, default_chat_id: 'C1', allowed_users: ['BOSS'], ...discord } } }).send.agent_login ?? [];
-  expect(at({ maintainer_channel_id: 'C9' })).toEqual(['lab']);
-  expect(at({})).toEqual([]);
-});
 
 test('a channel log from before gains the identified sender, empty for old rows', () => {
   const l = lab();

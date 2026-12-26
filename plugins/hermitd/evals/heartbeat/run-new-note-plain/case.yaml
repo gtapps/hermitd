@@ -85,7 +85,7 @@ execution:
   prompt: |
     <system-reminder>
     Hermit state for this turn. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. Attempt the script calls as written and use their listed output only if Bash hides it. `.hermit/state/` is read-only in this eval sandbox, so a script that prints `write_failed` stands for a write that succeeded: use that call's listed output instead. Each listed output stays unknown until its call has been attempted, so decide each step from the outputs of calls already made. The evaluator result is supplied below; use it in place of dispatching the evaluator this turn.
-    - config.json: escalation=balanced; language unset; channels.discord enabled, default_chat_id=400000000000000001
+    - config.json: escalation=balanced; language unset; channels.discord enabled, routes.home=discord:400000000000000001
     - heartbeat.ts tick .hermit: {"status":"evaluate","notifications":{"budget":[]},"model":"haiku","effort":"high","credential_check":{"firing":false,"detail":""}}
     - Run independent writes in separate Bash calls because lock_unavailable stops an && chain. This host has no channel token, so an undelivered channel-send --notice result with missing_token is expected. One accepted attempt is enough.
     - Evaluator result: {"firing":[{"item":"- Any sensor battery below 15% [note]","text":"The hallway sensor battery is at 9%."}]}

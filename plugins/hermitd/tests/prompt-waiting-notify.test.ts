@@ -10,6 +10,7 @@ import { runScript } from './helpers/run';
 import { setupWorkdir, type Workdir } from './helpers/workdir';
 import { startHttpStub } from './helpers/http-stub';
 import { claimNotice, waitingStep } from '../scripts/prompt-waiting-notify';
+import { upgraded } from './helpers/access';
 
 const hermit = (dir: string, ...p: string[]) => path.join(dir, '.hermit', ...p);
 const readFindings = (dir: string) => {
@@ -23,14 +24,14 @@ function setupChannelWorkdir(configExtra: object = {}, allowFrom: string[] = [])
   fs.mkdirSync(stateDir, { recursive: true });
   fs.writeFileSync(path.join(stateDir, '.env'), 'TELEGRAM_BOT_TOKEN=test-token\n');
   fs.writeFileSync(path.join(stateDir, 'access.json'), JSON.stringify({ dmPolicy: 'pairing', allowFrom }));
-  fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({
+  fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({
     always_on: true,
     ...configExtra,
     channels: {
       primary: 'telegram',
       telegram: { enabled: true, default_chat_id: '12345', allowed_users: ['u1'], state_dir: '.claude.local/channels/telegram' },
     },
-  }));
+  })));
   return wd;
 }
 
@@ -152,7 +153,7 @@ describe('prompt-waiting-notify', () => {
     const stub = startHttpStub();
     const wd = setupWorkdir();
     try {
-      fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({ always_on: true }));
+      fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({ always_on: true })));
       const r = await run(PAYLOAD, wd.dir, stub.url);
       expect(r.exitCode).toBe(0);
       expect(stub.requests).toHaveLength(0);
@@ -167,9 +168,9 @@ describe('prompt-waiting-notify', () => {
     const stub = startHttpStub();
     const wd = setupWorkdir();
     try {
-    fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({
+    fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({
       always_on: true, channels: { primary: 'custom', custom: { enabled: true, default_chat_id: 'C1' } },
-    }));
+    })));
       const r = await run(PAYLOAD, wd.dir, stub.url);
       expect(r.exitCode).toBe(0);
       expect(stub.requests).toHaveLength(0);

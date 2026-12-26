@@ -15,6 +15,7 @@ import { recordDecisionAttempts } from '../scripts/lib/decisions';
 import { openHeartbeatQuestion } from '../scripts/lib/heartbeat/question';
 import { sha256 } from '../scripts/lib/hash';
 import { runScript, PLUGIN_ROOT } from './helpers/run';
+import { upgraded } from './helpers/access';
 
 const tmpdirs: string[] = [];
 const NOW = '2026-07-10T12:00:00Z';
@@ -49,7 +50,7 @@ function fixture(seed: Seed = {}): string {
   fs.mkdirSync(path.join(hermit, 'state'), { recursive: true });
   fs.mkdirSync(path.join(hermit, 'sessions'), { recursive: true });
   fs.writeFileSync(path.join(hermit, 'sessions', 'SHELL.md'), SHELL_TEMPLATE);
-  write(hermit, 'config.json', seed.config ?? BASE_CONFIG);
+  write(hermit, 'config.json', upgraded(seed.config ?? BASE_CONFIG));
   write(hermit, 'state/alert-state.json',
     seed.alertState ?? { alerts: {}, last_digest_date: null, self_eval: {}, total_ticks: 0 });
   write(hermit, 'state/runtime.json', seed.runtime ?? {});

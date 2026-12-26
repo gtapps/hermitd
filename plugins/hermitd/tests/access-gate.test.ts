@@ -5,7 +5,6 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { freshAccessRecord } from '../scripts/lib/access';
 import { decideSettingsGate } from '../scripts/settings-gate';
 import { freshDirFactory } from './helpers/workdir';
 
@@ -22,7 +21,7 @@ const base = {
 type Turn = { user?: string; name?: string; chat?: string; also?: string; content?: string };
 
 /** The gate's verdict on one call in a turn: `null` when it stays silent. */
-function gate(config: any, turn: Turn, tool: string, input: object, mode = 'default', record: unknown = freshAccessRecord()) {
+function gate(config: any, turn: Turn, tool: string, input: object, mode = 'default', record: unknown = 1) {
   const dir = freshDir();
   const hermit = path.join(dir, '.hermit');
   fs.mkdirSync(path.join(hermit, 'state'), { recursive: true });
@@ -80,7 +79,7 @@ describe('a protected change needs the right, then its prompt', () => {
 test('A15: rules, a version or a record planted without the host\'s conversion give nobody anything', () => {
   const planted = { grants: { grants_manage: ['members'], see_costs: ['members'] }, access_version: 1 };
   const command = edit(`set grants.pause '["members"]'`);
-  for (const record of [null, { version: 1 }, true, { ...freshAccessRecord(), pending_keys: ['grants'] }]) {
+  for (const record of [null, { version: 1 }, true, 0]) {
     expect(run(planted, { user: 'MEM' }, command, 'default', record)?.decision).toBe('deny');
     expect(run(planted, { user: 'MEM' }, '.hermit/bin/hermitd-run cost-report .hermit', 'auto', record)?.decision).toBe('deny');
   }

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { capDiscordParts, convertText, formatFor, splitForPlatform } from './channel-format';
-import { afterAttempt, claimOriginLine, heldOnHost, pendingDecisions, readDeliveryBudget, type PendingDecision } from './decisions';
+import { afterAttempt, claimOriginLine, pendingDecisions, readDeliveryBudget, type PendingDecision } from './decisions';
 import { pendingDecision, readTaskInventory, waitsOnAdmin } from './tasks';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
@@ -20,7 +20,7 @@ import { writeFileAtomic } from './md-write';
 // decide what "failed to notify the operator" means for them.
 
 import path from 'node:path';
-import { ownedTarget } from '../resolve-outbound-channel';
+import { ownedTarget } from './home-chat';
 import { accessPolicy, destinationsFor, homeRoute, privateChat, type AccessPolicy } from './access';
 import { logMessage, isLoggingEnabled, NOTICE_SENDER } from './channel-log';
 import { settleConfig, readConfigOrNull, readSettledConfig } from './config-read';
@@ -31,7 +31,7 @@ import { channelLikelyDown, recordChannelHealth } from './channel-health';
 import { appendJsonlLine } from './append-jsonl';
 import { readJson } from './cli';
 import { baseChat, conversationKey, isKey, parseKey } from './conversation-key';
-import { closedChats, provenQuestionPolicy, questionPolicy, rowAudience } from './channel-auth';
+import { closedChats, rowAudience } from './channel-auth';
 import { getEnabledChannels, isDict, pluginScriptPath } from './channel-config';
 import { pluginFileArgv, pluginInstallRoot } from './plugin-install';
 import { logRoutineEvent } from './routines/event';
@@ -525,7 +525,7 @@ function searchable(config: Json, policy: AccessPolicy, key: string): boolean {
 
 /** Whether every chat a kind goes to has a channel whose recent sends failed: worth a record, not another attempt. */
 export function kindLikelyDown(hermitDir: string, config: Json, kind: string): boolean {
-  const { chats } = destinationsFor(config, questionPolicy(hermitDir, config), kind);
+  const { chats } = destinationsFor(config, accessPolicy(config), kind);
   return chats.length > 0 && chats.every(chat => channelLikelyDown(hermitDir, parseKey(chat.key).source));
 }
 
@@ -540,7 +540,7 @@ type Stop = { key: string; route: string; owned: boolean; parts: Part[] };
  */
 async function deliverOperatorNotice(hermitDir: string, notice: OperatorNotice, taskChat?: string | null, from = taskChat, landed: string[] = []): Promise<OperatorNoticeResult> {
   const config: Json = readSettledConfig(hermitDir);
-  const policy = await provenQuestionPolicy(hermitDir, config);
+  const policy = accessPolicy(config);
   const { kind } = notice;
   // A text sent alone under any other kind is that kind's own.
   if (kind !== undefined && !PLAIN_KINDS.has(kind) && notice.client !== undefined && !notice.maintainer) {
@@ -711,8 +711,7 @@ async function tellOrigin(hermitDir: string, id: string, result: OperatorNoticeR
     if (!task?.conversation || decision?.authority !== 'admin') return;
     const key = `${task.id}:${decision.generation}`;
     const config = readSettledConfig(hermitDir);
-    if (!heldOnHost(config, task, decision.generation)
-      && destinationsFor(config, questionPolicy(hermitDir, config), 'operator_question').chats.some(chat => chat.key === task.conversation)) return;
+    if (destinationsFor(config, accessPolicy(config), 'operator_question').chats.some(chat => chat.key === task.conversation)) return;
     if (!claimOriginLine(hermitDir, key)) return;
     const sent = await sendToOwnedChat(hermitDir, task.conversation, loadMessages(hermitDir, config?.language).t('question_waiting'), { config, timeoutMs: 8000 });
     if (!sent.ok) claimOriginLine(hermitDir, key, false);
@@ -767,7 +766,7 @@ function sendDecisionNotice(hermitDir: string, notice: OperatorNotice, decision:
       client: admin ? undefined : text,
       sensitive: notice.sensitive || (!admin && text === notice.maintainer?.text && !!notice.maintainer.sensitive),
       maintainer: admin ? { text, sensitive: notice.maintainer?.sensitive } : undefined,
-      kind: !admin ? undefined : heldOnHost(readSettledConfig(hermitDir), pending.task, pending.decision.generation) ? 'host' : 'operator_question',
+      kind: admin ? 'operator_question' : undefined,
     }, admin ? null : pending.task.conversation, pending.task.conversation, landed);
     if (result.relay) landed.push(...[result.relay, ...result.relay.also ?? []].map(chat => `${chat.channel}:${chat.chat_id}`));
     return { result, landed: admin ? landed.length > 0 : reachedAny(result.client) || !!result.relay, ...(admin && { asked: landed }) };

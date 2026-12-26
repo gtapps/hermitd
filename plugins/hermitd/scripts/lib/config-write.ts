@@ -2,27 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { validate } from '../validate-config';
-import { ACCESS_RECORD, accessRecord, followPrimary, readAccessRecord } from './access';
+import { accessMark, followPrimary } from './access';
 import { withoutStaleCommandRules } from './chat-commands';
 import { auditConfigChange } from './config-audit';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
-
-/**
- * A choice the lab makes ends the exception the upgrade kept for that setting, even when it picks what was already there:
- * a route for the agent's questions ends their hold, and a chat's rule written anew matches like any new one. `stated` names those writes.
- */
-function withLabChoices(before: any, after: any, stated: string[] = []): any {
-  const record = readAccessRecord(after);
-  if (!record) return after;
-  const said = (path: string) => stated.some(name => name === path || path.startsWith(`${name}.`));
-  const chosen = (path: string, was: unknown, now: unknown) => now !== undefined && (said(path) || !isDeepStrictEqual(was, now));
-  const next = { ...record,
-    settings_hold: chosen('send.operator_question', before?.send?.operator_question, after.send?.operator_question) ? null : record.settings_hold,
-    legacy_matches: record.legacy_matches.filter(({ chat, action }) =>
-      !chosen(`chat_grants.${chat}.${action}`, before?.chat_grants?.[chat]?.[action], after.chat_grants?.[chat]?.[action])) };
-  return isDeepStrictEqual(next, record) ? after : { ...after, chat_commands: { ...after.chat_commands, [ACCESS_RECORD]: next } };
-}
 
 export function withConfigLock<T>(hermitDir: string, operation: () => T): T {
   const lock = path.join(hermitDir, 'config.json.lock');
@@ -32,13 +16,13 @@ export function withConfigLock<T>(hermitDir: string, operation: () => T): T {
   finally { releaseLock(lock); }
 }
 
-/** `writesAccessRecord` is only for hatch and the access migration: no other writer may touch that record. */
-export function persistConfig({ hermitDir, actor, mutate, allowEmpty = false, writesAccessRecord = false }: {
+/** `writesAccessMark` is only for hatch and the access migration: no other writer may touch that mark. */
+export function persistConfig({ hermitDir, actor, mutate, allowEmpty = false, writesAccessMark = false }: {
   hermitDir: string;
   actor: string;
-  mutate: (config: any, exists: boolean) => { after: any; actor?: string; priorErrors?: string[]; opened?: string; stated?: string[] } | null;
+  mutate: (config: any, exists: boolean) => { after: any; actor?: string; priorErrors?: string[]; opened?: string } | null;
   allowEmpty?: boolean;
-  writesAccessRecord?: boolean;
+  writesAccessMark?: boolean;
 }): { newErrors: string[]; keptErrors: string[]; newWarnings: string[] } {
   return withConfigLock(hermitDir, () => {
     const file = path.join(hermitDir, 'config.json');
@@ -56,9 +40,8 @@ export function persistConfig({ hermitDir, actor, mutate, allowEmpty = false, wr
 
     const mutation = mutate(structuredClone(before), raw !== undefined);
     if (!mutation) return { newErrors: [], keptErrors: [], newWarnings: [] };
-    if (!writesAccessRecord && !isDeepStrictEqual(accessRecord(before), accessRecord(mutation.after))) throw new Error('access_record_protected');
+    if (!writesAccessMark && !isDeepStrictEqual(accessMark(before), accessMark(mutation.after))) throw new Error('access_mark_protected');
     mutation.after = withoutStaleCommandRules(before, mutation.after, mutation.opened);
-    if (!writesAccessRecord) mutation.after = withLabChoices(before, mutation.after, mutation.stated);
     mutation.after = followPrimary(before, mutation.after);
     const prior = before === undefined ? { errors: [], warnings: [] } : validate(before);
     const acceptedErrors = mutation.priorErrors ?? prior.errors;

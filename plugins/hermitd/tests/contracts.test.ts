@@ -29,7 +29,6 @@ import { fixturesDir } from './helpers/workdir';
 import { triggerPrompt } from './helpers/transcript';
 import { frontmatterBlock, isModelInvocationDisabled } from './helpers/skill-frontmatter';
 import { validateCronSchedule, validate } from '../scripts/validate-config';
-import { resolve, resolveMaintainerTarget } from '../scripts/resolve-outbound-channel';
 import { resolvePaths, checkConfig, checkKeepalive, checkVersionCurrency, escalate } from '../scripts/doctor-check';
 import { PRICING_VERIFIED } from '../scripts/lib/pricing';
 import { byArg } from '../scripts/lib/settings/registry';
@@ -382,11 +381,6 @@ describe('channel audience keys validation', () => {
   }
   test('valid shapes pass', () => {
     expect(runValidate({ channels: { discord: { isolate_chats: false, log_chats: true, shared_chats: ['C1'], operators: ['1'], allowed_users: ['1'] } } }).errors).toEqual([]);
-  });
-  test('sharing maintainer chat warns without errors', () => {
-    const out = runValidate({ channels: { discord: { shared_chats: ['MAINT'], maintainer_channel_id: 'MAINT' } } });
-    expect(out.errors).toEqual([]);
-    expect(out.warnings.some((warning: string) => warning.includes('shared_chats'))).toBe(true);
   });
   test('operator outside allowed users warns without errors', () => {
     const out = runValidate({ channels: { discord: { operators: ['1'], allowed_users: ['2'] } } });
@@ -950,91 +944,11 @@ describe('artifacts validation', () => {
 // ============================================================
 // Outbound channel resolver (TestChannelResolverContract)
 //
-// Verifies resolution order, primary override, eligibility gates, and the
-// validate-config.ts special-case for channels.primary.
+// Verifies the CLI's output and the validate-config.ts special-case for
+// channels.primary. Which chat it names is `homeRoute`, tested in access-upgrade.
 // ============================================================
 
 describe('channel resolver contract', () => {
-  /** Port of _run_resolver: resolve() in-process; (code, result) tuple shape kept. */
-  function runResolver(config: any): { code: number; result: any } {
-    const r = resolve(config.channels ?? {});
-    return r === null
-      ? { code: 1, result: { error: 'no_reachable_channel' } }
-      : { code: 0, result: r };
-  }
-
-  test('channels.primary picks the named channel when eligible — wins over config order', () => {
-    // telegram is listed first; primary points at discord — discord must win.
-    const { code, result } = runResolver({ channels: {
-      primary: 'discord',
-      telegram: { enabled: true, default_chat_id: 'T1' },
-      discord: { enabled: true, default_chat_id: 'D1' },
-    } });
-    expect(code).toBe(0);
-    expect(result.id).toBe('discord');
-    expect(result.chat_id).toBe('D1');
-  });
-
-  test('primary channel missing default_chat_id falls through to first eligible in config order', () => {
-    const { code, result } = runResolver({ channels: {
-      primary: 'discord',
-      discord: { enabled: true, default_chat_id: null },
-      telegram: { enabled: true, default_chat_id: 'T1' },
-    } });
-    expect(code).toBe(0);
-    expect(result.id).toBe('telegram');
-  });
-
-  test('no primary — first eligible entry in config order wins (no hardcoded slug list)', () => {
-    // telegram listed first should win — proves there's no built-in preference for discord.
-    const { code, result } = runResolver({ channels: {
-      telegram: { enabled: true, default_chat_id: 'T1' },
-      discord: { enabled: true, default_chat_id: 'D1' },
-    } });
-    expect(code).toBe(0);
-    expect(result.id).toBe('telegram');
-  });
-
-  test('a future/third-party channel slug is picked up without resolver changes', () => {
-    const { code, result } = runResolver({ channels: {
-      whatsapp: { enabled: true, default_chat_id: 'W1' },
-    } });
-    expect(code).toBe(0);
-    expect(result.id).toBe('whatsapp');
-  });
-
-  test('primary channel with enabled:false is skipped (policy gate)', () => {
-    const { code, result } = runResolver({ channels: {
-      primary: 'discord',
-      discord: { enabled: false, default_chat_id: 'D1' },
-      telegram: { enabled: true, default_chat_id: 'T1' },
-    } });
-    expect(code).toBe(0);
-    expect(result.id).toBe('telegram');
-  });
-
-  test('an unseeded home is not eligible for proactive sends', () => {
-    const { code } = runResolver({ channels: { discord: { enabled: true } } });
-    expect(code).not.toBe(0);
-  });
-
-  test('the pinned home makes a channel eligible', () => {
-    const { code, result } = runResolver({ channels: {
-      discord: { enabled: true, default_chat_id: 'HOME' },
-    } });
-    expect(code).toBe(0);
-    expect(result.chat_id).toBe('HOME');
-  });
-
-  // Maintainer routing shares resolveTarget but resolves its own field.
-  test('maintainer routing is unaffected by the proactive pin', () => {
-    const channels = {
-      discord: { enabled: true, default_chat_id: 'HOME', maintainer_channel_id: 'M1' },
-    };
-    expect(resolveMaintainerTarget(channels)?.chat_id).toBe('M1');
-    expect(resolve(channels)?.chat_id).toBe('HOME');
-  });
-
   test('validator rejects channels.primary referencing a missing channel', () => {
     const result = validate({ channels: { primary: 'ghost', discord: { default_chat_id: 'D1' } } });
     expect(
@@ -1046,15 +960,6 @@ describe('channel resolver contract', () => {
     const result = validate({ channels: { primary: 'discord', discord: { default_chat_id: 'D1' } } });
     const primaryErrors = (result.errors ?? []).filter((e: string) => e.includes('primary'));
     expect(primaryErrors).toEqual([]);
-  });
-
-  test('allowed_users: [] disables the channel for proactive sends', () => {
-    const { code, result } = runResolver({ channels: {
-      discord: { enabled: true, default_chat_id: 'D1', allowed_users: [] },
-      telegram: { enabled: true, default_chat_id: 'T1' },
-    } });
-    expect(code).toBe(0);
-    expect(result.id).toBe('telegram');
   });
 
   test('missing config.json: exit 1, JSON error on stdout only, naming the path', async () => {
@@ -1075,15 +980,6 @@ describe('channel resolver contract', () => {
       expect(r.exitCode).toBe(0);
       expect(JSON.parse(r.stdout)).toEqual({ status: 'none', reason: 'no_reachable_channel' });
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-  });
-
-  test("channels.primary: 'primary' would point at the string itself — falls through", () => {
-    const { code, result } = runResolver({ channels: {
-      primary: 'primary',
-      discord: { enabled: true, default_chat_id: 'D1' },
-    } });
-    expect(code).toBe(0);
-    expect(result.id).toBe('discord');
   });
 
   test("validator rejects channels.primary pointing at the string 'primary' (self)", () => {

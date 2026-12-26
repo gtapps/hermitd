@@ -10,10 +10,9 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   "agent_name": "assistant",
   "timezone": "Europe/Lisbon",
   "channels": {},
+  "chat_commands": {"\$access":1},
   "language": "pt",
-  "_hermit_versions": {
-    "hermitd": "$ver"
-  }
+  "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG
 mkdir -p ".hermit/helper-reports"

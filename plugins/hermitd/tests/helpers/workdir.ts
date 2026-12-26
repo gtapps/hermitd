@@ -1,6 +1,7 @@
 // Throwaway workdir scaffolding — TypeScript port of tests/lib.sh
 // setup_workdir / setup_git_workdir / cleanup.
 
+import { upgraded } from './access';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -34,7 +35,7 @@ export function setupWorkdir(): Workdir {
 export function writeConfig(dir: string, cfg: object): void {
   const stateDir = path.join(dir, '.hermit');
   fs.mkdirSync(stateDir, { recursive: true });
-  fs.writeFileSync(path.join(stateDir, 'config.json'), JSON.stringify(cfg));
+  fs.writeFileSync(path.join(stateDir, 'config.json'), JSON.stringify(upgraded(cfg)));
 }
 
 // Test-body factory: wraps a test in a throwaway workdir, always cleaning up.

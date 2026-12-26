@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // Usage: bun approval-notice.ts <hermit-dir>
-// Tells the operator's maintainer chat that a Docker change waits for a terminal approval.
+// Tells the chats that get technical messages that a Docker change waits for a terminal approval.
 // The host runs it inside the agent's container when a lifecycle command stopped with no
 // terminal to ask. Fixed catalog text, no model turn. Prints the sender's verdict: `OK`
 // when delivered, else {"error":"<token>"} at exit 1.

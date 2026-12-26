@@ -1,7 +1,6 @@
 import { sendOperatorNotice, sendToChannel, targetOf } from './lib/channel-send';
 import { hermitDir, sessionId } from './lib/cc-compat';
 import { readSettledConfig } from './lib/config-read';
-import { provenQuestionPolicy, questionPolicy } from './lib/channel-auth';
 import { conversationKey, isKey, parseKey } from './lib/conversation-key';
 import { normalizeForm, quickOptions, type ElicitationContent } from './lib/elicitation-form';
 import { consumeAnswer, ElicitationStore, elicitationKey, type PendingQuestion } from './lib/elicitation-store';
@@ -57,7 +56,7 @@ function formContext(dir: string, payload: any, question: Extract<PendingQuestio
     // A team's approvals are asked in its approval chat, other administrative input where operating questions go.
     // With no such chat the question waits on the host.
     const team = requester && config.approvals === 'team' ? approvalConsole(dir, config)?.key ?? null : null;
-    chat = team ?? destinationsFor(config, questionPolicy(dir, config), 'operator_question').chats[0]?.key ?? null;
+    chat = team ?? destinationsFor(config, accessPolicy(config), 'operator_question').chats[0]?.key ?? null;
     authority = team ? 'chat' : 'admin';
     who = chat ? `Ask in the admin chat ${chat}${team ? '' : ', only through the command below'}. Record the answer with task answer --chat and --user.`
       : `No chat gets this question, so it waits on the host: name it in no chat. ${TERMINAL}`;
@@ -143,7 +142,7 @@ export async function relayElicitation(dir: string, store: ElicitationStore, pay
       if (url && isPublicHttps(url)) {
         // Whoever opens the link connects their own account, and nothing here can tell who that is. So it goes only where the
         // lab sends its operating questions, never to the chat that asked for the work.
-        const { chats } = destinationsFor(config, await provenQuestionPolicy(dir, config), 'operator_question');
+        const { chats } = destinationsFor(config, accessPolicy(config), 'operator_question');
         for (const { key } of chats.filter(chat => !membersOnly(config, parseKey(chat.key).source))) {
           const result = await send(dir, messages.t('elicitation_sign_in', { server: safeForLLM(server), host: url.hostname, message: text, url: url.href }),
             { target: targetOf(key), sensitive: true, config });

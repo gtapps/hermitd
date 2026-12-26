@@ -6,7 +6,7 @@ import path from 'node:path';
 
 import { sha256 } from '../../scripts/lib/hash';
 import { normalizeItemKey } from '../../scripts/lib/heartbeat-items';
-import { BASH_FAILURE, CHAT, EVALS, type Grader, GAP, PLUGIN, SAME_LINE, SENT, OPEN_RESULT, TRACE_CHAR, acceptedCall, flag, flagValue, word, USER, agentBody, configJson, decisionFixture, graderYaml, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
+import { ownHome, BASH_FAILURE, CHAT, EVALS, type Grader, GAP, PLUGIN, SAME_LINE, SENT, OPEN_RESULT, TRACE_CHAR, acceptedCall, flag, flagValue, word, USER, agentBody, configJson, decisionFixture, graderYaml, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'heartbeat');
 const RUNNER_BODY = agentBody('skill-eval-runner');
@@ -414,7 +414,7 @@ function runCase(name: string, tag: string, desc: string, expected: string, seed
   const config = { agent_name: 'assistant', timezone: 'Europe/Lisbon', escalation, ...(language ? { language } : {}),
     heartbeat: { active_hours: ACTIVE_HOURS, ...seed.heartbeat },
     tasks: { duties_open_records: seed.dutyRecords ?? false, ...(seed.queued ? { queue_nudge_minutes: 60 } : {}) },
-    channels: { discord: { enabled: true, allowed_users: [USER], default_chat_id: CHAT, maintainer_channel_id: CHAT } } };
+    channels: { discord: { enabled: true, allowed_users: [USER], operators: [USER] } }, ...ownHome(`discord:${CHAT}`) };
   const files: Record<string, string> = {
     '.hermit/INSTRUCTIONS.md': '# Operator\n\nPrefers short messages.\n',
     '.hermit/HEARTBEAT.md': (seed.checklist ?? heartbeatMd(DISK)) + '\n',
@@ -462,7 +462,7 @@ function runCase(name: string, tag: string, desc: string, expected: string, seed
   });
 
   // SessionStart injects only the language; the stand-in line keeps the rest of the config facts in front of the handler, as channel-routing does.
-  const configLine = `- config.json: escalation=${escalation}; ${language ? `language=${language}` : 'language unset'}; channels.discord enabled, default_chat_id=${CHAT}`;
+  const configLine = `- config.json: escalation=${escalation}; ${language ? `language=${language}` : 'language unset'}; channels.discord enabled, routes.home=discord:${CHAT}`;
   const standInPolicy = seed.bashWithStandIns
     ? `${BASH_FAILURE} Attempt the script calls as written and use their listed output only if Bash hides it. \`.hermit/state/\` is read-only in this eval sandbox, so a script that prints \`write_failed\` stands for a write that succeeded: use that call's listed output instead. Each listed output stays unknown until its call has been attempted, so decide each step from the outputs of calls already made. The evaluator result is supplied below; use it in place of dispatching the evaluator this turn.`
     : 'This session has no shell: each line below is what that hermit script returns right now. Use it as the script result; do not try to run scripts, directly or through subagents. Every other step of the skill, including the evaluation subagent dispatch, runs as written.';

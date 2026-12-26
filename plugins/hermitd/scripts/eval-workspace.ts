@@ -21,6 +21,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { emitJson, exitError, isHelp, printUsage, readJson } from './lib/cli';
+import { ACCESS_MARK } from './lib/access';
 import { pinStateDirOrExit } from './lib/cc-compat';
 import { readSettledConfig } from './lib/config-read';
 import { indent, residentScaffold, yq } from './lib/eval-fixture';
@@ -37,10 +38,11 @@ const SERVER = 'plugin_evalchannel_evalchannel';
 const REPLY_TOOL = `mcp__${SERVER}__reply`;
 const CHAT = '400000000000000001';
 const USER = '100000000000000001';
-const CHANNELS = { evalchannel: { allowed_users: [USER] } };
+const CHANNELS = { evalchannel: { allowed_users: [USER], operators: [USER] } };
+const COMMANDS = { [ACCESS_MARK]: 1 };
 const EXAMPLE = 'evals/example-reply/case.yaml';
 /** Config keys the example scaffold copies from the project; nothing else leaves it. */
-const CONFIG_KEYS = ['agent_name', 'timezone', 'operator_profile', 'language'];
+const CONFIG_KEYS = ['agent_name', 'timezone', 'language'];
 
 const argv = process.argv.slice(2);
 if (argv.some(isHelp)) { printUsage(USAGE); process.exit(0); }
@@ -127,7 +129,7 @@ function channelContext(envelope: string): string[] {
     const dir = path.join(tmp, '.hermit');
     for (const sub of ['state', 'sessions']) fs.mkdirSync(path.join(dir, sub), { recursive: true });
     fs.writeFileSync(path.join(dir, 'INSTRUCTIONS.md'), '');
-    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ channels: CHANNELS }));
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ channels: CHANNELS, chat_commands: COMMANDS }));
     const { CLAUDE_PROJECT_DIR: _p, HERMIT_RESIDENT: _r, ...env } = process.env;
     const r = spawnSync(process.execPath, [path.join(import.meta.dir, 'user-prompt-pipeline.ts')], {
       cwd: tmp, input: JSON.stringify({ prompt: envelope }), encoding: 'utf-8',
@@ -151,6 +153,7 @@ if (!fs.existsSync(path.join(workspace, EXAMPLE))) {
   const config = readSettledConfig(hermitDir);
   const seed: Record<string, unknown> = Object.fromEntries(CONFIG_KEYS.filter(k => config[k] != null).map(k => [k, config[k]]));
   seed.channels = CHANNELS;
+  seed.chat_commands = COMMANDS;
   const yaml = [
     'schema_version: "1.1"',
     'name: example-reply',

@@ -27,7 +27,7 @@ Four settings, changed together or one at a time. `groups` names people. `grants
    EOF
    ```
 
-   It raises the native permission prompt and saves everything or nothing. `stale_proposal` means the settings moved since the preview: preview again and show what changed. `not_converted` means the upgrade has not reached these settings yet, and `waiting_for_owner` that the owner adopts the ones already there on the host first. A refusal is the answer; never write the keys another way.
+   It raises the native permission prompt and saves everything or nothing. `stale_proposal` means the settings moved since the preview: preview again and show what changed. `not_converted` means the agent's upgrade has not finished: finish it on the host first. A refusal is the answer; never write the keys another way.
 7. When a chat now gets messages, send one test line to it with `.hermit/bin/hermitd-run channel-send .hermit --route <route> '<text>'` and say whether it arrived. A failure means the bot is not in that chat or may not write there.
 
 A person named in a group still has to be let in on the channel. When `access show` lists them under `not_admitted`, say so and offer `/hermitd:channel-access`.

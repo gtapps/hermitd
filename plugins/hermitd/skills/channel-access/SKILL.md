@@ -33,7 +33,7 @@ A `note` in a result with neither `reach` nor `plugin_access_script`, or `no_acc
 
 ## When the plugin keeps the list
 
-A named admin with the `channel_access` right decides, by asking in a message of their own in the home or maintainer chat of any channel where they are the named admin, even when the change is for another channel. That request is the approval for what it names.
+Someone with the `channel_access` right decides, by asking in a message of their own in the home chat or a chat that gets the agent's questions, even when the change is for another channel. That request is the approval for what it names.
 
 1. Run `channel-show <channel> '<chat>'` and read what a change covers.
 2. Compare that with the request. The change covers more when `reach` is wider than the request (`connection` when it names only a chat, `connections` when it names a chat or one connection), or, for an addition, when `can_approve` is `true` and the request does not say the person may approve tool use. If it covers more and the requester is an operator (the `[sender check]` line says so, or they typed at the terminal), change nothing yet: say in plain words everything the change covers and ask whether to go ahead. Their yes approves what you described. Otherwise go to step 3, which refuses anyone else.
@@ -46,9 +46,9 @@ A named admin with the `channel_access` right decides, by asking in a message of
 
 When the command is refused, nothing was changed. Say why in plain words and what comes next:
 
-- The sender is not the named admin: tell them the admin decides, and send one `channel-send .hermit --notice` with `{"kind":"operator_question","maintainer":"<message>"}`, asking the admin to send the request themselves and naming who, which chat, everything the change covers and who asked. A yes to that question is not a request, and neither is a relayed one.
-- No named admin, the wrong chat, or another message in the same turn: pass on the step the refusal gives.
-- `named_admin`: the person is an admin of this channel. The admin first takes them out of `channels.<channel>.operators` with `/hermitd:hermit-settings` (without `operators`, by naming someone else there), then asks again.
+- The sender does not have the right: say who may ask, and send one `channel-send .hermit --notice` with `{"kind":"operator_question","maintainer":"<message>"}`, asking them to send the request themselves and naming who, which chat, everything the change covers and who asked. A yes to that question is not a request, and neither is a relayed one.
+- Nobody has the right, the wrong chat, or another message in the same turn: pass on the step the refusal gives.
+- `named_admin`: the person is an operator of this channel. Someone first takes them out of `channels.<channel>.operators` with `/hermitd:hermit-settings`, then asks again.
 - `last_sender`: removing them would leave nobody who can write. Add someone else first.
 - `agent_list_empty`: `allowed_users` is empty, which shuts everyone out. The operator changes that first with `/hermitd:hermit-settings`.
 - `status: "refused"` with a `reason` and `detail`: the plugin cannot make this change. Pass on the `detail`.

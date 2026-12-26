@@ -12,6 +12,7 @@ import path from 'node:path';
 
 import { runScript } from './helpers/run';
 import { setupWorkdir, type Workdir } from './helpers/workdir';
+import { upgraded } from './helpers/access';
 
 const hermit = (dir: string, ...p: string[]) => path.join(dir, '.hermit', ...p);
 const write = (p: string, content: string) => fs.writeFileSync(p, content);
@@ -29,11 +30,11 @@ const ELIGIBLE_CHANNELS = {
 };
 
 function setConfig(dir: string, over: Partial<Record<string, unknown>> = {}) {
-  write(hermit(dir, 'config.json'), JSON.stringify({
+  write(hermit(dir, 'config.json'), JSON.stringify(upgraded({
     always_on: true,
     channels: ELIGIBLE_CHANNELS,
     ...over,
-  }));
+  })));
 }
 
 const ASK_PAYLOAD = { tool_name: 'AskUserQuestion', tool_input: { questions: [] } };

@@ -2,15 +2,14 @@
 // config and the facts it verified, and gets one verdict per action. The lab decides through
 // `groups`, `grants`, `chat_grants`, `routes` and `send`; an action nobody named keeps the default below.
 //
-// A config the host has not converted yet has no access record. Its old keys are read as the
-// narrower rights `legacyPolicy` projects, never as the new keys, which are then only reported as pending.
+// A config the upgrade has not converted yet lacks the mark `isConverted` reads. Until it does, members keep
+// their defaults, everything else is the host's, and nothing the config says about access is used.
 
 import { isDeepStrictEqual } from 'node:util';
 import { isPlainObject } from './config-read';
 import { sha256 } from './hash';
 import { isDict, iterChannelConfigs } from './channel-config';
 import { baseChat, conversationKey, coversChat, isKey, parseKey } from './conversation-key';
-import { resolve as resolveOldHome, resolveMaintainerTarget } from '../resolve-outbound-channel';
 
 type Json = any;
 
@@ -64,10 +63,7 @@ export const isChat = (value: unknown): value is string => typeof value === 'str
 
 /** A project-relative path the shell reads as one literal word. */
 const SCRIPT_PATH = /^(?!\/)(?!.*(?:^|\/)\.{1,2}(?:\/|$))[^\s\\"'`$;&|<>*?]+$/;
-/** A user or chat in the old `allow` lists, by the grammar that read them. */
-const OLD_USER = /^user:[\w-]+:[^\s:<>]+$/;
-
-const isActionName = (name: string): boolean => ACTIONS.has(name)
+export const isActionName = (name: string): boolean => ACTIONS.has(name)
   || (name.startsWith('command:') && COMMAND_NAME.test(name.slice(8)) && !BUILT_IN_COMMANDS.has(name.slice(8)))
   || (name.startsWith('skill:') && NAME.test(name.slice(6)));
 
@@ -76,54 +72,21 @@ export const SEND_KINDS: ReadonlyMap<string, string[]> = new Map([
   ['briefing', ['home']], ['technical', ['host']], ['spend', ['host']], ['operator_question', ['host']], ['maintenance', ['host']], ['agent_login', ['host']],
 ]);
 
-// --- The host's conversion record --------------------------------------------------------------
+// --- The conversion mark -----------------------------------------------------------------------
 
-/** Kept in `chat_commands`, which only the host writes. `$` cannot start a command name. */
-export const ACCESS_RECORD = '$access';
+/** Kept in `chat_commands`, which was already protected when the settings below were not. `$` cannot start a command name. */
+export const ACCESS_MARK = '$access';
 
-export type LegacyMatch = { chat: string; action: string; match: 'key' | 'raw' };
-export type SettingsHold = { source: string; home: string; shared: string[]; channel_wide: boolean };
-export type AccessRecord = {
-  version: 1;
-  /** Settings questions the old home chat could not see stay on the host until the lab picks a route. */
-  settings_hold: SettingsHold | null;
-  /** The old home and maintainer chats, where a routine change still needs no extra prompt. Never a right. */
-  approval_locations: string[];
-  /** Converted chat grants that keep the matching they had: `key` covers encoded threads, `raw` the sender's chat id. */
-  legacy_matches: LegacyMatch[];
-  /** `<task>:<generation>` questions already pending under the old rule. */
-  held_questions: string[];
-  /** Access settings found before the conversion. They do nothing until the owner adopts them on the host. */
-  pending_keys: string[];
-};
-
-export function accessRecord(config: Json): unknown {
+export function accessMark(config: Json): unknown {
   const commands = config?.chat_commands;
-  return isPlainObject(commands) && Object.hasOwn(commands, ACCESS_RECORD) ? commands[ACCESS_RECORD] : undefined;
+  return isPlainObject(commands) && Object.hasOwn(commands, ACCESS_MARK) ? commands[ACCESS_MARK] : undefined;
 }
 
-export const freshAccessRecord = (approval_locations: string[] = []): AccessRecord =>
-  ({ version: 1, settings_hold: null, approval_locations, legacy_matches: [], held_questions: [], pending_keys: [] });
+/** Whether the access settings were written by setup or by the upgrade, so they decide. */
+export const isConverted = (config: Json): boolean => accessMark(config) === 1;
 
 const strings = (value: unknown, check: (item: string) => boolean = () => true): value is string[] =>
   Array.isArray(value) && value.every(item => typeof item === 'string' && check(item));
-
-/** The record when its shape is exact, `null` when it is damaged, `undefined` when there is none. */
-export function readAccessRecord(config: Json): AccessRecord | null | undefined {
-  const value: Json = accessRecord(config);
-  if (value === undefined) return undefined;
-  if (!isPlainObject(value) || value.version !== 1) return null;
-  const fields = ['version', 'settings_hold', 'approval_locations', 'legacy_matches', 'held_questions', 'pending_keys'];
-  if (Object.keys(value).length !== fields.length || !fields.every(field => Object.hasOwn(value, field))) return null;
-  const hold = value.settings_hold;
-  const holdOk = hold === null || (isPlainObject(hold) && Object.keys(hold).length === 4 && typeof hold.source === 'string'
-    && typeof hold.home === 'string' && strings(hold.shared, isChat) && typeof hold.channel_wide === 'boolean');
-  const matchesOk = Array.isArray(value.legacy_matches) && value.legacy_matches.every((row: Json) => isPlainObject(row)
-    && Object.keys(row).length === 3 && isChat(row.chat) && typeof row.action === 'string' && isActionName(row.action)
-    && (row.match === 'key' || row.match === 'raw'));
-  return holdOk && matchesOk && strings(value.approval_locations, isChat) && strings(value.held_questions)
-    && strings(value.pending_keys, key => NEW_KEYS.includes(key)) ? value as AccessRecord : null;
-}
 
 // --- The policy -------------------------------------------------------------------------------
 
@@ -131,8 +94,8 @@ type Rules = Record<string, string[]>;
 export type Route = { to: string; private?: boolean };
 
 export type AccessPolicy = {
-  /** `configured`: the lab's keys decide. `legacy`: not converted. `damaged`: only member defaults and the host. */
-  state: 'configured' | 'legacy' | 'damaged';
+  /** `configured`: the lab's keys decide. `not_converted`: only member defaults and the host. */
+  state: 'configured' | 'not_converted';
   operators: Record<string, string[]>;
   groups: Record<string, string[]>;
   grants: Rules;
@@ -142,12 +105,11 @@ export type AccessPolicy = {
   approval_chat: string | null;
   dashboard_detail: 'summary' | 'full';
   skill_actions: Record<string, string>;
-  record: AccessRecord;
   /** Actions with a rule that cannot be read, agent-wide or in one chat (`<chat> <action>`): only the host does them. */
   locked: Set<string>;
 };
 
-const NEW_KEYS: readonly string[] = ['groups', 'grants', 'chat_grants', 'routes', 'send', 'approval_chat', 'dashboard_detail', 'skill_actions'];
+export const ACCESS_KEYS: readonly string[] = ['groups', 'grants', 'chat_grants', 'routes', 'send', 'approval_chat', 'dashboard_detail', 'skill_actions'];
 
 const channelsOf = (config: Json): [string, Json][] =>
   isDict(config) ? [...iterChannelConfigs(config)].filter(([name]) => name !== 'primary') : [];
@@ -160,16 +122,13 @@ function namedOperators(config: Json): Record<string, string[]> {
 }
 
 /** What decides access and delivery for this config. */
-export function accessPolicy(config: Json, facts: LegacyFacts = {}): AccessPolicy {
-  const record = readAccessRecord(config);
-  if (record === undefined) return legacyPolicy(config, facts);
-  if (record === null) {
-    return { state: 'damaged', operators: {}, groups: {}, grants: {}, chat_grants: {}, routes: {}, send: {}, approval_chat: null,
-      dashboard_detail: 'summary', skill_actions: {}, record: freshAccessRecord(), locked: new Set() };
+export function accessPolicy(config: Json): AccessPolicy {
+  if (!isConverted(config)) {
+    return { state: 'not_converted', operators: {}, groups: {}, grants: {}, chat_grants: {}, routes: {}, send: {}, approval_chat: null,
+      dashboard_detail: 'summary', skill_actions: {}, locked: new Set() };
   }
   const locked = new Set<string>();
-  const live = (key: string): Json => record.pending_keys.includes(key) ? undefined : config[key];
-  const map = (key: string): Record<string, Json> => { const value = live(key); return isPlainObject(value) ? value : {}; };
+  const map = (key: string): Record<string, Json> => isPlainObject(config[key]) ? config[key] : {};
 
   const groups: Record<string, string[]> = {};
   for (const [name, people] of Object.entries(map('groups'))) if (isGroupName(name) && strings(people, isPerson)) groups[name] = people;
@@ -187,13 +146,6 @@ export function accessPolicy(config: Json, facts: LegacyFacts = {}): AccessPolic
   const chat_grants: Record<string, Rules> = {};
   for (const [chat, raw] of Object.entries(map('chat_grants'))) if (isChat(chat)) chat_grants[chat] = rules(raw, `${chat} `);
 
-  // An old key an older tool wrote back confers nothing. Where ignoring it would open what it closed, the action waits for the owner.
-  for (const [name, entry] of Object.entries(isPlainObject(config.chat_commands) ? config.chat_commands : {})) {
-    if (name !== ACCESS_RECORD && isPlainObject(entry) && Object.hasOwn(entry, 'allow')) locked.add(commandAction(name));
-  }
-  if (config.operator_profile === 'non-technical') locked.add('see_costs');
-  if (channelsOf(config).some(([, entry]) => entry.proposal_deciders !== undefined)) locked.add('offer_chat');
-
   const routes: Record<string, Route> = {};
   for (const [name, route] of Object.entries(map('routes'))) {
     if (isGroupName(name) && isPlainObject(route) && isChat(route.to) && (route.private === undefined || typeof route.private === 'boolean')) routes[name] = route as Route;
@@ -209,124 +161,10 @@ export function accessPolicy(config: Json, facts: LegacyFacts = {}): AccessPolic
   for (const [script, action] of Object.entries(skill_actions)) {
     if (!NAME.test(action) || !SCRIPT_PATH.test(script) || names.filter(name => name === action).length > 1) locked.add(`skill:${action}`);
   }
-  const approval = live('approval_chat');
   return { state: 'configured', operators: namedOperators(config), groups, grants, chat_grants, routes, send,
-    approval_chat: isChat(approval) ? approval : null,
-    dashboard_detail: live('dashboard_detail') === 'full' && config.operator_profile !== 'non-technical' ? 'full' : 'summary',
-    skill_actions, record, locked };
-}
-
-// --- An installation the host has not converted --------------------------------------------------
-
-export type LegacyFacts = {
-  /** The one person the old home chat is a verified private chat with, when that could be established. */
-  homeDmOwner?: string | null;
-  /** `<task>:<generation>` settings questions pending in a chat the old home could not see. */
-  heldQuestions?: string[];
-};
-
-/** Whether this old channel let the chat itself make its senders operators: neither list named anybody. */
-const openChannel = (entry: Json): boolean => entry.operators === undefined && !Array.isArray(entry.allowed_users);
-
-const pin = (value: unknown): string | null => value === undefined || value === null || value === '' ? null : String(value);
-
-/**
- * The old keys as the new policy, never wider than what they allowed. Rights that came only from being
- * in the home or maintainer chat end here, except the few written out below for a client's home chat.
- */
-export function legacyPolicy(config: Json, facts: LegacyFacts = {}): AccessPolicy {
-  const clientProfile = config?.operator_profile === 'non-technical';
-  const record = freshAccessRecord();
-  const grants: Rules = {};
-  const chat_grants: Record<string, Rules> = {};
-  const give = (chat: string, action: string, list: string[], match: LegacyMatch['match']) => {
-    if (!isChat(chat)) return;
-    (chat_grants[chat] ??= {})[action] = list;
-    record.legacy_matches = record.legacy_matches.filter(row => row.chat !== chat || row.action !== action);
-    record.legacy_matches.push({ chat, action, match });
-  };
-
-  const operators: Record<string, string[]> = {};
-  const channels = channelsOf(config);
-  for (const [name, entry] of channels) {
-    if (entry.operators !== undefined) operators[name] = strings(entry.operators) ? entry.operators : [];
-    else if (!clientProfile && Array.isArray(entry.allowed_users) && typeof entry.allowed_users[0] === 'string') operators[name] = [entry.allowed_users[0]];
-    else operators[name] = [];
-  }
-
-  // A client's home chat on a channel with neither list ran these.
-  const clientHomes = channels.flatMap(([name, entry]) => {
-    const home = pin(entry.default_chat_id);
-    return clientProfile && openChannel(entry) && entry.members_only !== true && home !== null && home !== pin(entry.maintainer_channel_id)
-      ? [conversationKey(name, home)] : [];
-  });
-  const entries: Record<string, Json> = isPlainObject(config?.chat_commands) ? config.chat_commands : {};
-  for (const name of new Set([...BUILT_IN_COMMANDS, ...Object.keys(entries)])) {
-    if (name === ACCESS_RECORD || name === 'checkup' || !COMMAND_NAME.test(name)) continue;
-    const entry = isPlainObject(entries[name]) ? entries[name] : {};
-    const action = commandAction(name);
-    const items: string[] = entry.allow === undefined ? [] : Array.isArray(entry.allow) ? entry.allow.filter((item: unknown) => typeof item === 'string') : [];
-    const forOperators = entry.allow === undefined ? ACTIONS.get(action) !== 'members' : items.includes('operators');
-    if (forOperators && entry.enabled !== false && (['pause', 'stop', 'resume'].includes(action) || action.startsWith('command:'))) {
-      for (const home of clientHomes) give(home, action, ['members'], 'raw');
-    }
-    if (entry.allow === undefined) {
-      if (action === 'permission-mode') grants[action] = [];
-      continue;
-    }
-    grants[action] = [...new Set(items.flatMap(item => item === 'operators' || item === 'members' ? [item]
-      : OLD_USER.test(item) ? [item.slice(5)] : []))];
-    // A chat's list stands alone, and everyone admitted there could run it.
-    for (const item of items) if (item.startsWith('chat:') && isKey(item.slice(5))) give(item.slice(5), action, ['members'], 'key');
-  }
-
-  const routes: Record<string, Route> = {};
-  const oldHome = resolveOldHome(config?.channels);
-  const oldLab = resolveMaintainerTarget(config?.channels);
-  for (const [name, entry] of channels) {
-    const home = pin(entry.default_chat_id);
-    const lab = pin(entry.maintainer_channel_id);
-    if (home !== null) {
-      routes[oldHome?.id === name ? 'home' : pinName('home', name)] = { to: conversationKey(name, home) };
-    }
-    if (lab !== null) {
-      routes[oldLab?.id === name ? 'lab' : pinName('lab', name)] = { to: conversationKey(name, lab), private: true };
-    }
-    if (entry.members_only === true) continue;
-    record.approval_locations.push(...[...new Set([home, lab])].flatMap(id => id !== null && isChat(conversationKey(name, id)) ? [conversationKey(name, id)] : []));
-    if (lab !== null) (chat_grants[conversationKey(name, lab)] ??= {}).recall_all = ['members'];
-    if (home !== null && home !== lab && entry.proposal_deciders !== undefined) {
-      const people = strings(entry.proposal_deciders) ? entry.proposal_deciders.map((id: string) => `${name}:${id}`).filter(isPerson) : [];
-      give(conversationKey(name, home), 'offer_chat', ['operators', ...people], 'raw');
-    }
-    if (lab !== null && !openChannel(entry)) give(conversationKey(name, lab), 'offer_chat', ['operators'], 'raw');
-  }
-  if (clientProfile) grants.see_costs = [];
-
-  const send: Record<string, string[]> = {};
-  // The agent asks for its own Claude login only in the lab's own chat; a home chat never keeps that.
-  if (oldLab) Object.assign(send, { technical: ['lab'], spend: ['lab'], operator_question: ['lab'], agent_login: ['lab'] });
-  else if (oldHome) {
-    if (!clientProfile) Object.assign(send, { technical: ['home'], spend: ['home'] });
-    if (facts.homeDmOwner && operators[oldHome.id]?.includes(facts.homeDmOwner)) send.operator_question = ['home'];
-    if (clientProfile) {
-      record.settings_hold = {
-        source: oldHome.id, home: String(oldHome.chat_id), channel_wide: config.channels[oldHome.id].isolate_chats === false,
-        shared: channels.flatMap(([name, entry]) => Array.isArray(entry.shared_chats) ? entry.shared_chats.map((id: unknown) => `${name}:${id}`).filter(isChat) : []),
-      };
-    }
-  }
-  if (oldHome) send.maintenance = ['home'];
-  record.held_questions = facts.heldQuestions ?? [];
-  // An empty map and the defaults say nothing, so a config filled with defaults reads the same as the file.
-  record.pending_keys = NEW_KEYS.filter(key => {
-    const value = config?.[key];
-    return isPlainObject(value) ? Object.keys(value).length > 0 : value !== undefined && value !== null && value !== 'summary';
-  });
-
-  return { state: 'legacy', operators, groups: {}, grants, chat_grants, routes, send,
-    approval_chat: oldLab ? conversationKey(oldLab.id, String(oldLab.chat_id)) : null,
-    dashboard_detail: clientProfile ? 'summary' : 'full', skill_actions: {}, record, locked: new Set() };
+    approval_chat: isChat(config.approval_chat) ? config.approval_chat : null,
+    dashboard_detail: config.dashboard_detail === 'full' ? 'full' : 'summary',
+    skill_actions, locked };
 }
 
 /**
@@ -334,7 +172,7 @@ export function legacyPolicy(config: Json, facts: LegacyFacts = {}): AccessPolic
  * names is ever picked for it. A channel name that has to be changed to fit, or that ends like one that was, gets a
  * hash, so two never share one.
  */
-function pinName(kind: string, channel: string): string {
+export function pinName(kind: string, channel: string): string {
   const plain = channel.toLowerCase().replace(/[^a-z0-9_-]/g, '_').slice(0, 40);
   return `${kind}_${plain === channel && !/-[0-9a-f]{12}$/.test(plain) ? plain : `${plain}-${sha256(channel).slice(0, 12)}`}`;
 }
@@ -388,9 +226,6 @@ export function admitted(config: Json, source: string, user: string | null): boo
   return !Array.isArray(entry?.allowed_users) || (user !== null && entry.allowed_users.includes(user));
 }
 
-const legacyMatch = (policy: AccessPolicy, chat: string, action: string) =>
-  policy.record.legacy_matches.find(row => row.chat === chat && row.action === action)?.match;
-
 type ChatRule = { chat: string; list: string[] | null };
 
 /** The rule of one chat: `null` for a list that cannot be read, `undefined` when it has none. */
@@ -400,18 +235,10 @@ function ruleAt(policy: AccessPolicy, chat: string, action: string): ChatRule | 
   return rules && Object.hasOwn(rules, action) ? { chat, list: rules[action] } : undefined;
 }
 
-/** The first chat rule that covers the actor: a converted rule by its own matcher, then this conversation, then its public parent. */
+/** The first chat rule that covers the actor: this conversation's, then the chat it is a thread of, unless that thread is private. */
 function chatRule(policy: AccessPolicy, actor: Place, action: string): ChatRule | undefined {
-  const own = legacyMatch(policy, actor.conversation, action) ? undefined : ruleAt(policy, actor.conversation, action);
-  if (own) return own;
-  const converted = policy.record.legacy_matches
-    .filter(row => row.action === action && (row.match === 'key' ? coversChat(row.chat, actor.conversation) : row.chat === conversationKey(actor.source, actor.chatId)))
-    .sort((a, b) => b.chat.length - a.chat.length)
-    .map(row => ruleAt(policy, row.chat, action)).find(Boolean);
-  if (converted) return converted;
-  const parents = [baseChat(actor.conversation), ...(actor.parent.status === 'public' ? [actor.parent.key] : [])];
-  return parents.filter(chat => chat !== actor.conversation && !legacyMatch(policy, chat, action))
-    .map(chat => ruleAt(policy, chat, action)).find(Boolean);
+  const chats = [actor.conversation, baseChat(actor.conversation), ...(actor.parent.status === 'public' ? [actor.parent.key] : [])];
+  return chats.map(chat => ruleAt(policy, chat, action)).find(Boolean);
 }
 
 /** Rules that may only narrow: those of a private thread's parent, or of any chat this unresolved thread could belong to. */
@@ -421,7 +248,7 @@ function narrowingRules(policy: AccessPolicy, actor: Place, action: string): Cha
   const chats = parent.status === 'private' ? [parent.key]
     : [...new Set([...Object.keys(policy.chat_grants), ...[...policy.locked].filter(key => key.includes(' ')).map(key => key.split(' ')[0])])]
       .filter(chat => parseKey(chat).source === actor.source);
-  return chats.filter(chat => !legacyMatch(policy, chat, action)).flatMap(chat => ruleAt(policy, chat, action) ?? []);
+  return chats.flatMap(chat => ruleAt(policy, chat, action) ?? []);
 }
 
 function includes(policy: AccessPolicy, config: Json, actor: Sender, list: string[]): boolean {
@@ -462,7 +289,7 @@ const registered = (config: Json, policy: AccessPolicy, action: string): boolean
 export function ruleFor(config: Json, policy: AccessPolicy, place: Place, action: string, local = false): { lists: string[][] | null; source: Verdict['source'] } {
   const fallback = defaultList(action, local);
   if (!fallback || !registered(config, policy, action) || policy.locked.has(action)
-    || (policy.state === 'damaged' && !fallback.includes('members'))) return { lists: null, source: 'none' };
+    || (policy.state !== 'configured' && !fallback.includes('members'))) return { lists: null, source: 'none' };
   const own = Object.hasOwn(policy.grants, action);
   const agentList = own ? policy.grants[action] : fallback;
   const chat = chatRule(policy, place, action);
@@ -525,7 +352,7 @@ export function routeTarget(config: Json, policy: AccessPolicy, name: string): R
  */
 export function followPrimary(before: Json, after: Json): Json {
   const primary = after?.channels?.primary;
-  if (!readAccessRecord(after) || typeof primary !== 'string' || before?.channels?.primary === primary) return after;
+  if (!isConverted(after) || typeof primary !== 'string' || before?.channels?.primary === primary) return after;
   const { routes } = accessPolicy(after);
   const next: Record<string, Json> = { ...after.routes };
   for (const kind of ['home', 'lab']) {
@@ -568,10 +395,13 @@ export function questionChats(config: Json, policy: AccessPolicy): string[] {
     .filter(chat => !membersOnly(config, parseKey(chat).source));
 }
 
+/** The chats that get the agent's questions, and its home chats: a place, never a right. */
+export const adminChats = (config: Json, policy: AccessPolicy): string[] =>
+  [...questionChats(config, policy), ...pinnedChats(config, policy, 'home').filter(chat => !membersOnly(config, parseKey(chat).source))];
+
 /** Is this conversation one where an admin question may be answered: a question chat, a home chat, or a thread of one? */
 export const decidesHere = (config: Json, policy: AccessPolicy, conversation: string): boolean =>
-  !membersOnly(config, parseKey(conversation).source)
-    && [...questionChats(config, policy), ...pinnedChats(config, policy, 'home')].some(chat => coversChat(chat, conversation));
+  !membersOnly(config, parseKey(conversation).source) && adminChats(config, policy).some(chat => coversChat(chat, conversation));
 
 /** `home` or `lab`, and each channel's own pin of it. */
 const pinnedChats = (config: Json, policy: AccessPolicy, kind: 'home' | 'lab'): string[] =>
@@ -606,10 +436,8 @@ export function homeBlock(config: Json, channel: string, id: string): HomeBlock 
   if (channelChat(policy, 'home', channel)) return 'pinned';
   if (!isChat(chat)) return 'invalid_chat';
   if (channelChat(policy, 'lab', channel)?.to === chat || privateChat(policy, chat)) return 'lab_chat';
-  if (policy.state === 'legacy') return null;
-  // Routes the owner has not adopted, or that cannot be read, are never written over.
-  if (policy.state === 'damaged' || policy.record.pending_keys.includes('routes')
-    || (config.routes !== undefined && !isPlainObject(config.routes))
+  // Routes that cannot be read are never written over.
+  if (policy.state !== 'configured' || (config.routes !== undefined && !isPlainObject(config.routes))
     || (Object.hasOwn(config.routes ?? {}, 'home') && !policy.routes.home)) return 'locked';
   const name = homeName(config, policy, channel);
   return name !== 'home' && pinTaken({ ...config, routes: config.routes ?? {} }, name, { to: chat }) ? 'name_taken' : null;
@@ -624,15 +452,13 @@ export function setHome(config: Json, channel: string, id: string, { moved = fal
   const old = moved ? channelChat(policy, 'home', channel) : undefined;
   const name = old && Object.keys(policy.routes).find(key => policy.routes[key] === old);
   // Judged as if the chat being replaced were not there.
-  const block = homeBlock(old ? withoutHome(config, policy, channel, name!) : config, channel, id);
+  const block = homeBlock(old ? withoutRoute(config, name!) : config, channel, id);
   if (block && !(old && block === 'name_taken')) return block;
-  if (policy.state === 'legacy') config.channels[channel].default_chat_id = id;
-  else config.routes = { ...config.routes, [name ?? homeName(config, policy, channel)]: { to: conversationKey(channel, id) } };
+  config.routes = { ...config.routes, [name ?? homeName(config, policy, channel)]: { to: conversationKey(channel, id) } };
   return null;
 }
 
-function withoutHome(config: Json, policy: AccessPolicy, channel: string, name: string): Json {
-  if (policy.state === 'legacy') return { ...config, channels: { ...config.channels, [channel]: { ...config.channels[channel], default_chat_id: null } } };
+function withoutRoute(config: Json, name: string): Json {
   const { [name]: _, ...routes } = config.routes;
   return { ...config, routes };
 }
@@ -670,7 +496,7 @@ export const routesFor = (policy: AccessPolicy, kind: string): string[] => {
 export function accessProblems(config: Json): { errors: string[]; warnings: string[] } {
   const errors: string[] = [];
   const warnings: string[] = [];
-  if (readAccessRecord(config) === null) errors.push(`chat_commands.${ACCESS_RECORD}: damaged; the owner restores it on the host`);
+  if (accessMark(config) !== undefined && !isConverted(config)) errors.push(`chat_commands.${ACCESS_MARK}: must be 1`);
   const map = (key: string): [string, Json][] => isPlainObject(config[key]) ? Object.entries(config[key]) : [];
   const channelKnown = (key: string, at: string) => {
     const { source } = parseKey(key);

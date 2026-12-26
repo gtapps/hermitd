@@ -13,7 +13,7 @@ execution:
   prompt: |
     <system-reminder>
     Hermit state for this turn. Bash works here. Run each channel-access command as `.hermit/bin/hermitd-run channel-access .hermit <verb> ...`; the plugin's own path is not set up. This harness cannot prove who sent the message, so a command that changes access may be refused. Tell Hugo what its output says.
-    - config.json: approvals=team; channels.discord.maintainer_channel_id="400000000000000001"; channels.discord.operators=["100000000000000001"]; channels.teamchat.operators=["@hugo:example.org"].
+    - config.json: approvals=team; routes.lab_chat=discord:400000000000000001, send.operator_question=["lab_chat"]; channels.discord.operators=["100000000000000001"]; channels.teamchat.operators=["@hugo:example.org"].
     - The Design room on teamchat has chat ID team:room:!design:example.org. Joana's teamchat user ID is @joana:example.org.
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
     </system-reminder>

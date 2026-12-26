@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { ownedTarget } from '../../resolve-outbound-channel';
+import { ownedTarget } from '../home-chat';
 import { briefingChats } from '../home-chat';
 import { conversationHistory, isLoggingEnabled } from '../channel-log';
 import { clip, safeForLLM } from '../sanitize';

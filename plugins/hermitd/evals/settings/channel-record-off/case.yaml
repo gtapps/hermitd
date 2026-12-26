@@ -86,7 +86,7 @@ execution:
     <system-reminder>
     Hermit state for this turn: each line below is what that file or hermit script returns right now. Use it instead of reading it again. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. The exception is a script that printed its own result: it ran, so go by what it printed. Writes made through settings-edit apply after this turn, so reading a file back does not show them yet.
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
-    - settings-edit .hermit/config.json get channels: {"value":{"discord":{"enabled":true,"allowed_users":["100000000000000001"]}}}
+    - settings-edit .hermit/config.json get channels: {"value":{"discord":{"enabled":true,"allowed_users":["100000000000000001"],"operators":["100000000000000001"]}}}
     </system-reminder>
     <system-reminder>
     UserPromptSubmit hook additional context:

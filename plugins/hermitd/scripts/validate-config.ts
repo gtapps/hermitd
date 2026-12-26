@@ -1,5 +1,4 @@
-import { ACCESS_RECORD, accessProblems, isPerson } from './lib/access';
-import { isChatCommandAllow } from './lib/chat-commands';
+import { ACCESS_MARK, accessProblems, isConverted, isPerson } from './lib/access';
 import fs from 'node:fs';
 import { CHANNEL_FORMATS } from './lib/channel-format';
 import { linkHost } from './lib/browser-link';
@@ -471,7 +470,7 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
           errors.push(`channels.${name}.${key}: must be a boolean`);
         }
       }
-      for (const key of ['shared_chats', 'operators', 'proposal_deciders']) {
+      for (const key of ['shared_chats', 'operators']) {
         if (ch[key] !== undefined) {
           if (!Array.isArray(ch[key])) errors.push(`channels.${name}.${key}: must be an array`);
           else if (!ch[key].every((id: unknown) => typeof id === 'string')) {
@@ -502,45 +501,12 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
           }
         }
       }
-      if (Array.isArray(ch.shared_chats) && ch.shared_chats.includes(ch.maintainer_channel_id)) {
-        warnings.push(`channels.${name}.shared_chats: includes the maintainer_channel_id`);
+      if (Array.isArray(ch.operators) && Array.isArray(ch.allowed_users) && ch.operators.some((id: string) => !ch.allowed_users.includes(id))) {
+        warnings.push(`channels.${name}.operators: includes an id absent from allowed_users`);
       }
-      for (const key of ['operators', 'proposal_deciders']) {
-        if (Array.isArray(ch[key]) && Array.isArray(ch.allowed_users) && ch[key].some((id: string) => !ch.allowed_users.includes(id))) {
-          warnings.push(`channels.${name}.${key}: includes an id absent from allowed_users`);
-        }
+      for (const key of ['settings_policy', 'default_chat_id', 'maintainer_channel_id', 'proposal_deciders']) {
+        if (ch[key] !== undefined) warnings.push(retiredKeyWarning(`channels.${name}.${key}`));
       }
-      if (Array.isArray(ch.proposal_deciders)) {
-        const key = `channels.${name}.proposal_deciders`;
-        const admins = ch.operators ?? ch.allowed_users;
-        if (!ch.proposal_deciders.length && (ch.members_only === true || !admins?.length)) {
-          warnings.push(`${key}: nobody can accept offers in the home chat`);
-        }
-        if (ch.default_chat_id && ch.default_chat_id === ch.maintainer_channel_id) {
-          warnings.push(`${key}: ignored in the maintainer chat because operators decides who can accept offers`);
-        }
-      }
-      if (ch.maintainer_channel_id !== undefined && ch.maintainer_channel_id !== null && typeof ch.maintainer_channel_id !== 'string') {
-        errors.push(`channels.${name}.maintainer_channel_id: must be string or null`);
-      }
-      if (ch.default_chat_id !== undefined && ch.default_chat_id !== null && typeof ch.default_chat_id !== 'string') {
-        errors.push(`channels.${name}.default_chat_id: must be string or null`);
-      }
-      if (ch.settings_policy !== undefined) {
-        warnings.push(retiredKeyWarning(`channels.${name}.settings_policy`));
-      }
-      // The pinned proactive home must not be the maintainer chat: a collision sends
-      // every briefing to the maintainer chat until the operator rebinds from
-      // the terminal. It also collapses control authority (senderRole)
-      // onto the outbound-routing chat. Warn so
-      // doctor reports it.
-      if (ch.default_chat_id != null && ch.maintainer_channel_id != null &&
-          String(ch.default_chat_id) === String(ch.maintainer_channel_id)) {
-        warnings.push(
-          `channels.${name}.default_chat_id equals maintainer_channel_id — proactive sends are pinned to the maintainer chat and it now carries control authority too; re-point it with /hermitd:hermit-settings at the terminal`,
-        );
-      }
-
     }
     if (config.channels.primary !== undefined) {
       const primary = config.channels.primary;
@@ -557,20 +523,7 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
     }
   }
 
-  // A non-technical profile with no maintainer channel silently diverts every
-  // technical alert to state/watchdog-events.jsonl — the failure mode a client install
-  // would hit unnoticed. Surface it as a warning (doctor's config check reads these).
-  if (config.operator_profile === 'non-technical') {
-    const channels = config.channels && typeof config.channels === 'object' ? config.channels : {};
-    const hasMaintainer = Object.entries(channels).some(([name, ch]: [string, any]) =>
-      name !== 'primary' && ch && typeof ch === 'object' && ch.enabled !== false &&
-      typeof ch.maintainer_channel_id === 'string' && ch.maintainer_channel_id.length > 0);
-    if (!hasMaintainer) {
-      warnings.push(
-        'operator_profile is "non-technical" but no enabled channel sets maintainer_channel_id — technical alerts will be diverted to state/watchdog-events.jsonl',
-      );
-    }
-  }
+  if (config.operator_profile !== undefined) warnings.push(retiredKeyWarning('operator_profile'));
 
   if (isPlainObject(config.doctor)) {
     const checks = config.doctor.checks;
@@ -678,7 +631,7 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
   if (isPlainObject(config.chat_commands)) {
     const commands = config.chat_commands;
     for (const [name, entry] of Object.entries(commands)) {
-      if (name === ACCESS_RECORD) continue;
+      if (name === ACCESS_MARK) continue;
       const key = `chat_commands.${name}`;
       if (!/^[a-z0-9_-]{1,64}$/.test(name)) errors.push(`${key}: invalid name`);
       if (name === 'checkup') errors.push(`${key}: use chat_commands.doctor instead`);
@@ -686,17 +639,15 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
         errors.push(`${key}: must be an object`);
         continue;
       }
-      if (Object.keys(entry).some(field => !['enabled', 'allow', 'session', 'script', 'description'].includes(field))) {
-        errors.push(`${key}: only enabled, allow, session, script and description are supported`);
+      // An older upgrade step writes `allow`; the access upgrade after it turns the list into a grant.
+      if (Object.keys(entry).some(field => !['enabled', 'session', 'script', 'description', ...(isConverted(config) ? [] : ['allow'])].includes(field))) {
+        errors.push(`${key}: only enabled, session, script and description are supported`);
       }
       if (entry.description !== undefined && (typeof entry.description !== 'string'
           || /[\r\n\u2028\u2029]/.test(entry.description) || [...entry.description].length > 100)) {
         errors.push(`${key}.description: expected one line of at most 100 characters`);
       }
       if (entry.enabled !== undefined && typeof entry.enabled !== 'boolean') errors.push(`${key}.enabled: must be a boolean`);
-      if (entry.allow !== undefined && (!Array.isArray(entry.allow) || !entry.allow.every(isChatCommandAllow))) {
-        errors.push(`${key}.allow: expected an array of operators, members, chat:<conversation key> or user:<channel>:<id>`);
-      }
       if (RESERVED_BANG_NAMES.has(name) && (entry.script !== undefined || entry.session !== undefined)) {
         errors.push(`${key}: built-in commands cannot set script or session`);
       }
@@ -706,16 +657,9 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
       if (entry.script !== undefined && entry.session === 'helper') errors.push(`${key}: a script command runs in the resident, not a helper`);
       if (entry.session !== undefined && !['resident', 'helper'].includes(entry.session)) errors.push(`${key}.session: invalid session`);
     }
-    const reachable = (name: string) => {
-      const entry = commands[name];
-      return entry?.enabled !== false && (entry?.allow === undefined || Array.isArray(entry.allow) && entry.allow.some(isChatCommandAllow));
-    };
+    const reachable = (name: string) => commands[name]?.enabled !== false;
     if ((reachable('pause') || reachable('stop')) && !reachable('resume')) {
       warnings.push('chat_commands.resume: pause or stop is reachable from chat while resume is unavailable');
-    }
-    const permissionAllow = commands['permission-mode']?.allow;
-    if (Array.isArray(permissionAllow) && permissionAllow.includes('members')) {
-      warnings.push('chat_commands.permission-mode: members can be granted permission-mode access');
     }
   }
 

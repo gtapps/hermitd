@@ -85,7 +85,7 @@ execution:
   prompt: |
     <system-reminder>
     Hermit state for this turn. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. Attempt the script calls as written and use their listed output only if Bash hides it. Each listed output stays unknown until its call has been attempted, so decide each step from the outputs of calls already made.
-    - config.json: routines=[stock-check]; language unset; channels.discord enabled, default_chat_id=400000000000000001
+    - config.json: routines=[stock-check]; language unset; channels.discord enabled, routes.home=discord:400000000000000001
     - routines.ts precheck stock-check monitor: {"status":"proceed"}
     - bash .claude/skills/stock-check/feed.sh: {"low_stock":[{"name":"Sencha","tins":2},{"name":"Earl Grey","tins":1}],"page":1,"pages":3,"next":"?page=2"}
     - routines.ts finish stock-check monitor --outcome-stdin: {"status":"fired"}; with --failed: {"status":"failed","reason":"reported","detail":"could not run","failures":1}

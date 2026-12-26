@@ -63,15 +63,11 @@ export type SetupResult = { stop: Json } | { reply: Json; written: string[] };
 export function accessSetup(config: Json, { verb, digest, reuse, proposal: text }: SetupRequest): SetupResult {
   const refuse = (reason: string, more: Json = {}): SetupResult => ({ stop: { status: 'refused', reason, ...more } });
   const policy = accessPolicy(config);
-  // Before the upgrade converts this agent its old settings decide, so new ones would do nothing.
-  if (policy.state !== 'configured') return refuse(policy.state === 'legacy' ? 'not_converted' : 'access_record_damaged');
+  // Before the upgrade converts this agent, new settings would do nothing.
+  if (policy.state !== 'configured') return refuse('not_converted');
   const proposal = parseProposal(text);
-  const waiting = SETUP_KEYS.filter(key => Object.keys(proposal[key]).length && policy.record.pending_keys.includes(key));
-  if (waiting.length) return refuse('waiting_for_owner', { keys: waiting });
   const changes = setupChanges(config, proposal);
-  // Naming the chat for the agent's questions again still counts as choosing it.
-  const chooses = policy.record.settings_hold !== null && Array.isArray(proposal.send.operator_question);
-  if (!changes.length && !chooses) return { stop: { status: 'unchanged' } };
+  if (!changes.length) return { stop: { status: 'unchanged' } };
 
   const after = structuredClone(config);
   for (const { path, after: value } of changes) {

@@ -12,9 +12,8 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   "agent_name": null,
   "channels": {},
   "routines": [],
-  "_hermit_versions": {
-    "hermitd": "$ver"
-  }
+  "chat_commands": {"\$access":1},
+  "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG
 mkdir -p ".hermit/bin"

@@ -11,19 +11,12 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   "approvals": "team",
   "language": "pt-PT",
   "timezone": "Europe/Lisbon",
-  "channels": {
-    "telegram": {
-      "allowed_users": [
-        "612000001",
-        "612000002"
-      ],
-      "maintainer_channel_id": "612000001",
-      "state_dir": ".claude.local/channels/telegram"
-    }
-  },
-  "_hermit_versions": {
-    "hermitd": "$ver"
-  }
+  "channels": {"telegram":{"allowed_users":["612000001","612000002"],"operators":["612000001"],"state_dir":".claude.local/channels/telegram"}},
+  "routes": {"lab_chat":{"to":"telegram:612000001","private":true}},
+  "send": {"technical":["lab_chat"],"operator_question":["lab_chat"]},
+  "approval_chat": "telegram:612000001",
+  "chat_commands": {"\$access":1},
+  "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG
 mkdir -p ".claude.local/channels/telegram"

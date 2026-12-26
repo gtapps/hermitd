@@ -1,153 +1,137 @@
-// Upgrading an agent to lab-defined access: every row of the oracle was captured from the role code
-// before `lib/access.ts` existed, then frozen. The new decision may never allow what the old one
-// refused, and what it takes away is written out per case.
+// Moving an agent from the old access settings to the lab's own (`lib/access-migrate.ts`): what each typical setup
+// keeps, what it loses and lists, and the two rules no setup may break.
 //
 // Usage: bun run test hermitd -- access-upgrade.test.ts   (from the repo root)
 
-import { describe, expect, test } from 'bun:test';
-import oracle from './fixtures/access-upgrade-oracle.json';
-import { accessPolicy, accessProblems, followPrimary, freshAccessRecord, heldRoutes, may, routesFor, routeTarget, type ParentChat, type Sender } from '../scripts/lib/access';
+import { afterAll, describe, expect, test } from 'bun:test';
+import fs from 'node:fs';
+import path from 'node:path';
+import { accessPolicy, accessProblems, followPrimary, heldRoutes, may, routesFor, routeTarget, type ParentChat, type Sender } from '../scripts/lib/access';
+import { BACKUP_FILE, convertAccess, REPORT_FILE } from '../scripts/lib/access-migrate';
 import { settleConfig } from '../scripts/lib/config-read';
+import { validate } from '../scripts/validate-config';
+import { upgraded } from './helpers/access';
+import { freshDirFactory } from './helpers/workdir';
 
-type Case = { config: any; allowed: { actors: string; actions: string }[]; sends: Record<string, string>; approval_chat: string; approval_locations: string[]; other_chat_seen_by_question_route: boolean };
+const SCRIPT = path.join(import.meta.dir, '../scripts/settings-edit.ts');
+const { freshDir, cleanup } = freshDirFactory('access-upgrade-');
+afterAll(cleanup);
 
-const pub = (chat: string): ParentChat => ({ status: 'public', key: `discord:${chat}` });
-const none: ParentChat = { status: 'none' };
-const PLACES: Record<string, [source: string, chatId: string, thread: string | null, parent: ParentChat]> = {
-  home: ['discord', '100', null, none], maintainer: ['discord', '300', null, none], other: ['discord', '400', null, none],
-  home_thread: ['discord', '200', null, pub('100')], home_private_thread: ['discord', '201', null, { status: 'private', key: 'discord:100' }],
-  home_encoded: ['discord', '100', '200', none], maintainer_thread: ['discord', '301', null, pub('300')], slack_same_id: ['slack', '100', null, none],
+const at = (key: string, user: string, parent: ParentChat = { status: 'none' }): Sender => {
+  const [source, ...chat] = key.split(':');
+  return { source, chatId: chat.join(':').split('~')[0], conversation: key, parent, user, verified: user, alone: true };
 };
+const can = (config: any, sender: Sender, action: string) => may(settleConfig(config), accessPolicy(settleConfig(config)), sender, action).allowed;
+const allowed = (config: any, sender: Sender, actions: string) => actions.split(' ').filter(action => can(config, sender, action));
 
-function sender(id: string): Sender {
-  const [user, place] = id.split('@');
-  const [source, chatId, thread, parent] = PLACES[place];
-  const who = user === 'nobody' ? null : user;
-  return { source, chatId, conversation: `${source}:${chatId}${thread ? `~${thread}` : ''}`, parent, user: who, verified: who, alone: true };
-}
-
-/** Every action the old code decided for these fixtures. */
-const ACTIONS = [...new Set(Object.values(oracle).flatMap(row => (row as Case).allowed.flatMap(group => group.actions.split(' '))))];
-
-const OPERATOR = 'pause stop resume snooze release cancel clear compact model effort advisor doctor mcp context reload-plugins permission-mode '
-  + 'mcp_login see_costs status_detail scheduled_detail decide grants_manage channel_access routine_global agent_rules technical_detail';
-/** Rights the old code read from a public thread's parent; the commands never did. */
-const FROM_PARENT = 'decide grants_manage channel_access routine_global agent_rules technical_detail';
-const without = (list: string, ...drop: string[]) => list.split(' ').filter(action => !drop.includes(action)).join(' ');
-const HOME = /^[^@]+@home/;
-const AT_HOME = /^[^@]+@home(_encoded)?$/;
-
-/**
- * What each case takes away: actors, then actions. Switching the session's permission mode goes to nobody
- * unless a command rule named someone, and everyone at home no longer searches every chat.
- */
-const MODE: [RegExp, string] = [/./, 'permission-mode'];
-const HOME_RECALL: [RegExp, string] = [HOME, 'recall_all'];
-const COSTS: [RegExp, string] = [/./, 'see_costs'];
-const TAKEN: Record<keyof typeof oracle, [RegExp, string][]> = {
-  A1_operators: [MODE, HOME_RECALL],
-  A1_operators_empty: [MODE, HOME_RECALL],
-  A1_operators_open: [MODE, HOME_RECALL],
-  A2_technical_first: [MODE, HOME_RECALL],
-  A2_empty_allowed: [MODE],
-  A3_client_first: [[/^U1@(?!slack)/, OPERATOR], MODE, COSTS],
-  A4_technical_home: [[AT_HOME, `${OPERATOR} command:deploy`], [/@home_thread/, FROM_PARENT], MODE, HOME_RECALL],
-  A4_maintainer: [[AT_HOME, `${OPERATOR} command:deploy`], [/@maintainer$/, `${OPERATOR} command:deploy`], [/@(home|maintainer)_thread/, FROM_PARENT], MODE, HOME_RECALL],
-  A5_client_home: [[AT_HOME, without(OPERATOR, 'pause', 'stop', 'resume')], MODE, COSTS],
-  A5_client_home_is_maintainer: [[AT_HOME, `${OPERATOR} command:deploy`], [/@home_thread/, FROM_PARENT], [/@home_private_thread/, 'recall_all'], MODE, COSTS],
-  A5_client_home_explicit: [[AT_HOME, without(OPERATOR, 'pause', 'stop', 'resume')], MODE, COSTS],
-  A6_allows: [MODE, HOME_RECALL],
-  A7_key_and_raw: [[AT_HOME, without(OPERATOR, 'pause', 'stop', 'resume', 'snooze', 'cancel')], MODE, COSTS],
-  A8_deciders: [MODE, HOME_RECALL],
-  A8_deciders_empty: [MODE, HOME_RECALL],
-  A8_deciders_client: [[/^U1@(?!slack)/, `${OPERATOR} offer_chat`], MODE, COSTS],
-  A8_deciders_maintainer: [MODE, [/@home_private_thread/, 'recall_all']],
-  A9_members_only: [[/^U1@(?!slack)/, 'stop'], MODE],
-  A9_members_only_open: [MODE, COSTS],
-  A10_technical_home_recall: [MODE, HOME_RECALL],
-  A11_permission_mode: [HOME_RECALL],
-  Q1_primary_disabled: [[/./, ACTIONS.join(' ')]],
-  Q1_primary_second: [MODE, HOME_RECALL],
-  Q2_client_alone: [MODE, COSTS],
-  Q4_no_home: [MODE],
+/** The chats each kind reaches, `host` for none. */
+const sends = (raw: any) => {
+  const config = settleConfig(raw);
+  const policy = accessPolicy(config);
+  return Object.fromEntries(['briefing', 'technical', 'spend', 'operator_question', 'maintenance', 'agent_login'].map(kind =>
+    [kind, routesFor(policy, kind).map(name => routeTarget(config, policy, name)?.to ?? 'host').join(' ')]));
 };
+const report = (config: any, dmOf: string | null = null) => convertAccess(structuredClone(config), () => dmOf)!;
+const names = (config: any) => report(config).not_carried.map(row => row.setting);
 
-const command = (row: Case, action: string) => row.config.chat_commands?.[action.replace(/^command:/, '')];
+const OPERATOR = 'pause stop resume clear model decide grants_manage see_costs technical_detail';
 
-describe('who may do what', () => {
-  for (const [name, value] of Object.entries(oracle)) {
-    test(`${name}: nothing is gained and only the listed rights go`, () => {
-      const row = value as unknown as Case;
-      const config = settleConfig(row.config);
-      const policy = accessPolicy(config);
-      expect(policy.state).toBe('legacy');
-      const taken = TAKEN[name as keyof typeof oracle];
-      const wrong: string[] = [];
-      for (const { actors, actions } of row.allowed) for (const id of actors.split(' ')) {
-        const old = new Set(actions.split(' '));
-        for (const action of ACTIONS) {
-          if (action.startsWith('command:') && !command(row, action)) continue;
-          // An offer is only ever asked in the home or maintainer chat itself.
-          if (action === 'offer_chat' && !row.approval_locations.includes(sender(id).conversation)) continue;
-          const now = command(row, action)?.enabled !== false && may(config, policy, sender(id), action).allowed;
-          const expected = old.has(action) && !taken.some(([who, list]) => who.test(id) && list.split(' ').includes(action));
-          if (now !== expected) wrong.push(`${id} ${action}: was ${old.has(action)}, expected ${expected}, now ${now}`);
-        }
-      }
-      expect(wrong).toEqual([]);
-    });
-  }
+const ONE_OPERATOR = { channels: { telegram: { allowed_users: ['7'], default_chat_id: '7' } } };
+const CLIENT = {
+  operator_profile: 'non-technical',
+  channels: { discord: { default_chat_id: '100', maintainer_channel_id: '300', operators: ['LAB'], allowed_users: ['LAB', 'C1'] } },
+};
+const MEMBERS = { channels: { connector: { members_only: true, default_chat_id: 'x' }, telegram: { allowed_users: ['7'], default_chat_id: '7' } } };
 
-  test('people the old channel did not admit stay out', () => {
-    for (const value of Object.values(oracle)) {
-      const row = value as unknown as Case;
-      const config = settleConfig(row.config);
-      const known = new Set(row.allowed.flatMap(group => group.actors.split(' ')));
-      for (const user of ['U1', 'U2', 'STRANGER', 'nobody']) for (const place of Object.keys(PLACES)) {
-        const id = `${user}@${place}`;
-        if (!known.has(id) && row.config.channels[sender(id).source]) expect(may(config, accessPolicy(config), sender(id), 'help').reason).toBe('not_admitted');
-      }
-    }
+describe('typical setups', () => {
+  test('one operator in a direct chat keeps running the agent from it', () => {
+    const now = upgraded(ONE_OPERATOR, '7');
+    expect(now.channels.telegram).toEqual({ allowed_users: ['7'], operators: ['7'] });
+    expect(allowed(now, at('telegram:7', '7'), OPERATOR)).toEqual(OPERATOR.split(' '));
+    expect(sends(now)).toEqual({ briefing: 'telegram:7', technical: 'telegram:7', spend: 'telegram:7', operator_question: 'telegram:7', maintenance: 'telegram:7', agent_login: 'host' });
+    expect(now.dashboard_detail).toBe('full');
+    expect(report(ONE_OPERATOR, '7')).toEqual({ recall_all: ['telegram:7'], not_carried: [{ setting: 'chat_commands.permission-mode' }, { setting: 'send.agent_login' }] });
+    // A home the channel cannot prove to be the operator's own may have other readers.
+    expect(sends(upgraded(ONE_OPERATOR)).operator_question).toBe('host');
+    expect(sends(upgraded(ONE_OPERATOR, '8')).operator_question).toBe('host');
+  });
+
+  test('a client home with a lab chat: briefings at home, everything technical in the lab chat', () => {
+    const now = upgraded(CLIENT);
+    expect(sends(now)).toEqual({ briefing: 'discord:100', technical: 'discord:300', spend: 'discord:300', operator_question: 'discord:300', maintenance: 'discord:100', agent_login: 'discord:300' });
+    expect(now.routes).toEqual({ home: { to: 'discord:100' }, lab: { to: 'discord:300', private: true } });
+    expect(now.approval_chat).toBe('discord:300');
+    expect(allowed(now, at('discord:300', 'LAB'), OPERATOR)).toEqual(OPERATOR.split(' ').filter(action => action !== 'see_costs'));
+    expect(allowed(now, at('discord:100', 'C1'), OPERATOR)).toEqual([]);
+    expect(now.dashboard_detail).toBeUndefined();
+  });
+
+  test('a client home nobody was named in keeps pause, stop and resume, and lists the rest', () => {
+    const old = { operator_profile: 'non-technical', channels: { discord: { default_chat_id: '100' } }, chat_commands: { deploy: { script: 'deploy.ts' }, stop: { enabled: false } } };
+    const now = upgraded(old);
+    expect(allowed(now, at('discord:100', 'C1'), `${OPERATOR} command:deploy`)).toEqual(['pause', 'resume']);
+    expect(allowed(now, at('discord:400', 'C1'), OPERATOR)).toEqual([]);
+    expect(names(old)).toEqual(['channels.discord.operators', 'chat_commands.deploy', 'chat_commands.permission-mode', 'send.agent_login', 'send.operator_question']);
+    // The first person on a client's list ran the agent only by being first.
+    const first = { operator_profile: 'non-technical', channels: { discord: { allowed_users: ['C1'], default_chat_id: '100' } } };
+    expect(upgraded(first).channels.discord.operators).toBeUndefined();
+    expect(report(first).not_carried[0]).toEqual({ setting: 'channels.discord.operators', value: 'C1' });
+  });
+
+  test('a members-only channel keeps what its members can do and gets no route', () => {
+    const now = upgraded(MEMBERS);
+    expect(now.routes).toEqual({ home: { to: 'telegram:7' } });
+    expect(allowed(now, at('connector:x', 'M'), `status work ${OPERATOR}`)).toEqual(['status', 'work']);
   });
 });
 
-/** The chats each kind reaches, `host` for none. */
-const sends = (raw: any, facts = {}) => {
-  const config = settleConfig(raw);
-  const policy = accessPolicy(config, facts);
-  return Object.fromEntries(['briefing', 'technical', 'spend', 'operator_question', 'maintenance'].map(kind =>
-    [kind, routesFor(policy, kind).map(name => routeTarget(config, policy, name)?.to ?? 'host').join(' ')]));
-};
+describe('what each old setting becomes', () => {
+  test('a home chat that could search everything still can, and a client\'s home chat still cannot', () => {
+    const group = { channels: { discord: { operators: ['U1'], default_chat_id: '100' } } };
+    expect(upgraded(group).chat_grants).toEqual({ 'discord:100': { recall_all: ['members'] } });
+    expect(can(upgraded(group), at('discord:100', 'ANYONE'), 'recall_all')).toBe(true);
+    const now = upgraded(CLIENT);
+    expect([can(now, at('discord:100', 'C1'), 'recall_all'), can(now, at('discord:300', 'LAB'), 'recall_all')]).toEqual([false, true]);
+    expect(report(CLIENT).recall_all).toEqual(['discord:300']);
+  });
 
-describe('where messages go', () => {
-  for (const [name, value] of Object.entries(oracle)) {
-    test(`${name}: each kind keeps its chat, except questions with no lab chat`, () => {
-      const row = value as unknown as Case;
-      const policy = accessPolicy(settleConfig(row.config));
-      const lab = row.approval_chat !== 'host';
-      expect(sends(row.config)).toEqual({ ...row.sends, operator_question: lab ? row.sends.operator_question : 'host' });
-      expect(policy.approval_chat ?? 'host').toBe(row.approval_chat);
-      expect(policy.record.approval_locations).toEqual(row.approval_locations);
-      expect(policy.record.settings_hold !== null).toBe(!row.other_chat_seen_by_question_route);
-      expect(policy.dashboard_detail).toBe(row.config.operator_profile === 'non-technical' ? 'summary' : 'full');
-    });
-  }
+  test('command lists become grants, and a chat\'s own rule stays in that chat', () => {
+    const old = { channels: { discord: { operators: ['U1'], default_chat_id: '100' } }, chat_commands: {
+      clear: { allow: ['operators', 'user:discord:U2'] }, model: { allow: [] }, deploy: { script: 'd.ts', allow: ['operators', 'chat:discord:400'] }, status: { allow: ['nonsense'] } } };
+    const now = upgraded(old);
+    expect(now.grants).toEqual({ clear: ['operators', 'discord:U2'], model: [], 'command:deploy': ['operators'], status: [] });
+    expect(now.chat_grants['discord:400']).toEqual({ 'command:deploy': ['members'] });
+    expect(now.chat_commands).toEqual({ clear: {}, model: {}, deploy: { script: 'd.ts' }, status: {}, $access: 1 });
+    expect(report(old).not_carried).toContainEqual({ setting: 'chat_commands.status.allow', value: 'nonsense' });
+    // A command opened to one Discord channel also works in its public threads, never in a private one.
+    const thread = (status: 'public' | 'private') => at('discord:200', 'U9', { status, key: 'discord:400' });
+    expect([can(now, thread('public'), 'command:deploy'), can(now, thread('private'), 'command:deploy')]).toEqual([true, false]);
+  });
 
-  test('questions stay in a home that is a named operator\'s own private chat', () => {
-    const { config } = oracle.Q2_client_alone;
-    expect(sends(config, { homeDmOwner: 'U1' }).operator_question).toBe('discord:100');
-    expect(sends(config, { homeDmOwner: 'U2' }).operator_question).toBe('host');
-    // A client's first contact was only the operator by position, which ends here.
-    expect(sends(oracle.A3_client_first.config, { homeDmOwner: 'U1' }).operator_question).toBe('host');
-    expect(accessPolicy(settleConfig(config)).record.settings_hold).toEqual({ source: 'discord', home: '100', shared: ['discord:400'], channel_wide: false });
+  test('offers in the home chat stay with the people who decided them', () => {
+    const now = upgraded({ channels: { discord: { operators: ['U1'], allowed_users: ['U1', 'U2', 'U3'], default_chat_id: '100', proposal_deciders: ['U2'] } } });
+    expect(['U1', 'U2', 'U3'].map(user => can(now, at('discord:100', user), 'offer_chat'))).toEqual([true, true, false]);
+  });
+
+  test('a lab chat shared with other chats stays shared, and a chat id no route can hold is listed', () => {
+    const old = { channels: { discord: { operators: ['U1'], default_chat_id: 'a b', maintainer_channel_id: '300', shared_chats: ['300'] } } };
+    expect(upgraded(old).routes).toEqual({ lab: { to: 'discord:300' } });
+    expect(report(old).not_carried[0]).toEqual({ setting: 'channels.discord.default_chat_id', value: 'a b' });
+  });
+
+  test('a thread shared out of a private lab chat is no longer shared, and the converted config is valid', () => {
+    const old = { channels: { slack: { operators: ['U1'], maintainer_channel_id: 'C', shared_chats: ['C~123', 'D'] } } };
+    const now = upgraded(old);
+    expect(now.channels.slack.shared_chats).toEqual(['D']);
+    expect(now.routes.lab).toEqual({ to: 'slack:C', private: true });
+    expect(accessProblems(now).errors).toEqual([]);
+    expect(report(old).not_carried[0]).toEqual({ setting: 'channels.slack.shared_chats', value: 'C~123' });
   });
 
   test('other pins wait under their own names and take over only when the chosen channel is off', () => {
-    const two = oracle.Q1_primary_second.config as any;
-    expect(accessPolicy(settleConfig(two)).routes).toEqual({ home: { to: 'telegram:T1' }, home_discord: { to: 'discord:100' }, lab: { to: 'discord:300', private: true } });
-    const off = structuredClone(two);
-    off.chat_commands = { $access: freshAccessRecord() };
-    off.routes = accessPolicy(settleConfig(two)).routes;
+    const two: any = { channels: { primary: 'telegram', discord: { allowed_users: ['U1'], default_chat_id: '100', maintainer_channel_id: '300' }, telegram: { allowed_users: ['U1'], default_chat_id: 'T1' } } };
+    expect(upgraded(two).routes).toEqual({ home: { to: 'telegram:T1' }, home_discord: { to: 'discord:100' }, lab: { to: 'discord:300', private: true } });
+    const off = upgraded(two);
     off.channels.telegram.enabled = false;
     expect(sends(off).briefing).toBe('discord:100');
     delete off.routes.home_discord;
@@ -156,19 +140,19 @@ describe('where messages go', () => {
 
   test('channels whose names differ only by case keep their own pins', () => {
     const channels: any = { slack: { default_chat_id: 'A' }, Team: { default_chat_id: 'B' }, team: { default_chat_id: 'C' } };
-    const { routes } = accessPolicy(settleConfig({ channels }));
-    expect(Object.values(routes).map(route => route.to)).toEqual(['slack:A', 'Team:B', 'team:C']);
+    const { routes } = upgraded({ channels });
+    expect(Object.values<any>(routes).map(route => route.to)).toEqual(['slack:A', 'Team:B', 'team:C']);
     expect(routes.home_team).toEqual({ to: 'team:C' });
-    const now = { channels: { ...channels, slack: { ...channels.slack, enabled: false } }, routes, chat_commands: { $access: freshAccessRecord() } };
+    const now = { channels: { ...channels, slack: { ...channels.slack, enabled: false } }, routes, chat_commands: { $access: 1 } };
     expect(sends(now).briefing).toBe('Team:B');
     expect(sends({ ...now, channels: { ...now.channels, Team: { enabled: false } } }).briefing).toBe('team:C');
   });
 
   test('a chat or user id is read the way its channel writes it', () => {
     const matrix = { channels: { primary: 'matrix', matrix: { default_chat_id: '!h:example.org', maintainer_channel_id: '!room:example.org', operators: ['@ana:example.org'] }, slack: { maintainer_channel_id: 'C1' } } };
-    expect(sends(matrix)).toMatchObject({ briefing: 'matrix:!h:example.org', technical: 'matrix:!room:example.org', spend: 'matrix:!room:example.org' });
-    const { routes, chat_grants } = accessPolicy(matrix);
-    const now: any = { channels: { primary: 'matrix', matrix: { operators: ['@ana:example.org'] }, slack: {} }, routes, chat_grants, send: { technical: ['lab'] }, approval_chat: 'matrix:!room:example.org', chat_commands: { $access: freshAccessRecord() } };
+    expect(sends(upgraded(matrix))).toMatchObject({ briefing: 'matrix:!h:example.org', technical: 'matrix:!room:example.org', spend: 'matrix:!room:example.org' });
+    const { routes, chat_grants } = upgraded(matrix);
+    const now: any = { channels: { primary: 'matrix', matrix: { operators: ['@ana:example.org'] }, slack: {} }, routes, chat_grants, send: { technical: ['lab'] }, approval_chat: 'matrix:!room:example.org', chat_commands: { $access: 1 } };
     expect(accessProblems(now)).toEqual({ errors: [], warnings: [] });
     expect(sends(now).technical).toBe('matrix:!room:example.org');
     expect(accessPolicy(now).approval_chat).toBe('matrix:!room:example.org');
@@ -177,18 +161,18 @@ describe('where messages go', () => {
     // The old lists never matched an id with a colon in it, and had no length limit.
     const long = 'a'.repeat(129);
     const listed = { channels: { matrix: {} }, chat_commands: { clear: { allow: ['user:matrix:@ana:example.org', `user:matrix:${long}`] } } };
-    const run = (user: string) => may(listed, accessPolicy(listed), { source: 'matrix', conversation: 'matrix:C', chatId: 'C', parent: { status: 'none' }, user, verified: user, alone: true }, 'clear').allowed;
+    const run = (user: string) => may(upgraded(listed), accessPolicy(upgraded(listed)), { source: 'matrix', conversation: 'matrix:C', chatId: 'C', parent: { status: 'none' }, user, verified: user, alone: true }, 'clear').allowed;
     expect([run('@ana:example.org'), run(long)]).toEqual([false, true]);
   });
 
   test('a channel named like another channel\'s hashed pin keeps its own', () => {
     const channels: any = { primary: 'slack', slack: { default_chat_id: 'A' }, Team: { default_chat_id: 'B' }, 'team-5985039f106d': { default_chat_id: 'C' } };
-    expect(Object.values(accessPolicy({ channels }).routes).map(route => route.to)).toEqual(['slack:A', 'Team:B', 'team-5985039f106d:C']);
+    expect(Object.values<any>(upgraded({ channels }).routes).map(route => route.to)).toEqual(['slack:A', 'Team:B', 'team-5985039f106d:C']);
   });
 
   test('picking another primary channel moves home and lab to its own chats', () => {
     const channels: any = { primary: 'slack', slack: { default_chat_id: 'A' }, telegram: { default_chat_id: 'T' } };
-    const before: any = { channels, routes: { home: { to: 'slack:A' }, home_telegram: { to: 'telegram:T' }, lab: { to: 'slack:L', private: true } }, chat_commands: { $access: freshAccessRecord() } };
+    const before: any = { channels, routes: { home: { to: 'slack:A' }, home_telegram: { to: 'telegram:T' }, lab: { to: 'slack:L', private: true } }, chat_commands: { $access: 1 } };
     const after = { ...before, channels: { ...channels, primary: 'telegram' } };
     expect(followPrimary(before, after).routes).toEqual({ home: { to: 'telegram:T' }, home_telegram: { to: 'telegram:T' }, home_slack: { to: 'slack:A' }, lab: before.routes.lab });
     // Back again: each channel gets its own chat back.
@@ -216,54 +200,74 @@ describe('where messages go', () => {
   });
 });
 
-describe('a config the host has not converted', () => {
-  const planted = {
-    ...oracle.A1_operators.config, _hermit_versions: { hermitd: '99.0.0' },
-    groups: { friends: ['discord:STRANGER'] }, grants: { pause: ['friends', 'members'], recall_all: ['members'] }, chat_grants: { 'discord:400': { grants_manage: ['members'] } },
-    routes: { home: { to: 'discord:400' } }, send: { technical: ['home'] }, approval_chat: 'discord:400', dashboard_detail: 'full', skill_actions: { 'x.ts': 'x' },
-  };
-
-  test('new keys written before the conversion do nothing and are listed', () => {
-    const before = accessPolicy(settleConfig(oracle.A1_operators.config));
-    const after = accessPolicy(settleConfig(planted));
-    expect({ ...after, record: { ...after.record, pending_keys: before.record.pending_keys } }).toEqual(before);
-    expect(after.record.pending_keys).toEqual(['groups', 'grants', 'chat_grants', 'routes', 'send', 'approval_chat', 'dashboard_detail', 'skill_actions']);
+describe('the two rules', () => {
+  test('settings under the new names from before the upgrade give nothing and are listed', () => {
+    const planted = { ...CLIENT, groups: { friends: ['discord:STRANGER'] }, grants: { pause: ['members'] }, chat_grants: { 'discord:400': { grants_manage: ['members'] } },
+      routes: { home: { to: 'discord:400' } }, send: { technical: ['home'] }, approval_chat: 'discord:400', dashboard_detail: 'full', skill_actions: { 'x.ts': 'x' } };
+    const converted: any = structuredClone(planted);
+    convertAccess(converted, () => null);
+    expect(converted).toEqual(upgraded(CLIENT));
+    expect(names(planted).slice(0, 8)).toEqual(['groups', 'grants', 'chat_grants', 'routes', 'send', 'approval_chat', 'dashboard_detail', 'skill_actions']);
   });
 
-  test('a damaged record leaves members their defaults and everything else to the host', () => {
-    const good = freshAccessRecord();
-    for (const record of [null, 1, [], {}, { ...good, version: 2 }, { ...good, extra: 1 }, { ...good, pending_keys: ['channels'] },
-      { ...good, legacy_matches: [{ chat: 'discord:1', action: 'pause', match: 'any' }] }, { ...good, approval_locations: ['nope'] }, { ...good, settings_hold: {} }]) {
-      const config = settleConfig({ ...planted, chat_commands: { $access: record } });
-      const policy = accessPolicy(config);
-      expect(policy.state).toBe('damaged');
-      expect(may(config, policy, sender('U2@home'), 'pause').reason).toBe('locked');
-      expect(may(config, policy, sender('U1@home'), 'status').allowed).toBe(true);
-      expect(may(config, policy, 'host', 'grants_manage').allowed).toBe(true);
+  test('until the upgrade runs, members keep their defaults and everything else is the host\'s', () => {
+    for (const mark of [undefined, null, 0, 2, { version: 1 }]) {
+      const config = { ...upgraded(CLIENT), chat_commands: { ...(mark === undefined ? {} : { $access: mark }) } };
+      expect(allowed(config, at('discord:300', 'LAB'), `status work ${OPERATOR}`)).toEqual(['status', 'work']);
+      expect(may(config, accessPolicy(config), 'host', 'grants_manage').allowed).toBe(true);
       expect(new Set(Object.values(sends(config)))).toEqual(new Set(['host']));
-      expect(policy.approval_chat).toBeNull();
+      expect(accessPolicy(config).approval_chat).toBeNull();
+    }
+    expect(allowed(CLIENT, at('discord:300', 'LAB'), `status ${OPERATOR}`)).toEqual(['status']);
+  });
+
+  test('no converted config brings a new validation error', () => {
+    for (const old of [ONE_OPERATOR, CLIENT, MEMBERS]) {
+      const before = validate(old).errors;
+      expect(validate(upgraded(old)).errors.filter(error => !before.includes(error))).toEqual([]);
     }
   });
+});
 
-  test('keys still waiting for the owner stay off after the conversion', () => {
-    const config = settleConfig({ ...planted, chat_commands: { $access: { ...freshAccessRecord(), pending_keys: ['grants', 'groups', 'chat_grants'] } } });
-    const policy = accessPolicy(config);
-    expect(may(config, policy, sender('U1@home'), 'pause').allowed).toBe(false);
-    expect(may(config, policy, sender('U2@home'), 'pause').allowed).toBe(true);
-    expect(sends(config).technical).toBe('discord:400');
+describe('the upgrade step', () => {
+  const run = async (dir: string, env: Record<string, string> = {}) => {
+    const proc = Bun.spawn([process.execPath, SCRIPT, path.join(dir, '.hermit/config.json'), 'migrate', 'lab-access'], { cwd: dir, env: { ...process.env, ...env }, stdout: 'pipe', stderr: 'pipe' });
+    const [out, code] = [await new Response(proc.stdout).text(), await proc.exited];
+    return { out: out.trim(), code };
+  };
+  const project = (config: any) => {
+    const dir = freshDir();
+    fs.mkdirSync(path.join(dir, '.hermit'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.hermit/config.json'), JSON.stringify(config));
+    return { dir, read: (name: string) => fs.readFileSync(path.join(dir, '.hermit', name), 'utf8') };
+  };
+
+  test('keeps the old config, writes the list, and changes nothing the second time', async () => {
+    const { dir, read } = project(CLIENT);
+    expect((await run(dir)).code).toBe(0);
+    expect(JSON.parse(read(BACKUP_FILE))).toEqual(CLIENT);
+    expect(fs.statSync(path.join(dir, '.hermit', BACKUP_FILE)).mode & 0o777).toBe(0o600);
+    expect(JSON.parse(read(REPORT_FILE))).toEqual(report(CLIENT));
+    const after = [read('config.json'), read(BACKUP_FILE), read(REPORT_FILE)];
+    expect(JSON.parse(after[0])).toEqual(upgraded(CLIENT));
+    expect((await run(dir)).code).toBe(0);
+    expect([read('config.json'), read(BACKUP_FILE), read(REPORT_FILE)]).toEqual(after);
   });
 
-  test('an old key written back closes what it closed and opens nothing', () => {
-    const base = { ...oracle.A1_operators.config, grants: { pause: ['members'] } };
-    const run = (extra: any, action: string, commands: any = {}) => {
-      const config = settleConfig({ ...base, ...extra, chat_commands: { ...commands, $access: freshAccessRecord() } });
-      return may(config, accessPolicy(config), sender('U2@home'), action);
-    };
-    expect(run({}, 'stop').allowed).toBe(true);
-    expect(run({}, 'stop', { stop: { allow: [] } }).reason).toBe('locked');
-    expect(run({}, 'pause', { stop: { allow: ['members'] } }).allowed).toBe(true);
-    expect(run({}, 'see_costs').allowed).toBe(true);
-    expect(run({ operator_profile: 'non-technical' }, 'see_costs').reason).toBe('locked');
-    expect(run({ channels: { discord: { ...base.channels.discord, proposal_deciders: [] } } }, 'offer_chat').reason).toBe('locked');
+  test('asks Discord whose private chat the home chat is', async () => {
+    const server = Bun.serve({ port: 0, fetch: () => Response.json({ id: '100', type: 1, recipients: [{ id: 'U1' }] }) });
+    try {
+      const { dir, read } = project({ channels: { discord: { allowed_users: ['U1'], default_chat_id: '100', state_dir: '.claude.local/channels/discord' } } });
+      fs.mkdirSync(path.join(dir, '.claude.local/channels/discord'), { recursive: true });
+      fs.writeFileSync(path.join(dir, '.claude.local/channels/discord/.env'), 'DISCORD_BOT_TOKEN=fake\n');
+      await run(dir, { HERMIT_DISCORD_API_URL: `http://127.0.0.1:${server.port}` });
+      expect(JSON.parse(read('config.json')).send.operator_question).toEqual(['home']);
+    } finally { server.stop(true); }
+  });
+
+  test('a config whose command settings are still a list is left alone', async () => {
+    const { dir, read } = project({ ...CLIENT, chat_commands: [] });
+    expect(JSON.parse((await run(dir)).out).error).toContain('chat_commands_not_migrated');
+    expect(JSON.parse(read('config.json')).operator_profile).toBe('non-technical');
   });
 });

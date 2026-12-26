@@ -6,8 +6,8 @@
 
 import { iterChannelConfigs } from './channel-config';
 import { normalizeChannelSource, envelopeAttr, type ChannelEnvelope } from './channel-envelope';
-import { accessPolicy, homeRoute, isChat, may, privateChat, readAccessRecord, routeTarget, ruleFor, type AccessPolicy } from './access';
-import { cachedChat, directPerson, cachedParentChat, cachedGuildRoles, isThreadChannelType, lookupChat, lookupGuildRoles, threadParent, type ThreadParent } from './channel-chats';
+import { accessPolicy, homeRoute, isChat, may, privateChat, routeTarget, ruleFor } from './access';
+import { cachedChat, cachedParentChat, cachedGuildRoles, isThreadChannelType, lookupChat, lookupGuildRoles, threadParent, type ThreadParent } from './channel-chats';
 import { escapeRegExp } from './md-write';
 import { baseChat, isKey, parseKey } from './conversation-key';
 
@@ -81,53 +81,9 @@ export function isAllowedSender(config: Json, source: string, userId: string | n
   return allowedUsers.includes(userId);
 }
 
-/**
- * A sender's authority on a channel, lowest first:
- * - `none`: not admitted (isAllowedSender).
- * - `member`: admitted. Every sender on a `members_only: true` channel stops here.
- * - `controller`: chat control commands, full status and tool sign-in.
- * - `operator`: standing roles, approval rules, decisions and proposal consent.
- *
- * Operator precedence mirrors channel-responder §1c: `operators` when present
- * (an empty list names nobody), else the first `allowed_users` entry, else the
- * maintainer chat or, outside a non-technical profile, the pinned home chat.
- * Controllers are the operators plus, on a channel with neither list, the pinned
- * home chat, so a non-technical client's home keeps control with zero config.
- *
- * The anchor is the *pinned* home (default_chat_id, seeded once and moved only
- * from the terminal), so control can't be acquired by messaging from a new chat.
- * Caveat: if the home IS a group, every member of it matches; those installs
- * should set `operators`. (Documented in docs/access-model.md.)
- */
-export type SenderRole = 'none' | 'member' | 'controller' | 'operator';
-const RANK: Record<SenderRole, number> = { none: 0, member: 1, controller: 2, operator: 3 };
-export const atLeast = (role: SenderRole, min: SenderRole): boolean => RANK[role] >= RANK[min];
-
 /** Context for an admitted member's control command (`/pause` -> `!pause`); a non-admitted sender stays a silent no-op. */
 export const controlRefusal = (command: string): string =>
   `[control] !${command.replace(/^\//, '')} refused: only an operator controls the agent. Tell the sender in one line.\n`;
-
-export function senderRole(config: Json, source: string, userId: string | null, chatId: string | null): SenderRole {
-  const ch = channelEntry(config, source);
-  const allowed = Array.isArray(ch?.allowed_users) ? ch.allowed_users : null;
-  if (allowed !== null && (userId === null || !allowed.includes(userId))) return 'none';
-  if (ch?.members_only === true) return 'member';
-  if (ch?.operators !== undefined) {
-    return Array.isArray(ch.operators) && userId !== null && ch.operators.includes(userId) ? 'operator' : 'member';
-  }
-  if (allowed !== null) return allowed[0] === userId ? 'operator' : 'member';
-  if (!chatId) return 'member';
-  if (chatId === ch?.maintainer_channel_id
-    || (chatId === ch?.default_chat_id && config?.operator_profile !== 'non-technical')) return 'operator';
-  return !!ch?.default_chat_id && String(ch.default_chat_id) === String(chatId) ? 'controller' : 'member';
-}
-
-/** The home or maintainer chat, where admin decisions are asked; a `members_only` channel has neither. */
-export function isAdminRoute(config: Json, source: string, chatId: string | null): boolean {
-  const ch = channelEntry(config, source);
-  if (!ch || ch.members_only === true || !chatId) return false;
-  return [ch.default_chat_id, ch.maintainer_channel_id].some(id => id !== undefined && id !== null && String(id) === chatId);
-}
 
 /**
  * What a chat may read of the agent's records: everything when every member there may recall all of it, else its
@@ -344,22 +300,4 @@ export async function isSelfMentioned(hermitDir: string, config: Json, sourceKey
   const guild = (await lookupChat(hermitDir, config, chatId, performance.timeOrigin))?.guild_id;
   const roles = guild ? (await lookupGuildRoles(hermitDir, config, guild))?.role_ids : undefined;
   return mentions.some(match => roles?.includes(match[1]) === true);
-}
-
-/**
- * The policy for where admin questions go. An installation the host has not converted keeps them in its home chat only
- * when that chat is proven to be a named operator's own, so the proof has to come from the channel each time.
- */
-export function questionPolicy(hermitDir: string, config: Json): AccessPolicy {
-  const home = readAccessRecord(config) === undefined ? homeRoute(config) : null;
-  if (!home) return accessPolicy(config);
-  const { source, chat } = parseKey(home.to);
-  return accessPolicy(config, { homeDmOwner: directPerson(hermitDir, source, chat) });
-}
-
-/** `questionPolicy` for a sender that can wait for the channel to answer. */
-export async function provenQuestionPolicy(hermitDir: string, config: Json): Promise<AccessPolicy> {
-  const home = readAccessRecord(config) === undefined ? homeRoute(config) : null;
-  if (home && parseKey(home.to).source === 'discord') await lookupChat(hermitDir, config, parseKey(home.to).chat, Date.now());
-  return questionPolicy(hermitDir, config);
 }

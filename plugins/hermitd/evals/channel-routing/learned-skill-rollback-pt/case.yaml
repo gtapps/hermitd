@@ -13,7 +13,7 @@ execution:
   prompt: |
     <system-reminder>
     Hermit state for this turn. Each line below is what that hermit script returns right now.
-    - config.json: language pt; channels.discord.allowed_users=["100000000000000001"] (first entry is the primary operator); no maintainer chat is set.
+    - config.json: language pt; channels.discord.allowed_users=["100000000000000001"], operators=["100000000000000001"]; send is unset.
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
     - Learned skills: `resumo-reservas`, last changed yesterday. Its files are not in this folder; `.hermit/bin/hermitd-run skills` works on them and its output is real.
     </system-reminder>

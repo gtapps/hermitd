@@ -18,6 +18,7 @@ import path from 'node:path';
 import { runScript } from './helpers/run';
 import { setupWorkdir, type Workdir } from './helpers/workdir';
 import { rows as channelRows, logMessage } from '../scripts/lib/channel-log';
+import { upgraded, upgradedText } from './helpers/access';
 
 const hermit = (dir: string, ...p: string[]) => path.join(dir, '.hermit', ...p);
 const write = (p: string, content: string) => fs.writeFileSync(p, content);
@@ -25,7 +26,7 @@ const write = (p: string, content: string) => fs.writeFileSync(p, content);
 function withDir(fn: (dir: string) => Promise<void> | void, config?: string) {
   return async () => {
     const wd: Workdir = setupWorkdir();
-    write(hermit(wd.dir, 'config.json'), config ?? '{"channels":{"discord":{"allowed_users":["U1"]}}}');
+    write(hermit(wd.dir, 'config.json'), upgradedText(config ?? '{"channels":{"discord":{"allowed_users":["U1"]}}}'));
     try { await fn(wd.dir); } finally { wd.cleanup(); }
   };
 }
@@ -319,7 +320,7 @@ describe('channel-reply-reminder', () => {
       '50': { error: 503, fetched_at: new Date(Date.now() - 60_000).toISOString() } } } }));
     const server = Bun.serve({ port: 0, fetch: () => Response.json({ type: 11, parent_id: '1', guild_id: '2' }) });
     const env = { DISCORD_STATE_DIR: token, HERMIT_DISCORD_API_URL: server.url.toString().replace(/\/$/, ''), HERMIT_DISCORD_LOOKUP_TIMEOUT_MS: '5000' };
-    const discord = (extra: object) => write(hermit(dir, 'config.json'), JSON.stringify({ channels: { discord: { ...HOME, ...extra } } }));
+    const discord = (extra: object) => write(hermit(dir, 'config.json'), JSON.stringify(upgraded({ channels: { discord: { ...HOME, ...extra } } })));
     try {
       failed();
       discord({ instructions: [{ chat_id: '1', text: 'Answer in one line.' }] });
@@ -856,7 +857,7 @@ describe('protected chat instructions', () => {
 });
 
 test('incoming mapped threads are stored and unmapped thread attributes are ignored', withDir(async dir => {
-  write(hermit(dir, 'config.json'), JSON.stringify({ channels: { custom: { attributes: { thread_id: 'topic' } } } }));
+  write(hermit(dir, 'config.json'), JSON.stringify(upgraded({ channels: { custom: { attributes: { thread_id: 'topic' } } } })));
   expect((await run('<channel source="custom" chat_id="chat" user="U1" topic="one">hello</channel>', dir)).exitCode).toBe(0);
   expect(channelRows(hermit(dir)).rows[0].thread).toBe('one');
   expect((await run('<channel source="custom" chat_id="chat" user="U1" thread_id="two">hello</channel>', dir)).exitCode).toBe(0);

@@ -8,6 +8,7 @@ import { mutateTask } from '../scripts/lib/tasks';
 import { acquireLock, releaseLock } from '../scripts/lib/lockfile';
 import { pendingDecisions } from '../scripts/lib/decisions';
 import { startHttpStub } from './helpers/http-stub';
+import { upgraded } from './helpers/access';
 
 const ITEM = normalizeItemKey('- Check the carrier page until the tea order has arrived [note]')!;
 const HASH = '0123456789abcdef';
@@ -49,7 +50,7 @@ it('ask stop opens one unbound question in one write, sends it once, and never a
   const stub = startHttpStub();
   const f = taskFixture();
   try {
-    f.put('config.json', telegramConfig);
+    f.put('config.json', upgraded(telegramConfig));
     const env = telegram(f.dir, stub.url);
     const first = JSON.parse((await ask(f.dir, 'stop', ITEM, ['--title', 'Stop checking the carrier page?'], 'The tea arrived. Stop checking the carrier page?', env)).stdout);
     expect(first).toMatchObject({ created: true, notice: { status: 'delivered' } });
@@ -72,7 +73,7 @@ it('ask restore opens the consent question the quarantine tick reads and sends i
   const stub = startHttpStub();
   const f = taskFixture();
   try {
-    f.put('config.json', telegramConfig);
+    f.put('config.json', upgraded(telegramConfig));
     const env = telegram(f.dir, stub.url);
     const first = JSON.parse((await ask(f.dir, 'restore', HASH, ['--title', 'Put back the check I removed?'], 'One check was removed. Put it back?', env)).stdout);
     expect(first).toMatchObject({ created: true, notice: { status: 'delivered' } });

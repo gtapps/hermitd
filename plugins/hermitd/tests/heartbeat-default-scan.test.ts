@@ -22,6 +22,7 @@ import { mutateTask } from '../scripts/lib/tasks';
 import { taskFixture } from './helpers/tasks';
 import { startHttpStub } from './helpers/http-stub';
 import { isProposalScanItem, isCredentialExpiryItem, normalizeItemKey, parseChecklistItems, canonicalChecklistKeys } from '../scripts/lib/heartbeat-items';
+import { upgraded, upgradedText } from './helpers/access';
 
 const { freshDir, cleanup } = freshDirFactory('hermit-hbscan-');
 const { freshDir: freshCredRoot, cleanup: cleanupCredRoot } = freshDirFactory('hermit-credroot-');
@@ -75,10 +76,10 @@ function build(fix: Fixture): string {
   } else if (!fix.noProposalsDir) {
     fs.mkdirSync(hermit(dir, 'proposals'), { recursive: true });
   }
-  fs.writeFileSync(hermit(dir, 'config.json'), fix.homeChatId === undefined ? CONFIG : JSON.stringify({
+  fs.writeFileSync(hermit(dir, 'config.json'), upgradedText(fix.homeChatId === undefined ? CONFIG : JSON.stringify({
     ...JSON.parse(CONFIG),
     channels: { discord: { enabled: true, default_chat_id: fix.homeChatId } },
-  }));
+  })));
   fs.writeFileSync(hermit(dir, 'HEARTBEAT.md'), fix.heartbeat ?? HEARTBEAT_DEFAULT);
   const alert = {
     alerts: {},
@@ -138,7 +139,7 @@ describe('pending decision delivery budget', () => {
     const tokenDir = path.join(f.dir, '..', '.claude.local', 'channels', 'telegram');
     fs.mkdirSync(tokenDir, { recursive: true });
     fs.writeFileSync(path.join(tokenDir, '.env'), 'TELEGRAM_BOT_TOKEN=test-token\n');
-    f.put('config.json', { operator_profile: 'non-technical', timezone: 'UTC', heartbeat: { active_hours: { start: '00:00', end: '24:00' } }, channels: { telegram: { enabled: true, default_chat_id: 'home', state_dir: tokenDir, ...extra } } });
+    f.put('config.json', upgraded({ operator_profile: 'non-technical', timezone: 'UTC', heartbeat: { active_hours: { start: '00:00', end: '24:00' } }, channels: { telegram: { enabled: true, default_chat_id: 'home', state_dir: tokenDir, ...extra } } }));
     fs.writeFileSync(path.join(f.dir, 'HEARTBEAT.md'), '# Checks\n- Review proposals/ for attention\n');
     const receipt = mutateTask(f.dir, 'open', undefined, { requester: 'agent', title: 'Question', done: 'Answered',
       ...(authority === 'admin' ? { kind: 'proposal' } : { conversation }),
@@ -241,7 +242,7 @@ describe('pending decision delivery budget', () => {
     const f = decisionFixture('admin', LAB); const stub = startHttpStub();
     try {
       await f.send(stub.url); await f.send(stub.url);
-      f.put('config.json', { channels: { telegram: { operators: ['admin'], enabled: true, default_chat_id: 'home', ...LAB, state_dir: path.join(f.dir, '..', '.claude.local', 'channels', 'telegram') } } });
+      f.put('config.json', upgraded({ channels: { telegram: { operators: ['admin'], enabled: true, default_chat_id: 'home', ...LAB, state_dir: path.join(f.dir, '..', '.claude.local', 'channels', 'telegram') } } }));
       mutateTask(f.dir, 'answer', f.id, { chat: 'telegram:home', user: 'admin', reply: 'yes' }, '');
       mutateTask(f.dir, 'note', f.id, { done: 'Changed', actor: 'admin' }, '');
       expect(pendingDecisions(f.dir)).toMatchObject({ ok: true, records: [{ delivered: 0, decision: { generation: 2 } }] });

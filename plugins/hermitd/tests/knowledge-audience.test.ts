@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { runScript } from './helpers/run';
 import { seedTask, taskFixture } from './helpers/tasks';
+import { upgraded } from './helpers/access';
 
 const CLIENT = {
   operator_profile: 'non-technical',
@@ -17,7 +18,7 @@ const PRIVATE = 'Quokka salary review';
 
 function fixture(config: object) {
   const f = taskFixture();
-  f.put('config.json', { ...config, artifacts: { dashboard: true } });
+  f.put('config.json', upgraded({ ...config, artifacts: { dashboard: true } }));
   const page = (name: string, audience: string | null, body: string) => {
     const file = path.join(f.dir, 'compiled', name);
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -115,7 +116,7 @@ describe('knowledge audience on a client install', () => {
 });
 
 describe('knowledge audience on a solo technical install', () => {
-  test('the terminal finds every page, and the home chat only its own until the lab opens recall there', async () => {
+  test('the terminal and the upgraded home chat find every page', async () => {
     const f = fixture({ operator_profile: 'technical', channels: { slack: { enabled: true, default_chat_id: 'ME' } } });
     try {
       f.close('slack:ME', 'Fixed the login');
@@ -127,7 +128,7 @@ describe('knowledge audience on a solo technical install', () => {
       expect(out.client.delivered.toSorted()).toEqual(['Fixed the login', 'Terminal work']);
       const all = ['compiled/note-bare.md', 'compiled/note-operator.md'];
       expect((await f.find(null, 'Quokka')).sort()).toEqual(all);
-      expect(await f.find('slack:ME', 'Quokka')).toEqual([]);
+      expect((await f.find('slack:ME', 'Quokka')).sort()).toEqual(all);
       const { html } = await f.dashboard();
       for (const text of ['Quokka unlabelled', 'Quokka operator', 'Fixed the login', 'Week spend']) expect(html).toContain(text);
     } finally { f.cleanup(); }

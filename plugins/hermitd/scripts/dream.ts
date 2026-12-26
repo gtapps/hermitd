@@ -10,7 +10,7 @@ import { classifySource, isPeerFrame, wakeOwners } from './lib/trigger-source';
 import { parseChannelEnvelope } from './lib/channel-envelope';
 import { rowAudience } from './lib/channel-auth';
 import { getEnabledChannels } from './lib/channel-config';
-import { ownedTarget } from './resolve-outbound-channel';
+import { ownedTarget } from './lib/home-chat';
 import { writeFileAtomic } from './lib/md-write';
 import { appendJsonlLine } from './lib/append-jsonl';
 import { isRetiredStub, parseFrontmatter } from './lib/frontmatter';

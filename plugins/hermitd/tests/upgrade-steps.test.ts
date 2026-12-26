@@ -3,7 +3,6 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { leftoverDeclarations } from '../scripts/lib/evolve-leftover-check';
-import { senderRole } from '../scripts/lib/channel-auth';
 import { changelogEntries, OPERATOR_OWNED_FILES, parseSteps } from '../scripts/lib/upgrade-steps';
 import { hermit, withDir } from './helpers/workdir';
 
@@ -84,8 +83,10 @@ test('removing an allowed list as the upgrade step says keeps the same operators
   expect(step.text.length).toBeLessThanOrEqual(1200);
   const file = hermit(cwd, 'config.json');
   const roles = () => {
-    const config = JSON.parse(fs.readFileSync(file, 'utf8'));
-    return ['owner', 'helper', 'guest'].map(user => senderRole(config, 'discord', user, 'home'));
+    const { allowed_users, operators } = JSON.parse(fs.readFileSync(file, 'utf8')).channels.discord;
+    // How a released version of that step's time read the lists: listed people only, the first one when none is named.
+    return ['owner', 'helper', 'guest'].map(user => allowed_users && !allowed_users.includes(user) ? 'none'
+      : (operators ?? allowed_users.slice(0, 1)).includes(user) ? 'operator' : 'member');
   };
   const command = step.text.match(/`([^`]+ && [^`]+ unset channels\.<name>\.allowed_users)`/)![1]
     .replaceAll('.hermit/bin/hermitd-run settings-edit', `bun '${path.join(import.meta.dir, '../scripts/settings-edit.ts')}'`)

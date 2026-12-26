@@ -15,6 +15,7 @@ import { sendOperatorNotice, sendToChannel, sendToOwnedChat } from '../scripts/l
 import { channelHealthPath } from '../scripts/lib/channel-health';
 import { mutateTask } from '../scripts/lib/tasks';
 import { pendingDecisions } from '../scripts/lib/decisions';
+import { upgraded } from './helpers/access';
 
 const hermit = (dir: string, ...p: string[]) => path.join(dir, '.hermit', ...p);
 const write = (p: string, content: string) => fs.writeFileSync(p, content);
@@ -40,10 +41,10 @@ function setupChannelWorkdir(telegramExtra: object = {}, topExtra: object = {}):
   const stateDir = path.join(wd.dir, '.claude.local', 'channels', 'telegram');
   fs.mkdirSync(stateDir, { recursive: true });
   fs.writeFileSync(path.join(stateDir, '.env'), 'TELEGRAM_BOT_TOKEN=test-token\n');
-  write(hermit(wd.dir, 'config.json'), JSON.stringify({
+  write(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({
     ...topExtra,
     channels: { telegram: { enabled: true, default_chat_id: '12345', state_dir: '.claude.local/channels/telegram', ...telegramExtra } },
-  }));
+  })));
   return wd;
 }
 
@@ -160,9 +161,9 @@ describe('channel-send CLI', () => {
   test('missing token file -> exit non-zero, missing_token reason', async () => {
     const wd = setupWorkdir();
     try {
-      write(hermit(wd.dir, 'config.json'), JSON.stringify({
+      write(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({
         channels: { telegram: { enabled: true, default_chat_id: '12345', state_dir: '.claude.local/channels/telegram' } },
-      }));
+      })));
       const r = await runChannelSend({ args: [hermit(wd.dir), 'hello'] });
       expect(r.exitCode).not.toBe(0);
       expect(JSON.parse(r.stdout)).toEqual({ error: 'missing_token' });
@@ -174,7 +175,7 @@ describe('channel-send CLI', () => {
   test('no eligible channel -> exit non-zero, no_reachable_channel reason', async () => {
     const wd = setupWorkdir();
     try {
-      write(hermit(wd.dir, 'config.json'), JSON.stringify({ channels: {} }));
+      write(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({ channels: {} })));
       const r = await runChannelSend({ args: [hermit(wd.dir), 'hello'] });
       expect(r.exitCode).not.toBe(0);
       expect(JSON.parse(r.stdout)).toEqual({ error: 'no_reachable_channel' });
@@ -1318,10 +1319,10 @@ describe('channel-send CLI --notice', () => {
 
   test('partial delivery (maintainer suppressed, client unreachable) -> undelivered, not success', async () => {
     const wd = setupWorkdir();
-    write(hermit(wd.dir, 'config.json'), JSON.stringify({
+    write(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({
       operator_profile: 'non-technical',
       channels: { telegram: { enabled: true } }, // enabled but unpaired: no default_chat_id
-    }));
+    })));
     try {
       const r = await runChannelSend({
         args: [hermit(wd.dir), '--notice'],
@@ -1342,9 +1343,9 @@ describe('channel-send CLI --notice', () => {
 
   test('client unreachable and maintainer chat failing over to Findings -> still no_reachable_channel', async () => {
     const wd = setupWorkdir();
-    write(hermit(wd.dir, 'config.json'), JSON.stringify({
+    write(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({
       channels: { telegram: { enabled: true, maintainer_channel_id: '99999' } }, // home chat not learned yet
-    }));
+    })));
     try {
       const r = await runChannelSend({
         args: [hermit(wd.dir), '--notice'],
@@ -1361,7 +1362,7 @@ describe('channel-send CLI --notice', () => {
 
   test('no channel at all -> undelivered with no_reachable_channel, exit 0', async () => {
     const wd = setupWorkdir();
-    write(hermit(wd.dir, 'config.json'), JSON.stringify({ channels: {} }));
+    write(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({ channels: {} })));
     try {
       const r = await runChannelSend({
         args: [hermit(wd.dir), '--notice'],
@@ -1378,7 +1379,7 @@ describe('channel-send CLI --notice', () => {
   // The resident's conversation fallback keys on this reason, and the question must stay answerable.
   test('a decision notice with no channel -> host_only, decision still pending, no send counted', async () => {
     const wd = setupWorkdir();
-    write(hermit(wd.dir, 'config.json'), JSON.stringify({ channels: {} }));
+    write(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({ channels: {} })));
     try {
       const { id } = mutateTask(hermit(wd.dir), 'open', undefined, { requester: 'agent', title: 'Put the check back?', done: 'Answer recorded' }, '') as { id: string };
       mutateTask(hermit(wd.dir), 'block', id, { 'waiting-on': 'admin', 'status-line': 'Put the check back?', next: 'Answer yes or no', option: ['yes', 'no'] }, '');
@@ -1501,9 +1502,9 @@ describe('channel-send rate limits', () => {
     const stateDir = path.join(wd.dir, '.claude.local', 'channels', platform);
     fs.mkdirSync(stateDir, { recursive: true });
     fs.writeFileSync(path.join(stateDir, '.env'), `${platform.toUpperCase()}_BOT_TOKEN=test-token\n`);
-    write(hermit(wd.dir, 'config.json'), JSON.stringify({
+    write(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({
       channels: { [platform]: { enabled: true, default_chat_id: '12345', state_dir: stateDir } },
-    }));
+    })));
     const requests: { at: number; body: any }[] = [];
     const responseTimes: number[] = [];
     const server = Bun.serve({
@@ -1898,7 +1899,7 @@ test('unsendable configured primary stays on its route', async () => {
   const stub = startHttpStub();
   const wd = setupWorkdir();
   try {
-    const config = { channels: { primary: 'custom', custom: { default_chat_id: 'C1' }, discord: { default_chat_id: 'D1' } } };
+    const config = upgraded({ channels: { primary: 'custom', custom: { default_chat_id: 'C1' }, discord: { default_chat_id: 'D1' } } });
     expect(await sendToChannel(hermit(wd.dir), 'private', { config })).toEqual({ ok: false, error: 'no_send_path' });
     expect(stub.requests).toHaveLength(0);
     expect(await sendToChannel(hermit(wd.dir), 'private', { config, target: { id: 'unknown', chat_id: 'X' } })).toEqual({ ok: false, error: 'unsupported_platform' });
@@ -1945,7 +1946,7 @@ describe('notice relay on a channel without a send path', () => {
     const stub = startHttpStub();
     const client = { operator_profile: 'non-technical' }, maintainer = { maintainer_channel_id: 'M1' };
     for (const [top, chat, to] of [[{}, {}, null], [{}, { log_chats: false }, 'C1'], [client, {}, null], [client, maintainer, 'M1'],
-      [client, { ...maintainer, isolate_chats: false }, 'M1'], [client, { ...maintainer, shared_chats: ['M1'] }, 'M1']] as const) {
+      [client, { ...maintainer, isolate_chats: false }, 'M1'], [client, { ...maintainer, shared_chats: ['M1'] }, null]] as const) {
       const wd = setupChannelWorkdir();
       writeConfig(wd.dir, { ...top, channels: { custom: { default_chat_id: 'C1', ...chat } } });
       try {
@@ -2080,7 +2081,7 @@ describe('owned Discord thread delivery', () => {
     fs.mkdirSync(state);
     fs.writeFileSync(path.join(state, '.env'), 'DISCORD_BOT_TOKEN=test-token\n');
     const config = { channels: { discord: { enabled: !c.disabled, state_dir: state } } };
-    write(path.join(dir, 'config.json'), JSON.stringify(config));
+    write(path.join(dir, 'config.json'), JSON.stringify(upgraded(config)));
     const posts: { route: string; content: string }[] = [];
     const server = Bun.serve({ port: 0, async fetch(req) {
       const route = new URL(req.url).pathname;
@@ -2127,11 +2128,11 @@ describe('owned Discord thread delivery', () => {
       const state = path.join(wd.dir, 'discord');
       fs.mkdirSync(state);
       fs.writeFileSync(path.join(state, '.env'), 'DISCORD_BOT_TOKEN=test-token\n');
-      write(path.join(dir, 'config.json'), JSON.stringify({
+      write(path.join(dir, 'config.json'), JSON.stringify(upgraded({
         channels: { discord: { state_dir: state, default_chat_id: 'HOME', maintainer_channel_id: merged ? 'THREAD' : 'HOME' } },
         routines: [{ id: 'weekly', chat: 'discord:THREAD' }],
         monitors: [{ id: 'weekly', chat: 'discord:THREAD' }],
-      }));
+      })));
       const posts: { route: string; text: string }[] = [];
       const server = Bun.serve({ port: 0, async fetch(req) {
         const route = new URL(req.url).pathname;

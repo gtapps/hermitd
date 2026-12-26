@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { readConfigRaw, readSettledConfig } from './lib/config-read';
 import { homeChatKey } from './lib/home-chat';
 import { conversationKey, isKey } from './lib/conversation-key';
-import { ownedTarget } from './resolve-outbound-channel';
+import { ownedTarget } from './lib/home-chat';
 import path from 'node:path';
 import { emit, emitJson, exitError, readStdin } from './lib/cli';
 import { pinStateDirOrExit, memoryDirFor } from './lib/cc-compat';
@@ -44,8 +44,8 @@ export function parseStringArray(raw: string | null): string[] | null {
 }
 
 // `Decided-In: home` or a `<source>:<chat>` key asks for the offer to be decided in that chat.
-// Only a `Resume:` procedure listed in `tasks.chat_decided_proposals` qualifies, and only the home or
-// maintainer chat decides: any other chat rebinds to the home chat. Otherwise the admin consents,
+// Only a `Resume:` procedure listed in `tasks.chat_decided_proposals` qualifies, and only a home chat or
+// one that gets the agent's questions decides: any other chat rebinds to the home chat. Otherwise the admin consents,
 // with a warning naming why.
 // Nobody asked for an `auto-detected` offer, so the chat it names is not the asker's: it belongs to the
 // routine's own `chat` (`Routine: <id>`) when that chat may decide, else the home chat.

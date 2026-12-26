@@ -29,7 +29,7 @@ import { foreignArtifactBackend, readSettledConfig } from './lib/config-read';
 import { residentLiveness, REAL_LIVENESS_DEPS } from './lib/resident-liveness';
 import { readRuntimeJson, writeRuntimeJson } from './lib/runtime';
 import { ownsResidentIdentity, residentPeerName } from './lib/session-registry';
-import { defaultConfigDir, envAuthPresent, resolveAuthMode } from './lib/setup-token';
+import { envAuthPresent } from './lib/setup-token';
 import { actSurfaceLine } from './lib/act-surface';
 import { clearGuest, launchedAsResident, markGuest, pruneGuestMarkers } from './lib/guest-marker';
 import { recordContextPolicy } from './lib/context-policy';
@@ -135,10 +135,7 @@ function identityLines(config: ReturnType<typeof readSettledConfig>): string[] {
 
 function actSurface(config: ReturnType<typeof readSettledConfig>): string[] {
   try {
-    // Remote Control connects only on a claude.ai sign-in; hermitd-start enables it unless
-    // `remote` is off, defaulting it on like the settled config does.
-    const line = actSurfaceLine(config, () =>
-      config.remote !== false && resolveAuthMode(config, defaultConfigDir()) === 'login');
+    const line = actSurfaceLine(config);
     return line ? [line] : [];
   } catch { return []; }
 }

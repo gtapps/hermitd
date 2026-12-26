@@ -10,7 +10,7 @@ import path from 'node:path';
 import { ACTIONS, accessPolicy, admitted, commandAction, heldRoutes, isChat, membersOnly, routesFor, routeTarget, ruleFor, SEND_KINDS, type AccessPolicy, type Place } from './lib/access';
 import { parentChat } from './lib/channel-chats';
 import { pinStateDirOrExit } from './lib/cc-compat';
-import { failJson, printJson } from './lib/cli';
+import { failJson, isHelp, printJson, printUsage } from './lib/cli';
 import { chatCommands, enabledAddedCommands } from './lib/chat-commands';
 import { readSettledConfig } from './lib/config-read';
 import { parseKey } from './lib/conversation-key';
@@ -23,7 +23,6 @@ function standing(policy: AccessPolicy) {
   return {
     state: policy.state,
     ...(policy.locked.size ? { locked: [...policy.locked] } : {}),
-    ...(policy.record.pending_keys.length ? { waiting_for_owner: policy.record.pending_keys } : {}),
   };
 }
 
@@ -98,7 +97,14 @@ function run(dir: string, action: string, args: string[]): never {
   process.exit(child.status ?? 1);
 }
 
+const USAGE = [
+  'access <hermit-dir> show <conversation>   each rule in force in that chat and where it comes from',
+  'access <hermit-dir> routes   where each kind of message goes',
+  'access <hermit-dir> run <action> [args]   run the reviewed script of a lab action',
+];
+
 if (import.meta.main) {
+  if (isHelp(process.argv[2])) { printUsage(USAGE); process.exit(0); }
   const [dir, verb, key, ...rest] = process.argv.slice(2);
   try {
     if (dir && verb === 'show' && key) printJson(await show(dir, key));

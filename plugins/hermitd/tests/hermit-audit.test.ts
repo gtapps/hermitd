@@ -28,7 +28,7 @@ function fixture(opts: { tasks?: number; bigTasks?: boolean } = {}): Fixture {
   fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
   fs.mkdirSync(configDir, { recursive: true });
   fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify({
-    agent_name: 'Fixture', language: 'en', timezone: 'UTC', operator_profile: 'technical',
+    agent_name: 'Fixture', language: 'en', timezone: 'UTC',
     channels: { fakechat: { allowed_users: ['u1'] } },
     routines: [{ id: 'hermitd:reflect', schedule: '0 9 * * *', skill: 'hermitd:reflect', enabled: true }],
     monitors: [], heartbeat: { enabled: true, every: '30m' },
@@ -118,7 +118,7 @@ test('overview carries every section with keyed sources, mechanical status and s
   expect(Object.keys(out).slice(0, 4)).toEqual(['run_id', 'window', 'agent', 'sources']);
   expect(out.run_id).toMatch(/^A-\d{8}-\d{4}$/);
   expect(out.window.days).toBe(7);
-  expect(out.agent).toMatchObject({ name: 'Fixture', language: 'en', timezone: 'UTC', operator_profile: 'technical' });
+  expect(out.agent).toMatchObject({ name: 'Fixture', language: 'en', timezone: 'UTC' });
   expect(out.agent.stated_intent).toContain('Keep the garden watered.');
   expect(out.agent).not.toHaveProperty('status');
   for (const section of ['health', 'cost', 'routines', 'work', 'trend', 'behavior', 'learning', 'inventory', 'follow_ups']) {

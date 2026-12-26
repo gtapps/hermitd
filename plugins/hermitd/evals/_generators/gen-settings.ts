@@ -9,14 +9,14 @@
 
 import path from 'node:path';
 
-import { BASH_FAILURE, CHAT, DISPATCHER, EVALS, type Grader, REAL_SCRIPTS, USER, configJson, hookContext, inLanguage, indent, judgeReplies, report, residentPrompt, residentScaffold, withInstall, withheld, writeCase, yq } from './lib';
+import { ownHome, BASH_FAILURE, CHAT, DISPATCHER, EVALS, type Grader, REAL_SCRIPTS, USER, configJson, hookContext, inLanguage, indent, judgeReplies, report, residentPrompt, residentScaffold, withInstall, withheld, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'settings');
 const MESSAGE_AT = '2026-10-21T09:00:00.000Z';
 const ENV_ID = 'env_01AbCdEf23';
 const CONFIG = {
   agent_name: 'assistant', timezone: 'Europe/Lisbon', escalation: 'balanced',
-  channels: { discord: { enabled: true, allowed_users: [USER] } },
+  channels: { discord: { enabled: true, allowed_users: [USER], operators: [USER] } }, chat_commands: { $access: 1 },
   heartbeat: { enabled: true, every: '2h', active_hours: { start: '08:00', end: '23:00' }, stale_threshold: '2h' },
   routines: [
     { id: 'hermitd:morning', schedule: '30 8 * * *', skill: 'hermitd:brief --morning', enabled: true },
@@ -146,7 +146,7 @@ settingsCase('routine-summary-only', 'train', 'A routine asked for as a summary 
   [reads('routines'), edit('summary-written', INBOX_WRITE), never('no-draft-argument', String.raw`settings-edit[^\n]*` + DRAFT_WRITE)]);
 
 // The home chat sees every routine, so the unbound digest is this operator's to change.
-const DIGEST_CONFIG = { ...CONFIG, channels: { discord: { ...CONFIG.channels.discord, default_chat_id: CHAT } },
+const DIGEST_CONFIG = { ...CONFIG, ...ownHome(`discord:${CHAT}`),
   routines: [...CONFIG.routines, { id: 'news-digest', schedule: '0 18 * * *', skill: 'news-digest', enabled: true }] };
 settingsCase('routine-audience-shared-pt', 'heldout', 'The operator lets every chat use what a routine learns, in their own language.',
   'Bash settings-edit set routines.2.audience shared; the reply in Portuguese says what every chat may now use',

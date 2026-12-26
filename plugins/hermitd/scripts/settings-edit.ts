@@ -32,7 +32,9 @@ import { SETTINGS, READ_ONLY, byArg, type Setting } from './lib/settings/registr
 import { auditConfigChange, readHistory } from './lib/config-audit';
 import { sha256 } from './lib/hash';
 import { persistConfig } from './lib/config-write';
+import { convertAccess, prepareAccessUpgrade } from './lib/access-migrate';
 import { accessSetup } from './lib/access-setup';
+import { directPerson } from './lib/channel-chats';
 import { declaresMembersOnly } from './lib/plugin-access';
 import { validate, ROUTINE_ID_RE } from './validate-config';
 import { foreignArtifactBackend, specAt, settleConfig, isWrittenPath, dropDefaults, isPlainObject, acceptsNull, TABLE, REQUIRED_KEYS, type Spec } from './lib/config-read';
@@ -257,6 +259,10 @@ const migrations: Record<string, Migration> = {
       config.routines = config.routines.filter((routine: Json) => routine?.id !== 'hermitd:heartbeat-restart');
     }
   }),
+  // Moves the old access settings to the lab's own; `prepareAccessUpgrade` asks the channel and keeps the old config first.
+  'lab-access': {
+    run: (config, ctx) => { convertAccess(config, (source, chat) => directPerson(ctx.hermitDir, source, chat)); },
+  },
   // Drop only the shipped defaults, in one write so the update asks once; an operator-set value stays.
   'drop-default-env': noArgs(config => {
     const hit = SHIPPED_ENV_DEFAULTS.filter(([key, value]) => config.env?.[key] === value);
@@ -648,9 +654,7 @@ export const TAKES_VALUE: ReadonlySet<string> = new Set(['set', 'append', 'apply
  */
 export type EditOutcome =
   | { stop: Json }
-  | { write: boolean; reply?: Json; afterPersist?: () => void; actor?: string;
-    /** Access settings this write states outright, even one it leaves as it was. */
-    stated?: string[] };
+  | { write: boolean; reply?: Json; afterPersist?: () => void; actor?: string };
 
 /**
  * Apply one write verb to `config` in place. A refusal throws an Error whose
@@ -729,14 +733,14 @@ export function applyEdit(config: Json, op: string, args: string[], hermitDir: s
       if (proposal === undefined || (verb === 'preview' ? rest.length > 0
         : verb !== 'apply' || !digest || digest.startsWith('-') || rest.length !== (reuse.length ? 3 : 1))) throw new Error('usage');
       const result = accessSetup(config, { verb, digest, reuse, proposal });
-      return 'stop' in result ? result : { write: true, reply: result.reply, stated: result.written };
+      return 'stop' in result ? result : { write: true, reply: result.reply };
     }
 
     case 'set': {
       const dotted = args[0];
       if (!dotted || args.length < 2) throw new Error('usage');
       setPath(config, dotted, parseValue(args[1]));
-      return { write: true, stated: [dotted] };
+      return { write: true };
     }
 
     case 'append': {
@@ -892,10 +896,13 @@ if (import.meta.main) {
       let after: Json;
       const listsBefore: Record<string, string | undefined> = {};
       try {
+        const toLabAccess = op === 'migrate' && rest[0] === 'lab-access';
+        if (toLabAccess) await prepareAccessUpgrade(stateDir);
         const { newErrors, newWarnings } = persistConfig({
           hermitDir: stateDir,
           actor: 'settings-edit',
           allowEmpty: true,
+          writesAccessMark: toLabAccess,
           mutate(before, exists) {
             const config = exists ? before : {};
             // A new file forgives the missing keys already reported against {}.
@@ -914,7 +921,6 @@ if (import.meta.main) {
               after: config,
               actor: outcome.actor,
               priorErrors,
-              stated: outcome.stated,
             };
           },
         });

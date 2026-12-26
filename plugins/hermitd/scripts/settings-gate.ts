@@ -19,8 +19,8 @@
 // chat). What the text does show is judged strictly: a target the shell would
 // expand at run time is asked, because the hook cannot know what it names.
 
-import { ACCESS_RECORD, accessPolicy, accessRecord, ACTIONS, admitted, commandAction, destinationsFor, may, membersOnly, openToWords, readAccessRecord, type AccessPolicy, type Sender, type Verdict } from './lib/access';
-import { chatCommandEntry, chatCommands, isChatCommandAllow } from './lib/chat-commands';
+import { ACCESS_MARK, accessMark, accessPolicy, ACTIONS, adminChats, admitted, commandAction, destinationsFor, may, membersOnly, openToWords, type AccessPolicy, type Sender, type Verdict } from './lib/access';
+import { chatCommandEntry, chatCommands } from './lib/chat-commands';
 import { PROTECTED_FILES, PROTECTED_FOLDERS } from './lib/settings/protected-files';
 import { parseDecideArgs, canonicalDecideCommand } from './lib/task-decide-args';
 import fs from 'node:fs';
@@ -712,7 +712,7 @@ function operatorChat(key: string): boolean {
   const { config, policy } = access();
   const { source } = parseKey(key);
   if (membersOnly(config, source)) return false;
-  const chats = policy.record.approval_locations;
+  const chats = adminChats(config, policy);
   // Matched against the id as recorded, since a chat id may itself hold a `~`.
   if (chats.some(chat => key === chat || key.startsWith(`${chat}~`))) return true;
   const parent = discordThreadParent(key);
@@ -756,7 +756,7 @@ function memberRoutineWriteAsks(dotted: string, verb: string, value: string, ask
 /**
  * From a channel turn, does this write reach a routine the asking chat does not
  * own? A chat changes only the routines bound to it. Routines with no `chat` are
- * the operator's and change silently only from the home or maintainer chat; so
+ * the operator's and change silently only from the home chat or one that gets the agent's questions; so
  * does a whole-array write, which can touch any routine. Appending at the first
  * free index reaches no existing routine. The origin rule (originAsks) asks separately for unknown origins and members.
  */
@@ -893,18 +893,10 @@ function commandOwnersAsk(config: Json, dir: string, key: string, asking: string
   const policy = accessPolicy(config);
   for (const [name, entry] of Object.entries(chatCommands(config))) {
     if (typeof entry?.script !== 'string' || pins.pinKey(dir, entry.script) !== key) continue;
-    if (policy.state !== 'legacy') {
-      const action = `command:${name}`;
-      const chats = Object.keys(policy.chat_grants).filter(chat => Object.hasOwn(policy.chat_grants[chat], action));
-      if ((policy.grants[action] ?? []).some(item => item !== 'operators') || [...policy.locked].some(rule => rule === action || rule.endsWith(` ${action}`))
-        || !chats.length || chats.some(chat => !ownsChat(chat, asking)) || !sender || !may(config, policy, sender, action).allowed) return true;
-      continue;
-    }
-    const allow = entry.allow;
-    if (!Array.isArray(allow)) return true;
-    const bindings = allow.filter(item => item !== 'operators');
-    if (!bindings.length || bindings.some(item => !isChatCommandAllow(item)
-      || !item.startsWith('chat:') || !ownsChat(item.slice(5), asking))) return true;
+    const action = `command:${name}`;
+    const chats = Object.keys(policy.chat_grants).filter(chat => Object.hasOwn(policy.chat_grants[chat], action));
+    if ((policy.grants[action] ?? []).some(item => item !== 'operators') || [...policy.locked].some(rule => rule === action || rule.endsWith(` ${action}`))
+      || !chats.length || chats.some(chat => !ownsChat(chat, asking)) || !sender || !may(config, policy, sender, action).allowed) return true;
   }
   return false;
 }
@@ -1127,7 +1119,7 @@ function unattendedRefusal(payload: Json, reason: string): string {
   const { chats } = destinationsFor(config, policy, 'operator_question');
   // The record names the chat the change came up in, unless that chat is where these questions go. A turn for
   // several chats must name one where a chat's work may be closed to the chat that gets the question.
-  const mayBeClosed = !!readAccessRecord(config)?.settings_hold || Object.values(policy.routes).some(route => route.private === true);
+  const mayBeClosed = Object.values(policy.routes).some(route => route.private === true);
   const own = turn.kind === 'channel' && !several ? (chats.some(chat => chat.key === turn.key) ? null : turn.key)
     : several && mayBeClosed ? '<channel:chat id the change belongs to>' : null;
   let earlier = '';
@@ -1455,7 +1447,7 @@ function editAcceptsBypass(file: string, input: Json): boolean {
 
 /** An Edit or Write of config.json that changes the access record, or makes it unreadable. */
 function editChangesAccessRecord(file: string, input: Json): boolean {
-  const record = (text: string) => { try { return accessRecord(JSON.parse(text)); } catch { return text.includes(ACCESS_RECORD) ? null : undefined; } };
+  const record = (text: string) => { try { return accessMark(JSON.parse(text)); } catch { return text.includes(ACCESS_MARK) ? null : undefined; } };
   const { before, after } = editedText(file, input);
   return !isDeepStrictEqual(record(before), record(after));
 }
@@ -1501,8 +1493,8 @@ const CHANNEL_ACCESS_WRITES = new Set(['pair', 'policy', 'unpair', 'group-remove
 
 /**
  * Why this turn may not change a list the channel's plugin keeps, or null when it may. Being on that
- * list can open every chat on a connection, so only the channel's named admin decides, by a message
- * of their own, alone in the turn, in its home or maintainer chat. The terminal keeps its prompt.
+ * list can open every chat on a connection, so only someone with that right decides, by a message
+ * of their own, alone in the turn, in the home chat or one that gets the agent's questions. The terminal keeps its prompt.
  */
 function pluginListRefusal(payload: Json, turn: RoutineOrigin): string | null {
   if (turn.kind === 'terminal' && turn.proven) return null;
@@ -1513,21 +1505,21 @@ function pluginListRefusal(payload: Json, turn: RoutineOrigin): string | null {
     delivered = JSON.parse(lines[prompt.index]).origin?.kind === 'channel';
   } catch { /* not a delivery */ }
   if (turn.kind !== 'channel' || turn.wake || !delivered) {
-    return refused('it needs a chat message from the channel\'s named admin. Nothing was changed.');
+    return refused('it needs a chat message from someone who has that right. Nothing was changed.');
   }
   const { source } = parseKey(turn.key);
   const { config, policy } = access();
   if (!originMay(turn, 'channel_access')) {
     if (membersOnly(config, source)) {
-      return refused(`${source} is members-only, so nobody is an admin there. The admin must ask from the home or maintainer chat of another channel.`);
+      return refused(`${source} is members-only, so nobody has that right there. Someone who has it must ask from the home chat of another channel.`);
     }
     const verdict = verdictOf(turn, 'channel_access')!;
     if (verdict.source !== 'default') return refused(`${openToWords(verdict.who)}. Tell the sender in one line, in their language.`);
     return refused(policy.operators[source]?.length
-      ? 'the sender is not the named admin. Ask the admin in their chat to send this request themselves; a relayed yes does not count.'
-      : `${source} has no named admin. Tell the sender that the operator must first set channels.${source}.operators.`);
+      ? 'the sender does not run this agent. Ask someone who does, in their chat, to send this request themselves; a relayed yes does not count.'
+      : `nobody runs the agent from ${source}. Tell the sender that the owner must first set channels.${source}.operators.`);
   }
-  if (!operatorChat(turn.key)) return refused('the admin must send this request in the home or maintainer chat.');
+  if (!operatorChat(turn.key)) return refused('it must be asked in the home chat or a chat that gets the agent\'s questions.');
   if (!turn.proven) return refused('another message joined this turn. Ask the admin to send the request again on its own.');
   return null;
 }

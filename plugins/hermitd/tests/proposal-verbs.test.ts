@@ -7,6 +7,7 @@ import { withDir, setupWorkdir, type Workdir, hermit, write } from './helpers/wo
 import os from 'node:os';
 import { runProposal } from './helpers/run';
 import { memoryDirFor } from '../scripts/lib/cc-compat';
+import { upgraded } from './helpers/access';
 
 function seed(dir: string): string {
   const base = path.join(dir, '.hermit');
@@ -91,7 +92,7 @@ describe('proposal inventory digest', () => {
     const first = verbCreate(base, input('Open'));
     const second = verbCreate(base, input('Dismissed'));
     const third = verbCreate(base, input('Completed'));
-    fs.writeFileSync(path.join(base, 'config.json'), JSON.stringify({ channels: { discord: { operators: ['admin'] } } }));
+    fs.writeFileSync(path.join(base, 'config.json'), JSON.stringify(upgraded({ channels: { discord: { operators: ['admin'] } } })));
     mutateTask(base, 'answer', second.id, { local: true, reply: 'no' }, '');
     mutateTask(base, 'answer', third.id, { local: true, reply: 'yes' }, '');
     mutateTask(base, 'close', third.id, { by: 'confirmed', chat: 'discord:home', user: 'admin', 'reason-stdin': true }, 'Done');
@@ -244,7 +245,7 @@ describe('proposal gate', () => {
       JSON.stringify({ ts: `${day}T10:00:00Z`, pattern, session_id: day, source: 'reflect-noticed', origin: 'own-work', ...extra });
     function seedLedger(dir: string, rows: string[], minSessions = 2, cursor?: string) {
       fs.mkdirSync(hermit(dir, 'state'), { recursive: true });
-      fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ reflection: { graduation_min_sessions: minSessions } }));
+      fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify(upgraded({ reflection: { graduation_min_sessions: minSessions } })));
       fs.writeFileSync(hermit(dir, 'state', 'observations.jsonl'), rows.join('\n') + '\n');
       if (cursor) fs.writeFileSync(hermit(dir, 'state', 'reflection-state.json'), JSON.stringify({ counters: { last_graduation_at: cursor } }));
     }

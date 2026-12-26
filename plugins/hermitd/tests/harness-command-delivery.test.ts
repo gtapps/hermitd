@@ -9,6 +9,7 @@ import {
 import { paneModeLine } from '../scripts/lib/tmux';
 import { runScript } from './helpers/run';
 import { withDir } from './helpers/workdir';
+import { upgraded } from './helpers/access';
 
 const MODEL_SWITCH_PANE = `
 Switch model?
@@ -51,7 +52,7 @@ const ASKER: Sender = { source: 'telegram', conversation: 'telegram:1', chatId: 
 const ASKER_MAY_SWITCH = { channels: { telegram: { allowed_users: ['u1'], operators: ['u1'] } }, chat_commands: { 'permission-mode': { allow: ['operators'] } } };
 
 function seedPendingSwitch(dir: string, command: string, arg: string | null): void {
-  fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ timezone: 'UTC', ...ASKER_MAY_SWITCH }));
+  fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify(upgraded({ timezone: 'UTC', ...ASKER_MAY_SWITCH })));
   fs.writeFileSync(hermit(dir, 'state', 'runtime.json'), JSON.stringify({
     version: 1,
     runtime_mode: 'headless',

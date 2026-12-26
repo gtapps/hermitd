@@ -6,13 +6,13 @@ import { pendingDecisions } from '../scripts/lib/decisions';
 import { verbCreate } from '../scripts/proposal';
 import { runPinnedScript } from './helpers/run';
 import { markAsked, taskFixture } from './helpers/tasks';
-import { freshAccessRecord } from '../scripts/lib/access';
+import { upgraded } from './helpers/access';
 
 const chat = 'discord:home';
 const consent = { purpose: 'consent', authority: 'admin', generation: 1 };
 function fixture() {
   const f = taskFixture();
-  f.put('config.json', { channels: { discord: { operators: ['admin'], allowed_users: ['admin', 'member', 'requester'], default_chat_id: 'home', maintainer_channel_id: 'home' } } });
+  f.put('config.json', upgraded({ channels: { discord: { operators: ['admin'], allowed_users: ['admin', 'member', 'requester'], default_chat_id: 'home', maintainer_channel_id: 'home' } } }));
   f.put('state/channel-chats.json', { discord: { chats: { team: { type: 0 } } } });
   const read = (id: string) => decodeTask(f.text(id));
   const open = (decision: Record<string, unknown> = consent, extra = {}) => mutateTask(f.dir, 'open', undefined, {
@@ -257,14 +257,14 @@ test('being in the home or maintainer chat gives nobody the right to decide; a n
   const f = fixture(); try {
     for (const [profile, extra, where] of [['technical', { maintainer_channel_id: 'home' }, chat], ['non-technical', { maintainer_channel_id: 'ops' }, 'discord:ops']] as const) {
       const discord = { default_chat_id: 'home', ...extra };
-      f.put('config.json', { operator_profile: profile, channels: { discord } });
+      f.put('config.json', upgraded({ operator_profile: profile, channels: { discord } }));
       const id = teamAdminQuestion(f);
       markAsked(f.dir, where, [id]);
       for (const place of ['discord:team', where]) expect(answerFrom(f, id, place, 'admin')).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['operators'] });
-      f.put('config.json', { operator_profile: profile, channels: { discord: { ...discord, operators: ['admin'] } } });
+      f.put('config.json', upgraded({ operator_profile: profile, channels: { discord: { ...discord, operators: ['admin'] } } }));
       expect(answerFrom(f, id, where, 'admin')).toMatchObject({ status: 'match', id });
     }
-    f.put('config.json', { channels: { discord: { default_chat_id: 'home', members_only: true } } });
+    f.put('config.json', upgraded({ channels: { discord: { default_chat_id: 'home', members_only: true } } }));
     const third = teamAdminQuestion(f);
     markAsked(f.dir, chat, [third]);
     expect(answerFrom(f, third, chat, 'admin')).toEqual({ status: 'none', reason: 'no_pending' });
@@ -478,7 +478,7 @@ test('id-less thread answers exclude null-conversation decisions but explicit id
 
 test('a right given in one chat reaches its public threads and no other chat', () => {
   const f = fixture(); try {
-    f.put('config.json', { channels: { discord: {} }, routes: { home: { to: chat } }, send: { operator_question: ['home'] }, chat_grants: { 'discord:home': { offer_agent: ['members'] } }, chat_commands: { $access: freshAccessRecord() } });
+    f.put('config.json', upgraded({ channels: { discord: {} }, routes: { home: { to: chat } }, send: { operator_question: ['home'] }, chat_grants: { 'discord:home': { offer_agent: ['members'] } }, chat_commands: { $access: 1 } }));
     const { id } = f.openRecord(consent, { conversation: undefined });
     markAsked(f.dir, chat);
     expect(mutateTask(f.dir, 'answer', id, { chat: 'discord:th', user: 'admin', reply: 'yes' }, '', true, 'elsewhere')).toEqual({ status: 'none', reason: 'no_pending' });
@@ -498,7 +498,7 @@ test('a non-decider hears not_decider before missing consent; the agent hears co
 
 for (const [parent, verdict] of [['home', 'match'], ['other', 'none']] as const) test(`CLI: a thread whose parent is ${parent} answers as that chat`, async () => {
   const f = fixture(); try {
-    f.put('config.json', { channels: { discord: {} }, routes: { home: { to: chat } }, send: { operator_question: ['home'] }, chat_grants: { 'discord:home': { offer_agent: ['members'] } }, chat_commands: { $access: freshAccessRecord() } });
+    f.put('config.json', upgraded({ channels: { discord: {} }, routes: { home: { to: chat } }, send: { operator_question: ['home'] }, chat_grants: { 'discord:home': { offer_agent: ['members'] } }, chat_commands: { $access: 1 } }));
     f.put('state/channel-chats.json', { discord: { chats: { th: { type: 11, parent_id: parent, fetched_at: new Date().toISOString() } } } });
     const { id } = f.openRecord(consent, { conversation: undefined });
     markAsked(f.dir, chat);
@@ -508,10 +508,10 @@ for (const [parent, verdict] of [['home', 'match'], ['other', 'none']] as const)
 
 for (const key of ['slack:home~t1', 'discord:th']) test('CLI classifies id-less answer thread ' + key, async () => {
   const f = fixture(); try {
-    f.put('config.json', { channels: {
+    f.put('config.json', upgraded({ channels: {
       discord: { operators: ['admin'] },
       slack: { operators: ['admin'], attributes: { thread_id: 'thread_ts' } },
-    }, routes: { a: { to: 'slack:home' }, b: { to: 'discord:parent' } }, send: { operator_question: ['a', 'b'] }, chat_commands: { $access: freshAccessRecord() } });
+    }, routes: { a: { to: 'slack:home' }, b: { to: 'discord:parent' } }, send: { operator_question: ['a', 'b'] }, chat_commands: { $access: 1 } }));
     f.put('state/channel-chats.json', { discord: { chats: { th: { type: 11, parent_id: 'parent', fetched_at: new Date().toISOString() } } } });
     const { id } = f.openRecord(consent, { conversation: undefined });
     markAsked(f.dir, key.startsWith('slack') ? 'slack:home' : 'discord:parent');
@@ -661,10 +661,10 @@ test('quick form answers arm through answer and decide, including decline', asyn
 // Approval questions take answers only from a DM-paired approver, by the same check the approvals gate uses.
 function approverFixture(paired = true) {
   const f = taskFixture();
-  f.put('config.json', { channels: {
+  f.put('config.json', upgraded({ channels: {
     custom: { operators: ['boss'], allowed_users: ['admin', 'member', 'boss'], default_chat_id: 'home', maintainer_channel_id: 'console' },
     other: { allowed_users: ['admin'] },
-  } });
+  } }));
   const state = path.join(f.dir, '..', '.claude.local', 'channels', 'custom');
   fs.mkdirSync(state, { recursive: true });
   if (paired) fs.writeFileSync(path.join(state, 'access.json'), JSON.stringify({ allowFrom: ['admin'] }));
@@ -779,14 +779,14 @@ test('--asked counts only a pending question that reached its decider', () => {
 });
 
 describe('what the lab\'s own rules let one person do with tasks', () => {
-  const lab = (rules: object) => ({ channels: { discord: { operators: ['admin'], default_chat_id: 'home' } }, groups: { leads: ['discord:lead'] }, routes: { home: { to: chat } }, send: { operator_question: ['home'] },
-    chat_commands: { $access: freshAccessRecord() }, ...rules });
+  const lab = (rules: object) => ({ channels: { discord: { operators: ['admin'] } }, groups: { leads: ['discord:lead'] }, routes: { home: { to: chat } }, send: { operator_question: ['home'] },
+    chat_commands: { $access: 1 }, ...rules });
   const said = (run: () => unknown): any => { try { return run(); } catch (error: any) { return { refused: error.message, open_to: error.open_to }; } };
 
   test('starting work is refused where the lab closed it, and the refusal names the groups', () => {
     const f = fixture(); try {
       const open = (requester: string) => said(() => mutateTask(f.dir, 'open', undefined, { title: 'Report', done: 'Sent', requester, conversation: chat }, ''));
-      f.put('config.json', lab({ chat_grants: { [chat]: { work: ['leads'] } } }));
+      f.put('config.json', upgraded(lab({ chat_grants: { [chat]: { work: ['leads'] } } })));
       expect(open('discord:member')).toEqual({ refused: 'not_allowed', open_to: ['leads'] });
       expect(open('discord:lead')).toHaveProperty('id');
       // The agent's own work is not a person's request.
@@ -796,7 +796,7 @@ describe('what the lab\'s own rules let one person do with tasks', () => {
 
   test('changing a task is refused the same way, and the record stays open', () => {
     const f = fixture(); try {
-      f.put('config.json', lab({ grants: { task_own: ['leads'] } }));
+      f.put('config.json', upgraded(lab({ grants: { task_own: ['leads'] } })));
       const { id } = f.openRecord();
       for (const verb of ['note', 'cancel', 'close']) {
         expect(said(() => mutateTask(f.dir, verb, id, { chat, user: 'member', ...(verb === 'note' ? {} : { 'reason-stdin': true }), ...(verb === 'close' ? { by: 'confirmed' } : {}) }, 'x'))).toEqual({ refused: 'not_allowed', open_to: ['leads'] });
@@ -807,7 +807,7 @@ describe('what the lab\'s own rules let one person do with tasks', () => {
 
   test('a listing the lab closed says who may ask for it, and a protected change names who decides', async () => {
     const f = fixture(); try {
-      f.put('config.json', lab({ grants: { task_chat: ['leads'] } }));
+      f.put('config.json', upgraded(lab({ grants: { task_chat: ['leads'] } })));
       const { id } = f.openRecord();
       expect(await f.ok('list', ['--chat', chat, '--user', 'member'])).toEqual({ status: 'refused', reason: 'not_allowed', open_to: ['leads'] });
       expect(await f.ok('list', ['--chat', chat, '--user', 'lead'])).not.toHaveProperty('reason');
@@ -817,7 +817,7 @@ describe('what the lab\'s own rules let one person do with tasks', () => {
 
   test('the first accepted answer settles a question; a second person\'s finds nothing to answer', () => {
     const f = fixture(); try {
-      f.put('config.json', lab({ grants: { offer_agent: ['operators', 'leads'] } }));
+      f.put('config.json', upgraded(lab({ grants: { offer_agent: ['operators', 'leads'] } })));
       const { id } = f.openRecord();
       expect(mutateTask(f.dir, 'answer', id, { chat, user: 'member', reply: 'yes' }, '', true)).toMatchObject({ status: 'refused', open_to: ['operators', 'leads'] });
       expect(mutateTask(f.dir, 'answer', id, { chat, user: 'lead', reply: 'yes' }, '', true)).toMatchObject({ status: 'match', id });
@@ -828,7 +828,7 @@ describe('what the lab\'s own rules let one person do with tasks', () => {
 
   test('answering for the agent and accepting its offers are separate rights', () => {
     const f = fixture(); try {
-      f.put('config.json', lab({ grants: { decide: ['leads'] } }));
+      f.put('config.json', upgraded(lab({ grants: { decide: ['leads'] } })));
       const { id } = f.openRecord();
       expect(mutateTask(f.dir, 'answer', id, { chat, user: 'lead', reply: 'yes' }, '', true)).toMatchObject({ status: 'refused', open_to: ['operators'] });
       expect(mutateTask(f.dir, 'answer', id, { chat, user: 'admin', reply: 'yes' }, '', true)).toMatchObject({ status: 'match' });

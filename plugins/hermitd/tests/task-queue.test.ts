@@ -1,6 +1,7 @@
 import { test, expect } from 'bun:test';
 import { taskFixture, taskLib } from './helpers/tasks';
 import { verbCreate } from '../scripts/proposal';
+import { upgraded } from './helpers/access';
 
 test('only runnable resident records queue and close/cancel hands off the next one', async () => {
   const f = taskFixture();
@@ -38,7 +39,7 @@ test('waiting proposal opens atomically with a verbatim body and stays out of th
 test('a cancelled proposal latches its dedupe key but a completed proposal allows a new one', async () => {
   const f = taskFixture();
   try {
-    f.put('config.json', { channels: { discord: { operators: ['admin'] } } });
+    f.put('config.json', upgraded({ channels: { discord: { operators: ['admin'] } } }));
     const args = ['--kind', 'proposal', '--dedupe-key', 'proposal:example'];
     const first = await f.open(args);
     expect(await f.ok('answer', [first.id, '--local', '--reply', 'no'])).toMatchObject({ status: 'match' });

@@ -6,19 +6,17 @@
 //
 // Usage: bun run test hermitd -- tests/channel-auth.test.ts   (from the repo root)
 
+import { upgraded } from './helpers/access';
 import { describe, test, expect, afterAll } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { accessPolicy, ACTIONS, accessProblems, commandAction, freshAccessRecord, may, routesFor, routeTarget, type Sender } from '../scripts/lib/access';
+import { accessPolicy, ACTIONS, accessProblems, commandAction, may, routesFor, routeTarget, type Sender } from '../scripts/lib/access';
 import { RESERVED_BANG_NAMES } from '../scripts/lib/harness-command';
 import { setupWorkdir } from './helpers/workdir';
 import { normalizeChannelSource, parseChannelEnvelope } from '../scripts/lib/channel-envelope';
 import {
-  isAllowedSender, senderRole, atLeast, controlRefusal, recallScope, audienceVisible, briefVisibility,
+  isAllowedSender, recallScope, audienceVisible, briefVisibility,
 } from '../scripts/lib/channel-auth';
-
-const controller = (c: any, s: string, u: string | null, ch: string | null) => atLeast(senderRole(c, s, u, ch), 'controller');
-const operator = (c: any, s: string, u: string | null, ch: string | null) => senderRole(c, s, u, ch) === 'operator';
 
 const scopeWorkdir = setupWorkdir();
 const scopeDir = path.join(scopeWorkdir.dir, '.hermit');
@@ -62,105 +60,6 @@ describe('isAllowedSender with plugin-qualified sources', () => {
   test('qualified source, no matching config entry at all — accept-all fallback (absent allowlist)', () => {
     const config = { channels: {} };
     expect(isAllowedSender(config, 'plugin:discord:discord', 'ANYONE')).toBe(true);
-  });
-});
-
-describe('controller role with plugin-qualified sources', () => {
-  test('DM-binding match on a qualified source, no allowlist configured', () => {
-    const config = { channels: { discord: { default_chat_id: '1' } } };
-    expect(controller(config, 'plugin:discord:discord', 'U1', '1')).toBe(true);
-    expect(controller(config, 'plugin:discord:discord', 'U1', '99')).toBe(false);
-  });
-
-  test('explicit allowlist on a qualified source wins over DM binding', () => {
-    const config = { channels: { discord: { allowed_users: ['ALLOWED'], default_chat_id: '1' } } };
-    expect(controller(config, 'plugin:discord:discord', 'ALLOWED', '99')).toBe(true);
-    expect(controller(config, 'plugin:discord:discord', 'STRANGER', '1')).toBe(false);
-  });
-
-  test('allowed_users=[] lockdown on a qualified source — nobody trusted', () => {
-    const config = { channels: { discord: { allowed_users: [] } } };
-    expect(controller(config, 'plugin:discord:discord', 'ANYONE', '1')).toBe(false);
-  });
-
-  test('normalized bare key is authoritative — the send path uses the same key, so auth must too', () => {
-    // A config keyed ONLY by the qualified form is off-convention and does not
-    // resolve: the send path always looks up the normalized bare name, so if the
-    // auth gate honored the qualified key it would pass a sender the send path
-    // can't route/token (the #634 auth/send split). The bare key is the one truth.
-    const qualifiedOnly = { channels: { 'plugin:discord:discord': { default_chat_id: '1' } } };
-    expect(controller(qualifiedOnly, 'plugin:discord:discord', 'U1', '1')).toBe(false);
-
-    // When both forms are present, the normalized (bare) key wins.
-    const both = {
-      channels: {
-        'plugin:discord:discord': { default_chat_id: '1' },
-        discord: { default_chat_id: '99' },
-      },
-    };
-    expect(controller(both, 'plugin:discord:discord', 'U1', '99')).toBe(true);
-    expect(controller(both, 'plugin:discord:discord', 'U1', '1')).toBe(false);
-  });
-
-  test('genericity: an unrecognized custom channel plugin normalizes the same way', () => {
-    const config = { channels: { crm: { default_chat_id: '1' } } };
-    expect(controller(config, 'plugin:acme-crm:crm', 'U1', '1')).toBe(true);
-  });
-
-  test('no config entry matches, qualified or normalized — untrusted (fails closed)', () => {
-    const config = { channels: {} };
-    expect(controller(config, 'plugin:discord:discord', 'U1', '1')).toBe(false);
-  });
-});
-
-// Without an allowlist, only a seeded home grants control authority.
-describe('controller role: pinned-home anchor', () => {
-  test('the pin is the anchor', () => {
-    const config = { channels: { discord: { default_chat_id: 'HOME' } } };
-    expect(controller(config, 'discord', 'U1', 'HOME')).toBe(true);
-    expect(controller(config, 'discord', 'U1', 'OTHER')).toBe(false);
-  });
-
-  test('an unseeded home grants no control authority', () => {
-    const config = { channels: { discord: {} } };
-    expect(controller(config, 'discord', 'U1', 'D1')).toBe(false);
-  });
-
-  test('an explicit allowlist still wins over the pin', () => {
-    const config = {
-      channels: { discord: { allowed_users: ['ALLOWED'], default_chat_id: 'HOME' } },
-    };
-    expect(controller(config, 'discord', 'ALLOWED', 'ANY')).toBe(true);
-    expect(controller(config, 'discord', 'STRANGER', 'HOME')).toBe(false);
-  });
-
-  test('only the first allowed user controls when operators is absent', () => {
-    const config = { channels: { discord: { allowed_users: ['FIRST', 'SECOND'], default_chat_id: 'HOME' } } };
-    expect(controller(config, 'discord', 'FIRST', 'ANY')).toBe(true);
-    expect(controller(config, 'discord', 'SECOND', 'HOME')).toBe(false);
-    expect(senderRole(config, 'discord', 'SECOND', 'HOME')).toBe('member');
-  });
-
-  test('operators move control from the pinned home to the listed IDs', () => {
-    const config = { channels: { discord: { operators: ['OP'], default_chat_id: 'HOME' } } };
-    expect(controller(config, 'discord', 'OP', 'ANY')).toBe(true);
-    expect(controller(config, 'discord', 'MEMBER', 'HOME')).toBe(false);
-  });
-
-  test('a non-technical home controls with no lists but is not an operator', () => {
-    const config = { operator_profile: 'non-technical', channels: { discord: { default_chat_id: 'HOME' } } };
-    expect(senderRole(config, 'discord', 'CLIENT', 'HOME')).toBe('controller');
-  });
-
-  test('a sender who is not admitted has no role', () => {
-    const config = { channels: { discord: { allowed_users: ['A'], operators: ['B'] } } };
-    expect(senderRole(config, 'discord', 'B', 'HOME')).toBe('none');
-    expect(controlRefusal('/pause')).toContain('!pause refused');
-  });
-
-  test('allowed_users=[] lockdown is not reopened by a matching pin', () => {
-    const config = { channels: { discord: { allowed_users: [], default_chat_id: 'HOME' } } };
-    expect(controller(config, 'discord', 'ANYONE', 'HOME')).toBe(false);
   });
 });
 
@@ -209,13 +108,15 @@ test('passive predicates use listed ids and cached parents, with exact self-ment
 
 describe('recallScope', () => {
   const own = { source: 'discord', chat_id: 'C1' };
-  test('a lab chat reads everything, a home chat of either profile what any chat may', () => {
+  test('an upgraded lab chat and home chat read everything, a client\'s home chat what any chat may', () => {
     for (const operator_profile of ['technical', 'non-technical']) {
-      const config = { operator_profile, channels: { discord: { default_chat_id: 'C1', maintainer_channel_id: 'MAINT' } } };
+      const config = upgraded({ operator_profile, channels: { discord: { default_chat_id: 'C1', maintainer_channel_id: 'MAINT' } } });
       expect(recallScope(config, 'discord', 'MAINT', scopeDir)).toMatchObject({ all: true });
-      expect(recallScope(config, 'discord', 'C1', scopeDir)).toEqual({ own, shared: [], closed: expect.any(Function) });
+      const home = recallScope(config, 'discord', 'C1', scopeDir);
+      if (operator_profile === 'technical') expect(home).toMatchObject({ all: true });
+      else expect(home).toEqual({ own, shared: [], closed: expect.any(Function) });
     }
-    expect(recallScope({ channels: { discord: { default_chat_id: 'C1' } } }, 'discord', 'C1', scopeDir)).toEqual({ own, shared: [] });
+    expect(recallScope({ channels: { discord: {} }, routes: { home: { to: 'discord:C1' } }, chat_commands: { $access: 1 } }, 'discord', 'C1', scopeDir)).toEqual({ own, shared: [] });
   });
   test('missing config or unknown key stays own-only despite shared chats elsewhere', () => {
     for (const config of [null, {}, { channels: { telegram: { shared_chats: ['T1'] } } }]) {
@@ -311,13 +212,10 @@ for (const type of [10, 11, 12]) test(`thread type ${type} reads its parent's re
     PARENT: { type: 0, parent_id: 'CATEGORY', guild_id: 'guild', fetched_at: new Date().toISOString() },
   } } }));
   try {
-    for (const operator_profile of ['technical', 'non-technical']) {
-      const config = { operator_profile, channels: { discord: { default_chat_id: 'PARENT' } } };
-      const scope = recallScope(config, 'discord', 'THREAD', dir);
-      expect(scope).not.toHaveProperty('all');
-      expect(scope).toMatchObject({ own: { source: 'discord', chat_id: 'THREAD' }, shared: [{ source: 'discord', chat_id: 'PARENT' }] });
-    }
-    expect(recallScope({ channels: { discord: { maintainer_channel_id: 'PARENT' } } }, 'discord', 'THREAD', dir).all).toBe(type === 12 ? undefined : true); // a private thread takes no right from its parent
+    const home = recallScope(upgraded({ operator_profile: 'non-technical', channels: { discord: { default_chat_id: 'PARENT' } } }), 'discord', 'THREAD', dir);
+    expect(home).not.toHaveProperty('all');
+    expect(home).toMatchObject({ own: { source: 'discord', chat_id: 'THREAD' }, shared: [{ source: 'discord', chat_id: 'PARENT' }] });
+    expect(recallScope(upgraded({ channels: { discord: { maintainer_channel_id: 'PARENT' } } }), 'discord', 'THREAD', dir).all).toBe(type === 12 ? undefined : true); // a private thread takes no right from its parent
     const config = { channels: { discord: {} } };
     const scope = recallScope(config, 'discord', 'THREAD', dir);
     expect(audienceVisible(scope, 'discord:PARENT')).toBe(true);
@@ -330,44 +228,6 @@ for (const type of [10, 11, 12]) test(`thread type ${type} reads its parent's re
   } finally { wd.cleanup(); }
 });
 
-
-describe('operator role', () => {
-  const primary = (entry: any, user = 'u1', chat = 'home', profile = 'technical') =>
-    operator({ channels: { discord: entry }, operator_profile: profile }, 'plugin:discord:discord', user, chat);
-  test('operators override the allowlist, including empty operators', () => {
-    expect(primary({ operators: ['u2'], allowed_users: ['u1'] })).toBe(false);
-    expect(primary({ operators: ['u1'] })).toBe(true);
-    expect(primary({ operators: [], default_chat_id: 'home' })).toBe(false);
-  });
-  test('only the first allowed user is primary; empty allows nobody', () => {
-    expect(primary({ allowed_users: ['u1', 'u2'] })).toBe(true);
-    expect(primary({ allowed_users: ['u2', 'u1'] })).toBe(false);
-    expect(primary({ allowed_users: [], default_chat_id: 'home' })).toBe(false);
-  });
-  test('fallback uses maintainer or technical home', () => {
-    expect(primary({ maintainer_channel_id: 'home' }, 'u1', 'home', 'non-technical')).toBe(true);
-    expect(primary({ default_chat_id: 'home' })).toBe(true);
-    expect(primary({ default_chat_id: 'home' }, 'u1', 'home', 'non-technical')).toBe(false);
-    expect(primary({})).toBe(false);
-  });
-});
-
-
-describe('controller role: operators and home fallback', () => {
-  const authority = (entry: any, user = 'a') => controller(
-    { operator_profile: 'non-technical', channels: { custom: entry } }, 'custom', user, 'home');
-  test('unnamed operators fall back to the trusted home', () => {
-    expect(authority({ default_chat_id: 'home' })).toBe(true);
-    expect(authority({ default_chat_id: 'elsewhere' })).toBe(false);
-  });
-  test('explicit lists preserve administrator precedence and lockdown', () => {
-    expect(authority({ operators: [], default_chat_id: 'home' })).toBe(false);
-    expect(authority({ allowed_users: [], default_chat_id: 'home' })).toBe(false);
-    expect(authority({ allowed_users: ['a', 'b'] })).toBe(true);
-    expect(authority({ allowed_users: ['a', 'b'] }, 'b')).toBe(false);
-    expect(authority({ operators: ['b'], allowed_users: ['a', 'b'] }, 'b')).toBe(true);
-  });
-});
 
 test('brief visibility expands only the selected public children', async () => {
   const wd = setupWorkdir();
@@ -406,7 +266,7 @@ describe('may: the lab\'s own access rules', () => {
     groups: { support: ['slack:U2', 'discord:456', 'slack:GONE', 'line:L1'], finance: ['slack:U3'] },
     grants: { pause: ['operators', 'support'], model: ['support'], 'permission-mode': ['slack:U1'], resume: [], 'command:deploy': ['support'] },
     chat_grants: { 'slack:C7': { admit: ['support'], pause: ['slack:U4'], grants_manage: ['members'], stop: ['members'] } },
-    chat_commands: { deploy: {}, admit: {}, $access: freshAccessRecord() },
+    chat_commands: { deploy: {}, admit: {}, $access: 1 },
   };
   const at = (source: string, user: string | null, chat = 'C1', extra: Partial<Sender> = {}): Sender =>
     ({ source, user, verified: user, chatId: chat, conversation: `${source}:${chat}`, parent: { status: 'none' }, alone: true, ...extra });
@@ -521,7 +381,7 @@ describe('may: the lab\'s own access rules', () => {
   });
 
   test('a members-only channel opens only commands and lab actions to its members', () => {
-    const config: any = { channels: { line: { members_only: true } }, chat_commands: { $access: freshAccessRecord() }, skill_actions: { 'a.ts': 'refund' },
+    const config: any = { channels: { line: { members_only: true } }, chat_commands: { $access: 1 }, skill_actions: { 'a.ts': 'refund' },
       grants: { grants_manage: ['members'], see_costs: ['members'], pause: ['members'], 'skill:refund': ['members'] } };
     const actor = { source: 'line', conversation: 'line:C', chatId: 'C', parent: { status: 'none' as const }, user: 'U', verified: 'U', alone: true };
     const verdict = (action: string) => may(config, accessPolicy(config), actor, action);

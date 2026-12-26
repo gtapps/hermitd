@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { isPlainObject } from './config-read';
 import type { ChannelEnvelope } from './channel-envelope';
-import { ACCESS_RECORD, accessPolicy, accessRecord, commandAction, may, openToWords, readAccessRecord, type Sender } from './access';
+import { ACCESS_MARK, accessPolicy, accessMark, commandAction, isConverted, may, openToWords, type Sender } from './access';
 import { parentChat } from './channel-chats';
 import { conversationKey, isKey } from './conversation-key';
 import { RESERVED_BANG_NAMES } from './harness-command';
@@ -9,7 +9,6 @@ import { RESERVED_BANG_NAMES } from './harness-command';
 export interface ChatCommandEntry {
   description?: string;
   enabled?: boolean;
-  allow?: string[];
   session?: 'resident' | 'helper';
   script?: string;
 }
@@ -23,27 +22,20 @@ type ChatCommandConfig = { chat_commands?: unknown; channels?: unknown } | null 
 export function chatCommands(config: ChatCommandConfig): Record<string, ChatCommandEntry> {
   const commands = config?.chat_commands;
   if (!isPlainObject(commands)) return {};
-  if (!Object.hasOwn(commands, ACCESS_RECORD)) return commands;
-  const { [ACCESS_RECORD]: _record, ...entries } = commands;
+  if (!Object.hasOwn(commands, ACCESS_MARK)) return commands;
+  const { [ACCESS_MARK]: _record, ...entries } = commands;
   return entries;
 }
 
-/** The config with its commands replaced and the access record kept. */
+/** The config with its commands replaced and the conversion mark kept. */
 export function withChatCommands<T extends object>(config: T, entries: Record<string, ChatCommandEntry>): T & { chat_commands: Record<string, unknown> } {
-  const record = accessRecord(config);
-  return { ...config, chat_commands: { ...entries, ...(record === undefined ? {} : { [ACCESS_RECORD]: record }) } };
+  const mark = accessMark(config);
+  return { ...config, chat_commands: { ...entries, ...(mark === undefined ? {} : { [ACCESS_MARK]: mark }) } };
 }
 
 export function chatCommandEntry(config: ChatCommandConfig, name: string): ChatCommandEntry | undefined {
   const entries = chatCommands(config);
   return Object.hasOwn(entries, name) ? entries[name] : undefined;
-}
-
-export function isChatCommandAllow(item: unknown): item is string {
-  if (typeof item !== 'string') return false;
-  if (item === 'operators' || item === 'members') return true;
-  if (item.startsWith('chat:')) return isKey(item.slice(5));
-  return /^user:[\w-]+:[^\s:<>]+$/.test(item);
 }
 
 /** The person who sent an inbound message, where, and the chat a thread there belongs to. */
@@ -76,12 +68,11 @@ export function chatCommandRefusal(name: string, { access, who }: ChatCommandVer
 }
 
 /**
- * The config as a write leaves it: a command removed or added in it takes no rule an earlier command of that name left,
- * and a rule that is gone takes the matching it was converted with along. `opened` is the chat this write opens a new command to.
+ * The config as a write leaves it: a command removed or added in it takes no rule an earlier command of that name
+ * left. `opened` is the chat this write opens a new command to.
  */
-export function withoutStaleCommandRules(before: ChatCommandConfig, written: any, opened?: string): any {
-  if (accessRecord(written) === undefined) return written;
-  const after = withoutStaleMatches(before, written);
+export function withoutStaleCommandRules(before: ChatCommandConfig, after: any, opened?: string): any {
+  if (!isConverted(after)) return after;
   const [was, now] = [chatCommands(before), chatCommands(after)];
   const changed = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter(name => Object.hasOwn(was, name) !== Object.hasOwn(now, name));
   if (!changed.length) return after;
@@ -96,17 +87,4 @@ export function withoutStaleCommandRules(before: ChatCommandConfig, written: any
     ...(isPlainObject(after.chat_grants) ? { chat_grants: Object.fromEntries(Object.entries(after.chat_grants)
       .map(([chat, rules]) => [chat, keep(rules, old.chat_grants?.[chat], chat)])) } : {}),
   };
-}
-
-/** A converted rule keeps its old matching only while it stands: one written later under the same name matches like any new rule. */
-function withoutStaleMatches(before: ChatCommandConfig, after: any): any {
-  const record = readAccessRecord(after);
-  if (!record) return after;
-  const [was, now] = [chatCommands(before), chatCommands(after)];
-  const legacy_matches = record.legacy_matches.filter(({ chat, action }) => {
-    const name = action.startsWith('command:') ? action.slice(8) : null;
-    return Object.hasOwn(after.chat_grants?.[chat] ?? {}, action) && (name === null || Object.hasOwn(was, name) === Object.hasOwn(now, name));
-  });
-  return legacy_matches.length === record.legacy_matches.length ? after
-    : { ...after, chat_commands: { ...after.chat_commands, [ACCESS_RECORD]: { ...record, legacy_matches } } };
 }

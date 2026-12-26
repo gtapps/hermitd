@@ -461,7 +461,7 @@ export function approvalReason(input: {
   const { variant, tool, source, taskCommand, console, anyChat } = input;
   const send = taskCommand.replace(/ task$/, ' channel-send');
   const start = `This ${tool} step was not run: it needs an admin's approval. Do not retry or reword it. An admin can also run it at the terminal or in the Claude app. `;
-  const rule = source === 'rule' ? 'An approver can ask in the maintainer chat to delete this step’s entry from permissions.ask; it then stops asking for everyone. ' : '';
+  const rule = source === 'rule' ? 'An approver can ask in the approval chat to delete this step’s entry from permissions.ask; it then stops asking for everyone. ' : '';
   if (variant === 'unattended') return start + `Send one maintainer notice with \`${send} .hermit --notice\` carrying {"maintainer":"<step and reason>","fallback":"findings"}. Open no task. ` + rule;
   const consoleNote = variant !== 'console' ? ''
     : anyChat ? 'Only a DM-paired approver’s own message leads to a prompt. ' : 'Only a DM-paired approver’s reply in this console leads to a prompt. ';

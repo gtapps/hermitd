@@ -2000,10 +2000,9 @@ function checkChatAccess(p: DoctorPaths = PATHS) {
   try {
     const config = readConfigOrNull(p.hermitDir) ?? {};
     const policy = accessPolicy(config);
-    if (policy.state === 'damaged') return { id, tier, status: 'warn', detail: 'the access record in config.json is damaged, so only member rights work in chat; the owner restores it on the host' };
+    if (policy.state !== 'configured') return { id, tier, status: 'warn', detail: 'the upgrade has not moved the access settings yet, so only member rights work in chat and the agent\'s own messages stay on the host; finish the upgrade on the host' };
     const warnings: string[] = [];
     if (policy.locked.size) warnings.push(`only the owner can do this until its rule is fixed: ${[...policy.locked].join(', ')}`);
-    if (policy.state === 'configured' && policy.record.pending_keys.length) warnings.push(`settings waiting for the owner to adopt them: ${policy.record.pending_keys.join(', ')}`);
     for (const kind of new Set([...SEND_KINDS.keys(), ...Object.keys(policy.send)])) {
       // No home chat yet is how every agent starts.
       const closed = destinationsFor(config, policy, kind).closed.filter(name => name !== 'home' || Object.hasOwn(policy.routes, name));

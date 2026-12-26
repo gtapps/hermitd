@@ -42,7 +42,7 @@ import { validate } from './validate-config';
 import { persistConfig } from './lib/config-write';
 import { emit, emitJson, exitError } from './lib/cli';
 import { machineTimeZone } from './lib/time';
-import { ACCESS_RECORD, accessPolicy, freshAccessRecord, setHome } from './lib/access';
+import { ACCESS_MARK, setHome } from './lib/access';
 
 type Json = any;
 
@@ -167,6 +167,9 @@ function assembleConfig(existing: Json, exists: boolean): { after: Json; priorEr
     if (typeof slug !== 'string' || !slug) throw new Error('invalid_answers:activated_hermit.slug');
   }
 
+  // A new agent runs on the lab's own access keys from here on, so its home chat is saved the way they say.
+  if (!reinit) config.chat_commands = { ...(config.chat_commands ?? {}), [ACCESS_MARK]: 1 };
+
   // --- channels: field-level merge, preserve learned/unknown state on re-init ---
   if (Object.hasOwn(answers, 'channels')) {
     const answerChannels = answers.channels;
@@ -195,8 +198,6 @@ function assembleConfig(existing: Json, exists: boolean): { after: Json; priorEr
       }
       config.channels[name] = merged;
     }
-    // A new agent runs on the lab's own access keys from here on, so its home chat is saved the way they say.
-    if (!reinit) config.chat_commands = { ...(config.chat_commands ?? {}), [ACCESS_RECORD]: freshAccessRecord() };
     // The home chat channel setup asked for. Without an answer, pairing or the first reply saves one.
     for (const [name, ans] of Object.entries<Json>(answerChannels)) {
       if (ans?.home === undefined || ans.home === null) continue;
@@ -208,18 +209,13 @@ function assembleConfig(existing: Json, exists: boolean): { after: Json; priorEr
     // base (template default `true`, or the existing re-init value) already carries.
   }
 
-  if (!reinit) {
-    // Its first home chat is where a routine change needs no extra prompt.
-    const home = accessPolicy(config).routes.home?.to;
-    config.chat_commands = { ...(config.chat_commands ?? {}), [ACCESS_RECORD]: freshAccessRecord(home ? [home] : []) };
-  }
   return { after: config, priorErrors };
 }
 
 // Only errors introduced by this run block persistence.
 let result;
 try {
-  result = persistConfig({ hermitDir, actor: 'hatch-config', mutate: assembleConfig, writesAccessRecord: !reinit });
+  result = persistConfig({ hermitDir, actor: 'hatch-config', mutate: assembleConfig, writesAccessMark: !reinit });
 } catch (error) {
   const message = (error as Error).message;
   if (/^(?:config_empty|config_json_invalid|config_exists|no_config|invalid_answers|template_unreadable):/.test(message)) {

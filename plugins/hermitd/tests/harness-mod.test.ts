@@ -26,9 +26,9 @@ function fixture(runtime: object = {}) {
   workdirs.push(wd);
   const dir = path.join(wd.dir, '.hermit');
   fs.mkdirSync(path.join(dir, 'state'), { recursive: true });
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ timezone: 'UTC', channels: {
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ timezone: 'UTC', channels: {
     telegram: { enabled: true, allowed_users: ['u1'], default_chat_id: '12345', bot_username: 'bot', bot_user_id: '777' },
-  } }));
+  } })));
   setRuntime(dir, runtime);
   fs.writeFileSync(path.join(dir, 'state/harness-mod-loaded.json'), JSON.stringify({ session_id: 'resident', queue: QUEUE_PROTOCOL }));
   return { wd, dir };
@@ -104,7 +104,7 @@ test('/keepalive is valid only without an argument and only from the watchdog', 
   const { dir } = fixture();
   const command = { command: '/keepalive', arg: null };
   const sources: QueueSource[] = ['chat', 'terminal', 'stop', 'update', 'pause', 'cancel', 'recovery'];
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ shutdown_skill: '/keepalive' }));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ shutdown_skill: '/keepalive' })));
   expect(validCommand(command)).toBe(false);
   for (const source of sources) {
     expect(() => enqueue(dir, { source, commands: [command] })).toThrow('invalid_command');
@@ -392,7 +392,7 @@ test('worker-owned thread passes before audit; resident-owned thread queues', as
     // A task thread: Telegram maps its topic attribute, so the record owns telegram:12345~7.
     const config = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'));
     config.channels.telegram.attributes = { thread_id: 'message_thread_id' };
-    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config));
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded(config)));
     expect(seedTask(dir, 'open', undefined, ['--title', 'Review result', '--done', 'Result verified', '--owner', owner, '--requester', 'telegram:u1', '--conversation', 'telegram:12345~7']).id).toMatch(/^T-/);
     const inThread = '<channel source="telegram" chat_id="12345" message_thread_id="7" user="u1" user_id="u1">!clear</channel>';
     expect((await call(wd, 'intake', inThread)).decision).toBe(owner === 'resident' ? 'queued' : 'pass');
@@ -411,7 +411,7 @@ test('loaded stamps the marker and names the state directory', async () => {
 
 function startUpgradeFixture(config: object, runtime: object = { session_pid: 4242 }) {
   const { wd, dir } = fixture(runtime);
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ timezone: 'UTC', channels: {}, ...config }));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ timezone: 'UTC', channels: {}, ...config })));
   fs.mkdirSync(path.join(dir, 'bin'), { recursive: true });
   const receipt = path.join(wd.dir, 'restart.receipt');
   fs.writeFileSync(path.join(dir, 'bin', 'hermitd-watchdog'), `#!/bin/sh\nprintf '%s\\n' "$*" >> "${receipt}"\n`, { mode: 0o700 });
@@ -527,7 +527,7 @@ test('loaded joins the matching attempt and records the post-finalize boot only 
   expect(current(dir)?.restart_requested_boot_id).toBe('boot-1');
   appendEvent(dir, id, 'stage', { stage: 'evolve_started', state: 'migrating' });
   appendEvent(dir, id, 'finalized');
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ _hermit_versions: { hermitd: VERSION } }));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ _hermit_versions: { hermitd: VERSION } })));
   setRuntime(dir, { cc_session_id: 'resumed', runtime_mode: 'tmux' });
   await call(wd, 'loaded', '', 'resumed');
   expect(current(dir)?.stages.second_restart).toBeUndefined();
@@ -772,9 +772,9 @@ test('doctor relay writes the reply target and a failed start clears it', async 
 
 test('threaded harness requests preserve their reply target through finalize and shutdown', async () => {
   const { wd, dir } = fixture();
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ channels: { custom: {
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ channels: { custom: {
     allowed_users: ['U1'], send_script: 'send.sh', attributes: { thread_id: 'thread_ts' },
-  } } }));
+  } } })));
   fs.writeFileSync(path.join(wd.dir, 'send.sh'), '#!/bin/sh\ncat > reply.out\nprintf "%s" "$HERMIT_THREAD_ID" > thread.out\n', { mode: 0o755 });
   const prompt = '<channel source="custom" chat_id="C1" user_id="U1" thread_ts="T1">!model sonnet</channel>';
   expect((await call(wd, 'intake', prompt)).decision).toBe('queued');
@@ -845,7 +845,7 @@ test('claim and recover return the settled requests that await a chat reply', ()
 });
 
 function customChannel(wd: Workdir, dir: string, script = '#!/bin/sh\ncat >> reply.out\necho >> reply.out\n') {
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ channels: { custom: { allowed_users: ['U1'], send_script: 'send.sh' } } }));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ channels: { custom: { allowed_users: ['U1'], send_script: 'send.sh' } } })));
   fs.writeFileSync(path.join(wd.dir, 'send.sh'), script, { mode: 0o755 });
   pinFixtureScript(wd.dir, 'send.sh', 'send');
 }
@@ -914,7 +914,7 @@ for (const scenario of ['paused', 'live', 'older', 'finished', 'session', 'loggi
     if (scenario === 'paused') fs.writeFileSync(path.join(dir, 'state/pause.json'), JSON.stringify({ paused: true, reason: 'operator' }));
     if (scenario === 'live' || scenario === 'older') fs.writeFileSync(path.join(dir, 'state/execution.json'), JSON.stringify({ state: 'in_flight', cc_session_id: 'resident', at: new Date(now - 1000).toISOString() }));
     if (scenario === 'finished') fs.unlinkSync(path.join(dir, 'state/channel-unfinished.json'));
-    if (scenario === 'logging-off') fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ channels: { telegram: { log_chats: false } } }));
+    if (scenario === 'logging-off') fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ channels: { telegram: { log_chats: false } } })));
     if (scenario === 'muted') {
       const { mutateTask } = require('../scripts/lib/tasks');
       mutateTask(dir, 'open', undefined, { owner: 'resident', requester: 'telegram:u1', conversation: 'telegram:12345', title: 'Work', done: 'Done', muted: 'true' }, '');
@@ -961,14 +961,15 @@ test('recovery never treats a long-running in-flight turn as completed without a
 
 import { markStarted, readUnfinished, stampInterrupted, withUnfinished, clearEntries } from '../scripts/lib/routines/unfinished';
 import { pinFixtureScript } from './helpers/script-pins';
+import { upgraded } from './helpers/access';
 for (const scenario of ['ready', 'gone', 'live', 'paused', 'skill', 'expired', 'optout', 'disabled', 'superseded', 'lost', 'unknown']) {
   test(`routine recovery claim checks ${scenario}`, () => {
     const { dir } = fixture();
     const now = Date.now();
     const mark = new Date(now - 1000).toISOString();
     const key = `r@${mark}`;
-    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ routines: [{ id: 'r', skill: scenario === 'skill' ? 'changed' : 'test:run',
-      enabled: scenario !== 'disabled', retry_after_crash: scenario !== 'optout' }] }));
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ routines: [{ id: 'r', skill: scenario === 'skill' ? 'changed' : 'test:run',
+      enabled: scenario !== 'disabled', retry_after_crash: scenario !== 'optout' }] })));
     markStarted(dir, { routine_id: 'r', skill: 'test:run', mark, started_at: mark, delivery: 'monitor', session_id: 'old' });
     stampInterrupted(dir, 'unclean');
     if (scenario === 'gone') clearEntries(dir, () => true);
@@ -1002,7 +1003,7 @@ test('park refuses mismatched sessions and malformed events without falling thro
 test('park classifies typed, admin console and other turns for both events', async () => {
   const { wd, dir } = fixture();
   const config = { approvals: 'team', channels: { custom: { maintainer_channel_id: 'console', state_dir: path.join(wd.dir, 'channel') } } };
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded(config)));
   fs.mkdirSync(path.join(wd.dir, 'channel'), { recursive: true });
   fs.writeFileSync(path.join(wd.dir, 'channel/access.json'), JSON.stringify({ allowFrom: ['admin'] }));
   const { transcriptDirFor } = await import('../scripts/lib/cc-compat');
@@ -1030,12 +1031,12 @@ test('park classifies typed, admin console and other turns for both events', asy
     fs.writeFileSync(path.join(transcripts, 'resident.jsonl'), JSON.stringify({ type: 'user', origin: { kind: 'channel' }, message: { content: `<channel source="${source}" chat_id="members" user_id="member">run it</channel>` } }) + '\n');
     return (await call(wd, 'park', JSON.stringify({ event: 'check', tool: 'Bash', source: 'rule' }))).reason as string;
   };
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ ...config, channels: { ...config.channels, other: {} } }));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ ...config, channels: { ...config.channels, other: {} } })));
   expect(await refusal('custom')).toContain('gives the go-ahead for this step');
   expect(await refusal('other')).not.toContain('gives the go-ahead for this step');
 
   // Console-only mode refuses the same approver outside the console, and its reason says nothing of a retry.
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ ...config, approval_chats: 'console' }));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ ...config, approval_chats: 'console' })));
   fs.writeFileSync(path.join(transcripts, 'resident.jsonl'), JSON.stringify({ type: 'user', origin: { kind: 'channel' }, message: { content: '<channel source="custom" chat_id="members" user_id="admin">go ahead</channel>' } }) + '\n');
   const refused = await call(wd, 'park', JSON.stringify({ event: 'check', tool: 'Bash', source: 'rule' }));
   expect(refused.decision).toBe('deny');
@@ -1122,7 +1123,7 @@ test('chat command intake routes directly, enforces readiness and validates argu
   const file = path.join(dir, 'config.json');
   const config = JSON.parse(fs.readFileSync(file, 'utf8'));
   config.chat_commands = { issues: {} };
-  fs.writeFileSync(file, JSON.stringify(config));
+  fs.writeFileSync(file, JSON.stringify(upgraded(config)));
   const added = await call(wd, 'intake', envelope('!issues'));
   expect(added).toMatchObject({ decision: 'chat', command: '/issues', args: null });
   // Only a core-routed built-in carries the flag the mod exempts.
@@ -1194,7 +1195,7 @@ test('helper chat forwarding uses its own task handoff, cloud binding, or name',
   const config = JSON.parse(fs.readFileSync(file, 'utf8'));
   config.chat_commands = { issues: { session: 'helper' }, hidden: { session: 'helper', enabled: false } };
   config.channels.telegram.attributes = { thread_id: 'message_thread_id' };
-  fs.writeFileSync(file, JSON.stringify(config));
+  fs.writeFileSync(file, JSON.stringify(upgraded(config)));
   expect(seedTask(dir, 'open', undefined, ['--title', 'Review result', '--done', 'Result verified', '--owner', 'helper:review', '--requester', 'telegram:u1', '--conversation', 'telegram:12345~7']).id).toMatch(/^T-/);
   const { readTasks, encodeTask } = await import('../scripts/lib/tasks');
   const task = readTasks(dir)[0];
@@ -1245,7 +1246,7 @@ test('a member runs a script command only in the chat it is bound to', async () 
     elsewhere: { script: '.hermit/commands/elsewhere', allow: ['operators', 'chat:telegram:999'] },
     unbound: { script: '.hermit/commands/unbound' },
   };
-  fs.writeFileSync(file, JSON.stringify(config));
+  fs.writeFileSync(file, JSON.stringify(upgraded(config)));
   expect(await call(wd, 'intake', envelope('!weather lisbon today', 'u2'))).toEqual({
     decision: 'script', name: 'weather', args: 'lisbon today', reply_to: { source: 'telegram', chat_id: '12345' },
   });
@@ -1270,7 +1271,7 @@ test('finalize and script replies target the prompt, recovery stays untargeted',
   const file = path.join(dir, 'config.json');
   const config = JSON.parse(fs.readFileSync(file, 'utf8'));
   config.chat_commands = { weather: { script: 'weather.sh' } };
-  fs.writeFileSync(file, JSON.stringify(config));
+  fs.writeFileSync(file, JSON.stringify(upgraded(config)));
   fs.writeFileSync(path.join(wd.dir, 'weather.sh'), '#!/bin/sh\necho clear\n', { mode: 0o755 });
   const request = JSON.stringify({ name: 'weather', reply_to });
   await call(wd, 'command-run', request);

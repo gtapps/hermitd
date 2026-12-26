@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { runScript, PLUGIN_ROOT } from './helpers/run';
 import { freshDirFactory } from './helpers/workdir';
-import { freshAccessRecord } from '../scripts/lib/access';
 
 const TEMPLATE_PATH = path.join(PLUGIN_ROOT, 'state-templates', 'config.json.template');
 const OWN_PLUGIN_JSON = JSON.parse(
@@ -87,7 +86,7 @@ describe('hatch-config.ts', () => {
       agent_name: 'Aria', language: 'en', timezone: 'Europe/London',
       escalation: 'balanced', remote: true, permission_mode: 'auto',
       _hermit_versions: { 'hermitd': CORE_VERSION },
-      chat_commands: { $access: freshAccessRecord() },
+      chat_commands: { $access: 1 },
       routines: [
         ...template.routines,
         { id: 'hermitd:morning', schedule: '30 8 * * *', skill: 'hermitd:brief --morning', enabled: true },
@@ -109,9 +108,9 @@ describe('hatch-config.ts', () => {
     const dir = freshDir();
     const record = () => JSON.parse(fs.readFileSync(configPathFor(dir), 'utf8')).chat_commands?.$access;
     expect((await runHatchConfig(dir, { project_name: 'x', channels: { slack: { home: 'C7' } } })).exitCode).toBe(0);
-    expect(record()).toEqual(freshAccessRecord(['slack:C7']));
+    expect(record()).toEqual(1);
     expect((await runHatchConfig(dir, { channels: { slack: { home: 'C8' } } }, true)).exitCode).toBe(0);
-    expect(record()).toEqual(freshAccessRecord(['slack:C7']));
+    expect(record()).toEqual(1);
     expect(JSON.parse(fs.readFileSync(configPathFor(dir), 'utf8'))).toMatchObject({ routes: { home: { to: 'slack:C8' } }, channels: { slack: { enabled: true } } });
     const old = freshDir();
     seedConfig(old, { ...JSON.parse(fs.readFileSync(configPathFor(dir), 'utf8')), chat_commands: {} });
@@ -589,10 +588,10 @@ test('machine timezone defaults only on a fresh hatch with no timezone key', asy
 
 test('a home channel answer replaces the home chat pairing saved, and omitting it keeps it', async () => {
   const dir = freshDir();
-  seedConfig(dir, { channels: { discord: { enabled: true, default_chat_id: 'DM1', state_dir: 'x' } } });
+  seedConfig(dir, { channels: { discord: { enabled: true, state_dir: 'x' } }, routes: { home: { to: 'discord:DM1' } }, chat_commands: { $access: 1 } });
   for (const answer of [{ home: 'C1' }, {}]) {
     expect((await runHatchConfig(dir, { channels: { discord: answer } }, true)).exitCode).toBe(0);
-    expect(JSON.parse(fs.readFileSync(configPathFor(dir), 'utf8')).channels.discord.default_chat_id).toBe('C1');
+    expect(JSON.parse(fs.readFileSync(configPathFor(dir), 'utf8')).routes.home).toEqual({ to: 'discord:C1' });
   }
 });
 

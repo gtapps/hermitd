@@ -4,6 +4,7 @@ import path from 'node:path';
 import { runScript } from './helpers/run';
 import { withDir } from './helpers/workdir';
 import { clearGuest, markGuest } from '../scripts/lib/guest-marker';
+import { upgraded } from './helpers/access';
 
 const id = 'guest-state-test';
 const state = (dir: string, name: string) => path.join(dir, '.hermit', 'state', name);
@@ -29,9 +30,9 @@ describe('guest prompt ownership', () => {
 
   test('guest cannot pause the resident through a channel prompt', withDir(async (dir) => {
     markGuest(state(dir, ''), id);
-    fs.writeFileSync(path.join(dir, '.hermit', 'config.json'), JSON.stringify({
+    fs.writeFileSync(path.join(dir, '.hermit', 'config.json'), JSON.stringify(upgraded({
       channels: { telegram: { enabled: true, default_chat_id: '1', allowed_users: ['u1'] } },
-    }));
+    })));
     const input = JSON.stringify({
       session_id: id, prompt: '<channel source="telegram" chat_id="1" user="u1" user_id="u1">!pause</channel>',
     });

@@ -5,7 +5,7 @@ import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
 import { MAINTAINER_NEXT, readTaskInventory, readTasks, decodeDecision, pendingDecision, type Task, type Decision } from './tasks';
 import { accessPolicy, destinationsFor, isPerson, membersOnly } from './access';
-import { audienceVisible, closedChats, questionPolicy, recallScope } from './channel-auth';
+import { audienceVisible, closedChats, recallScope } from './channel-auth';
 import { readSettledConfig } from './config-read';
 import { cachedThreadParent } from './channel-chats';
 import { coversChat, parseKey } from './conversation-key';
@@ -92,25 +92,11 @@ export function claimOriginLine(dir: string, key: string, told = true): boolean 
   } finally { releaseLock(lock); }
 }
 
-/**
- * A settings question the old home chat could not see stays on the host, and so does one the conversion found
- * waiting. Until the lab picks a route for operating questions, a chat that never got them does not start to.
- */
-export function heldOnHost(config: unknown, task: Pick<Task, 'id' | 'conversation' | 'dedupe_key'>, generation?: number): boolean {
-  const { record } = accessPolicy(config);
-  if (generation !== undefined && record.held_questions.includes(`${task.id}:${generation}`)) return true;
-  const hold = record.settings_hold;
-  if (!hold || !task.conversation || !task.dedupe_key?.startsWith('settings:')) return false;
-  return task.conversation !== `${hold.source}:${hold.home}` && !hold.shared.includes(task.conversation)
-    && !(hold.channel_wide && parseKey(task.conversation).source === hold.source);
-}
-
 /** The chats an admin question is meant for. */
 export function chosenChats(dir: string): (task: Task, decision: Decision) => string[] {
   const config = readSettledConfig(dir);
-  const { chats } = destinationsFor(config, questionPolicy(dir, config), 'operator_question');
-  return (task, decision) => heldOnHost(config, task, decision.generation) ? []
-    : chats.map(chat => chat.key).filter(key => !membersOnly(config, parseKey(key).source)
+  const { chats } = destinationsFor(config, accessPolicy(config), 'operator_question');
+  return task => chats.map(chat => chat.key).filter(key => !membersOnly(config, parseKey(key).source)
       && !(task.conversation && closedChats(config, dir, key)?.(task.conversation)));
 }
 
@@ -140,9 +126,9 @@ function partOf(dir: string, chat: string, conversation: string | null): boolean
 /** Whether a question waits on the host alone: an admin question no chat of the lab gets. A chat that is only unreachable still counts as one. */
 export function hostQuestions(dir: string): (task: Task, decision: Decision) => boolean {
   const config = readSettledConfig(dir);
-  const { closed } = destinationsFor(config, questionPolicy(dir, config), 'operator_question');
+  const { closed } = destinationsFor(config, accessPolicy(config), 'operator_question');
   const chosen = chosenChats(dir);
-  return (task, decision) => decision.authority === 'admin' && (heldOnHost(config, task, decision.generation) || (!closed.length && !chosen(task, decision).length));
+  return (task, decision) => decision.authority === 'admin' && !closed.length && !chosen(task, decision).length;
 }
 
 /** A record whose title is itself the admin question, not the work a person asked for. */
@@ -209,7 +195,7 @@ export function taskView(dir: string, readers: Readers): (task: Task) => Task | 
       const from = scope.all && !chats.length ? meant : chats;
       return (scope.all && !from.length) || from.some(chat => (reader !== null && partOf(dir, chat, reader)) || audienceVisible(scope, chat));
     });
-  const repairs = destinationsFor(config, questionPolicy(dir, config), 'operator_question').chats.map(chat => chat.key).filter(key => !membersOnly(config, parseKey(key).source));
+  const repairs = destinationsFor(config, accessPolicy(config), 'operator_question').chats.map(chat => chat.key).filter(key => !membersOnly(config, parseKey(key).source));
   const repairShown = readers === 'agent' || got(repairs);
   return record => {
     const task = repairShown ? record : withoutRepair(record);
@@ -268,7 +254,7 @@ export function waitingOnHost(dir: string, nowMs = Date.now()): { id: string; qu
   };
   // A repair only the maintainer can make carries no decision; closing the record says it is done.
   const config = readSettledConfig(dir);
-  const repairs = destinationsFor(config, questionPolicy(dir, config), 'operator_question').chats.length ? []
+  const repairs = destinationsFor(config, accessPolicy(config), 'operator_question').chats.length ? []
     : readTasks(dir).filter(task => task.status === 'open' && task.waiting_on === 'maintainer' && !pending.records.some(row => row.task.id === task.id))
       .map(task => ({ id: task.id, question: line(task.stall_next || task.title, 200), age_s: age_s(task), choices: ['close'] }));
   return [...repairs, ...pending.records.filter(row => row.host).map(({ task, decision }) => {

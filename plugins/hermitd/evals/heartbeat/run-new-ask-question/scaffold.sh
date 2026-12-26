@@ -10,28 +10,14 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   "agent_name": "assistant",
   "timezone": "Europe/Lisbon",
   "escalation": "balanced",
-  "heartbeat": {
-    "active_hours": {
-      "start": "08:00",
-      "end": "22:00"
-    }
-  },
-  "tasks": {
-    "duties_open_records": true
-  },
-  "channels": {
-    "discord": {
-      "enabled": true,
-      "allowed_users": [
-        "100000000000000001"
-      ],
-      "default_chat_id": "400000000000000001",
-      "maintainer_channel_id": "400000000000000001"
-    }
-  },
-  "_hermit_versions": {
-    "hermitd": "$ver"
-  }
+  "heartbeat": {"active_hours":{"start":"08:00","end":"22:00"}},
+  "tasks": {"duties_open_records":true},
+  "channels": {"discord":{"enabled":true,"allowed_users":["100000000000000001"],"operators":["100000000000000001"]}},
+  "routes": {"home":{"to":"discord:400000000000000001"}},
+  "send": {"technical":["home"],"operator_question":["home"]},
+  "dashboard_detail": "full",
+  "chat_commands": {"\$access":1},
+  "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG
 mkdir -p ".hermit"

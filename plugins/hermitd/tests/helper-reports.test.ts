@@ -10,6 +10,7 @@ import { taskFixture } from './helpers/tasks';
 import { postToSession } from '../scripts/lib/peer-post';
 import { PLUGIN_ROOT, runScript } from './helpers/run';
 import { parseTaskFlags } from '../scripts/task';
+import { upgraded } from './helpers/access';
 
 const author = 'helper:review';
 const args = (id: string, kind = 'result') => [id, '--as', author, '--kind', kind];
@@ -29,7 +30,7 @@ test('attachment refusals leave the task and report store untouched', async () =
     const userState = path.join(f.dir, '../home/.claude/channels/custom');
     const fifo = path.join(f.dir, 'fifo');
     expect(Bun.spawnSync(['mkfifo', fifo]).exitCode).toBe(0);
-    f.put('config.json', { channels: { custom: {} } });
+    f.put('config.json', upgraded({ channels: { custom: {} } }));
     for (const state of [projectState, userState]) {
       fs.mkdirSync(path.join(state, 'inbox'), { recursive: true });
       fs.writeFileSync(path.join(state, 'private'), 'private');
@@ -69,7 +70,7 @@ test('reports use declared basenames, suffix collisions and replace the longest 
     fs.mkdirSync(path.dirname(second));
     for (const file of [first, longer, second]) fs.writeFileSync(file, file);
     fs.symlinkSync(first, symlink);
-    f.put('config.json', { channels: { custom: {} } });
+    f.put('config.json', upgraded({ channels: { custom: {} } }));
     const result = await runScript('task.ts', {
       cwd: path.dirname(f.dir), env: { AGENT_DIR: f.dir, HOME: path.join(f.dir, '../missing-home') },
       args: ['report', f.dir, ...args(id), ...[first, longer, second, first, symlink].flatMap(file => ['--file', file])],
@@ -300,7 +301,7 @@ test('the report sends the maintainer line on the admin route itself and the req
     const state = path.join(f.dir, 'channel');
     fs.mkdirSync(state);
     fs.writeFileSync(path.join(state, '.env'), 'DISCORD_BOT_TOKEN=test\n');
-    f.put('config.json', { channels: { discord: { enabled: true, state_dir: state, default_chat_id: 'HOME', maintainer_channel_id: 'MAINT' } } });
+    f.put('config.json', upgraded({ channels: { discord: { enabled: true, state_dir: state, default_chat_id: 'HOME', maintainer_channel_id: 'MAINT' } } }));
     f.put('state/channel-chats.json', { discord: { chats: { TEAM: { type: 1, person: null } } } });
     const { id } = await f.open(['--owner', author, '--conversation', 'discord:TEAM']);
     const r = await runScript('task.ts', { cwd: path.dirname(f.dir), env: { AGENT_DIR: f.dir, HERMIT_DISCORD_API_URL: server.url.origin },
@@ -359,7 +360,7 @@ for (const scenario of ['sent', 'partial', 'failed', 'timeout', 'disabled', 'rel
     };
     try {
       const key = scenario === 'relay' ? 'custom' : platform;
-      f.put('config.json', { channels: { [key]: { enabled: scenario !== 'disabled', state_dir: state, default_chat_id: 'CHAT' } } });
+      f.put('config.json', upgraded({ channels: { [key]: { enabled: scenario !== 'disabled', state_dir: state, default_chat_id: 'CHAT' } } }));
       const conversation = scenario === 'no_channel' ? [] : ['--conversation', `${key}:CHAT${scenario === 'thread' ? '~42' : ''}`];
       const { id } = await f.open(['--owner', author, ...conversation]);
       if (scenario === 'shared') await f.open(['--conversation', 'discord:CHAT']);
@@ -485,7 +486,7 @@ test('a report killed during delivery leaves a pending receipt without resending
     const state = path.join(f.dir, 'channel');
     fs.mkdirSync(state);
     fs.writeFileSync(path.join(state, '.env'), 'DISCORD_BOT_TOKEN=test\n');
-    f.put('config.json', { channels: { discord: { enabled: true, state_dir: state, default_chat_id: 'CHAT' } } });
+    f.put('config.json', upgraded({ channels: { discord: { enabled: true, state_dir: state, default_chat_id: 'CHAT' } } }));
     const { id } = await f.open(['--owner', author, '--conversation', 'discord:CHAT']);
     const proc = Bun.spawn([process.execPath, path.join(PLUGIN_ROOT, 'scripts/task.ts'), 'report', f.dir, ...args(id)], {
       cwd: path.dirname(f.dir), env: { ...process.env, AGENT_DIR: f.dir, HERMIT_DISCORD_API_URL: server.url.origin },

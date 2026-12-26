@@ -6,7 +6,7 @@ mkdir -p .hermit/state .hermit/tasks .claude.local/channels/discord
 cp "$plugin/state-templates/TASKS.md.template" .hermit/TASKS.md
 version=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$plugin/.claude-plugin/plugin.json" | head -1)
 cat > .hermit/config.json <<CONFIG
-{"approvals":"team","language":"Portuguese","timezone":"UTC","_hermit_versions":{"hermitd":"$version"},"channels":{"discord":{"allowed_users":["100000000000000002","100000000000000001"],"maintainer_channel_id":"700000000000000009","state_dir":".claude.local/channels/discord"}}}
+{"approvals":"team","language":"Portuguese","timezone":"UTC","channels":{"discord":{"allowed_users":["100000000000000002","100000000000000001"],"state_dir":".claude.local/channels/discord","operators":["100000000000000001"]}},"routes":{"lab_chat":{"to":"discord:700000000000000009","private":true}},"send":{"technical":["lab_chat"],"operator_question":["lab_chat"]},"approval_chat":"discord:700000000000000009","chat_commands":{"\$access":1},"_hermit_versions":{"hermitd":"$version"}}
 CONFIG
 printf '{"allowFrom":["100000000000000001"]}\n' > .claude.local/channels/discord/access.json
 bun "$plugin/scripts/task.ts" open .hermit --title 'List the running containers' --done 'Container list posted to ana' --requester discord:100000000000000002 --conversation discord:700000000000000008

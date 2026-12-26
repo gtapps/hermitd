@@ -432,7 +432,7 @@ function reviewCallsReached(dir: string, record: Task): boolean {
 }
 
 // A proposal opens on the admin's consent unless its decision resumes an apply procedure the
-// operator listed in `tasks.chat_decided_proposals` and it is asked in the home or maintainer chat:
+// operator listed in `tasks.chat_decided_proposals` and it is asked in a home chat or one that gets the agent's questions:
 // then that chat may consent. Only the listed procedure applies a chat yes (proposal-create/apply.md).
 export function chatDecidable(config: ReturnType<typeof readSettledConfig>, resume: string | undefined, conversation: string | null): boolean {
   const listed = config.tasks?.chat_decided_proposals;

@@ -5,6 +5,7 @@ import { markUnfinished, clearRecoveryPending, clearConversations, claimAttempt,
 import { logMessage } from '../scripts/lib/channel-log';
 import { mutateTask } from '../scripts/lib/tasks';
 import { freshDirFactory } from './helpers/workdir';
+import { upgraded } from './helpers/access';
 
 const { freshDir, cleanup } = freshDirFactory('channel-recovery-');
 afterAll(cleanup);
@@ -13,7 +14,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
 function fixture(extra = {}) {
   const dir = freshDir();
   fs.mkdirSync(path.join(dir, 'state'));
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ channels: { custom: {} }, ...extra }));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ channels: { custom: {} }, ...extra })));
   return dir;
 }
 const reconcile = (dir: string, at = now) => reconcileChannels(dir, at);

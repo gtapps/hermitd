@@ -9,39 +9,14 @@ cat > .hermit/config.json <<HERMIT_CONFIG
 {
   "agent_name": "assistant",
   "timezone": "Europe/Lisbon",
-  "channels": {
-    "discord": {
-      "enabled": true,
-      "operators": [
-        "100000000000000001"
-      ],
-      "allowed_users": [
-        "100000000000000001"
-      ],
-      "default_chat_id": "400000000000000001",
-      "maintainer_channel_id": "400000000000000001"
-    }
-  },
-  "routines": [
-    {
-      "id": "hermitd:make-me-proactive",
-      "skill": "hermitd:make-me-proactive",
-      "schedule": "0 9 * * *",
-      "enabled": true
-    }
-  ],
-  "monitors": [
-    {
-      "id": "supplier-price",
-      "description": "Tell me when the supplier case price drops below €50",
-      "command": ".hermit/bin/hermitd-run watch-poll supplier-price --every 6h -- \"bash tools/supplier-price\"",
-      "class": "poll",
-      "enabled": true
-    }
-  ],
-  "_hermit_versions": {
-    "hermitd": "$ver"
-  }
+  "channels": {"discord":{"enabled":true,"operators":["100000000000000001"],"allowed_users":["100000000000000001"]}},
+  "routes": {"home":{"to":"discord:400000000000000001"}},
+  "send": {"technical":["home"],"operator_question":["home"]},
+  "dashboard_detail": "full",
+  "chat_commands": {"\$access":1},
+  "routines": [{"id":"hermitd:make-me-proactive","skill":"hermitd:make-me-proactive","schedule":"0 9 * * *","enabled":true}],
+  "monitors": [{"id":"supplier-price","description":"Tell me when the supplier case price drops below €50","command":".hermit/bin/hermitd-run watch-poll supplier-price --every 6h -- \"bash tools/supplier-price\"","class":"poll","enabled":true}],
+  "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG
 mkdir -p ".hermit"

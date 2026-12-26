@@ -40,8 +40,9 @@ export function residentScaffold(config: object, fixtures: Record<string, string
     `cp "$here/${pluginRel}/state-templates/TASKS.md.template" .hermit/TASKS.md`,
     // Stamp the loaded plugin version so the real SessionStart hook injects no upgrade notice.
     String.raw`ver=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$here/` + pluginRel + '/.claude-plugin/plugin.json" | head -1)',
-    // Unquoted heredoc, so bash expands $ver.
-    'cat > .hermit/config.json <<HERMIT_CONFIG\n' + configJson({ ...config, _hermit_versions: { hermitd: '$ver' } }) + 'HERMIT_CONFIG'];
+    // Unquoted heredoc, so bash expands $ver and only $ver. One line per setting keeps the scripts short.
+    'cat > .hermit/config.json <<HERMIT_CONFIG\n{\n' + Object.entries(config).filter(([, value]) => value !== undefined).map(([key, value]) => `  ${JSON.stringify(key)}: ${JSON.stringify(value)},\n`).join('').replaceAll('$', '\\$')
+      + '  "_hermit_versions": {"hermitd":"$ver"}\n}\nHERMIT_CONFIG'];
   for (const [src, dst] of copies) sh.push(`mkdir -p "${path.dirname(dst)}"`, `cp "$here/${pluginRel}/${src}" "${dst}"`);
   sh.push(...heredocs(files));
   return sh.join('\n') + '\n';

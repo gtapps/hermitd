@@ -9,6 +9,7 @@ import path from 'node:path';
 
 import { mutateTask } from '../scripts/lib/tasks';
 import { loadDashboardState, renderDashboard, mdToHtml, escapeHtml, proposalDetails } from '../scripts/lib/dashboard';
+import { upgraded } from './helpers/access';
 
 // ---------- fixture scaffolding ----------
 
@@ -19,6 +20,7 @@ function makeHermitDir(): { hermitDir: string; cleanup(): void } {
   fs.mkdirSync(path.join(hermitDir, 'sessions'), { recursive: true });
   fs.mkdirSync(path.join(hermitDir, 'proposals'), { recursive: true });
   fs.mkdirSync(path.join(hermitDir, 'compiled'), { recursive: true });
+  writeJson(hermitDir, 'config.json', upgraded({}));
   return { hermitDir, cleanup: () => { try { fs.rmSync(root, { recursive: true, force: true }); } catch {} } };
 }
 
@@ -151,7 +153,7 @@ describe('loadDashboardState', () => {
   }));
 
   test('reads agent name, session state, cost, and alerts', withHermitDir((hermitDir) => {
-    writeJson(hermitDir, 'config.json', { agent_name: 'shelly' });
+    writeJson(hermitDir, 'config.json', upgraded({ agent_name: 'shelly' }));
     writeJson(hermitDir, 'state/execution.json', { state: 'in_flight', at: new Date().toISOString() });
     writeTodayCost(hermitDir, 0.42, 125000);
     writeJson(hermitDir, 'state/alert-state.json', {
@@ -196,7 +198,7 @@ describe('loadDashboardState', () => {
   }));
 
   test('waiting is read from task records without relying on the old index', withHermitDir(hermitDir => {
-    writeJson(hermitDir, 'config.json', { channels: LAB_CHAT });
+    writeJson(hermitDir, 'config.json', upgraded({ channels: LAB_CHAT }));
     const { id } = mutateTask(hermitDir, 'open', undefined, { requester: 'agent', kind: 'proposal', title: 'Review configuration', done: 'Verified' }, '') as { id: string };
     writeStaleIndex(hermitDir, [{ id: 'PROP-999-old', file: 'old.md', title: 'Obsolete' }]);
     const state = loadDashboardState(hermitDir);
@@ -346,7 +348,7 @@ describe('renderDashboard', () => {
   }));
 
   test('both page titles lead with the hermit name, never doubling it', withHermitDir((hermitDir) => {
-    writeJson(hermitDir, 'config.json', { agent_name: 'Atlas' });
+    writeJson(hermitDir, 'config.json', upgraded({ agent_name: 'Atlas' }));
     const { html } = renderDashboard(loadDashboardState(hermitDir), { now: '2026-07-05T09:00:00Z' });
     expect(html).toContain('<title>Atlas — Dashboard</title>');
     expect(html).toContain('<h1>Atlas — Dashboard</h1>');
@@ -354,7 +356,7 @@ describe('renderDashboard', () => {
   }));
 
   test('hash is stable across identical state regardless of the "now" timestamp', withHermitDir((hermitDir) => {
-    writeJson(hermitDir, 'config.json', { agent_name: 'shelly' });
+    writeJson(hermitDir, 'config.json', upgraded({ agent_name: 'shelly' }));
     const state = loadDashboardState(hermitDir);
     const a = renderDashboard(state, { now: '2026-07-05T09:00:00Z' });
     const b = renderDashboard(state, { now: '2026-07-05T10:30:00Z' });
@@ -372,20 +374,20 @@ describe('renderDashboard', () => {
   }));
 
   test('never embeds config env values', withHermitDir((hermitDir) => {
-    writeJson(hermitDir, 'config.json', {
+    writeJson(hermitDir, 'config.json', upgraded({
       agent_name: 'shelly',
       env: { HERMIT_SECRET_TOKEN: 'super-secret-value-should-not-leak' },
-    });
+    }));
     const { html } = renderDashboard(loadDashboardState(hermitDir));
     expect(html).not.toContain('super-secret-value-should-not-leak');
     expect(html).not.toContain('HERMIT_SECRET_TOKEN');
   }));
 
   test('still never embeds config env values when a brief is present', withHermitDir((hermitDir) => {
-    writeJson(hermitDir, 'config.json', {
+    writeJson(hermitDir, 'config.json', upgraded({
       agent_name: 'shelly',
       env: { HERMIT_SECRET_TOKEN: 'super-secret-value-should-not-leak' },
-    });
+    }));
     writeLastBrief(hermitDir, 'morning', 'Brief text mentioning nothing sensitive.');
     const { html } = renderDashboard(loadDashboardState(hermitDir));
     expect(html).not.toContain('super-secret-value-should-not-leak');
@@ -470,7 +472,7 @@ describe('renderDashboard', () => {
   }));
 
   test('renders pending decisions as waiting on you', withHermitDir(hermitDir => {
-    writeJson(hermitDir, 'config.json', { channels: LAB_CHAT });
+    writeJson(hermitDir, 'config.json', upgraded({ channels: LAB_CHAT }));
     mutateTask(hermitDir, 'open', undefined, { requester: 'agent', kind: 'proposal', title: 'Review configuration', done: 'Verified' }, '');
     const { html } = renderDashboard(loadDashboardState(hermitDir));
     expect(html).toContain('Waiting on you');
@@ -485,7 +487,7 @@ describe('renderDashboard', () => {
   ].join('\n');
 
   test('a proposal expands to its Context, Problem and Proposed Solution sections only', withHermitDir(hermitDir => {
-    writeJson(hermitDir, 'config.json', { channels: LAB_CHAT });
+    writeJson(hermitDir, 'config.json', upgraded({ channels: LAB_CHAT }));
     mutateTask(hermitDir, 'open', undefined, { requester: 'agent', kind: 'proposal', title: 'Show detail', done: 'Verified', 'body-stdin': true }, PROPOSAL_BODY);
     const { html } = renderDashboard(loadDashboardState(hermitDir));
     expect(html).toContain('<details class="proposal"><summary><p class="rail-title">From the agent: Show detail. Waiting on you.</p></summary>');
@@ -509,13 +511,13 @@ describe('renderDashboard', () => {
   });
 
   test('a non-technical install hides spend, alert text and proposal detail', withHermitDir(hermitDir => {
-    writeJson(hermitDir, 'config.json', { operator_profile: 'non-technical', channels: LAB_CHAT });
+    writeJson(hermitDir, 'config.json', upgraded({ operator_profile: 'non-technical', channels: LAB_CHAT }));
     writeTodayCost(hermitDir, 1.23, 4567);
     writeJson(hermitDir, 'state/alert-state.json', { alerts: { 'watchdog:x': { text: 'Watchdog restarted the process', timestamp: '2026-07-05T08:00:00Z' } } });
     mutateTask(hermitDir, 'open', undefined, { requester: 'agent', kind: 'proposal', title: 'Show detail', done: 'Verified', 'body-stdin': true }, PROPOSAL_BODY);
     // The page is for the home chat, which was not asked: the proposal is not named there.
     expect(loadDashboardState(hermitDir).waiting).toEqual([]);
-    writeJson(hermitDir, 'config.json', { operator_profile: 'non-technical', channels: { discord: { ...LAB_CHAT.discord, maintainer_channel_id: 'HOME' } } });
+    writeJson(hermitDir, 'config.json', upgraded({ operator_profile: 'non-technical', channels: { discord: { ...LAB_CHAT.discord, maintainer_channel_id: 'HOME' } } }));
     markAsked(hermitDir, 'discord:HOME');
     const state = loadDashboardState(hermitDir);
     expect(state.waiting[0].details_html).toBe('');
@@ -531,7 +533,7 @@ describe('renderDashboard', () => {
   }));
 
   test('a client page shows shared pages and the weekly card only when the review is shared', withHermitDir(hermitDir => {
-    fs.writeFileSync(path.join(hermitDir, 'config.json'), JSON.stringify({ operator_profile: 'non-technical' }));
+    fs.writeFileSync(path.join(hermitDir, 'config.json'), JSON.stringify(upgraded({ operator_profile: 'non-technical' })));
     writeCompiledDoc(hermitDir, 'topic-bare.md', { title: 'Bare' }, 'body');
     writeCompiledDoc(hermitDir, 'topic-operator.md', { title: 'Operator', audience: 'operator' }, 'body');
     writeCompiledDoc(hermitDir, 'topic-shared.md', { title: 'Shared', audience: 'shared' }, 'body');
@@ -563,7 +565,7 @@ describe('renderDashboard', () => {
       PUB: { type: 11, parent_id: 'HOME', guild_id: 'G', fetched_at }, PRIV: { type: 12, parent_id: 'HOME', guild_id: 'G', fetched_at },
     } } });
     const titles = (operator_profile: string) => {
-      fs.writeFileSync(path.join(hermitDir, 'config.json'), JSON.stringify({ operator_profile, channels: { discord: { enabled: true, default_chat_id: 'HOME' } } }));
+      fs.writeFileSync(path.join(hermitDir, 'config.json'), JSON.stringify(upgraded({ operator_profile, channels: { discord: { enabled: true, default_chat_id: 'HOME' } } })));
       const state = loadDashboardState(hermitDir);
       const waiting = state.waiting.map(row => row.title).sort();
       // Custom renderers read these too; the count tile still covers every task.
@@ -587,7 +589,7 @@ describe('renderDashboard', () => {
   }));
 
   test('the default page leaves out the by-person card', withHermitDir(hermitDir => {
-    writeJson(hermitDir, 'config.json', { channels: LAB_CHAT });
+    writeJson(hermitDir, 'config.json', upgraded({ channels: LAB_CHAT }));
     mutateTask(hermitDir, 'open', undefined, { requester: 'agent', kind: 'proposal', title: 'Review configuration', done: 'Verified' }, '');
     const { html } = renderDashboard(loadDashboardState(hermitDir));
     expect(html).not.toContain('By person');

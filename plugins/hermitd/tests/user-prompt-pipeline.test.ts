@@ -23,7 +23,6 @@ import { readTasks, encodeTask, mutateTask } from '../scripts/lib/tasks';
 import { assistantEntry } from './helpers/transcript';
 import { markGuest } from '../scripts/lib/guest-marker';
 import { envelopeSender } from '../scripts/lib/chat-commands';
-import { freshAccessRecord } from '../scripts/lib/access';
 import { run as conversationStage } from '../scripts/lib/prompt-stages/conversation';
 import { run as cloudReportStage } from '../scripts/lib/prompt-stages/helper-report';
 import { run as idleNoticeStage } from '../scripts/lib/prompt-stages/idle-notice';
@@ -33,6 +32,7 @@ import { startHttpStub } from './helpers/http-stub';
 import { rows as channelRows, inboundSince, prune } from '../scripts/lib/channel-log';
 import { historyFor, reconcileChannels } from '../scripts/lib/channel-recovery';
 import { runPromptPipeline } from '../scripts/user-prompt-pipeline';
+import { upgraded } from './helpers/access';
 
 const hermit = (dir: string, ...p: string[]) => path.join(dir, '.hermit', ...p);
 
@@ -233,7 +233,7 @@ function setupChannelWorkdir(channelExtra: Record<string, unknown> = {}): Workdi
   const stateDir = path.join(wd.dir, '.claude.local', 'channels', 'telegram');
   fs.mkdirSync(stateDir, { recursive: true });
   fs.writeFileSync(path.join(stateDir, '.env'), 'TELEGRAM_BOT_TOKEN=test-token\n');
-  fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({
+  fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({
     timezone: 'UTC',
     channels: {
       telegram: {
@@ -241,13 +241,13 @@ function setupChannelWorkdir(channelExtra: Record<string, unknown> = {}): Workdi
         state_dir: '.claude.local/channels/telegram', ...channelExtra,
       },
     },
-  }));
+  })));
   return wd;
 }
 
 function setupThreadWorkdir(): Workdir {
   const wd = trackedWorkdir();
-  fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({ channels: { discord: { allowed_users: ['u1'], bot_user_id: '777' } } }));
+  fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({ channels: { discord: { allowed_users: ['u1'], bot_user_id: '777' } } })));
   fs.writeFileSync(hermit(wd.dir, 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats: { thread: { type: 11, parent_id: 'parent', guild_id: 'guild' } } } }));
   return wd;
 }
@@ -255,7 +255,7 @@ function setupThreadWorkdir(): Workdir {
 /** `!permission-mode` is open to nobody until the lab says so. */
 function openPermissionMode(wd: Workdir): void {
   const file = hermit(wd.dir, 'config.json');
-  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), chat_commands: { 'permission-mode': { allow: ['operators'] } } }));
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), grants: { 'permission-mode': ['operators'] } }));
 }
 
 function threadEnvelope(body: string, user = 'u1'): string {
@@ -544,7 +544,7 @@ describe('user-prompt-pipeline: switch verification', () => {
   const PRE_SWITCH_AT = new Date(Date.parse(DELIVERED_AT) - 5_000).toISOString();
 
   function seedDeliveredSwitch(wd: Workdir, arg = 'fable'): void {
-    fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({ timezone: 'UTC' }));
+    fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({ timezone: 'UTC' })));
     fs.mkdirSync(path.dirname(verifyMarker(wd.dir)), { recursive: true });
     fs.writeFileSync(verifyMarker(wd.dir), JSON.stringify({
       command: '/model',
@@ -629,7 +629,7 @@ describe('user-prompt-pipeline: switch verification', () => {
 
   test('no marker means the stage says nothing', async () => {
     const wd = trackedWorkdir();
-    fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({ timezone: 'UTC' }));
+    fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({ timezone: 'UTC' })));
     const transcript = writeTranscript(wd, [{ model: 'claude-fable-5', timestamp: POST_SWITCH_AT }]);
 
     const r = await runWith(wd, transcript);
@@ -643,7 +643,7 @@ describe('user-prompt-pipeline: switch verification', () => {
   // nothing about it, and describe itself in model terms while doing so.
   test('answers a permission-mode switch from the pane, not the transcript gate', async () => {
     const wd = trackedWorkdir();
-    fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({ timezone: 'UTC' }));
+    fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({ timezone: 'UTC' })));
     fs.mkdirSync(path.dirname(verifyMarker(wd.dir)), { recursive: true });
     fs.writeFileSync(verifyMarker(wd.dir), JSON.stringify({
       command: '/permission-mode',
@@ -670,7 +670,7 @@ describe('user-prompt-pipeline: fail-open contract', () => {
     // A prompt did arrive — MAX_STDIN_BYTES truncation is what cuts it mid-JSON —
     // so the turn must still be recorded and timestamped.
     const wd = trackedWorkdir();
-    fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({ timezone: 'UTC' }));
+    fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({ timezone: 'UTC' })));
 
     const r = await runScript('user-prompt-pipeline.ts', { stdin: '{broken', cwd: wd.dir });
 
@@ -735,7 +735,7 @@ describe('user-prompt-pipeline: fail-open contract', () => {
 
   test('an over-cap prompt is truncated but still recorded', async () => {
     const wd = trackedWorkdir();
-    fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({ timezone: 'UTC' }));
+    fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({ timezone: 'UTC' })));
 
     const r = await pipe({
       stdin: JSON.stringify({ prompt: 'x'.repeat(1024 * 1024 + 512) }),
@@ -749,7 +749,7 @@ describe('user-prompt-pipeline: fail-open contract', () => {
 
   test('an ordinary prompt still records the operator-action markers', async () => {
     const wd = trackedWorkdir();
-    fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({ timezone: 'UTC' }));
+    fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({ timezone: 'UTC' })));
 
     const r = await pipe({
       stdin: JSON.stringify({ prompt: 'do a thing' }),
@@ -837,7 +837,7 @@ describe('task thread admission', () => {
   for (const several of [false, true]) test('bind by work count, several=' + several, async () => {
     const wd = trackedWorkdir();
     const dir = hermit(wd.dir);
-    fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({ channels: { discord: { allowed_users: ['u1'] } } }));
+    fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({ channels: { discord: { allowed_users: ['u1'] } } })));
     fs.writeFileSync(hermit(wd.dir, 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats: { thread: { type: 11, parent_id: 'parent', fetched_at: new Date().toISOString() } } } }));
     await openThreadTask(wd, 'discord:thread', 'resident', false);
     const task = readTasks(dir)[0];
@@ -874,7 +874,7 @@ describe('task thread admission', () => {
     test(scenario.name, async () => {
       const wd = trackedWorkdir();
       const dir = hermit(wd.dir);
-      fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({ channels: { discord: { allowed_users: ['u1'], passive_chats: ['parent'], bot_user_id: '777' } } }));
+      fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({ channels: { discord: { allowed_users: ['u1'], passive_chats: ['parent'], bot_user_id: '777' } } })));
       fs.writeFileSync(hermit(wd.dir, 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats: { thread: { type: scenario.chatType ?? 11, parent_id: scenario.chatType ? null : 'parent', guild_id: 'guild', fetched_at: new Date().toISOString() } } } }));
       if (scenario.task) {
         const opened = await openThreadTask(wd, 'discord:thread', scenario.owner, scenario.muted);
@@ -910,7 +910,7 @@ describe('task thread admission', () => {
 
   test('unauthorized reply into a task thread stays blocked', async () => {
     const wd = trackedWorkdir();
-    fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({ channels: { discord: { allowed_users: ['u1'], passive_chats: ['parent'], bot_user_id: '777' } } }));
+    fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({ channels: { discord: { allowed_users: ['u1'], passive_chats: ['parent'], bot_user_id: '777' } } })));
     fs.writeFileSync(hermit(wd.dir, 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats: { thread: { type: 11, parent_id: 'parent', guild_id: 'guild', fetched_at: new Date().toISOString() } } } }));
     expect((await openThreadTask(wd, 'discord:thread', 'worker:a1b2c3d4e5f6a7b8c', false)).exitCode).toBe(0);
     const result = await pipe({
@@ -924,7 +924,7 @@ describe('task thread admission', () => {
   for (const worker of [null, 'a1b2c3d4e5f6a7b8c']) test(`a waiting record is annotated as waiting (last worker: ${worker})`, async () => {
     const wd = trackedWorkdir();
     const dir = hermit(wd.dir);
-    fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({ channels: { discord: { allowed_users: ['u1'], passive_chats: ['parent'], bot_user_id: '777' } } }));
+    fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({ channels: { discord: { allowed_users: ['u1'], passive_chats: ['parent'], bot_user_id: '777' } } })));
     fs.writeFileSync(hermit(wd.dir, 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats: { thread: { type: 11, parent_id: 'parent', guild_id: 'guild', fetched_at: new Date().toISOString() } } } }));
     const opened = await openThreadTask(wd, 'discord:thread', 'resident', false);
     expect(opened.exitCode).toBe(0);
@@ -1026,7 +1026,7 @@ describe('task thread admission', () => {
 
   test('guild text channel with a record is not labeled a task thread', async () => {
     const wd = trackedWorkdir();
-    fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({ channels: { discord: { allowed_users: ['u1'], passive_chats: ['parent'], bot_user_id: '777' } } }));
+    fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({ channels: { discord: { allowed_users: ['u1'], passive_chats: ['parent'], bot_user_id: '777' } } })));
     expect((await openThreadTask(wd, 'discord:home', 'resident', false)).exitCode).toBe(0);
     fs.writeFileSync(hermit(wd.dir, 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats: { home: { type: 0, parent_id: null, guild_id: 'guild', fetched_at: new Date().toISOString() } } } }));
     const result = await pipe({
@@ -1046,9 +1046,9 @@ describe('task thread admission', () => {
   ]) {
     test(scenario.name, async () => {
       const wd = trackedWorkdir();
-      fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({ channels: {
+      fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({ channels: {
         discord: { allowed_users: ['u1', 'u2'], bot_user_id: '777' }, telegram: { allowed_users: ['u1'] },
-      } }));
+      } })));
       fs.writeFileSync(hermit(wd.dir, 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats: {
         home: { type: 0, parent_id: null, guild_id: 'guild', fetched_at: new Date().toISOString() },
         thread: { type: 11, parent_id: 'home', guild_id: 'guild', fetched_at: new Date().toISOString() },
@@ -1112,7 +1112,7 @@ describe('conversation commands', () => {
     ['worker:a1b2c3d4e5f6a7b8c', '!clear', '[conversation command: restart]'],
     ['helper:review', '!model sonnet', '[conversation command: helper-switch --model sonnet]'],
   ]) {
-    test(`a member's ${body} in a task thread acts on that thread unless allow narrows it`, async () => {
+    test(`a member's ${body} in a task thread acts on that thread unless a grant narrows it`, async () => {
       const wd = setupThreadWorkdir();
       const file = hermit(wd.dir, 'config.json');
       const config = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -1122,7 +1122,7 @@ describe('conversation commands', () => {
       const member = () => pipe({ stdin: JSON.stringify({ prompt: threadEnvelope(body, 'u2') }), cwd: wd.dir });
       expect((await member()).stdout).toContain(annotation);
       const name = body.split(' ')[0].slice(1);
-      config.chat_commands = { [name]: { allow: ['operators'] } };
+      config.grants = { [name]: ['operators'] };
       fs.writeFileSync(file, JSON.stringify(config));
       const narrowed = (await member()).stdout;
       expect(narrowed).toContain(`!${name} refused: it is open only to operators.`);
@@ -1314,7 +1314,8 @@ test('a primary sender sees the count of admin decisions including unscoped ones
   const asked = readTasks(dir).find(task => task.conversation === 'discord:dm')!.waiting_since;
   const here = ` (asked in this chat: "Question" at ${asked})`;
   const context = async (user: string, channel: object = {}) => {
-    const settings = { channels: { discord: { operators: ['u1'], allowed_users: ['u1', 'u2'], maintainer_channel_id: 'lab', ...channel } } };
+    const old = { channels: { discord: { operators: ['u1'], allowed_users: ['u1', 'u2'], maintainer_channel_id: 'lab', ...channel } } };
+    const settings = upgraded(old);
     fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify(settings));
     const prompt = `<channel source="discord" chat_id="dm" user="${user}" user_id="${user}">hello</channel>`;
     return (await stageOn({ dir, prompt, envelope: parseChannelEnvelope(prompt), transcriptPath: null,
@@ -1343,7 +1344,7 @@ test('a waiting proposal is named with its time, only in the chat that was asked
     mutateTask(dir, 'open', undefined, { requester: 'agent', kind: 'proposal', title, done: 'Done', conversation }, '');
   }
   const asked = readTasks(dir).find(task => task.conversation === 'discord:dm')!.waiting_since;
-  const settings = { channels: { discord: { operators: ['u1'], allowed_users: ['u1', 'u2'], maintainer_channel_id: 'dm' } } };
+  const settings = upgraded({ channels: { discord: { operators: ['u1'], allowed_users: ['u1', 'u2'], maintainer_channel_id: 'dm' } } });
   fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify(settings));
   for (const user of ['u1', 'u2']) {
     const prompt = `<channel source="discord" chat_id="dm" user="${user}" user_id="${user}">sim</channel>`;
@@ -1361,7 +1362,7 @@ for (const scenario of [
   { name: 'bound task in another chat grants no passive admission', user: 'u1', conversation: 'discord:other', blocked: true },
 ]) test(scenario.name, async () => {
   const wd = trackedWorkdir();
-  fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({ channels: { discord: { allowed_users: ['u1'], passive_chats: ['dm'], bot_user_id: '777' } } }));
+  fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({ channels: { discord: { allowed_users: ['u1'], passive_chats: ['dm'], bot_user_id: '777' } } })));
   fs.writeFileSync(hermit(wd.dir, 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats: { dm: { type: 1 } } } }));
   expect((await openThreadTask(wd, scenario.conversation, 'helper:review', false)).exitCode).toBe(0);
   const result = await pipe({ stdin: JSON.stringify({ prompt: `<channel source="discord" chat_id="dm" user="${scenario.user}" user_id="${scenario.user}">continue</channel>` }), cwd: wd.dir });
@@ -1409,7 +1410,7 @@ for (const scenario of ['admitted', 'non-allowed', 'logging-off', 'guest', 'shut
     if (scenario === 'guest') markGuest(hermit(wd.dir, 'state'), 'guest-session');
     if (scenario === 'shutdown') writeRuntime(wd, PENDING_SHUTDOWN);
     if (scenario === 'muted') {
-      fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify({ channels: { telegram: { allowed_users: ['u1'], attributes: { thread_id: 'topic' } } } }));
+      fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({ channels: { telegram: { allowed_users: ['u1'], attributes: { thread_id: 'topic' } } } })));
       mutateTask(hermit(wd.dir), 'open', undefined, { owner: 'resident', requester: 'telegram:u1', conversation: 'telegram:12345~one', title: 'Work', done: 'Complete', muted: 'true' }, '');
     }
     const stub = startHttpStub();
@@ -1509,7 +1510,7 @@ test('chat commands respect helper thread routing and appear in help', async () 
     const wd = setupThreadWorkdir();
     const file = hermit(wd.dir, 'config.json');
     const config = JSON.parse(fs.readFileSync(file, 'utf8'));
-    config.chat_commands = { issues: {}, helpercmd: { session: 'helper' }, hidden: { enabled: false }, model: { enabled: false } };
+    config.chat_commands = { $access: 1, issues: {}, helpercmd: { session: 'helper' }, hidden: { enabled: false }, model: { enabled: false } };
     fs.writeFileSync(file, JSON.stringify(config));
     expect((await openThreadTask(wd, 'discord:thread', owner, false)).exitCode).toBe(0);
     const resident = await runThread(wd, '!issues', '');
@@ -1522,8 +1523,8 @@ test('chat commands respect helper thread routing and appear in help', async () 
   }
 });
 
-for (const policy of [{ enabled: false }, { allow: [] }]) {
-  const reason = 'enabled' in policy ? 'it is off' : 'only the owner can do it, on the host';
+for (const off of [true, false]) {
+  const reason = off ? 'it is off' : 'only the owner can do it, on the host';
   for (const [command, body] of [
     ['pause', '!pause'], ['status', '!status'], ['help', '!help'],
     ['clear', '!clear'], ['permission-mode', '!permission-mode auto'], ['report', '!report'],
@@ -1533,7 +1534,8 @@ for (const policy of [{ enabled: false }, { allow: [] }]) {
       const wd = setupThreadWorkdir();
       const file = hermit(wd.dir, 'config.json');
       const config = JSON.parse(fs.readFileSync(file, 'utf8'));
-      config.chat_commands = { [command]: policy };
+      config.chat_commands = { $access: 1, ...((off || command === 'report') && { [command]: off ? { enabled: false } : {} }) };
+      if (!off) config.grants = { [command === 'report' ? 'command:report' : command]: [] };
       fs.writeFileSync(file, JSON.stringify(config));
       writeRuntime(wd, { runtime_mode: 'headless', tmux_session: 'hermit-test' });
       if (command === 'clear') expect((await openThreadTask(wd, 'discord:thread', 'helper:review', false)).exitCode).toBe(0);
@@ -1557,7 +1559,7 @@ test('where the lab closed new work or steering, the agent is told to refuse it 
   const context = async (user: string, chat_grants: object) => {
     const prompt = `<channel source="discord" chat_id="dm" user="${user}" user_id="${user}">do this instead</channel>`;
     return (await stageOn({ dir, prompt, envelope: parseChannelEnvelope(prompt), transcriptPath: null, runtime: () => ({}), config: () => ({
-      channels: { discord: { operators: ['u1'] } }, groups: { leads: ['discord:u1'] }, chat_grants, chat_commands: { $access: freshAccessRecord() } }) }))?.context ?? '';
+      channels: { discord: { operators: ['u1'] } }, groups: { leads: ['discord:u1'] }, chat_grants, chat_commands: { $access: 1 } }) }))?.context ?? '';
   };
   expect(await context('u2', {})).not.toContain('refused');
   const closed = { 'discord:dm': { work: ['leads'], steer: ['leads'] } };

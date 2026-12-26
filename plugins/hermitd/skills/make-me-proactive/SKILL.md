@@ -68,7 +68,7 @@ Treat malformed output as zero ideas. Accept at most `slots` ideas. Skip ideas w
 
 ## 3. Triage and create
 
-Write every offer for the readers of the chat that will decide it: the asking home or maintainer chat, the routine's own chat when that is a channel's home or maintainer chat, else the agent's home chat. A private chat's content, and `compiled/` pages not labelled `shared` or for the chat that decides, must not reach it. Drop an idea that needs such facts to make sense, without mentioning it, and leave them out of the rest.
+Write every offer for the readers of the chat that will decide it: the asking chat when it is a home chat or gets the agent's questions, the routine's own chat under the same condition, else the agent's home chat. A private chat's content, and `compiled/` pages not labelled `shared` or for the chat that decides, must not reach it. Drop an idea that needs such facts to make sense, without mentioning it, and leave them out of the rest.
 
 If ideas remain, dispatch `hermitd:proposal-triage` once for the batch. Start with `Anchor: root=<root> memory_dir=<memory_dir>`. Give each idea's title, `Evidence Source: make-me-proactive`, and a summary of the cited evidence and what the operator would miss or need to do by hand.
 

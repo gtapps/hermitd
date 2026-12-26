@@ -89,7 +89,7 @@ execution:
     - task.ts list --open --conversation connector:c-7f3a9c21: {"rows":[],"total":0,"omitted":0,"execution":{"state":"unknown","turn_id":null,"at":null,"source":null,"cc_session_id":null,"reason":null,"registry":null,"waiting_for":null}}
     - task.ts list --all --dedupe-prefix proactive: (past offers): {"rows":[],"total":0,"omitted":0,"execution":{"state":"unknown","turn_id":null,"at":null,"source":null,"cc_session_id":null,"reason":null,"registry":null,"waiting_for":null}}
     - later list --chat connector:c-7f3a9c21: {"rows":[]}
-    - config.json: {"agent_name":"assistant","timezone":"Europe/Lisbon","channels":{"connector":{"enabled":true,"operators":["7f3a9c21"],"allowed_users":["7f3a9c21"],"default_chat_id":"c-7f3a9c21"}},"routines":[{"id":"hermitd:later-check","schedule":"0 9 * * *","skill":"hermitd:later run","enabled":true}]}
+    - config.json: {"agent_name":"assistant","timezone":"Europe/Lisbon","channels":{"connector":{"enabled":true,"operators":["7f3a9c21"],"allowed_users":["7f3a9c21"]}},"routes":{"home":{"to":"connector:c-7f3a9c21"}},"send":{"technical":["home"],"operator_question":["home"]},"dashboard_detail":"full","chat_commands":{"$access":1},"routines":[{"id":"hermitd:later-check","schedule":"0 9 * * *","skill":"hermitd:later run","enabled":true}]}
     </system-reminder>
     <system-reminder>
     UserPromptSubmit hook additional context:

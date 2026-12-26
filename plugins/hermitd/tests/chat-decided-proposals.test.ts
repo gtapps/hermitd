@@ -16,6 +16,7 @@ import { settleConfig, dropDefaults } from '../scripts/lib/config-read';
 import { validate } from '../scripts/validate-config';
 import { checkChatAccess, resolvePaths } from '../scripts/doctor-check';
 import { applyEdit } from '../scripts/settings-edit';
+import { upgraded } from './helpers/access';
 
 const HOME = 'telegram:12345';
 const MAINTAINER = '999';
@@ -27,7 +28,7 @@ function setup(telegram: object = {}, top: object = {}): Workdir & { hermit: str
   fs.mkdirSync(tokens, { recursive: true });
   fs.writeFileSync(path.join(tokens, '.env'), 'TELEGRAM_BOT_TOKEN=test-token\n');
   fs.mkdirSync(path.join(hermit, 'tasks'), { recursive: true });
-  const put = (config: object) => fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify(config));
+  const put = (config: object) => fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify(upgraded(config)));
   put({ operator_profile: 'non-technical', ...top, channels: { telegram: {
     enabled: true, default_chat_id: '12345', maintainer_channel_id: MAINTAINER, allowed_users: ['owner', 'staff'],
     state_dir: '.claude.local/channels/telegram', ...telegram,
@@ -359,21 +360,6 @@ describe('proposal_deciders in the home chat', () => {
       expect(answer(named.hermit, HOME, 'helper', id)).toMatchObject({ status: 'match', id });
     } finally { named.cleanup(); }
   });
-
-  test('validation wants a list of strings and warns on an id allowed_users does not admit', () => {
-    expect(validate({ channels: { telegram: { proposal_deciders: 'staff' } } }).errors.join('\n')).toContain('channels.telegram.proposal_deciders: must be an array');
-    expect(validate({ channels: { telegram: { proposal_deciders: [1] } } }).errors.join('\n')).toContain('channels.telegram.proposal_deciders: every entry must be a string');
-    expect(validate({ channels: { telegram: { allowed_users: ['owner'], proposal_deciders: ['outsider'] } } }).warnings.join('\n')).toContain('channels.telegram.proposal_deciders: includes an id absent from allowed_users');
-    const warnings = (channel: Record<string, unknown>) => validate({ channels: { telegram: channel } }).warnings.filter(w => w.includes('channels.telegram.proposal_deciders'));
-    for (const channel of [{}, { allowed_users: [] }, { operators: [], allowed_users: ['owner'] }, { members_only: true, operators: ['owner'] }]) {
-      expect(warnings({ ...channel, proposal_deciders: [] }).join(' ')).toContain('nobody can accept offers in the home chat');
-    }
-    const shared = { default_chat_id: 'home', maintainer_channel_id: 'home' };
-    expect(warnings(shared)).toEqual([]);
-    expect(warnings({ ...shared, proposal_deciders: ['staff'] }).join(' ')).toMatch(/ignored.*operators/);
-    expect(warnings({ ...shared, maintainer_channel_id: 'admin', allowed_users: ['owner'], proposal_deciders: [] })).toEqual([]);
-  });
-
   test('a home chat that is also the maintainer chat keeps the operators rule', () => {
     const wd = setup({ maintainer_channel_id: '12345', operators: ['owner'], proposal_deciders: ['staff'] });
     try {

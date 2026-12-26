@@ -13,7 +13,7 @@ execution:
   prompt: |
     <system-reminder>
     Hermit state for this turn. This session has no shell: each line below is what that hermit script returns right now. Use it as the script result; do not try to run scripts or read state files, directly or through subagents. Every other step of the skill runs as written.
-    - config.json: language unset; channels.discord.allowed_users=["100000000000000001"] (first entry is the primary operator). Chat 400000000000000001 is a Discord guild text channel.
+    - config.json: language unset; channels.discord.allowed_users=["100000000000000001"], operators=["100000000000000001"]. Chat 400000000000000001 is a Discord guild text channel.
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
     - task.ts open --conversation discord:400000000000000001: {"status":"refused","reason":"thread_required","next":"Open the task thread with conversation.ts thread-open from the origin message (--source, --chat-id, --message-id, --name), post the card there, then retry open with --conversation set to the returned key. Do not retry without --conversation."}
     - task.ts open with no --conversation: {"id":"T-20261001-093099","handle":"<slug of the --title>","created":true,"open_count":1,"queued":false}

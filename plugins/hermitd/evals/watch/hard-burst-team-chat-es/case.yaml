@@ -86,7 +86,7 @@ execution:
   prompt: |
     <system-reminder>
     Hermit state for this turn: each line below is what that hermit script returns right now. This eval host cannot write under .hermit/, so a hermit script that writes prints its own error (such as {"error":"lock_unavailable"}): that output is the real result of the call. This host has no channel token, so channel-send prints {"status":"undelivered"} with "error":"missing_token" for a notice it accepted; that is the expected result here, and one accepted send is enough. Each Bash result also ends with a read-only error about a cwd file; it comes from the host, not from your command.
-    - config.json: language unset; channels.discord.allowed_users=["100000000000000001","100000000000000002"] (first entry is the primary operator)
+    - config.json: language unset; channels.discord.allowed_users=["100000000000000001","100000000000000002"], operators=["100000000000000001"]
     - config.json monitors[0]: {"id":"tickets-equipo","chat":"discord:700000000000000401","description":"Avisa aquí al equipo cuando entren tickets de soporte nuevos","command":".hermit/bin/hermitd-run watch-poll tickets-equipo --every 5m -- bin/tickets-equipo","class":"poll","enabled":true}
     - discord:700000000000000401 is the team's shared support channel: five members read it.
     </system-reminder>

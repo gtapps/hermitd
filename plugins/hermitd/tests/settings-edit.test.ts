@@ -34,7 +34,7 @@ describe('applyEdit', () => {
   const run = (config: any, op: string, ...args: string[]) => ({ outcome: applyEdit(config, op, args, hermitDir), config });
 
   test('write verbs change the config in place and ask to persist', () => {
-    expect(run({}, 'set', 'a.b', '3')).toEqual({ outcome: { write: true, stated: ['a.b'] }, config: { a: { b: 3 } } });
+    expect(run({}, 'set', 'a.b', '3')).toEqual({ outcome: { write: true }, config: { a: { b: 3 } } });
     expect(run({ a: 1 }, 'set', 'a', 'none').config).toEqual({ a: null });
     expect(run({ l: [1] }, 'append', 'l', '2').config).toEqual({ l: [1, 2] });
     expect(run({ a: 1, b: 2 }, 'unset', 'a').config).toEqual({ b: 2 });
@@ -1312,26 +1312,6 @@ describe('migrate channel-home', () => {
     expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
     expect(fs.statSync(file).mtimeMs).toBe(mtime);
     expect(fs.readFileSync(ledger, 'utf8')).toBe(audit);
-  });
-
-  test('retired home does not grant runtime routing, trust, or unscoped recall', async () => {
-    const { resolve } = await import('../scripts/resolve-outbound-channel');
-    const { senderRole, recallScope } = await import('../scripts/lib/channel-auth');
-    const { contextPolicyHash } = await import('../scripts/lib/context-policy');
-    const { validate } = await import('../scripts/validate-config');
-    const dir = freshDir();
-    const config = { channels: { discord: { dm_channel_id: 'LEGACY' } } };
-    const file = seedConfig(dir, config);
-    const hermit = path.dirname(file);
-    expect(resolve(config.channels)).toBeNull();
-    expect(senderRole(config, 'discord', 'U1', 'LEGACY')).toBe('member');
-    expect(recallScope(config, 'discord', 'LEGACY', hermit)).not.toBeNull();
-    const before = contextPolicyHash(hermit);
-    config.channels.discord.dm_channel_id = 'OTHER';
-    fs.writeFileSync(file, JSON.stringify(config));
-    expect(contextPolicyHash(hermit)).not.toBe(before);
-    const result = validate({ channels: { discord: { dm_channel_id: 123, maintainer_channel_id: '123' } } });
-    expect([...result.errors, ...result.warnings].some(line => line.includes('dm_channel_id'))).toBe(false);
   });
 });
 

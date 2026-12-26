@@ -9,6 +9,7 @@ import { freshDirFactory } from './helpers/workdir';
 import { approvalTurn, decideSettingsGate, protectedMutation } from '../scripts/settings-gate';
 import { isContainer } from '../scripts/lib/container';
 import { heldLine } from '../scripts/lib/watch-events';
+import { upgraded } from './helpers/access';
 
 const { freshDir, cleanup } = freshDirFactory('hermit-settings-gate-');
 afterAll(cleanup);
@@ -17,7 +18,7 @@ function fixture(config?: any): string {
   const dir = freshDir();
   const hermit = path.join(dir, '.hermit');
   fs.mkdirSync(path.join(hermit, 'state'), { recursive: true });
-  if (config) fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify(config));
+  if (config) fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify(upgraded(config)));
   return dir;
 }
 
@@ -550,6 +551,7 @@ describe('static settings policy', () => {
       telemetry_export: { destination: { url: 'https://private.example', type: 'webhook' }, interval_hours: 24 },
       docker: { packages: ['git'], fleet_mesh: false },
       doctor: { routine_cost_floor_usd: 2, checks: [{ id: 'mine', script: 'tools/mine.sh' }] },
+      chat_commands: { $access: 1 },
     });
     const cases: Array<[string, any, string | null]> = [
       ['voice', { style: 'Detailed', prose: 'private instructions' }, null],
@@ -612,7 +614,7 @@ describe('static settings policy', () => {
 
   test('the named target and tool cwd determine the parent baseline', async () => {
     const dir = fixture({ voice: { prose: 'resident' } });
-    fs.writeFileSync(path.join(dir, 'other config.json'), JSON.stringify({ voice: { style: 'Concise' } }));
+    fs.writeFileSync(path.join(dir, 'other config.json'), JSON.stringify(upgraded({ voice: { style: 'Concise' } })));
     const command = `bun /p/scripts/settings-edit.ts 'other config.json' set voice '{"style":"Detailed"}'`;
     expectSilent(await runGate(payload({ dir, tool: 'Bash', input: { command } }), dir));
     for (const command of [
@@ -1371,8 +1373,14 @@ test('browser-default-on migration requests permission when it turns the managed
 
 describe('settings-edit calls judged by the writer step', () => {
   const terminal = () => ({ kind: 'terminal', proven: true }) as any;
+  // Older upgrade steps run before the access upgrade, on the config as it was.
+  const rawFixture = (config: any) => {
+    const dir = fixture();
+    fs.writeFileSync(path.join(dir, '.hermit/config.json'), JSON.stringify(config));
+    return dir;
+  };
   const judge = (config: any, rest: string, prefix = '') =>
-    protectedMutation(`${prefix}${cmd(rest)}`, fixture(config), terminal, 'default', [], { targets: [], channelFiles: [] });
+    protectedMutation(`${prefix}${cmd(rest)}`, rawFixture(config), terminal, 'default', [], { targets: [], channelFiles: [] });
 
   test('a migration asks only when it changes a protected path on this config', () => {
     const cases: Array<[any, string, string[] | null]> = [
@@ -2087,7 +2095,7 @@ describe('a wake carries the authority of the chat that owns its work', () => {
         for (const change of changes) expect(`${name} ${change}: ${await edit([opener], change)}`).toBe(`${name} ${change}: ask`);
       }
       const opener = mixed['two chats'];
-      expect((await verdict([opener], 'Edit', dir => ({ file_path: path.join(dir, '.hermit/config.json') }))).decision).toBe('ask');
+      expect((await verdict([opener], 'Edit', dir => ({ file_path: path.join(dir, '.hermit/config.json'), old_string: '"channels"', new_string: '"model":"haiku","channels"' }))).decision).toBe('ask');
       for (const command of ['echo x > .hermit/config.json', `echo hi && ${settingsEdit('set monitors.0.enabled false')}`,
         '.hermit/bin/hermitd-run task answer .hermit T-20261101-120000 --local --reply yes']) {
         expect(`${command}: ${(await verdict([opener], 'Bash', () => ({ command }))).decision}`).toBe(`${command}: ask`);
@@ -2287,7 +2295,7 @@ describe('a wake carries the authority of the chat that owns its work', () => {
           const { decision } = await verdict(entries, 'Bash', () => ({ command }));
           expect(`${command}: ${decision}`).toBe(`${command}: ask`);
         }
-        expect((await verdict(entries, 'Edit', dir => ({ file_path: path.join(dir, '.hermit/config.json') }))).decision).toBe('ask');
+        expect((await verdict(entries, 'Edit', dir => ({ file_path: path.join(dir, '.hermit/config.json'), old_string: '"channels"', new_string: '"model":"haiku","channels"' }))).decision).toBe('ask');
       });
 
       test('when the watch was started again, more often than hand-backs are followed', async () => {
@@ -2710,16 +2718,16 @@ describe('a list the channel plugin keeps', () => {
       ['a member naming the admin', [delivered(message('@carol:example.org', HOME, message('@alice:example.org')))], 'send this request themselves'],
       ['a second user_id', [delivered(`<channel source="teamchat" chat_id="${HOME}" user_id="@carol:example.org" user_id="@alice:example.org">hi</channel>`)], 'refused'],
       ['a stranger', [delivered(message('@eve:example.org'))], 'refused'],
-      ['the admin in another chat', [delivered(message('@alice:example.org', 'matrix:room:!project:example.org'))], 'home or maintainer chat'],
+      ['the admin in another chat', [delivered(message('@alice:example.org', 'matrix:room:!project:example.org'))], 'home chat or a chat that gets'],
       ['a member joining the admin', [admin, joining(message('@carol:example.org'))], 'on its own'],
-      ['a message no channel delivered', [delivered(message('@alice:example.org'), 'peer')], 'named admin'],
-      ['a wake', [delivered('<task-notification>\n<task-id>b1</task-id>\n<event>HEARTBEAT_EVALUATE</event>\n</task-notification>', 'task-notification')], 'named admin'],
+      ['a message no channel delivered', [delivered(message('@alice:example.org'), 'peer')], 'someone who has that right'],
+      ['a wake', [delivered('<task-notification>\n<task-id>b1</task-id>\n<event>HEARTBEAT_EVALUATE</event>\n</task-notification>', 'task-notification')], 'someone who has that right'],
       ['no named admin', [admin], 'channels.teamchat.operators', { channel: { operators: undefined, allowed_users: undefined } }],
       ['an empty operators list', [admin], 'channels.teamchat.operators', { channel: { operators: [] } }],
       ['a members_only channel', [admin], 'of another channel', { channel: { members_only: true } }],
       ['a hand-back of work the admin started', [admin,
         { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Agent', input: {} }] } },
-        delivered('<task-notification>\n<task-id>a1</task-id>\n<tool-use-id>toolu_1</tool-use-id>\n<status>completed</status>\n</task-notification>', 'task-notification')], 'named admin'],
+        delivered('<task-notification>\n<task-id>a1</task-id>\n<tool-use-id>toolu_1</tool-use-id>\n<status>completed</status>\n</task-notification>', 'task-notification')], 'someone who has that right'],
       ['a member removing someone', [delivered(message('@carol:example.org'))], 'send this request themselves', { command: add.replace('--add', '--remove') }],
       ['a member with a variable ID', [delivered(message('@carol:example.org'))], 'send this request themselves', { command: add.replace("'@bob:example.org'", '"$PERSON"') }],
     ];
@@ -2808,7 +2816,7 @@ describe('access settings are protected before anything reads them', () => {
   test('a respelled settings call or file write asks like the plain one', async () => {
     const dir = fixture({ channels: {} });
     const verdict = async (command: string, tool: 'Bash' | 'Write' = 'Bash') => {
-      const input = tool === 'Bash' ? { command } : { file_path: command, content: '{}' };
+      const input = tool === 'Bash' ? { command } : { file_path: command, content: '{"chat_commands":{"$access":1}}' };
       const r = await runGate(payload({ dir, tool, input }), dir);
       return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.permissionDecision : 'silent';
     };
@@ -2848,11 +2856,11 @@ describe('access settings are protected before anything reads them', () => {
     ]) expect(await verdict(command), command).toBe('silent');
   });
 
-  test('a direct file edit that changes the access record is refused off a typed terminal turn', async () => {
-    const dir = fixture({ chat_commands: { $access: { version: 1 } } });
+  test('a direct file edit that changes the access mark is refused off a typed terminal turn', async () => {
+    const dir = fixture({ chat_commands: { $access: 1 } });
     const file = path.join(dir, '.hermit/config.json');
     const base = { hook_event_name: 'PreToolUse', cwd: dir, permission_mode: 'default' };
-    const edit = { tool_name: 'Edit', tool_input: { file_path: file, old_string: '"version":1', new_string: '"version":2' } };
+    const edit = { tool_name: 'Edit', tool_input: { file_path: file, old_string: '"$access":1', new_string: '"$access":2' } };
     const chat = path.join(dir, 'chat.jsonl');
     fs.writeFileSync(chat, JSON.stringify({ type: 'user', origin: { kind: 'channel' }, message: { content: '<channel source="slack" chat_id="C1" user_id="U1">edit it</channel>' } }) + '\n');
     const refused = await runGate(JSON.stringify({ ...base, ...edit, transcript_path: chat }), dir);
