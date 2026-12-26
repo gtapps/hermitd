@@ -540,7 +540,7 @@ function actionRefusal(command: string, settingsText: string, origin: () => Rout
     if (/^(?:model|effort)$/.test(name)) wanted.add(name);
     const [, list, index] = /^(monitors|routines)\.(\d+)\.enabled$/.exec(name) ?? [];
     const saved = list && config?.[list]?.[index];
-    const runs = saved?.command ?? saved?.precheck;
+    const runs = list === 'monitors' ? saved?.command : saved?.precheck;
     if (typeof runs === 'string' && saved.enabled !== true && stripQuotes(value) !== 'false') {
       for (const action of labActions(runs, policy)) wanted.add(action);
     }

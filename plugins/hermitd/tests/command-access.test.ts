@@ -117,9 +117,11 @@ describe('a lab script runs only for whoever its action is open to', () => {
     for (const on of ['set monitors.0.enabled true', 'unset monitors.0.enabled', 'toggle monitors.0.enabled']) expect(gate(edit(on), [from('GUEST')], watch(false)), on).toContain('(skill:refund)');
     expect(gate(edit('set monitors.0.enabled true'), [from('HELPER')], watch(false))).toBe('silent');
     expect(gate(edit('set monitors.0.enabled false'), [from('GUEST')], watch(true))).toBe('silent');
-    const routine = (enabled: boolean) => lab({ grants: { 'skill:refund': ['support'] },
-      routines: [{ id: 'late', schedule: '0 9 * * *', skill: 'a:b', precheck: REFUND, chat: 'slack:C1', creator: 'slack:HELPER', enabled }] });
+    const routine = (enabled: boolean, more: object = {}) => lab({ grants: { 'skill:refund': ['support'] },
+      routines: [{ id: 'late', schedule: '0 9 * * *', skill: 'a:b', precheck: REFUND, chat: 'slack:C1', creator: 'slack:HELPER', enabled, ...more }] });
     for (const on of ['set routines.0.enabled true', 'toggle routines.0.enabled']) expect(gate(edit(on), [from('GUEST')], routine(false)), on).toContain('(skill:refund)');
+    // Only the precheck runs, whatever other field the entry holds.
+    expect(gate(edit('set routines.0.enabled true'), [from('GUEST')], routine(false, { command: 'echo' }))).toContain('(skill:refund)');
     expect(gate(edit('set routines.0.enabled true'), [from('HELPER')], routine(false))).toBe('silent');
     expect(gate(edit('set routines.0.enabled false'), [from('GUEST')], routine(true))).toBe('silent');
   });
