@@ -2,7 +2,7 @@
 
 hermitd turns a project folder into an always-on Claude Code agent that its operator reaches from chat. This repo is its marketplace: seven independently versioned Claude Code plugins under `plugins/<slug>/`, each owning its manifest, code, templates, tests, and changelog. `plugins/hermitd` is core; the others are domain plugins and channels built around it. `.claude-plugin/marketplace.json` is the sole catalog. The root `README.md` is the canonical pitch, and `plugins/hermitd/README.md` mirrors it with links adjusted for the folder, so a content change to one goes in both.
 
-Terms: the **owner** has host access and installs and maintains an agent, **members** are everyone its channels admit, and **operators** are people named to run it from chat, possibly nobody. These two groups are built in, and the lab that builds the agent can define more. The **agent** is that running session, called a hermit in identifiers and model-facing prose. `hatch` writes a plugin's state into the operator's project under `.hermit/`, and `hermit-evolve` upgrades that installed state after a release.
+Terms: [`DESIGN.md`](DESIGN.md) defines the people (owner, operators, members and the lab's own groups). The **agent** is the running session, called a hermit in identifiers and model-facing prose. `hatch` writes a plugin's state into the operator's project under `.hermit/`, and `hermit-evolve` upgrades that installed state after a release.
 
 ## How these guides load
 
