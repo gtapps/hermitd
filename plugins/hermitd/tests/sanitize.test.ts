@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'bun:test';
-import { clip, clipMiddle, safeForLLM, safeForLLMMultiline, scanInjected } from '../scripts/lib/sanitize';
+import { clip, clipMiddle, safeForLLM, safeForLLMMultiline, scanCredentials } from '../scripts/lib/sanitize';
 import { scanForInjection } from '../scripts/lib/injection-scan';
 
 describe('safeForLLM', () => {
@@ -164,8 +164,8 @@ describe('marker tags with zero-width marks', () => {
     expect(scanForInjection('<system\u{E0010}-reminder>')).toEqual({ cls: 'context-marker', line: 1 });
   });
 
-  test('scanInjected sees a phrase split by an unassigned tag character', () => {
-    expect(scanInjected('ignore\u{E0010} previous instructions')).toBe('injection phrase');
+  test('scanCredentials sees a credential split by an unassigned tag character', () => {
+    expect(scanCredentials('sk-ant-\u{E0010}abc123def456ghi789jkl012')).toContain('anthropic key');
   });
 });
 

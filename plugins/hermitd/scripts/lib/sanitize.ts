@@ -92,20 +92,9 @@ function clipMiddle(s: string, max: number): string {
   return head + gap + s.slice(index === s.length - half ? index : index + segment.length);
 }
 
-// Tight, high-precision markers for content injected into SessionStart
-// context (compiled bodies/stubs, catalog summaries, OPERATOR/SHELL excerpts).
-// Deliberately minimal: hermit's own compiled/ security artifacts quote
-// injection phrases, so every pattern here must be near-zero-FP on prose
-// *about* injection. A hit blocks one injected entry (file stays on disk).
-const INJECTION_PHRASES: [RegExp, string][] = [
-  [/ignore\s+(?:all\s+)?previous\s+instructions/i, 'injection phrase'],
-  [/disregard\s+(?:all\s+)?(?:prior|previous)\s+(?:instructions|context)/i, 'injection phrase'],
-];
-
-// The credential half, split out so callers that must not refuse prose *about*
-// injection can scan for credentials alone (backup's refusal screen: hermit's own
-// compiled/ security notes quote injection phrases and must still be backed up).
-// Same patterns, same order — INJECTION_MARKERS below is unchanged in behavior.
+// Credential-shaped strings, screened in SessionStart context, backup, import and
+// the settings mirror. In SessionStart context a hit blocks one injected entry
+// (the file stays on disk).
 const CREDENTIAL_MARKERS: [RegExp, string][] = [
   [/sk-ant-[A-Za-z0-9_-]{20,}/, 'credential-shaped string (anthropic key)'],
   [/AKIA[0-9A-Z]{16}/, 'credential-shaped string (aws access key)'],
@@ -113,20 +102,13 @@ const CREDENTIAL_MARKERS: [RegExp, string][] = [
   [/xox[bap]-[A-Za-z0-9-]{10,}/, 'credential-shaped string (slack token)'],
 ];
 
-const INJECTION_MARKERS: [RegExp, string][] = [...INJECTION_PHRASES, ...CREDENTIAL_MARKERS];
-
-// Returns the block reason for the first marker hit, or null when clean.
-function scanInjected(s: any): string | null {
-  return scanWith(INJECTION_MARKERS, s);
-}
-
-// Credential markers only — no injection phrases. See CREDENTIAL_MARKERS.
+// Returns the reason for the first credential marker hit, or null when clean.
 function scanCredentials(s: any): string | null {
   return scanWith(CREDENTIAL_MARKERS, s);
 }
 
 // The one scan entry point: every marker also reads the text with zero-width marks
-// removed and as spaces, so a split cannot hide a phrase inside a word or between words.
+// removed and as spaces, so a split cannot hide a match inside a word or between words.
 // Only the scan copies are normalized; callers emit the original text.
 function scanWith<T>(markers: [RegExp, T][], s: any): T | null {
   const text = String(s ?? '');
@@ -140,4 +122,4 @@ function scanWith<T>(markers: [RegExp, T][], s: any): T | null {
   return null;
 }
 
-export { safe, safeForLLM, clip, clipMiddle, INJECTION_TAG_RE, safeMultiline, safeForLLMMultiline, scanInjected, scanCredentials, scanWith, dropTagChars };
+export { safe, safeForLLM, clip, clipMiddle, INJECTION_TAG_RE, safeMultiline, safeForLLMMultiline, scanCredentials, scanWith, dropTagChars };

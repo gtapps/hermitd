@@ -8,7 +8,7 @@ import { readSettledConfig } from './lib/config-read';
 import { isGuest } from './lib/guest-marker';
 import { sha256 } from './lib/hash';
 import { checkWrite } from './lib/learned-skills';
-import { scanCredentials, scanInjected, scanWith } from './lib/sanitize';
+import { scanCredentials, scanWith } from './lib/sanitize';
 
 const MAX_ROWS = 75;
 const MAX_FILES = 2_000;
@@ -31,7 +31,7 @@ const LOCAL_MARKERS: [RegExp, string][] = [
 const UTF8 = new TextDecoder('utf-8', { fatal: true });
 
 type Flag = { path: string; reason: string };
-type FileRow = { path: string; category: string; large: boolean; reason?: 'injection_marker' };
+type FileRow = { path: string; category: string; large: boolean };
 type Candidate = { path: string; kind: 'zip' | 'folder'; mtime: number };
 type Refusal = 'outside_import_dir' | 'not_found' | 'empty' | 'too_big';
 
@@ -208,9 +208,7 @@ export function scanImport(dir: string, folder: string) {
     hashes.set(relative, sha256(bytes));
     categories.add(category);
     if (category === 'unknown') unknown.push(relative);
-    const row: FileRow = { path: relative, category, large: stat.size > LARGE_BYTES };
-    if (scanInjected(content)) row.reason = 'injection_marker';
-    files.push(row);
+    files.push({ path: relative, category, large: stat.size > LARGE_BYTES });
   }
 
   const refusal = walk(root, 1);
