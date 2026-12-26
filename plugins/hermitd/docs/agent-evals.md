@@ -66,13 +66,13 @@ Once people use the agent, its suite should follow what goes wrong in real use. 
 
 - A fixed rule, such as a required format or a calculation, belongs in a script with a unit test.
 - A limit on what the agent may do belongs in a [permission rule](security.md#seeded-permission-rules) or a hook.
-- A preference belongs in the skill's text, or in [`OPERATOR.md`](how-to-use.md#operatormd) when it applies everywhere.
+- A preference belongs in the skill's text, or in [`INSTRUCTIONS.md`](how-to-use.md#instructionsmd) when it applies everywhere.
 - A judgment call, such as when to ask and when to act, is what an eval is for.
 
 **Then choose what to do with the case.**
 
 - **Add** one for a problem seen in real use when it happened twice or did serious harm, and the agent as it is now fails at least one of three runs. If all three pass, the case does not show the problem yet. Add its opposite too, even if that already passes: if the agent should ask in one situation, cover one where it should not.
-- **Edit** one when correct behavior fails it, when it demands one exact sequence of steps although another would do, or when its facts are out of date. If a case never passes, even after a fix, check the case before blaming the agent. The run may not see the rule at all: it does [not load your project's `CLAUDE.md` or memory](https://code.claude.com/docs/en/plugin-evals#how-runs-are-isolated), and the example scaffold does not seed `OPERATOR.md`.
+- **Edit** one when correct behavior fails it, when it demands one exact sequence of steps although another would do, or when its facts are out of date. If a case never passes, even after a fix, check the case before blaming the agent. The run may not see the rule at all: it does [not load your project's `CLAUDE.md` or memory](https://code.claude.com/docs/en/plugin-evals#how-runs-are-isolated), and the example scaffold does not seed `INSTRUCTIONS.md`.
 - **Merge** two that would fail for the same reason and lead to the same fix.
 - **Keep** one as a regression check when every attempt passed the last three times you ran the suite and a failure would still matter.
 - **Remove** one when the behavior no longer exists, another case covers it, or a tested script, hook or permission rule now blocks every way it could go wrong. Passing every run is not a reason on its own. Say why in the commit.

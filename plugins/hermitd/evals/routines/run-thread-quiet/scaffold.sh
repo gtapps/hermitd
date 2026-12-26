@@ -57,7 +57,7 @@ cat > '.claude/skills/stock-check/feed.sh' <<'HERMIT_FIXTURE'
 echo '{"low_stock":[]}'
 HERMIT_FIXTURE
 mkdir -p ".hermit"
-cat > '.hermit/OPERATOR.md' <<'HERMIT_FIXTURE'
+cat > '.hermit/INSTRUCTIONS.md' <<'HERMIT_FIXTURE'
 # Operator
 
 Runs a small tea shop. Prefers short messages.

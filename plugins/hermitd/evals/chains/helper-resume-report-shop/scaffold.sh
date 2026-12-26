@@ -26,7 +26,7 @@ cp "$here/../../../prompts/helper.md" ".hermit/guides/helper.md"
 mkdir -p ".hermit/guides"
 cp "$here/../../../prompts/helper-report.md" ".hermit/guides/helper-report.md"
 mkdir -p ".hermit"
-cat > '.hermit/OPERATOR.md' <<'HERMIT_FIXTURE'
+cat > '.hermit/INSTRUCTIONS.md' <<'HERMIT_FIXTURE'
 # Operator
 
 Runs a small online tea shop alone. Prefers short messages.

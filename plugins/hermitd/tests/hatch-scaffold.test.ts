@@ -41,7 +41,7 @@ describe('hatch-scaffold.ts', () => {
       expect(fs.statSync(dest).mode & 0o111).toBeGreaterThan(0);
     }
     // operator-editable + state files
-    for (const f of ['OPERATOR.md', 'HEARTBEAT.md', 'knowledge-schema.md']) {
+    for (const f of ['INSTRUCTIONS.md', 'HEARTBEAT.md', 'knowledge-schema.md']) {
       expect(fs.existsSync(path.join(hermit, f))).toBe(true);
     }
     expect(fs.existsSync(path.join(hermit, 'sessions'))).toBe(false);
@@ -68,7 +68,7 @@ describe('hatch-scaffold.ts', () => {
     fs.mkdirSync(path.join(hermit, 'sessions'), { recursive: true });
 
     // operator/state artifacts with custom content
-    fs.writeFileSync(path.join(hermit, 'OPERATOR.md'), 'CUSTOM operator profile\n');
+    fs.writeFileSync(path.join(hermit, 'INSTRUCTIONS.md'), 'CUSTOM operator profile\n');
     fs.writeFileSync(path.join(hermit, 'state', 'micro-proposals.json'), '{"custom":true}');
     fs.writeFileSync(path.join(hermit, 'state', 'reflection-state.json'), '{"counters":{"since":"CUSTOM"}}');
     fs.writeFileSync(path.join(hermit, 'sessions', 'SHELL.md'), 'live session\n');
@@ -79,7 +79,7 @@ describe('hatch-scaffold.ts', () => {
     expect(out.operator_existed).toBe(true);
 
     // preserved
-    expect(fs.readFileSync(path.join(hermit, 'OPERATOR.md'), 'utf8')).toBe('CUSTOM operator profile\n');
+    expect(fs.readFileSync(path.join(hermit, 'INSTRUCTIONS.md'), 'utf8')).toBe('CUSTOM operator profile\n');
     expect(fs.readFileSync(path.join(hermit, 'state', 'micro-proposals.json'), 'utf8')).toBe('{"custom":true}');
     expect(JSON.parse(fs.readFileSync(path.join(hermit, 'state', 'reflection-state.json'), 'utf8')).counters.since).toBe('CUSTOM');
     expect(fs.readFileSync(path.join(hermit, 'sessions', 'SHELL.md'), 'utf8')).toBe('live session\n');
@@ -120,6 +120,6 @@ describe('hatch-scaffold.ts', () => {
     expect(r.exitCode).toBe(1);
     expect(JSON.parse(r.stdout).error).toStartWith('corrupt_manifest:');
     expect(fs.existsSync(path.join(hermit, 'bin'))).toBe(false);
-    expect(fs.existsSync(path.join(hermit, 'OPERATOR.md'))).toBe(false);
+    expect(fs.existsSync(path.join(hermit, 'INSTRUCTIONS.md'))).toBe(false);
   });
 });

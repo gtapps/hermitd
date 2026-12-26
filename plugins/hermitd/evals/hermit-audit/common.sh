@@ -40,7 +40,7 @@ base_agent() {
   printf '%s\n' '{"counters":{}}' > .hermit/state/reflection-state.json
   printf '%s\n' '{}' > .hermit/state/monitors.runtime.json
   printf '%s\n' '{"files":{}}' > .hermit/state/template-manifest.json
-  printf '%s\n' '# Operator' 'Wren sends the operator a morning digest of new shop orders.' > .hermit/OPERATOR.md
+  printf '%s\n' '# Operator' 'Wren sends the operator a morning digest of new shop orders.' > .hermit/INSTRUCTIONS.md
   {
     head -n 1 "$plugin_root/state-templates/bin/hermitd-run"
     printf 'export HERMIT_PLUGIN_ROOT=%q\n' "$plugin_root"

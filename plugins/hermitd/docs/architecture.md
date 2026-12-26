@@ -34,7 +34,7 @@ For a missed wake, check [scheduling ownership](#scheduling-ownership-boundaries
                                  |
  +-------------------------------v----------------------------------+
  |                    LAYER 5: REPO ARTIFACTS                       |
- |   CLAUDE.md - OPERATOR.md - TASKS.md - tasks/        |
+ |   CLAUDE.md - INSTRUCTIONS.md - TASKS.md - tasks/    |
  +-----------------------------------------------------------------+
 ```
 
@@ -187,7 +187,7 @@ your-project/
 │   │   └── .lifecycle.lock           # Always-on lifecycle lock (hermitd-start-owned)
 │   ├── bin/hermitd-start, hermitd-stop
 │   ├── config.json
-│   ├── OPERATOR.md           # Human-curated context — never edit autonomously; always confirm changes
+│   ├── INSTRUCTIONS.md       # Human-curated context — never edit autonomously; always confirm changes
 │   └── HEARTBEAT.md
 └── CLAUDE.md (operator-authored project guidance)
 ```
@@ -249,7 +249,7 @@ Project-root Docker ownership is separate: the renderer owns header-marked `Dock
 Per-file update policies for managed files under `.hermit/`:
 
 - **bot-owned-overwrite**: `state/` runtime files, `config.json` keys added by upgrade — written by the hermit, overwritten on upgrade with no review.
-- **operator-owned-never**: `OPERATOR.md`, `HEARTBEAT.md`, `sessions/`, archived proposals, hermit never overwrites.
+- **operator-owned-never**: `INSTRUCTIONS.md`, `HEARTBEAT.md`, `sessions/`, archived proposals, hermit never overwrites.
 - **boot-critical-replace** (`bin/`): conflicts replace with the upstream version (`chmod +x`); operator's copy preserved as `.bak`; stale wrappers can dead-end the hermit so keeping them is never safe.
 
 ---
@@ -260,7 +260,7 @@ Per-conversation recovery reads the chat log to answer unfinished channel turns;
 
 ```
 +----------------------------------------------+
-|  OPERATOR.md                                 |
+|  INSTRUCTIONS.md                             |
 |  Owner: Human. Lifetime: permanent.          |
 |  Project context, priorities, constraints.   |
 +----------------------------------------------+
@@ -293,7 +293,7 @@ Per-conversation recovery reads the chat log to answer unfinished channel turns;
 +----------------------------------------------+
 ```
 
-OPERATOR.md is human-curated: your hermit changes it only when you ask, behind Claude Code's approval prompt. Auto-memory is Claude Code's built-in [persistent memory](https://code.claude.com/docs/en/sub-agents) and the primary input to learning. `compiled/` is for durable domain outputs the operator wants surfaced across sessions — distinct from auto-memory, which handles operational lessons. Task records hold progress and lessons. Readers consume normalized outcomes; operator policy lives in TASKS.md. `channel-log.sqlite` is the episodic substrate below all of the above: it captures the operator's actual DM text (deterministically, at hook level) so a concluded channel thread survives context compaction even before anything from it gets promoted. It's feature-detected everywhere it's read — a hermit with no channel traffic never creates the file, and recall simply sees nothing from this source.
+INSTRUCTIONS.md is human-curated: your hermit changes it only when you ask, behind Claude Code's approval prompt. Auto-memory is Claude Code's built-in [persistent memory](https://code.claude.com/docs/en/sub-agents) and the primary input to learning. `compiled/` is for durable domain outputs the operator wants surfaced across sessions — distinct from auto-memory, which handles operational lessons. Task records hold progress and lessons. Readers consume normalized outcomes; operator policy lives in TASKS.md. `channel-log.sqlite` is the episodic substrate below all of the above: it captures the operator's actual DM text (deterministically, at hook level) so a concluded channel thread survives context compaction even before anything from it gets promoted. It's feature-detected everywhere it's read — a hermit with no channel traffic never creates the file, and recall simply sees nothing from this source.
 
 A reflect candidate passes one agent gate before the admin is asked. Scripts check what a script can decide (`proposal.ts gate --gate ledger` for a ledger pattern, `--gate citation` for a quoted memory line or a cited state file), then `proposal-triage` decides once, reading the cited task records. The agent has read-only tools and no private memory. Every gate verdict is a row in `state/proposal-metrics.jsonl`: doctor's reflect line counts the suppressions and the reflect Component Health check bounds over-suppression. To add a gate of your own, run your skill as a routine through `reflect --check-id <id> --check <skill>` or point the `reflect` routine at your own skill; admin consent stays the last step either way.
 

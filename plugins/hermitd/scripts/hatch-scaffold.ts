@@ -4,7 +4,7 @@
  *
  * Step 2 is otherwise many mechanical mkdir/cp/chmod calls building a tree that
  * is byte-identical for every hatch — zero per-project reasoning. This collapses
- * it into one deterministic call. The reasoned artifacts (config.json, OPERATOR.md
+ * it into one deterministic call. The reasoned artifacts (config.json, INSTRUCTIONS.md
  * *content*, CLAUDE.local.md) are NOT scaffolded here; they keep their own steps.
  *
  * Usage: bun hatch-scaffold.ts <PROJECT_ROOT> [--reinit=true|false]
@@ -15,7 +15,7 @@
  *   - REFRESH (hermit-owned pristine, operator never hand-edits): overwritten on
  *     --reinit=true, created on fresh. = bin/* .
  *   - PRESERVE (operator-editable or accumulated state): created only if absent,
- *     in BOTH modes. = OPERATOR.md, HEARTBEAT.md, knowledge-schema.md,
+ *     in BOTH modes. = INSTRUCTIONS.md, HEARTBEAT.md, knowledge-schema.md,
  *   - NEVER created: retired lifecycle state.
  * On a FRESH hatch every class is created, so behaviour is identical to today;
  * the classes only diverge on --reinit.
@@ -105,8 +105,8 @@ for (const name of binNames) {
 }
 
 // --- PRESERVE: operator-editable files seeded from templates ---
-const operatorExisted = seedIfAbsent(path.join(hermit, 'OPERATOR.md'), () =>
-  copy(path.join(TEMPLATES, 'OPERATOR.md'), path.join(hermit, 'OPERATOR.md')),
+const operatorExisted = seedIfAbsent(path.join(hermit, 'INSTRUCTIONS.md'), () =>
+  copy(path.join(TEMPLATES, 'INSTRUCTIONS.md'), path.join(hermit, 'INSTRUCTIONS.md')),
 );
 seedIfAbsent(path.join(hermit, 'HEARTBEAT.md'), () =>
   copy(path.join(TEMPLATES, 'HEARTBEAT.md.template'), path.join(hermit, 'HEARTBEAT.md')),

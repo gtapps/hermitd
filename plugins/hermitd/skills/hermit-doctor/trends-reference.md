@@ -32,7 +32,7 @@ Steps are independent — read files and run scripts concurrently where possible
    stdout — one JSON object with per-routine `fires`, `failures`, `incomplete`, `cost_usd` and a
    `source` status. Skip gracefully if unavailable. Do not read `routine-metrics.jsonl` directly.
 8. Read the last 30 days of records through `scripts/lib/task-report.ts`. Use their outcomes, lessons and source paths. List filenames in `.hermit/compiled/` created in the last 30 days.
-9. `.hermit/OPERATOR.md` and `state-templates/OPERATOR.md` under the plugin root —
+9. `.hermit/INSTRUCTIONS.md` and `state-templates/INSTRUCTIONS.md` under the plugin root —
    read both.
 10. List dirs under `.claude/skills/` in the target project root and under
     `skills/` under the plugin root.
@@ -59,7 +59,7 @@ string. Use the step 7 output for 30-day fire counts, and flag any routine whose
 proposals accepted or resolved, then (2) sessions with Artifacts/Changed. Pick the top 3
 and describe each in one line. Label: _inferred — no operator-used signal exists._
 
-**Grown since hatch (approximated):** From step 9, diff `.hermit/OPERATOR.md`
+**Grown since hatch (approximated):** From step 9, diff `.hermit/INSTRUCTIONS.md`
 against the template and note sections the operator added or meaningfully filled in. From step 10,
 list skill names present under `.claude/skills/` but absent from `skills/` under the plugin root
 — those are organically created. Label: _approximated — no hatch baseline stored._
@@ -91,7 +91,7 @@ no data rather than showing a heading with an empty body; keep each bullet to on
 (inferred — no operator-used signal exists)
 
 ### Grown since hatch (approximated)
-- OPERATOR.md: <sections added, or "no additions vs template">
+- INSTRUCTIONS.md: <sections added, or "no additions vs template">
 - Skills: <project-local skill names, or "none">
 (approximated — no hatch baseline stored)
 ```

@@ -483,7 +483,7 @@ Context resets are independent of task closure. A record remains open across `/c
 | `context_hygiene.clear.max_age` | duration string | `"24h"` | Age since the last context reset that makes a clear eligible. `clear.quiet` still applies, so raise both to keep a context longer. |
 | `context_hygiene.clear.min_tokens` | number | `20000` | Minimum estimated compactible conversation tokens for any standalone clear. |
 
-A policy change is also a trigger. The policy hash covers `OPERATOR.md`, `TASKS.md`, `CLAUDE.local.md`, `.claude/settings.json` and `config.json`, excluding the home pin `channels.*.default_chat_id` and `_hermit_versions`. Missing files contribute empty content.
+A policy change is also a trigger. The policy hash covers `INSTRUCTIONS.md`, `TASKS.md`, `CLAUDE.local.md`, `.claude/settings.json` and `config.json`, excluding the home pin `channels.*.default_chat_id` and `_hermit_versions`. Missing files contribute empty content.
 
 Every trigger requires lifecycle guards, `execution.json` idle for at least 60 seconds with matching runtime identity, no running task worker, and an idle or shell registry entry when present. The token floor must be met, and the core mod re-checks the boundary when it claims the request. The fire takes the lifecycle lock, queues `/clear`, and records the `clear:<reason>` trigger in `state/context-clear.json`. The resident's SessionStart records the reset once Claude Code has cleared the context, whoever ran it, with the new policy hash; a clear that fails or never runs stamps nothing and stays due. The same reason recorded for the current reset does not fire again. It creates no model wake and does not re-arm native monitors.
 
@@ -753,7 +753,7 @@ Notes:
 - **Changes apply at the next hermitd-start.** The launcher renders the settings overlay for that resident session.
 - **An unset voice is left alone.** Neither hatch nor boot reclaims a key you set yourself; `hermit-doctor`'s `voice-carrier` check reports what's persisted and flags only a real mismatch with `config.voice`.
 - **The rendered voice file is gitignored**, so it doesn't travel with a clone (it's in `.worktreeinclude`). Migrating `config.json` is enough on its own: the next boot re-renders it.
-- **Tone only.** Project focus, constraints and approvals stay in `OPERATOR.md`; channel routing rules ship with the plugin.
+- **Tone only.** Project focus, constraints and approvals stay in `INSTRUCTIONS.md`; channel routing rules ship with the plugin.
 
 ---
 

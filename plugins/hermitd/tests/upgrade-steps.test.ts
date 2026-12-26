@@ -72,7 +72,7 @@ test('ignores pseudo-steps and headings inside fenced examples', () => {
 
 test('only an entry with no touches or script item keeps its prose unscoped', () => {
   expect(real('1.4.42')[0]).toMatchObject({ kind: 'prose', legacy_scope: true });
-  const scoped = parseSteps('hermitd', '2.0.0', '### Upgrade Instructions\n\n1. Edit the prompt.\n   touches: .hermit/OPERATOR.md\n2. **Operator action required:** Restart.');
+  const scoped = parseSteps('hermitd', '2.0.0', '### Upgrade Instructions\n\n1. Edit the prompt.\n   touches: .hermit/INSTRUCTIONS.md\n2. **Operator action required:** Restart.');
   expect(scoped[0].legacy_scope).toBeUndefined();
 });
 

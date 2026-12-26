@@ -33,7 +33,7 @@ function fixture(opts: { tasks?: number; bigTasks?: boolean } = {}): Fixture {
     routines: [{ id: 'hermitd:reflect', schedule: '0 9 * * *', skill: 'hermitd:reflect', enabled: true }],
     monitors: [], heartbeat: { enabled: true, every: '30m' },
   }));
-  fs.writeFileSync(path.join(hermit, 'OPERATOR.md'), '# Operator\nKeep the garden watered.\n');
+  fs.writeFileSync(path.join(hermit, 'INSTRUCTIONS.md'), '# Operator\nKeep the garden watered.\n');
   fs.writeFileSync(path.join(hermit, 'state', 'runtime.json'), JSON.stringify({ config_dir: configDir }));
   fs.writeFileSync(path.join(configDir, '.claude.json'), JSON.stringify({ skillUsage: {} }));
   fs.writeFileSync(path.join(hermit, 'state', 'reflection-state.json'), JSON.stringify({ counters: { runs: 3, empty: 1 } }));

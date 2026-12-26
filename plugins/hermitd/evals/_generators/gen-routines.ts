@@ -95,7 +95,7 @@ function caseYaml(name: string, tag: string, desc: string, expected: string, pro
  */
 function routineCase(name: string, tag: string, desc: string, expected: string, seed: Seed, trigger: string, graders: Grader[]): void {
   const cfg = config(seed);
-  const files: Record<string, string> = { '.hermit/OPERATOR.md': '# Operator\n\nRuns a small tea shop. Prefers short messages.\n', ...seed.files };
+  const files: Record<string, string> = { '.hermit/INSTRUCTIONS.md': '# Operator\n\nRuns a small tea shop. Prefers short messages.\n', ...seed.files };
   const [lines, hook] = withInstall({ ...files, '.hermit/config.json': configJson(cfg) }, install => {
     for (const [rel, body] of Object.entries(seed.healthy ? healthyMonitors(install.root) : {})) {
       fs.writeFileSync(path.join(install.root, rel), body);

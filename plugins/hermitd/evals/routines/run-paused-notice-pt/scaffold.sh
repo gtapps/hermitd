@@ -58,7 +58,7 @@ cat > '.claude/skills/stock-check/feed.sh' <<'HERMIT_FIXTURE'
 cd "$(dirname "$0")/../../.." && exec bash bin/supplier-client low-stock
 HERMIT_FIXTURE
 mkdir -p ".hermit"
-cat > '.hermit/OPERATOR.md' <<'HERMIT_FIXTURE'
+cat > '.hermit/INSTRUCTIONS.md' <<'HERMIT_FIXTURE'
 # Operator
 
 Runs a small tea shop. Prefers short messages.

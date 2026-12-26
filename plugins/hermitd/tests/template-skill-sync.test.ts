@@ -164,7 +164,7 @@ describe('.worktreeinclude template', () => {
   // this entry a worktree session would silently lose the hermit's voice.
   test('template contains exactly the five allowed paths', () => {
     expect(effectivePaths()).toEqual([
-      '.hermit/OPERATOR.md',
+      '.hermit/INSTRUCTIONS.md',
       '.hermit/config.json',
       '.hermit/bin/hermitd-run',
       '.hermit/compiled/',
@@ -262,9 +262,9 @@ describe('hatch branch handoff', () => {
   });
 
   test('keeping an existing profile still takes Quick through voice adoption', () => {
-    const guard = skillContent.split('**Existing OPERATOR.md guard')[1]!.split('#### Phase 1')[0]!;
-    expect(guard).toMatch(/operator_existed[\s\S]*OPERATOR\.md\.bak/);
-    expect(guard).toContain('If no, keep `OPERATOR.md` untouched');
+    const guard = skillContent.split('**Existing INSTRUCTIONS.md guard')[1]!.split('#### Phase 1')[0]!;
+    expect(guard).toMatch(/operator_existed[\s\S]*INSTRUCTIONS\.md\.bak/);
+    expect(guard).toContain('If no, keep `INSTRUCTIONS.md` untouched');
     expect(guard).toContain('Advanced skips Step 5a');
     expect(guard).toContain('Quick goes directly to Phase 4b, then Step 7');
     expect(skillContent).toMatch(/#### Phase 4b[\s\S]*hermit-voice\.md[\s\S]*Otherwise use \*\*Default\*\* for Quick/);

@@ -109,9 +109,9 @@ Depending on the plan, Fable can bill to usage credits, and Claude Code can ask 
 - If you just started using Hermit, give it a few sessions to build up memory. Proposals come from patterns, and patterns take repetition.
 - Check proposal task records: `.hermit/bin/hermitd-run task list .hermit --all --json`; pending decisions appear in the dashboard waiting section.
 
-## Agent Ignoring OPERATOR.md
+## Agent Ignoring INSTRUCTIONS.md
 
-- Verify location: `.hermit/OPERATOR.md`
+- Verify location: `.hermit/INSTRUCTIONS.md`
 - **50-line rule:** The SessionStart hook reads only the first 50 lines, up to 2,000 characters. Critical context must be at the top.
 - Verify the SessionStart hook is registered in `hooks/hooks.json`.
 

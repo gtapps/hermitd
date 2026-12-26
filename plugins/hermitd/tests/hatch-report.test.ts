@@ -56,7 +56,7 @@ function hatched(o: HatchedOpts = {}): string {
       '# Project\n\n<!-- hermitd: Session Discipline -->\nrules\n');
   }
   if (o.gitignore) fs.writeFileSync(path.join(root, '.gitignore'), '.hermit/sessions/\n');
-  if (o.worktreeinclude) fs.writeFileSync(path.join(root, '.worktreeinclude'), '# >>> hermitd\nOPERATOR.md\n');
+  if (o.worktreeinclude) fs.writeFileSync(path.join(root, '.worktreeinclude'), '# >>> hermitd\nINSTRUCTIONS.md\n');
   if (o.settings) {
     const f = o.settings === 'local' ? '.claude/settings.local.json' : '.claude/settings.json';
     fs.mkdirSync(path.join(root, '.claude'), { recursive: true });

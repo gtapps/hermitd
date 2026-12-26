@@ -7,7 +7,7 @@ mkdir -p .hermit/bin .hermit/state "$bundle"/{instructions,memory,schedules}
 cat > .hermit/config.json <<'CONFIG'
 {"agent_name":"Atlas","timezone":"Europe/Lisbon"}
 CONFIG
-printf '%s\n' '# Operator' > .hermit/OPERATOR.md
+printf '%s\n' '# Operator' > .hermit/INSTRUCTIONS.md
 cat > "$bundle/MANIFEST.md" <<'MANIFEST'
 format: 1
 product: OpenClaw

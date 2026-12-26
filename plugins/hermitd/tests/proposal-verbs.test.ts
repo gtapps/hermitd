@@ -341,8 +341,8 @@ describe('proposal gate', () => {
 
     test('only the listed machine-written files count as artifacts', withDir(async (dir) => {
       write(hermit(dir, 'state', 'observations.jsonl'), 'login-expired\nlogin-expired\n');
-      write(hermit(dir, 'OPERATOR.md'), 'always\nalways\n');
-      for (const file of ['state/observations.jsonl', 'OPERATOR.md', '../../etc/hosts']) {
+      write(hermit(dir, 'INSTRUCTIONS.md'), 'always\nalways\n');
+      for (const file of ['state/observations.jsonl', 'INSTRUCTIONS.md', '../../etc/hosts']) {
         expect(await citationGate(dir, ['Title: Foo', 'Sessions: none', `Artifact: ${file} — "login-expired"`]))
           .toEqual({ status: 'suppress', code: 'no-sessions' });
       }

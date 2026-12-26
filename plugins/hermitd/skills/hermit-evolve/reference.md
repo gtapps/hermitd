@@ -48,7 +48,7 @@ Keep the receipt for Step 10:
 - Docker entrypoint: `refreshed` from `applied`, plus only outcomes completed in Step 5c.
 - `baseline-seeded` reports baseline recovery only, not a file refresh.
 
-**Never refresh from templates:** sessions, proposals, OPERATOR.md, HEARTBEAT.md, resident-prompt.md and helper-prompt.md (operator-editable), or config.json (handled separately).
+**Never refresh from templates:** sessions, proposals, INSTRUCTIONS.md, HEARTBEAT.md, resident-prompt.md and helper-prompt.md (operator-editable), or config.json (handled separately).
 
 ### 5b. Update boot script wrappers
 

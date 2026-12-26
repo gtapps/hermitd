@@ -68,7 +68,7 @@ type BootMode = 'interactive' | 'tmux';
  * git-push-guard). A Docker hermit boots through tmux inside its container, so
  * it gets this default too; compose sets no profile. An interactive launch
  * stays `standard`: the operator is present. The profile no longer gates any
- * permission rule: the config.json / OPERATOR.md / settings guards are
+ * permission rule: the config.json / INSTRUCTIONS.md / settings guards are
  * native `permissions.deny` / `permissions.ask` entries seeded once at hatch,
  * and those reach every session regardless of profile.
  */

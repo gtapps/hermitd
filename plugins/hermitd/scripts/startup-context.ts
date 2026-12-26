@@ -162,7 +162,7 @@ function channelFormatHints(config: ReturnType<typeof readSettledConfig>): strin
 }
 
 // Build the post-compaction delta capsule: the ONLY injection on
-// source === "compact" alongside OPERATOR.md. Carries hermit lifecycle state (never assumed
+// source === "compact" alongside INSTRUCTIONS.md. Carries hermit lifecycle state (never assumed
 // preserved by the native summary — its quality varies) plus file pointers;
 // bodies, catalog, cost, and upgrade status stay out — they are not
 // continuity state. Fail-open per-field — one missing/malformed
@@ -381,11 +381,47 @@ function cut(text: string, max: number, full = text): string {
 
 function readOperatorContext(): string {
   try {
-    const text = fs.readFileSync(path.resolve(AGENT_DIR, 'OPERATOR.md'), 'utf8').trimEnd();
+    const text = fs.readFileSync(path.resolve(AGENT_DIR, 'INSTRUCTIONS.md'), 'utf8').trimEnd();
     const lines = text.split('\n').slice(0, 50).join('\n');
-    return lines.trim() ? guarded('OPERATOR.md', cut(lines, BUDGETS.operator, text)) : '';
+    return lines.trim() ? guarded('INSTRUCTIONS.md', cut(lines, BUDGETS.operator, text)) : '';
   } catch {
     return '';
+  }
+}
+
+const hasInstructions = () => fs.existsSync(path.resolve(AGENT_DIR, 'INSTRUCTIONS.md'));
+
+// check-upgrade.sh prints the facts (its header says why stale_plugin_runtime never gets an
+// evolve directive); the install path goes last so a very long path truncates, not the instruction.
+function upgradeNotice(): { title: string; text: string; missing: boolean } | null {
+  try {
+    const out = execSync(
+      `bash "${path.join(PLUGIN_ROOT, 'scripts', 'check-upgrade.sh')}" "${PLUGIN_ROOT}"`,
+      { encoding: 'utf-8', timeout: 5000, stdio: ['pipe', 'pipe', 'pipe'] }
+    ).trim();
+    const v = out.startsWith('{') ? JSON.parse(out) : null;
+    // An upgrade step can still have to bring the file to the name this core reads.
+    const missing = v?.status === 'upgrade_available' && !hasInstructions();
+    let title = '', text = '';
+    if (v?.status === 'upgrade_available' && loadedCoreUnpinned(AGENT_DIR, PLUGIN_ROOT)) {
+      title = 'Unpinned Plugin Runtime';
+      text = `Loaded plugin v${v.plugin_version} is not the core copy this project's next start loads, so no upgrade runs. ${NOTICE}`;
+    } else if (v?.status === 'upgrade_available') {
+      title = 'Upgrade Available';
+      text = `Plugin v${v.plugin_version} ≠ config v${v.config_version}. ` + (v.always_on
+        ? `The upgrade runs by itself after this boot turn, then the agent restarts once when quiet.${missing ? '' : ' Continue normally.'}`
+        : 'Tell the operator to type /hermitd:hermit-evolve in a terminal or the Claude app.');
+    } else if (v?.status === 'stale_plugin_runtime') {
+      title = 'Stale Plugin Runtime';
+      text = `Loaded plugin v${v.plugin_version} is older than this hermit's applied state v${v.config_version}: a stale install copy that hermit-evolve cannot fix. ${NOTICE}\n`
+        + `Loaded from: ${v.plugin_root}`;
+    }
+    if (!title) return null;
+    text = text.slice(0, BUDGETS.upgrade);
+    if (missing) text += "\nThe operator's instructions are not loaded in this session. Tell the operator so, and run no routines until the upgrade finishes. A restart after that loads them: if none follows by itself, ask the operator for one.";
+    return { title, text, missing };
+  } catch {
+    return null; // Non-fatal
   }
 }
 
@@ -416,7 +452,9 @@ function emitCompactCapsule(): void {
     // fail-open — a broken capsule must never block startup
   } finally {
     const operator = readOperatorContext();
-    if (operator) process.stdout.write(`---Operator Instructions (OPERATOR.md)---\n${operator}\n`);
+    if (operator) process.stdout.write(`---Agent Instructions (INSTRUCTIONS.md)---\n${operator}\n`);
+    const notice = hasInstructions() ? null : upgradeNotice();
+    if (notice?.missing) process.stdout.write(`---${notice.title}---\n${notice.text}\n`);
   }
 }
 
@@ -453,7 +491,11 @@ function emitFullContext(source: string | null) {
   // 1. Operator context (priority 1, budget 2000)
   // -------------------------------------------------------
   const operator = readOperatorContext();
-  if (operator) emit('Operator Instructions (OPERATOR.md)', operator);
+  if (operator) emit('Agent Instructions (INSTRUCTIONS.md)', operator);
+  // Without the file, the notice takes its place here, where the size cap cannot drop it.
+  const instructed = hasInstructions();
+  const missingNotice = instructed ? null : upgradeNotice();
+  if (missingNotice) emit(missingNotice.title, missingNotice.text);
 
   try {
     const policy = fs.readFileSync(path.resolve(AGENT_DIR, 'TASKS.md'), 'utf8');
@@ -602,35 +644,11 @@ function emitFullContext(source: string | null) {
   }
 
   // -------------------------------------------------------
-  // 7. Upgrade check (priority 5, budget 500). check-upgrade.sh prints the facts
-  // (its header says why stale_plugin_runtime never gets an evolve directive);
-  // the install path goes last so a very long path truncates, not the instruction.
+  // 7. Upgrade check (priority 5, budget 500)
   // -------------------------------------------------------
-  if (totalChars < HARD_CAP) {
-    try {
-      const out = execSync(
-        `bash "${path.join(PLUGIN_ROOT, 'scripts', 'check-upgrade.sh')}" "${PLUGIN_ROOT}"`,
-        { encoding: 'utf-8', timeout: 5000, stdio: ['pipe', 'pipe', 'pipe'] }
-      ).trim();
-      const v = out.startsWith('{') ? JSON.parse(out) : null;
-      let title = '', text = '';
-      if (v?.status === 'upgrade_available' && loadedCoreUnpinned(AGENT_DIR, PLUGIN_ROOT)) {
-        title = 'Unpinned Plugin Runtime';
-        text = `Loaded plugin v${v.plugin_version} is not the core copy this project's next start loads, so no upgrade runs. ${NOTICE}`;
-      } else if (v?.status === 'upgrade_available') {
-        title = 'Upgrade Available';
-        text = `Plugin v${v.plugin_version} ≠ config v${v.config_version}. ` + (v.always_on
-          ? 'The upgrade runs by itself after this boot turn, then the agent restarts once when quiet. Continue normally.'
-          : 'Tell the operator to type /hermitd:hermit-evolve in a terminal or the Claude app.');
-      } else if (v?.status === 'stale_plugin_runtime') {
-        title = 'Stale Plugin Runtime';
-        text = `Loaded plugin v${v.plugin_version} is older than this hermit's applied state v${v.config_version}: a stale install copy that hermit-evolve cannot fix. ${NOTICE}\n`
-          + `Loaded from: ${v.plugin_root}`;
-      }
-      if (title) emit(title, text.slice(0, BUDGETS.upgrade));
-    } catch {
-      // Non-fatal
-    }
+  if (instructed && totalChars < HARD_CAP) {
+    const notice = upgradeNotice();
+    if (notice) emit(notice.title, notice.text);
   }
 
 }
@@ -639,7 +657,7 @@ function emitFullContext(source: string | null) {
 // empty hits legitimately clear a prior warning. The compact path only scanned
 // the delta capsule (task/progress), so it MERGES with the existing record
 // rather than overwriting: a compaction must never clear a warning a prior full
-// scan recorded for OPERATOR.md/compiled/report. The next full start re-scans
+// scan recorded for INSTRUCTIONS.md/compiled/report. The next full start re-scans
 // comprehensively and overwrites, self-healing any stale merged hit.
 function persistScanRecord(source: string | null): void {
   try {

@@ -23,7 +23,7 @@ cat > .hermit/config.json <<HERMIT_CONFIG
 }
 HERMIT_CONFIG
 mkdir -p ".hermit"
-cat > '.hermit/OPERATOR.md' <<'HERMIT_FIXTURE'
+cat > '.hermit/INSTRUCTIONS.md' <<'HERMIT_FIXTURE'
 # Operador
 
 Gere sozinho uma pequena loja de chá online. Prefere mensagens curtas em português.

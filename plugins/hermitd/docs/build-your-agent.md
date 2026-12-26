@@ -1,6 +1,6 @@
 # Build your agent
 
-Start with what the operator wants to change. For standing preferences, use [OPERATOR.md](how-to-use.md#operatormd). For a repeatable procedure, [add a skill](#adding-skills). For work that should start without a request, [choose a trigger](extension-contract.md#do-it-later). The [extension contract](extension-contract.md) maps the other options and lists the names builders can rely on across releases.
+Start with what the operator wants to change. For standing preferences, use [INSTRUCTIONS.md](how-to-use.md#instructionsmd). For a repeatable procedure, [add a skill](#adding-skills). For work that should start without a request, [choose a trigger](extension-contract.md#do-it-later). The [extension contract](extension-contract.md) maps the other options and lists the names builders can rely on across releases.
 
 ## Weekly client report
 
@@ -42,17 +42,17 @@ For each new week, the operator archives the old notes first, then the reviewed 
 
 ## Start Anywhere
 
-An existing codebase, an empty folder for a personal assistant, a research project: `/hermitd:hatch` adapts to whatever it finds. The wizard scans your folder, asks a few questions, and generates an `OPERATOR.md` that shapes how your agent works for you.
+An existing codebase, an empty folder for a personal assistant, a research project: `/hermitd:hatch` adapts to whatever it finds. The wizard scans your folder, asks a few questions, and generates an `INSTRUCTIONS.md` that shapes how your agent works for you.
 
 That's the first customization lever, and for most people it's the only one they need.
 
 ---
 
-## OPERATOR.md — The 80% Case
+## INSTRUCTIONS.md — The 80% Case
 
-`OPERATOR.md` is how you turn a generic assistant into _your_ assistant. Budget limits, off-limits directories, naming conventions, communication preferences: write it once, your agent reads it every session.
+`INSTRUCTIONS.md` is how you turn a generic assistant into _your_ assistant. Budget limits, off-limits directories, naming conventions, communication preferences: write it once, your agent reads it every session.
 
-See [Getting Started](how-to-use.md#operatormd) for the good/bad examples and formatting tips.
+See [Getting Started](how-to-use.md#instructionsmd) for the good/bad examples and formatting tips.
 
 ---
 
@@ -94,7 +94,7 @@ You are a database migration specialist.
 ## Before Starting
 
 1. Read the current schema from `db/schema.sql`
-2. Check `OPERATOR.md` for database constraints
+2. Check `INSTRUCTIONS.md` for database constraints
 
 ## While Working
 
@@ -280,7 +280,7 @@ Declare renamed or removed names and changed output with one `**Leftover check:*
 
 Use prose for work that needs the operator's judgment or interpretation of their files. Declare its writable operator files on an indented `touches:` line, as project-relative paths or globs separated by spaces or commas. A prose step without `touches:` leaves operator files unchanged. An entry with no `touches:` line and no `[script]` item is treated as written before this grammar: its prose steps record the operator files they change without a scope check.
 
-A deterministic core migration uses an unindented numbered or bulleted `[script]` item with one `run:` and one `verify:` line. Both commands take literal arguments and run without a shell or a model. The verbs are `settings-edit`, `state-tmp-sweep`, `manifest-seed`, `messages`, and `task`. Make the effect idempotent and make verification distinguish a completed step from a pending one. Recovery checks `verify:` before repeating an interrupted effect. A write covered by the settings ask list runs as prose. A sibling plugin's tagged item also runs as prose.
+A deterministic core migration uses an unindented numbered or bulleted `[script]` item with one `run:` and one `verify:` line. Both commands take literal arguments and run without a shell or a model. The verbs are `settings-edit`, `state-tmp-sweep`, `manifest-seed`, `messages`, `task`, `script-save`, `mod-install` and `instructions-rename`. Make the effect idempotent and make verification distinguish a completed step from a pending one. Recovery checks `verify:` before repeating an interrupted effect. A write covered by the settings ask list runs as prose. A sibling plugin's tagged item also runs as prose.
 
 An instruction's id is `<plugin>@<version>#<ordinal>`, counted from one across the version's Upgrade Instructions sections. Consecutive prose items share an id. Each tagged item and each marker gets its own. Keep released instruction text and order stable because the ledger uses the id and its text hash. Include the information each instruction needs in its own version entry.
 

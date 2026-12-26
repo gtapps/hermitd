@@ -41,7 +41,7 @@ cat > .hermit/config.json <<HERMIT_CONFIG
 }
 HERMIT_CONFIG
 mkdir -p ".hermit"
-cat > '.hermit/OPERATOR.md' <<'HERMIT_FIXTURE'
+cat > '.hermit/INSTRUCTIONS.md' <<'HERMIT_FIXTURE'
 # Operator
 
 Runs a small tea shop. Prefers short messages.
