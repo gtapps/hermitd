@@ -181,15 +181,19 @@ function excerptAround(text: string, terms: string[], maxChars: number): string 
  * Whether what a chat holds is kept out of a search from the chat `reader`: the lab listed it, or the chat it is a
  * thread of, in `unsearchable_chats`. Nothing else reads that list. A Discord thread nobody has looked up yet counts as its own chat.
  */
-function leftOut(hermitDir: string, config: Json, reader: string): (chat: unknown) => boolean {
+function leftOut(hermitDir: string, config: Json, reader: string): ((chat: unknown) => boolean) | null {
   const listed = new Set([...iterChannelConfigs(config ?? {})].flatMap(([name, entry]) => Array.isArray(entry.unsearchable_chats) ? entry.unsearchable_chats.map((id: unknown) => `${name}:${id}`) : []));
-  if (!listed.size) return () => false;
+  if (!listed.size) return null;
   const withParents = (key: string): string[] => {
     const parent = cachedParentChat(hermitDir, parseKey(key).source, parseKey(key).chat);
     return [key, baseChat(key), ...('key' in parent ? [parent.key] : [])];
   };
   for (const own of withParents(reader)) listed.delete(own);
-  return chat => isChat(chat) && withParents(chat).some(key => listed.has(key));
+  const known = new Map<unknown, boolean>();
+  return chat => {
+    if (!known.has(chat)) known.set(chat, isChat(chat) && withParents(chat).some(key => listed.has(key)));
+    return known.get(chat)!;
+  };
 }
 
 /**
@@ -217,7 +221,7 @@ function search(hermitDir: string, query: string, opts?: Json): Json[] {
   // Presence, not truthiness: `--chat=` with an empty value is still a request
   // to scope, and must fail closed rather than fall through to an unscoped read.
   let scope: Json | null = null;
-  let hidden: (chat: unknown) => boolean = () => false;
+  let hidden: ReturnType<typeof leftOut> = null;
   if (o.chat !== undefined && o.chat !== null) {
     const separator = o.chat.indexOf(':');
     const key = separator < 0 ? o.chat : o.chat.slice(0, separator);
@@ -249,7 +253,7 @@ function search(hermitDir: string, query: string, opts?: Json): Json[] {
       if (!r) continue;
       const fm = r.fm || {};
       let body = r.body || '';
-      if (!audienceVisible(scope, fm.audience) || hidden(fm.audience)) continue;
+      if (!audienceVisible(scope, fm.audience) || hidden?.(fm.audience)) continue;
       // A question is found where it was asked, or on the host (`hermitd status`), not in a search from another chat.
       if (dir === taskDir) {
         let record: Task | null = null;
@@ -307,9 +311,9 @@ function search(hermitDir: string, query: string, opts?: Json): Json[] {
   // guarantee. A type filter that isn't 'channel' excludes this source
   // entirely, same as the dirs loop above excludes non-matching fm.type.
   if (!typeFilter || typeFilter === 'channel') {
-    const rows = searchLog(hermitDir, terms, { since: o.since, limit: CHANNEL_CANDIDATE_LIMIT, scope });
+    const rows = searchLog(hermitDir, terms, { since: o.since, limit: CHANNEL_CANDIDATE_LIMIT, scope,
+      ...(hidden ? { hidden: (row: Json) => hidden(`${row.source}:${row.chat_id}`) } : {}) });
     for (const row of rows) {
-      if (hidden(`${row.source}:${row.chat_id}`)) continue;
       // searchLog already matched this row via FTS5 (token/phrase/diacritic-fold
       // semantics), so keep it even when our substring countHits can't re-find
       // the term — e.g. query "foo-bar" matching stored "foo bar", or "cafe"

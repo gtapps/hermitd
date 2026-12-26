@@ -533,14 +533,16 @@ function actionRefusal(command: string, settingsText: string, origin: () => Rout
   const wanted = new Set<string>();
   const config = readConfigOrNull(hermitDir());
   const policy = accessPolicy(config);
-  // Writing the saved model or effort is the change `!model` and `!effort` make. Turning a saved watch on runs its check.
+  // Writing the saved model or effort is the change `!model` and `!effort` make. Turning a saved watch or routine on runs its script.
   for (const [, verb, target, value] of settingsText.matchAll(/settings-edit(?:\.ts)?["']?\s+(?:'[^']*'|"[^"]*"|\S+)\s+([a-z-]+)\s+([^\s;&|<>]+)[ \t]*([^\s;&|<>]*)/g)) {
     const name = resolveTarget(verb, stripQuotes(target));
     if (!WRITE_VERBS.has(verb)) continue;
     if (/^(?:model|effort)$/.test(name)) wanted.add(name);
-    const watch = config?.monitors?.[/^monitors\.(\d+)\.enabled$/.exec(name)?.[1] ?? ''];
-    if (watch?.enabled === false && typeof watch.command === 'string' && stripQuotes(value) !== 'false') {
-      for (const action of labActions(watch.command, policy)) wanted.add(action);
+    const [, list, index] = /^(monitors|routines)\.(\d+)\.enabled$/.exec(name) ?? [];
+    const saved = list && config?.[list]?.[index];
+    const runs = saved?.command ?? saved?.precheck;
+    if (typeof runs === 'string' && saved.enabled !== true && stripQuotes(value) !== 'false') {
+      for (const action of labActions(runs, policy)) wanted.add(action);
     }
   }
   // `harness-request <command> [--then <command>]` queues what the chat commands of those names do.

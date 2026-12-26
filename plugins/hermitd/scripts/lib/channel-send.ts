@@ -31,7 +31,6 @@ import { channelLikelyDown, recordChannelHealth } from './channel-health';
 import { appendJsonlLine } from './append-jsonl';
 import { readJson } from './cli';
 import { conversationKey, isKey, parseKey } from './conversation-key';
-import { rowAudience } from './channel-auth';
 import { getEnabledChannels, isDict, pluginScriptPath } from './channel-config';
 import { pluginFileArgv, pluginInstallRoot } from './plugin-install';
 import { logRoutineEvent } from './routines/event';
@@ -518,7 +517,7 @@ async function noticeOwnedChatUnreachable(
 /** Whether other chats may search what the agent says in this one: its log is on, and it is shared or its channel is not isolated. */
 function searchable(config: Json, key: string): boolean {
   const { source, chat } = parseKey(key);
-  return isLoggingEnabled(config, source) && (config.channels[source].isolate_chats === false || rowAudience(config, source, chat) === 'shared');
+  return isLoggingEnabled(config, source) && (config.channels[source].isolate_chats === false || [config.channels[source].shared_chats ?? []].flat().map(String).includes(chat));
 }
 
 /** Whether every chat a kind goes to has a channel whose recent sends failed: worth a record, not another attempt. */

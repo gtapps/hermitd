@@ -323,14 +323,20 @@ function searchLog(hermitDir: string, terms: string[], opts?: Json): ChannelRow[
       // `m.*`: a log no session has written since threads were added has no thread column.
       const columns = 'm.*';
       const filters = `${sinceIso ? ' AND m.ts >= ?' : ''}${scopeSql}`;
-      const found = matchExpr === '' ? [] : db
+      // What the caller may not see is skipped before the limit counts it.
+      const hidden: (row: ChannelRow) => boolean = o.hidden ?? (() => false);
+      const found: ChannelRow[] = [];
+      for (const row of matchExpr === '' ? [] : db
         .query(
           `SELECT ${columns}
            FROM messages_fts f JOIN messages m ON m.id = f.rowid
            WHERE messages_fts MATCH ?${filters}
            ORDER BY rank LIMIT ?`
         )
-        .all(...params, limit) as ChannelRow[];
+        .iterate(...params, o.hidden ? -1 : limit) as Iterable<ChannelRow>) {
+        if (found.length >= limit) break;
+        if (!hidden(row)) found.push(row);
+      }
 
       // The index holds only whole space-separated words, so it misses words inside
       // Chinese, Japanese or Thai text and words with attached particles. Terms beyond
@@ -344,7 +350,7 @@ function searchLog(hermitDir: string, terms: string[], opts?: Json): ChannelRow[
       let scanned = 0;
       for (const row of scan) {
         if (scanned >= limit) break;
-        if (seen.has(row.id)) continue;
+        if (seen.has(row.id) || hidden(row)) continue;
         const lower = row.text.toLowerCase();
         if (!scanTerms.some((t) => lower.includes(t))) continue;
         found.push(row);

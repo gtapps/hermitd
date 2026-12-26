@@ -83,6 +83,13 @@ it('a chat in unsearchable_chats is found from its own chat, its threads and the
     expect(found('slack:C1')).toEqual([]);
     expect(found('discord:fix')).toEqual(own('it', 'fix'));
     expect(found()).toEqual(own('it', 'fix', 'staff', 'open'));
+    // A chat left out does not use up the candidates of the others, in the word index or in the scan for other scripts.
+    for (let i = 0; i < 201; i++) logMessage(f.dir, { source: 'discord', chat_id: 'it', direction: 'in', text: 'Crowd 予約' });
+    logMessage(f.dir, { source: 'discord', chat_id: 'open', direction: 'in', text: 'Crowd in the open chat, with many more words that rank it lower' });
+    logMessage(f.dir, { source: 'discord', chat_id: 'open', direction: 'in', text: '予約です' });
+    for (let i = 0; i < 201; i++) logMessage(f.dir, { source: 'discord', chat_id: 'it', direction: 'in', text: '予約です' });
+    lists({ isolate_chats: false });
+    for (const word of ['Crowd', '予約']) expect(JSON.stringify(search(f.dir, word, { chat: 'discord:open' })), word).toContain('(open)');
     // Ids are compared the way each channel writes them.
     for (const chat of ['!ops:example.org', '!team:example.org']) logMessage(f.dir, { source: 'matrix', chat_id: chat, direction: 'in', text: `Room ${chat}` });
     f.put('config.json', { channels: { matrix: { isolate_chats: false, unsearchable_chats: ['!ops:example.org'] } } });

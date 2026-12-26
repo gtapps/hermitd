@@ -1945,7 +1945,7 @@ describe('notice relay on a channel without a send path', () => {
   test('sensitive detail never relays to a logged chat that other chats may search', async () => {
     const stub = startHttpStub();
     const client = { operator_profile: 'non-technical' }, maintainer = { maintainer_channel_id: 'M1' };
-    for (const [top, chat, to] of [[{}, {}, 'C1'], [{}, { shared_chats: ['C1'] }, null], [{}, { shared_chats: ['C1'], log_chats: false }, 'C1'], [client, {}, null], [client, maintainer, 'M1'],
+    for (const [top, chat, to] of [[{}, {}, 'C1'], [{}, { shared_chats: ['C1'] }, null], [{}, { shared_chats: ['C1'], unsearchable_chats: ['C1'] }, null], [{}, { shared_chats: ['C1'], log_chats: false }, 'C1'], [client, {}, null], [client, maintainer, 'M1'],
       [client, { ...maintainer, isolate_chats: false }, null], [client, { ...maintainer, shared_chats: ['M1'] }, null]] as const) {
       const wd = setupChannelWorkdir();
       writeConfig(wd.dir, { ...top, channels: { custom: { default_chat_id: 'C1', ...chat } } });
