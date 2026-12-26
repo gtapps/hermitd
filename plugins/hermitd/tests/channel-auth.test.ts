@@ -209,13 +209,13 @@ test('passive predicates use listed ids and cached parents, with exact self-ment
 
 describe('recallScope', () => {
   const own = { source: 'discord', chat_id: 'C1' };
-  test('maintainer and technical home are unscoped, non-technical home is scoped', () => {
+  test('a lab chat reads everything, a home chat of either profile what any chat may', () => {
     for (const operator_profile of ['technical', 'non-technical']) {
       const config = { operator_profile, channels: { discord: { default_chat_id: 'C1', maintainer_channel_id: 'MAINT' } } };
-      expect(recallScope(config, 'discord', 'MAINT', scopeDir)).toBeNull();
-      expect(recallScope(config, 'discord', 'C1', scopeDir)).toEqual(operator_profile === 'technical' ? null : { own, shared: [] });
+      expect(recallScope(config, 'discord', 'MAINT', scopeDir)).toMatchObject({ all: true });
+      expect(recallScope(config, 'discord', 'C1', scopeDir)).toEqual({ own, shared: [], closed: expect.any(Function) });
     }
-    expect(recallScope({ channels: { discord: { default_chat_id: 'C1' } } }, 'discord', 'C1', scopeDir)).toBeNull();
+    expect(recallScope({ channels: { discord: { default_chat_id: 'C1' } } }, 'discord', 'C1', scopeDir)).toEqual({ own, shared: [] });
   });
   test('missing config or unknown key stays own-only despite shared chats elsewhere', () => {
     for (const config of [null, {}, { channels: { telegram: { shared_chats: ['T1'] } } }]) {
@@ -303,7 +303,7 @@ test('plugin mention markers match only an unambiguous attribute value', async (
   }
 });
 
-for (const type of [10, 11, 12]) test(`thread type ${type} inherits parent recall`, () => {
+for (const type of [10, 11, 12]) test(`thread type ${type} reads its parent's records`, () => {
   const wd = setupWorkdir();
   const dir = path.join(wd.dir, '.hermit');
   fs.writeFileSync(path.join(dir, 'state/channel-chats.json'), JSON.stringify({ discord: { chats: {
@@ -314,10 +314,10 @@ for (const type of [10, 11, 12]) test(`thread type ${type} inherits parent recal
     for (const operator_profile of ['technical', 'non-technical']) {
       const config = { operator_profile, channels: { discord: { default_chat_id: 'PARENT' } } };
       const scope = recallScope(config, 'discord', 'THREAD', dir);
-      if (operator_profile === 'technical') expect(scope).toBeNull();
-      else expect(scope).toMatchObject({ own: { source: 'discord', chat_id: 'THREAD' }, shared: [{ source: 'discord', chat_id: 'PARENT' }] });
+      expect(scope).not.toHaveProperty('all');
+      expect(scope).toMatchObject({ own: { source: 'discord', chat_id: 'THREAD' }, shared: [{ source: 'discord', chat_id: 'PARENT' }] });
     }
-    expect(recallScope({ channels: { discord: { maintainer_channel_id: 'PARENT' } } }, 'discord', 'THREAD', dir)).toBeNull();
+    expect(recallScope({ channels: { discord: { maintainer_channel_id: 'PARENT' } } }, 'discord', 'THREAD', dir).all).toBe(type === 12 ? undefined : true); // a private thread takes no right from its parent
     const config = { channels: { discord: {} } };
     const scope = recallScope(config, 'discord', 'THREAD', dir);
     expect(audienceVisible(scope, 'discord:PARENT')).toBe(true);

@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { briefVisibility } from './channel-auth';
 import { baseChat, conversationKey, isKey } from './conversation-key';
-import { ownedTarget, resolve as resolveHomeTarget } from '../resolve-outbound-channel';
+import { ownedTarget } from '../resolve-outbound-channel';
 import { HELPER_OWNER, readTasks, taskListing, workerOf } from './tasks';
 import { runningSubagentIds } from './turn-state';
 import { taskReport, selectTodayReports, type TaskReport } from './task-report';
@@ -25,22 +25,23 @@ export function briefDestination(config: any, selector: BriefSelector): string |
   }
   if (selector.routine !== undefined) {
     if (!Array.isArray(config.routines) || !config.routines.some((row: any) => row?.id === selector.routine)) throw new Error('unknown_routine');
-    const target = ownedTarget(config.routines, selector.routine) ?? resolveHomeTarget(config.channels);
-    return target ? conversationKey(target.id, target.chat_id) : null;
+    const target = ownedTarget(config.routines, selector.routine);
+    return target ? conversationKey(target.id, target.chat_id) : homeChatKey(config);
   }
   return null;
 }
 
 /** Agent-wide steps (queue aging, upgrade check, dashboard, proposals, duties) belong to the whole agent and its home chat. */
 function agentSteps(config: any, scope: unknown, destination: string | null): boolean {
-  return scope === null || (destination !== null && baseChat(destination) === homeChatKey(config.channels));
+  const home = homeChatKey(config);
+  return scope === null || (destination !== null && home !== null && baseChat(destination) === baseChat(home));
 }
 
 export async function briefContext(dir: string, selector: BriefSelector) {
   const config = readSettledConfig(dir);
   const destination = briefDestination(config, selector);
   const { scope } = await briefVisibility(dir, config, destination, []);
-  return { scope: scope === null ? 'agent' : 'chat', agent_steps: agentSteps(config, scope, destination), destination };
+  return { scope: scope === null || scope.all ? 'agent' : 'chat', agent_steps: agentSteps(config, scope, destination), destination };
 }
 
 export async function briefDigest(dir: string, mode: BriefMode, reference = new Date(), selector: BriefSelector) {
@@ -64,7 +65,7 @@ export async function briefDigest(dir: string, mode: BriefMode, reference = new 
   const visibility = await briefVisibility(dir, config, destination, candidates);
   const visible = new Set(visibility.visible.map(row => row.id));
   const visibleReport = (row: TaskReport) => visible.has(path.basename(row.source_path, '.md'));
-  const scope = visibility.scope === null ? 'agent' : 'chat';
+  const scope = visibility.scope === null || visibility.scope.all ? 'agent' : 'chat';
   const agent_steps = agentSteps(config, visibility.scope, destination);
   const newest = (a: TaskReport, b: TaskReport) => (b.closed_at ?? b.opened_at).localeCompare(a.closed_at ?? a.opened_at);
   const omitted = { clipped: 0, lessons: 0, records: 0, decisions: 0, open: 0, decisions_pending: 0, duties: 0 };

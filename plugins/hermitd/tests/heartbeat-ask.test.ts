@@ -20,7 +20,7 @@ function telegram(dir: string, url: string) {
   fs.writeFileSync(path.join(tokens, '.env'), 'TELEGRAM_BOT_TOKEN=test-token\n');
   return { HERMIT_TELEGRAM_API_URL: url };
 }
-const telegramConfig = { channels: { telegram: { enabled: true, default_chat_id: '12345', allowed_users: ['owner'], state_dir: '.claude.local/channels/telegram' } } };
+const telegramConfig = { channels: { telegram: { enabled: true, maintainer_channel_id: '12345', allowed_users: ['owner'], state_dir: '.claude.local/channels/telegram' } } };
 
 it('ask refuses its own arguments and question text before the writer lock', async () => {
   const f = taskFixture();

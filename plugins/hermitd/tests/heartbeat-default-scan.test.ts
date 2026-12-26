@@ -132,6 +132,7 @@ const microSuppressed = (id: string, consecutive_clean = 0) => ({
 });
 
 describe('pending decision delivery budget', () => {
+  const LAB = { maintainer_channel_id: 'lab' };
   function decisionFixture(authority = 'admin', extra: object = {}, conversation = 'telegram:team') {
     const f = taskFixture();
     const tokenDir = path.join(f.dir, '..', '.claude.local', 'channels', 'telegram');
@@ -184,8 +185,8 @@ describe('pending decision delivery budget', () => {
       expect(await f.precheck(now + 25 * 3600000)).toBe('EVALUATE');
     } finally { f.cleanup(); }
   });
-  test('two confirmed deliveries then silence, including a non-technical home fallback', async () => {
-    const f = decisionFixture(); const stub = startHttpStub();
+  test('two confirmed deliveries then silence', async () => {
+    const f = decisionFixture('admin', LAB); const stub = startHttpStub();
     try {
       for (let count = 1; count <= 2; count++) {
         const result = await f.send(stub.url);
@@ -195,7 +196,7 @@ describe('pending decision delivery budget', () => {
       }
       await f.send(stub.url);
       expect(stub.requests).toHaveLength(2);
-      expect(stub.requests[0].body.chat_id).toBe('home');
+      expect(stub.requests[0].body.chat_id).toBe('lab');
     } finally { stub.stop(); f.cleanup(); }
   });
   // No chat took it, so the agent asks in its conversation and that counts as the send.
@@ -225,7 +226,7 @@ describe('pending decision delivery budget', () => {
     } finally { stub.stop(); f.cleanup(); }
   });
   test('legacy numeric budget entries stay readable after attempt stamps and sends rewrite the file', async () => {
-    const f = decisionFixture(); const stub = startHttpStub();
+    const f = decisionFixture('admin', LAB); const stub = startHttpStub();
     try {
       // Imported history writes bare counts; earlier rewrites left `attempted_at: null` objects.
       f.put('state/decision-deliveries.json', { 'T-20260101-000000:1': 2, 'T-20260101-000001:1': { delivered: 2, attempted_at: null } });
@@ -237,10 +238,10 @@ describe('pending decision delivery budget', () => {
     } finally { stub.stop(); f.cleanup(); }
   });
   test('a new generation gets a fresh budget and stale sends are refused', async () => {
-    const f = decisionFixture(); const stub = startHttpStub();
+    const f = decisionFixture('admin', LAB); const stub = startHttpStub();
     try {
       await f.send(stub.url); await f.send(stub.url);
-      f.put('config.json', { channels: { telegram: { operators: ['admin'], enabled: true, default_chat_id: 'home', state_dir: path.join(f.dir, '..', '.claude.local', 'channels', 'telegram') } } });
+      f.put('config.json', { channels: { telegram: { operators: ['admin'], enabled: true, default_chat_id: 'home', ...LAB, state_dir: path.join(f.dir, '..', '.claude.local', 'channels', 'telegram') } } });
       mutateTask(f.dir, 'answer', f.id, { chat: 'telegram:home', user: 'admin', reply: 'yes' }, '');
       mutateTask(f.dir, 'note', f.id, { done: 'Changed', actor: 'admin' }, '');
       expect(pendingDecisions(f.dir)).toMatchObject({ ok: true, records: [{ delivered: 0, decision: { generation: 2 } }] });

@@ -159,7 +159,7 @@ it('ask heartbeat opens the record with its question in one write and one notice
     const tokens = path.join(f.dir, '..', '.claude.local', 'channels', 'telegram');
     fs.mkdirSync(tokens, { recursive: true });
     fs.writeFileSync(path.join(tokens, '.env'), 'TELEGRAM_BOT_TOKEN=test-token\n');
-    f.put('config.json', { channels: { telegram: { enabled: true, default_chat_id: '12345', allowed_users: ['owner'], state_dir: '.claude.local/channels/telegram' } } });
+    f.put('config.json', { channels: { telegram: { enabled: true, maintainer_channel_id: '12345', allowed_users: ['owner'], state_dir: '.claude.local/channels/telegram' } } });
     const env = { HERMIT_TELEGRAM_API_URL: stub.url };
     const ask = [...FINDING, '--yes', 'Sim', '--no', 'Não'];
     const first = JSON.parse((await heartbeatDuty(f.dir, 'ask', ask, 'A fatura está atrasada. Envio o lembrete?', env)).stdout);

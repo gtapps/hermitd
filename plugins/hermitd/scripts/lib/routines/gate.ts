@@ -61,12 +61,10 @@ export type GateVerdict = {
 // A successful review is maintenance news, even when the routine runs in a team chat.
 export async function announceGateApproval(hermitDir: string, script: string, language: unknown): Promise<void> {
   try {
-    const { appendMaintainerFindings, sendOperatorNotice } = await import('../channel-send');
+    const { sendOperatorNotice } = await import('../channel-send');
     const { loadMessages } = await import('../messages');
     const text = loadMessages(hermitDir, language).t('script_reviewed', { path: script });
-    const { maintainer } = await sendOperatorNotice(hermitDir, { maintainer: { text, fallback: 'client' }, timeoutMs: 8000 });
-    // The router already saves failures on a configured maintainer channel.
-    if (maintainer?.route === 'client' && !maintainer.ok) appendMaintainerFindings(hermitDir, text);
+    await sendOperatorNotice(hermitDir, { maintainer: { text }, timeoutMs: 8000 });
   } catch { /* Best effort. The gate-reviewed ledger row stays. */ }
 }
 

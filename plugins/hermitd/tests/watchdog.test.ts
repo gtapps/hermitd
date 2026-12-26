@@ -2882,7 +2882,7 @@ test('pane changed at cycle 3 → nudge (not restart)', withHermit(async (h) => 
   expect(r.exitCode).toBe(0);
   const events = fs.readFileSync(eventsFile(h), 'utf-8');
   expect(events).toContain('nudge');
-  expect(events).not.toContain('restart');
+  expect(events).not.toContain('"action":"restart"');
 }));
 
 // -------------------------------------------------------

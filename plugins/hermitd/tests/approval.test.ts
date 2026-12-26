@@ -263,7 +263,7 @@ describe('approval note', () => {
     const f = withState();
     const r = Bun.spawnSync([process.execPath, path.join(import.meta.dir, '../scripts/approval-notice.ts'), path.join(f.project, '.hermit')], { cwd: f.project });
     expect(r.exitCode).toBe(1);
-    expect(JSON.parse(r.stdout.toString().trim())).toHaveProperty('error');
+    expect(JSON.parse(r.stdout.toString().trim())).toEqual({ error: 'host_only' });
   });
 
   test('a linked state folder gets no note', async () => {

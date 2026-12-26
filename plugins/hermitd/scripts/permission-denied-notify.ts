@@ -240,12 +240,11 @@ async function main(raw: string): Promise<void> {
     // policy instead of making this diagnostic an exception to it. Maintainer
     // chat when configured; primary chat on a technical profile without one;
     // Findings on a non-technical profile, which stays fail-closed.
-    const sent = await sendOperatorNotice(dir, {
-      maintainer: { text: maintainerText, fallback: 'client', sensitive: true },
+    await sendOperatorNotice(dir, {
+      maintainer: { text: maintainerText, fallback: 'client', sensitive: 'log' },
     });
-    // A failed primary-chat send (no send path, for one) records to Findings
-    // below; a failed maintainer-chat send already went there.
-    if (sent.maintainer?.route !== 'client' || sent.maintainer.delivered) return;
+    // A failed send already recorded it there.
+    return;
   }
   appendMaintainerFindings(dir, maintainerText);
 }

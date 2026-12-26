@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { emitJson, exitError } from './lib/cli';
 import { isKey } from './lib/conversation-key';
+import { homeChatKey } from './lib/home-chat';
 import { sanitizeLanguage } from './lib/operator-language';
 
 type Json = any;
@@ -82,8 +83,10 @@ if (import.meta.main) {
     exitError(`config_read_failed:${e.message}`);
   }
 
-  const result = resolve(config.channels);
-  if (result) {
+  const home = homeChatKey(config);
+  if (home) {
+    const at = home.indexOf(':');
+    const result = { id: home.slice(0, at), chat_id: home.slice(at + 1) };
     // Surface the operator's language so channel-composing skills (the model
     // path) reply in it. Additive + sanitized; omitted when null/invalid.
     const language = sanitizeLanguage(config.language);

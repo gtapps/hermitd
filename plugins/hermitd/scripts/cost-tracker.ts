@@ -16,7 +16,7 @@ import { mutateOwnedAlerts, budgetAlertsPath } from './lib/alert-state';
 import { readSettledConfig } from './lib/config-read';
 import { setPause, isPaused } from './lib/pause';
 import { evaluateBudget, pauseBoundary } from './lib/budget';
-import { sendOperatorNotice } from './lib/channel-send';
+import { sendOperatorNotice, type SendResult } from './lib/channel-send';
 import { EN_MESSAGES, loadMessages, type MessageKey, type Messages } from './lib/messages';
 import { classifySource } from './lib/trigger-source';
 import { runtimeTmpPath } from './lib/runtime';
@@ -607,13 +607,11 @@ async function applyBudgetCheck(costIdx: Json, timezone: string, budgetConfig: J
         maintainer: { text: message, fallback: 'client' },
         timeoutMs: BUDGET_PUSH_TIMEOUT_MS,
       });
-      // Mark notified only when the alert actually reached a live counterparty:
-      // the maintainer leg was delivered (a chat, or its intended Findings home),
-      // OR the client "paused until X" line landed on the primary chat. A degraded
-      // Findings fallback (configured maintainer channel unreachable) leaves
-      // notified:false so `heartbeat.ts precheck`'s EVALUATE wake re-announces once the
-      // channel recovers.
-      if (res.maintainer?.delivered || res.client?.ok === true) markBudgetNotified(newPeriods, periodKey);
+      // Mark notified only when the alert reached a chat: the figures, or the plain
+      // "paused until X" line. Kept on the host, or with its chat unreachable, it stays
+      // notified:false, so `heartbeat.ts precheck`'s EVALUATE wake announces it in the session.
+      const reached = (sent?: SendResult) => sent?.ok === true && sent.delivered !== false && sent.route !== 'findings';
+      if (reached(res.maintainer) || reached(res.client)) markBudgetNotified(newPeriods, periodKey);
     }
   } catch (err: any) {
     console.error(`[cost-tracker] budget check error: ${err.message}`);

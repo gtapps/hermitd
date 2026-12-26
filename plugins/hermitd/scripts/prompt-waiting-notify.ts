@@ -112,9 +112,9 @@ if (import.meta.main) await runHook(async (payload) => {
   // The same route as the watchdog's stall notice: the maintainer chat, else the primary chat.
   const target = resolveMaintainerTarget(config.channels) ?? resolveOutboundChannel(config.channels);
   if (target && !channelLikelyDown(dir, target.id)) {
-    const sent = await sendOperatorNotice(dir, { maintainer: { text, fallback: 'client' } });
-    // A failed primary-chat send records to Findings below.
-    if (sent.maintainer?.route !== 'client' || sent.maintainer.delivered) return;
+    // A failed send records to Findings itself.
+    await sendOperatorNotice(dir, { maintainer: { text, fallback: 'client' } });
+    return;
   }
   appendMaintainerFindings(dir, text, 'prompt-waiting');
 });

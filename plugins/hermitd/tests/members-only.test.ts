@@ -39,7 +39,7 @@ describe('members_only authority', () => {
   test('without the key the same shapes keep their authority', () => {
     expect(controller(config({ default_chat_id: HOME }), 'connector', 'u1', HOME)).toBe(true);
     expect(operator(config({ allowed_users: ['u1'] }), 'connector', 'u1', HOME)).toBe(true);
-    expect(recallScope(config({ default_chat_id: HOME }), 'connector', HOME, '/nonexistent')).toBeNull();
+    expect(recallScope(config({ maintainer_channel_id: HOME }), 'connector', HOME, '/nonexistent').all).toBe(true);
   });
 
   test('admission still follows allowed_users', () => {
@@ -52,7 +52,7 @@ describe('members_only authority', () => {
   for (const field of ['default_chat_id', 'maintainer_channel_id']) {
     test(`recall stays scoped for the ${field} chat`, () => {
       const scope = recallScope(config({ members_only: true, [field]: HOME }), 'connector', HOME, '/nonexistent');
-      expect(scope).not.toBeNull();
+      expect(scope).not.toHaveProperty('all');
       expect(scope.own).toEqual({ source: 'connector', chat_id: HOME });
     });
   }

@@ -7,19 +7,20 @@ import { TASK_ID } from './lib/tasks';
 // lib/prompt-stages/channel-status-responder.ts) do.
 //
 // Usage (first form of USAGE below, printed by --help):
-//   --tier     client (default) sends to the primary chat as today; maintainer
-//              routes through sendOperatorNotice to channels.<p>.maintainer_channel_id,
-//              falling back to the primary chat when none is configured, or to
-//              Findings on a non-technical profile.
-//   --channel  with --tier maintainer, tests that channel's maintainer chat with no fallback.
+//   --tier     client (default) sends a briefing; maintainer sends technical detail.
+//              `send` in config.json says which routes each uses.
+//   --channel  with --tier maintainer, tests that channel's own lab chat and no other.
 //   <text|- >  literal text, or "-" to read the message from stdin (avoids
 //              argv length/newline edges — the form spawnSync callers use).
-//   Prints `OK` when delivered, else {"error":"<token>"} at exit 1. That Findings
-//   home counts as delivered; Findings standing in for an unreachable configured
-//   maintainer chat does not.
+//   Prints `OK` when delivered, else {"error":"<token>"} at exit 1. Findings counts as
+//   delivered when that kind stays on the host, not when it stands in for a chat
+//   that could not be reached.
 //
 // Usage (second form of USAGE below):
-//   Reads a JSON payload on stdin: { client?, maintainer?, sensitive?, fallback? }.
+//   Reads a JSON payload on stdin: { client?, maintainer?, sensitive?, fallback?, kind? }.
+//   `kind` names a key of `send`: briefing or maintenance place the client text; technical,
+//   spend, operator_question or one of the lab's own place the maintainer text, or a client
+//   text sent alone. One the lab never routed stays on the host.
 //   This is the model-facing proactive-notify entry — it is the sole reachable
 //   path to sendOperatorNotice()'s two-audience routing (same-chat merge, Findings
 //   fallback, tier disclosure). The model never resolves a channel itself; this
@@ -30,12 +31,14 @@ import { TASK_ID } from './lib/tasks';
 //   notice is about: the client leg goes to that task's own chat, or the home chat
 //   when the task has none.
 //   Prints {"status","reason"?,"relay"?,"result"} at exit 0 whether or not it landed:
-//     delivered    every requested leg landed where it was meant to
+//     delivered    every requested leg landed where it was meant to; `reason: host_only`
+//                  when that was the host for all of them, so no chat saw it
 //     degraded     every leg was accepted, but maintainer detail fell back to Findings
 //     undelivered  a leg failed to land
 //     relay        the client leg's channel has no send path and every other leg landed;
 //                  the caller sends the client text through that channel's reply tool to
-//                  `relay.chat_id`. `relay` also prints beside degraded or undelivered.
+//                  `relay.chat_id`, and to each chat in `relay.also`. `relay` also prints
+//                  beside degraded or undelivered.
 //   `reason: no_reachable_channel` beside degraded or undelivered: every leg that missed
 //   reached no chat (none reachable, its channel disabled, or maintainer detail only in Findings).
 //   A rejected payload prints {"error":"invalid_payload:<detail>"} at exit 1: nothing
@@ -43,13 +46,14 @@ import { TASK_ID } from './lib/tasks';
 
 import { pinStateDirOrExit } from './lib/cc-compat';
 import { noReachableChannel, sendToChannel, sendOperatorNotice, type SendResult } from './lib/channel-send';
-import { readSettledConfig } from './lib/config-read';
-import { maintainerEligible } from './resolve-outbound-channel';
+import { readConfigOrNull, readSettledConfig } from './lib/config-read';
+import { accessPolicy, labOf } from './lib/access';
+import { parseKey } from './lib/conversation-key';
 import { emit, emitJson, exitError, failJson, isHelp, printUsage } from './lib/cli';
 
 const USAGE = [
   "channel-send <hermit-dir> [--tier client|maintainer [--channel <id>]] '<text>' | -   send text, or stdin with -",
-  'channel-send <hermit-dir> --notice [--routine <id> | --watch <id> | --task <id>]   JSON payload on stdin: {client?, maintainer?, sensitive?, fallback?, decision?}',
+  'channel-send <hermit-dir> --notice [--routine <id> | --watch <id> | --task <id>]   JSON payload on stdin: {client?, maintainer?, sensitive?, fallback?, kind?, decision?}',
 ];
 
 async function readStdin(): Promise<string> {
@@ -114,10 +118,11 @@ interface NoticePayload {
   maintainer?: string;
   sensitive?: boolean;
   fallback?: 'client' | 'primary' | 'findings';
+  kind?: string;
   decision?: { task: string; generation: number };
 }
 
-const NOTICE_KEYS = new Set(['client', 'maintainer', 'sensitive', 'fallback', 'decision']);
+const NOTICE_KEYS = new Set(['client', 'maintainer', 'sensitive', 'fallback', 'kind', 'decision']);
 
 // Strict validation: the model is a fuzzy boundary, and rejecting an unknown key
 // (e.g. a typo'd "maintainter") is what stops a silently-dropped audience leg.
@@ -134,7 +139,7 @@ function parseNotice(raw: string): NoticePayload | { error: string } {
   for (const k of Object.keys(obj)) {
     if (!NOTICE_KEYS.has(k)) return { error: `unknown field: ${k}` };
   }
-  const { client, maintainer, sensitive, fallback, decision } = obj;
+  const { client, maintainer, sensitive, fallback, kind, decision } = obj;
   if (decision !== undefined && (!decision || typeof decision !== 'object' || !TASK_ID.test(decision.task) || !Number.isInteger(decision.generation) || decision.generation < 1 || Object.keys(decision).some(key => !['task', 'generation'].includes(key)))) return { error: 'invalid decision' };
   for (const [name, v] of [['client', client], ['maintainer', maintainer]] as const) {
     if (v !== undefined && (typeof v !== 'string' || v.trim() === '')) {
@@ -150,13 +155,15 @@ function parseNotice(raw: string): NoticePayload | { error: string } {
   if (fallback !== undefined && fallback !== 'client' && fallback !== 'primary' && fallback !== 'findings') {
     return { error: `invalid fallback: ${fallback}` };
   }
+  if (kind !== undefined && (typeof kind !== 'string' || !/^[a-z][a-z0-9_-]{0,63}$/.test(kind))) return { error: 'invalid kind' };
+  if (kind !== undefined && (fallback !== undefined || decision !== undefined)) return { error: 'kind goes without fallback or decision' };
   // Both modifiers apply to the maintainer leg only. Accepting them without one
   // would silently drop the caller's intent (notably `sensitive`, whose whole
   // job is keeping text out of the searchable channel log).
   if (maintainer === undefined && (sensitive !== undefined || fallback !== undefined)) {
     return { error: 'sensitive/fallback apply to the maintainer leg and require maintainer' };
   }
-  return { client, maintainer, sensitive, fallback, decision };
+  return { client, maintainer, sensitive, fallback, kind, decision };
 }
 
 // A leg counts delivered when the send succeeded and didn't degrade to Findings.
@@ -178,8 +185,9 @@ async function runNotice(hermitDir: string, routine?: string, watch?: string, ta
   const out = await sendOperatorNotice(hermitDir, {
     client: p.client,
     maintainer: p.maintainer
-      ? { text: p.maintainer, fallback: p.fallback ?? 'client', sensitive: p.sensitive }
+      ? { text: p.maintainer, fallback: p.fallback, sensitive: p.sensitive }
       : undefined,
+    kind: p.kind,
     routine,
     watch,
     task,
@@ -190,16 +198,17 @@ async function runNotice(hermitDir: string, routine?: string, watch?: string, ta
 
   // A relayed client leg is the caller's to send, so it is neither a leg nor a printed failure.
   const { relay, ...result } = out;
-  if (relay) delete result.client;
+  if (relay && result.client?.error === 'no_send_path') delete result.client;
   const legs = [result.client, result.maintainer].filter((r): r is SendResult => !!r);
   // Every leg, including both legs of a merged send, must have landed. `some` would report success
-  // for a half-delivered notice — e.g. a typo'd maintainer_channel_id degrading
+  // for a half-delivered notice — e.g. a typo'd route chat degrading
   // the maintainer leg to Findings while the client leg goes out — and the
   // caller's documented "delivered ⇒ done" branch would drop that content silently.
   // Accepted-but-not-delivered can only be the maintainer leg's Findings fallback.
   const delivered = legs.every(legDelivered) ? 'delivered' : legs.every((r) => r.ok) ? 'degraded' : 'undelivered';
   const status = relay && delivered === 'delivered' ? 'relay' : delivered;
-  const reason = noReachableChannel(out) ? 'no_reachable_channel' : undefined;
+  const reason = noReachableChannel(out) ? 'no_reachable_channel'
+    : status === 'delivered' && legs.every(r => r.route === 'findings') ? 'host_only' : undefined;
   emitJson({ status, ...(reason && { reason }), ...(relay && { relay }), result });
 }
 
@@ -235,16 +244,17 @@ async function main(): Promise<void> {
   if (parsed.tier === 'maintainer') {
     if (parsed.channel !== undefined) {
       const config = readSettledConfig(stateDir);
-      const entry = config.channels?.[parsed.channel];
-      if (!maintainerEligible(entry)) exitError('no_maintainer_channel');
+      const lab = labOf(config, accessPolicy(config), parsed.channel);
+      if (!lab) exitError('no_maintainer_channel');
+      const { source, chat, thread } = parseKey(lab.to);
       const result = await sendToChannel(stateDir, text, {
-        config, target: { id: parsed.channel, chat_id: entry.maintainer_channel_id }, recordHealth: false,
+        config, target: { id: source, chat_id: chat, thread }, recordHealth: false,
       });
       if (result.ok) emit('OK');
       failJson(result.error, 'send_failed');
       return;
     }
-    const res = await sendOperatorNotice(stateDir, { maintainer: { text, fallback: 'client' } });
+    const res = await sendOperatorNotice(stateDir, { maintainer: { text } });
     const m = res.maintainer;
     if (m?.delivered) emit('OK');
     // A send error can be free text (a fetch message); failJson keeps only a token.
@@ -252,7 +262,8 @@ async function main(): Promise<void> {
     return;
   }
 
-  const result = await sendToChannel(stateDir, text);
+  if (!readConfigOrNull(stateDir)) exitError('config_read_failed');
+  const result = (await sendOperatorNotice(stateDir, { client: text })).client!;
   if (result.ok) emit('OK');
   failJson(result.error, 'send_failed');
 }

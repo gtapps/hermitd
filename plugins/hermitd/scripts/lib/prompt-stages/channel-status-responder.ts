@@ -150,7 +150,7 @@ function nextRoutineLine(config: Json, chatKey: string | undefined, timezone: st
 
   let best: { id: string; hour: number; minute: number; delta: number } | null = null;
   for (const r of routines) {
-    if (!r || r.enabled === false || typeof r.schedule !== 'string' || !belongsToChat(r, chatKey, homeChatKey(config?.channels))) continue;
+    if (!r || r.enabled === false || typeof r.schedule !== 'string' || !belongsToChat(r, chatKey, homeChatKey(config))) continue;
     const fireTime = parseSimpleCronTime(r.schedule);
     if (!fireTime) continue;
     const dowField = String(r.schedule).trim().split(/\s+/)[4] ?? '*';
@@ -222,7 +222,7 @@ export function composeStatusReply(dir: string, config: Json, opts: {
 
 function composeScheduledReply(dir: string, config: Json, chatKey: string, trusted: boolean): string {
   const m = loadMessages(dir, config?.language);
-  const home = homeChatKey(config?.channels);
+  const home = homeChatKey(config);
   const routines = (Array.isArray(config?.routines) ? config.routines : [])
     .filter((entry: Json) => entry && belongsToChat(entry, chatKey, home));
   const watches = (Array.isArray(config?.monitors) ? config.monitors : [])

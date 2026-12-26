@@ -24,7 +24,7 @@ import { isPaused } from './lib/pause';
 import { readConfigOrNull } from './lib/config-read';
 import { sharedLivenessAgeSecs } from './lib/liveness';
 import { globDir, readFrontmatter } from './lib/frontmatter';
-import { search } from './lib/search';
+import { searchPlaced } from './lib/search';
 import { dbExists, dbPath } from './lib/channel-log';
 import { browserDeployment, browserEnabled, browserProfile, type BrowserDeployment } from './lib/browser-runtime';
 import { summarizeFlows } from './lib/flow-failures';
@@ -288,7 +288,7 @@ function chatLogState(stateDir: string): 'ok' | 'absent' | 'unreadable' {
   } catch { return 'unreadable'; }
 }
 
-function runSearch(stateDir: string, args: string[]): void {
+async function runSearch(stateDir: string, args: string[]): Promise<void> {
   const opts: Json = {};
   const parts: string[] = [];
   for (const arg of args) {
@@ -304,7 +304,7 @@ function runSearch(stateDir: string, args: string[]): void {
   if (!query) exitError('no_query');
   const chatLog = chatLogState(stateDir);
   let hits: Json[];
-  try { hits = search(stateDir, query, opts); } catch { exitError('search_failed'); }
+  try { hits = await searchPlaced(stateDir, query, opts); } catch { exitError('search_failed'); }
   const out = () => ({ hits, covered: ['sessions', 'compiled', 'tasks', 'proposals_archive', 'chat_log'], chat_log: chatLog });
   while (JSON.stringify(out()).length >= MAX_CHARS && hits.length > 0) hits = hits.slice(0, -1);
   printJson(out());
@@ -315,7 +315,7 @@ async function main(): Promise<void> {
   if (!verbName || !dirArg) exitError();
   const stateDir = pinStateDirOrExit(dirArg);
   if (verbName === 'collect') await collect(stateDir, rest);
-  else if (verbName === 'search') runSearch(stateDir, rest);
+  else if (verbName === 'search') await runSearch(stateDir, rest);
   else exitError('unknown_verb');
 }
 

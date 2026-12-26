@@ -370,17 +370,15 @@ describe('sendOperatorNotice tiering', () => {
     }
   });
 
-  test('fallback:primary + non-technical + no maintainer channel -> primary chat', async () => {
+  test('an operator question with no route of its own stays on the host, never the home chat', async () => {
     const stub = startHttpStub();
     const wd = setupChannelWorkdir({}, { operator_profile: 'non-technical' });
     try {
       const res = await withApi(stub.url, () =>
         sendOperatorNotice(hermit(wd.dir), { maintainer: { text: 'DOCTOR ALERT', fallback: 'primary' } }));
-      expect(res.maintainer).toMatchObject({ ok: true, route: 'client', delivered: true });
-      expect(stub.requests.length).toBe(1);
-      expect(stub.requests[0].body.chat_id).toBe('12345');
-      expect(stub.requests[0].body.text).toBe('DOCTOR ALERT');
-      expect(findings(wd)).not.toContain('DOCTOR ALERT');
+      expect(res.maintainer).toMatchObject({ ok: true, route: 'findings', delivered: true });
+      expect(stub.requests.length).toBe(0);
+      expect(findings(wd)).toContain('DOCTOR ALERT');
     } finally {
       stub.stop();
       wd.cleanup();
@@ -866,14 +864,14 @@ describe('channel-send --notice --task', () => {
     }
   });
 
-  test('an admin decision is asked on the admin route, not the task chat, and a failed send spends nothing', async () => {
+  test('an admin decision is asked in the lab chat, not the task chat, and a failed send spends nothing', async () => {
     const stub = startHttpStub();
-    const wd = setupChannelWorkdir();
+    const wd = setupChannelWorkdir({ maintainer_channel_id: '99999' });
     try {
       const admin = openTask(wd, 'telegram:-100777');
       ask(wd, admin, 'admin');
       expect((await send(wd, { client: 'Approve?' }, stub, admin)).exitCode).toBe(0);
-      expect(stub.requests.map(q => q.body.chat_id)).toEqual(['12345']);
+      expect(stub.requests.map(q => q.body.chat_id)).toEqual(['99999']);
       const failed = openTask(wd, 'telegram:-100888');
       ask(wd, failed, 'requester');
       stub.setStatus(403);
@@ -885,14 +883,14 @@ describe('channel-send --notice --task', () => {
     }
   });
 
-  test('an admin question told in the task chat and asked on the admin route spends one delivery', async () => {
+  test('an admin question told in the task chat and asked in the lab chat spends one delivery', async () => {
     const stub = startHttpStub();
-    const wd = setupChannelWorkdir();
+    const wd = setupChannelWorkdir({ maintainer_channel_id: '99999' });
     try {
       const id = openTask(wd, 'telegram:-100777');
       ask(wd, id, 'admin');
       expect((await send(wd, { client: 'Approve?', maintainer: 'Approve? DETAIL', fallback: 'primary' }, stub, id)).exitCode).toBe(0);
-      expect(stub.requests.map(q => q.body.chat_id).sort()).toEqual(['-100777', '12345']);
+      expect(stub.requests.map(q => q.body.chat_id).sort()).toEqual(['-100777', '99999']);
       expect(delivered(wd)).toEqual([1]);
       // Detail that may end in Findings, or that comes alone, is no question.
       for (const notice of [{ client: 'Approve?', maintainer: 'Approve? DETAIL', fallback: 'findings' }, { maintainer: 'Approve? DETAIL', fallback: 'primary' }]) {
@@ -905,12 +903,12 @@ describe('channel-send --notice --task', () => {
     }
   });
 
-  test('a settings question reaches the home chat only when that chat may see the work it is about', async () => {
+  test('a settings question reaches the lab chat, and stays on the host when there is none', async () => {
     const cases: [object, object, string[]][] = [
-      [{}, {}, ['-100777', '12345']],
+      [{}, {}, ['-100777']],
       [{}, { operator_profile: 'non-technical' }, ['-100777']],
       [{ maintainer_channel_id: '99999' }, { operator_profile: 'non-technical' }, ['-100777', '99999']],
-      [{ shared_chats: ['-100777'] }, { operator_profile: 'non-technical' }, ['-100777', '12345']],
+      [{ shared_chats: ['-100777'] }, { operator_profile: 'non-technical' }, ['-100777']],
     ];
     for (const [telegram, top, chats] of cases) {
       const stub = startHttpStub();
@@ -920,16 +918,17 @@ describe('channel-send --notice --task', () => {
           'waiting-on': 'admin', 'dedupe-key': 'settings:abc', decision: '{"purpose":"input","authority":"admin","generation":1,"closes_on":["no"],"resume":"Change it"}' }, '') as { id: string };
         expect((await send(wd, { client: 'Change it?', maintainer: 'Change it? DETAIL', fallback: 'primary' }, stub, id)).exitCode).toBe(0);
         expect(stub.requests.map(q => q.body.chat_id).sort()).toEqual(chats);
-        expect(delivered(wd)).toEqual([1]);
+        // The host keeping it is no delivery.
+        expect(delivered(wd)).toEqual([chats.length - 1]);
         // The later reminder follows the same rule.
         stub.requests.length = 0;
         expect((await decide(wd, { client: 'Change it?', decision: { task: id, generation: 1 } }, stub)).exitCode).toBe(0);
-        expect(stub.requests.map(q => q.body.chat_id)).toEqual([chats.length === 1 ? '-100777' : chats[1]]);
-        expect(delivered(wd)).toEqual([2]);
+        expect(stub.requests.map(q => q.body.chat_id)).toEqual(chats.slice(1));
+        expect(delivered(wd)).toEqual([2 * (chats.length - 1)]);
         // So does a send that carries only the question.
         stub.requests.length = 0;
         await send(wd, { client: 'Change it?' }, stub, id);
-        expect(stub.requests.map(q => q.body.chat_id)).toEqual([chats.length === 1 ? '-100777' : chats[1]]);
+        expect(stub.requests.map(q => q.body.chat_id)).toEqual(chats.slice(1));
       } finally {
         stub.stop();
         wd.cleanup();
@@ -1026,9 +1025,9 @@ describe('channel-send --notice --task', () => {
     }
   });
 
-  test('a stall that waits on the maintainer is told on the admin route; a requester stall in its own chat', async () => {
+  test('a stall that waits on the maintainer is told in the lab chat; a requester stall in its own chat', async () => {
     const stub = startHttpStub();
-    const wd = setupChannelWorkdir();
+    const wd = setupChannelWorkdir({ maintainer_channel_id: '99999' });
     try {
       const fault = openTask(wd, 'telegram:-100777');
       mutateTask(hermit(wd.dir), 'block', fault, { 'waiting-on': 'maintainer', 'status-line': 'Login failed', next: 'Renew the saved login' }, '');
@@ -1036,21 +1035,25 @@ describe('channel-send --notice --task', () => {
       const own = openTask(wd, 'telegram:-100888');
       mutateTask(hermit(wd.dir), 'block', own, { 'waiting-on': 'requester', 'status-line': 'Need the address', next: 'Send it' }, '');
       expect((await send(wd, { client: 'Which address?' }, stub, own)).exitCode).toBe(0);
-      expect(stub.requests.map(q => q.body.chat_id)).toEqual(['12345', '-100888']);
+      expect(stub.requests.map(q => q.body.chat_id)).toEqual(['99999', '-100888']);
     } finally {
       stub.stop();
       wd.cleanup();
     }
   });
 
-  test('an ask for a task with no chat lands home and spends one delivery of its admin decision', async () => {
+  test('an ask for a task with no chat goes to the lab chat, else the host, never home', async () => {
     const stub = startHttpStub();
-    const wd = setupChannelWorkdir();
+    const wd = setupChannelWorkdir({ maintainer_channel_id: '99999' });
     try {
       const id = openTask(wd);
       ask(wd, id, 'requester');
       expect((await send(wd, { client: 'Which size?' }, stub, id)).exitCode).toBe(0);
-      expect(stub.requests.map(q => q.body.chat_id)).toEqual(['12345']);
+      expect(stub.requests.map(q => q.body.chat_id)).toEqual(['99999']);
+      expect(delivered(wd)).toEqual([1]);
+      writeConfig(wd.dir, { channels: { telegram: { enabled: true, default_chat_id: '12345', state_dir: '.claude.local/channels/telegram' } } });
+      expect(JSON.parse((await send(wd, { client: 'Which size?', maintainer: 'DETAIL' }, stub, id)).stdout)).toMatchObject({ status: 'delivered', reason: 'host_only' });
+      expect(stub.requests).toHaveLength(1);
       expect(delivered(wd)).toEqual([1]);
     } finally {
       stub.stop();
@@ -1274,18 +1277,16 @@ describe('channel-send CLI --notice', () => {
     }
   });
 
-  test('fallback:primary, non-technical, no maintainer chat -> primary chat, exit 0', async () => {
+  test('fallback:primary with no lab chat -> the host keeps it and says so, exit 0', async () => {
     const stub = startHttpStub();
     const wd = setupChannelWorkdir({}, { operator_profile: 'non-technical' });
     try {
       const r = await runNotice(wd, { maintainer: 'DOCTOR ALERT', fallback: 'primary' }, stub);
       expect(r.exitCode).toBe(0);
       const out = JSON.parse(r.stdout);
-      expect(out.status).toBe('delivered');
-      expect(stub.requests.length).toBe(1);
-      expect(stub.requests[0].body.chat_id).toBe('12345');
-      expect(stub.requests[0].body.text).toBe('DOCTOR ALERT');
-      expect(findings(wd)).not.toContain('DOCTOR ALERT');
+      expect(out).toMatchObject({ status: 'delivered', reason: 'host_only' });
+      expect(stub.requests.length).toBe(0);
+      expect(findings(wd)).toContain('DOCTOR ALERT');
     } finally {
       stub.stop();
       wd.cleanup();
@@ -1370,7 +1371,7 @@ describe('channel-send CLI --notice', () => {
   });
 
   // The resident's conversation fallback keys on this reason, and the question must stay answerable.
-  test('a decision notice with no channel -> no_reachable_channel, decision still pending, one send counted', async () => {
+  test('a decision notice with no channel -> host_only, decision still pending, no send counted', async () => {
     const wd = setupWorkdir();
     write(hermit(wd.dir, 'config.json'), JSON.stringify({ channels: {} }));
     try {
@@ -1384,9 +1385,9 @@ describe('channel-send CLI --notice', () => {
         stdin: JSON.stringify({ client: 'Put the check back?', decision: { task: id, generation } }),
       });
       expect(r.exitCode).toBe(0);
-      expect(JSON.parse(r.stdout)).toMatchObject({ status: 'undelivered', reason: 'no_reachable_channel' });
+      expect(JSON.parse(r.stdout)).toMatchObject({ status: 'delivered', reason: 'host_only' });
       const after = pendingDecisions(hermit(wd.dir));
-      expect(after.ok && after.records.map(row => [row.task.id, row.delivered])).toEqual([[id, 1]]);
+      expect(after.ok && after.records.map(row => [row.task.id, row.delivered])).toEqual([[id, 0]]);
     } finally {
       wd.cleanup();
     }
@@ -1935,11 +1936,11 @@ describe('notice relay on a channel without a send path', () => {
     } finally { stub.stop(); wd.cleanup(); }
   });
 
-  test('a maintainer-only notice relays to a private maintainer chat or a technical home chat', async () => {
+  test('sensitive detail relays only to a private chat, or one whose messages are not logged', async () => {
     const stub = startHttpStub();
     const client = { operator_profile: 'non-technical' }, maintainer = { maintainer_channel_id: 'M1' };
-    for (const [top, chat, to] of [[{}, {}, 'C1'], [client, {}, null], [client, maintainer, 'M1'],
-      [client, { ...maintainer, isolate_chats: false }, null], [client, { ...maintainer, shared_chats: ['M1'] }, null]] as const) {
+    for (const [top, chat, to] of [[{}, {}, null], [{}, { log_chats: false }, 'C1'], [client, {}, null], [client, maintainer, 'M1'],
+      [client, { ...maintainer, isolate_chats: false }, 'M1'], [client, { ...maintainer, shared_chats: ['M1'] }, 'M1']] as const) {
       const wd = setupChannelWorkdir();
       writeConfig(wd.dir, { ...top, channels: { custom: { default_chat_id: 'C1', ...chat } } });
       try {
@@ -2020,13 +2021,9 @@ describe('merged notice results and logging', () => {
         expect(out.client).toMatchObject({ ok: true });
         expect(out.maintainer).toMatchObject({ ok: true, delivered: true, route: configured ? 'maintainer_channel' : 'client' });
         expect(stub.requests.map(r => r.body.text)).toEqual(['CLIENT\n\nTECHNICAL']);
-        if (configured) {
-          expect(dbExists(hermit(wd.dir))).toBe(false);
-          expect(fs.existsSync(channelHealthPath(hermit(wd.dir)))).toBe(false);
-        } else {
-          expect(channelRows(hermit(wd.dir)).rows.map(r => r.text)).toEqual(['CLIENT\n\nTECHNICAL']);
-          expect(fs.existsSync(channelHealthPath(hermit(wd.dir)))).toBe(true);
-        }
+        // The log keeps the plain part alone.
+        expect(channelRows(hermit(wd.dir)).rows.map(r => r.text)).toEqual(['CLIENT']);
+        expect(fs.existsSync(channelHealthPath(hermit(wd.dir)))).toBe(!configured);
       } finally { stub.stop(); wd.cleanup(); }
     });
 
@@ -2040,11 +2037,9 @@ describe('merged notice results and logging', () => {
         }));
         expect(stub.requests.map(r => r.body.text)).toEqual(['CLIENT\n\nTECHNICAL']);
         expect(out.client).toMatchObject({ ok: false, undelivered_saved: true });
-        expect(out.maintainer).toMatchObject(configured
-          ? { ok: true, delivered: false, route: 'findings' }
-          : { ok: false, delivered: false, route: 'client' });
+        expect(out.maintainer).toMatchObject({ ok: true, delivered: false, route: 'findings' });
         expect(findings(wd)).toContain('CLIENT');
-        if (configured) expect(findings(wd)).toContain('TECHNICAL');
+        expect(findings(wd)).toContain('TECHNICAL');
       } finally { stub.stop(); wd.cleanup(); }
     });
   }
@@ -2121,7 +2116,7 @@ describe('owned Discord thread delivery', () => {
   });
 
   for (const owner of ['routine', 'watch'] as const) {
-    for (const merged of [false, true]) test.serial(`${owner}, merged=${merged}: parent gets client text only`, async () => {
+    for (const merged of [false, true]) test.serial(merged ? `${owner} in the private lab thread: nothing moves to its parent` : `${owner}: parent gets client text only`, async () => {
       const wd = setupWorkdir();
       const dir = hermit(wd.dir);
       const state = path.join(wd.dir, 'discord');
@@ -2146,15 +2141,16 @@ describe('owned Discord thread delivery', () => {
         const out = await sendOperatorNotice(dir, {
           [owner]: 'weekly', client: 'CLIENT', maintainer: { text: 'TECHNICAL', fallback: 'client', sensitive: true },
         });
+        if (merged) {
+          expect(out).toMatchObject({ client: { ok: false, undelivered_saved: true }, maintainer: { delivered: false, route: 'findings' } });
+          expect(posts.map(p => p.route)).not.toContain('/channels/PARENT/messages');
+          return;
+        }
         expect(out.client).toMatchObject({ ok: true, route: 'parent' });
         expect(posts.filter(p => p.route === '/channels/PARENT/messages').map(p => p.text)).toEqual(['(the original thread is no longer reachable)\nCLIENT']);
-        expect(posts).toHaveLength(merged ? 2 : 3);
+        expect(posts).toHaveLength(3);
         expect(findings(wd)).not.toContain('undelivered-client-notice');
         expect(findings(wd)).not.toContain('could not post');
-        if (merged) {
-          expect(out.maintainer).toMatchObject({ delivered: false, route: 'findings' });
-          expect(posts[0].text).toBe('CLIENT\n\nTECHNICAL');
-        }
         if (owner === 'routine') expect(fs.readFileSync(path.join(dir, 'state/routine-metrics.jsonl'), 'utf8')).toContain('chat-undelivered');
         const rows = channelRows(dir).rows;
         expect(rows.some(r => r.chat_id === 'PARENT' && r.text.includes('CLIENT'))).toBe(true);

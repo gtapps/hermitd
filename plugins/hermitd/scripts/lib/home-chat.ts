@@ -1,7 +1,3 @@
-import { resolve as resolveHomeTarget } from '../resolve-outbound-channel';
-import { conversationKey } from './conversation-key';
+import { homeRoute } from './access';
 /** The home chat used for unattended operator contact. */
-export function homeChatKey(channels: unknown): string | null {
-  const target = resolveHomeTarget(channels);
-  return target ? conversationKey(target.id, target.chat_id) : null;
-}
+export const homeChatKey = (config: unknown): string | null => homeRoute(config)?.to ?? null;

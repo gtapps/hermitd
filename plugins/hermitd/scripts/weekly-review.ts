@@ -24,7 +24,7 @@ import { shortPropId } from './lib/dashboard';
 import { lint as knowledgeLint } from './knowledge-lint';
 import { LearnedSkills, SKILL_NAME } from './lib/learned-skills';
 import { exitError, flagValue, printJson } from './lib/cli';
-import { audienceVisible, briefVisibility } from './lib/channel-auth';
+import { audienceVisible, briefVisibility, closedChats } from './lib/channel-auth';
 import { briefDestination } from './lib/brief-digest';
 import { homeChatKey } from './lib/home-chat';
 
@@ -36,7 +36,7 @@ type Json = any;
 const hermitArg = process.argv[2];
 const hermitDir = hermitArg && path.isAbsolute(hermitArg) ? hermitArg : resolveHermitRoot();
 const settled = readSettledConfig(hermitDir);
-let destination = homeChatKey(settled.channels);
+let destination = homeChatKey(settled);
 if (process.argv.includes('--routine')) {
   try { destination = briefDestination(settled, { routine: flagValue(process.argv, '--routine') ?? '' }); } catch { exitError('unknown_routine'); }
 }
@@ -100,20 +100,24 @@ try {
 
 // Task reports are the only work-record input; frozen archives are not read.
 const reports = readTaskReports(hermitDir);
+const taskRecords = readTasks(hermitDir);
+// The page is read outside the chats its work came from, so it counts a private chat's work and names none of it.
+const closed = closedChats(settled, hermitDir);
+const closedTasks = new Set(closed ? taskRecords.filter(record => closed(record.audience)).map(record => record.id) : []);
+const named = (record: { source_path: string }) => !closedTasks.has(path.basename(record.source_path, '.md'));
 const allSessions = reports.filter(record => record.closed_at !== null).map(record => ({
   file: record.source_path,
   fm: { id: path.basename(record.source_path, '.md'), date: record.closed_at!, cost_usd: record.cost,
     status: record.outcome, tags: [] as string[], tokens: undefined as number | undefined },
-  content: record.lessons.join('\n'), parsedDate: new Date(record.closed_at!),
+  content: named(record) ? record.lessons.join('\n') : '', parsedDate: new Date(record.closed_at!),
 }));
 const weekSessions = allSessions.filter(s => s.parsedDate >= weekStart && s.parsedDate < weekEnd);
 const deliveredReports = reports.filter(record => record.outcome === 'done' && record.closed_at
   && new Date(record.closed_at) >= weekStart && new Date(record.closed_at) < weekEnd);
-const delivered = deliveredReports.map(record => record.title);
+const delivered = deliveredReports.filter(named).map(record => record.title);
 
 // Proposal lifecycle counts come from records; consent timestamps come from the ledger.
-const taskRecords = readTasks(hermitDir);
-const proposalRecords = taskRecords.filter(record => record.kind === 'proposal');
+const proposalRecords = taskRecords.filter(record => record.kind === 'proposal' && !closedTasks.has(record.id));
 const acceptedDates = acceptedProposalDates(hermitDir);
 const allProposals = proposalRecords.map(record => ({ file: record.id, fm: {
   id: record.id, title: record.title, source: record.source, created: record.created,
@@ -410,10 +414,10 @@ let usageSection = '';
 if (autoArchived.length > 0 || untouchedDocs.length > 0) {
   const DOC_CAP = 10;
   usageSection = `### Usage (no tracked use ≥${usageStaleDays}d)\n`;
-  for (const stem of autoArchived) {
+  for (const stem of autoArchived.filter(stem => !closed?.(archivedAudience.get(stem)))) {
     usageSection += `- compiled/${stem}.md — auto-archived to compiled/.archive/ (restore by moving it back)\n`;
   }
-  for (const d of untouchedDocs.slice(0, DOC_CAP)) {
+  for (const d of untouchedDocs.filter(doc => !closed?.(doc.audience)).slice(0, DOC_CAP)) {
     const lastReadStr = d.lastRead !== null ? new Date(d.lastRead).toISOString().slice(0, 10) : 'never';
     usageSection += `- compiled/${d.stem}.md — last tracked read ${lastReadStr}, updated ${d.date.toISOString().slice(0, 10)}\n`;
   }

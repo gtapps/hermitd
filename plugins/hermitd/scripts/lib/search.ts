@@ -22,11 +22,9 @@
 import path from 'node:path';
 import { globDirRecursive, readFileWithFrontmatter } from './frontmatter';
 import { searchLog } from './channel-log';
-import { accessPolicy, ruleFor } from './access';
-import { audienceVisible, chatScope } from './channel-auth';
-import { cachedParentChat } from './channel-chats';
+import { audienceVisible, closedChats, recallScope } from './channel-auth';
+import { lookupChat } from './channel-chats';
 import { readConfigOrNull } from './config-read';
-import { parseKey } from './conversation-key';
 import { safeForLLM } from './sanitize';
 
 type Json = any;
@@ -185,6 +183,7 @@ function excerptAround(text: string, terms: string[], maxChars: number): string 
  * @param {number}  [opts.limit] - max results to return (default 10)
  * @param {string}  [opts.chat]  - `<key>:<chat_id>`; scopes compiled/ by `audience`
  *   and skips sessions/ and proposals/ when the resolved scope is non-null
+ * @param {Set<string>} [opts.unplaced] - filled with Discord chats left out because no lookup has placed them yet
  * @returns hits in stdout shape (see the header)
  */
 function search(hermitDir: string, query: string, opts?: Json): Json[] {
@@ -205,11 +204,13 @@ function search(hermitDir: string, query: string, opts?: Json): Json[] {
     const chatId = separator < 0 ? '' : o.chat.slice(separator + 1);
     const config = readConfigOrNull(hermitDir);
     // The result is read by everyone in the chat, so only a chat whose every member may recall all of it searches all.
-    const place = { source: key, conversation: o.chat, chatId: parseKey(o.chat).chat, parent: cachedParentChat(hermitDir, key, chatId) };
-    const all = !!chatId && ruleFor(config, accessPolicy(config), place, 'recall_all').lists?.every(list => list.includes('members'));
-    scope = all ? null : chatScope(config, key, chatId, hermitDir);
+    scope = recallScope(config, key, chatId, hermitDir);
+  } else {
+    // A private chat's records come back only to a search from that chat (`--chat`), whoever else asks.
+    const closed = closedChats(readConfigOrNull(hermitDir), hermitDir);
+    if (closed) scope = { all: true, closed };
   }
-  const scoped = scope != null;
+  const scoped = scope != null && !scope.all;
 
   const dirs = scoped
     ? [path.join(hermitDir, 'compiled'), path.join(hermitDir, 'tasks')]
@@ -229,7 +230,7 @@ function search(hermitDir: string, query: string, opts?: Json): Json[] {
       if (!r) continue;
       const fm = r.fm || {};
       const body = r.body || '';
-      if (scoped && !audienceVisible(scope, fm.audience)) continue;
+      if (!audienceVisible(scope, fm.audience)) continue;
 
       // Type filter (applies when the artifact has a type field)
       if (typeFilter && fm.type && fm.type !== typeFilter) continue;
@@ -304,8 +305,19 @@ function search(hermitDir: string, query: string, opts?: Json): Json[] {
     }
   }
 
+  for (const chat of scope?.closed?.unplaced ?? []) o.unplaced?.add(chat);
   results.sort((a, b) => b.score - a.score);
   return results.slice(0, limit).map(r => r.hit);
 }
 
-export { search };
+/** `search`, looking up the Discord chats it had to leave out until each is placed or cannot be. */
+async function searchPlaced(hermitDir: string, query: string, opts?: Json): Promise<Json[]> {
+  const unplaced = new Set<string>();
+  const hits = search(hermitDir, query, { ...opts, unplaced });
+  if (!unplaced.size) return hits;
+  const config = readConfigOrNull(hermitDir);
+  const found = await Promise.all([...unplaced].map(chat => lookupChat(hermitDir, config, chat)));
+  return found.some(Boolean) ? search(hermitDir, query, opts) : hits;
+}
+
+export { search, searchPlaced };

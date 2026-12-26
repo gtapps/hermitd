@@ -577,8 +577,38 @@ const pinnedChats = (config: Json, policy: AccessPolicy, kind: 'home' | 'lab'): 
   [Object.hasOwn(policy.routes, kind) ? policy.routes[kind] : undefined, ...channelsOf(config).map(([name]) => pinOf(policy.routes, kind, name))]
     .flatMap(route => route?.to ?? []);
 
-/** The routes a kind of message uses. */
+/** The chat the agent's own briefings go to when nothing else owns them. */
+export const homeRoute = (config: Json, policy: AccessPolicy = accessPolicy(config)): Route | null => routeTarget(config, policy, 'home');
+
+/** A channel's own lab chat, when the agent may write there. */
+export function labOf(config: Json, policy: AccessPolicy, channel: string): Route | null {
+  const main = Object.hasOwn(policy.routes, 'lab') && parseKey(policy.routes.lab.to).source === channel ? policy.routes.lab : pinOf(policy.routes, 'lab', channel);
+  return main && routeOpen(config, main) ? main : null;
+}
+
+/** The private chat a conversation is in, if any: one route calling a chat private is enough, whatever other routes say. */
+export const privateChat = (policy: AccessPolicy, conversation: string): string | undefined =>
+  Object.values(policy.routes).find(route => route.private === true && coversChat(route.to, conversation))?.to;
+
+export type Destination = { route: string; key: string };
+
+/** Where a kind of message goes: chats once each, whether the host keeps it, and the routes whose chat cannot be written to. */
+export function destinationsFor(config: Json, policy: AccessPolicy, kind: string): { chats: Destination[]; host: boolean; closed: string[] } {
+  const chats: Destination[] = [];
+  const closed: string[] = [];
+  const names = routesFor(policy, kind);
+  for (const route of names) {
+    if (route === 'host') continue;
+    const key = routeTarget(config, policy, route)?.to;
+    if (!key) closed.push(route);
+    else if (!chats.some(chat => chat.key === key)) chats.push({ route, key });
+  }
+  return { chats, host: names.includes('host'), closed };
+}
+
+/** The routes a kind of message uses. `host` as a kind is the host itself, whatever the lab names. */
 export const routesFor = (policy: AccessPolicy, kind: string): string[] => {
+  if (kind === 'host') return ['host'];
   const names = Object.hasOwn(policy.send, kind) ? policy.send[kind] : SEND_KINDS.get(kind) ?? ['host'];
   return names.length ? names : ['host'];
 };

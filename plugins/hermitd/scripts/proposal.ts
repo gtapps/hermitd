@@ -55,7 +55,7 @@ function chatDecider(stateDir: string, header: string, source: string, resume: s
   const config = readSettledConfig(stateDir);
   const listed = config.tasks?.chat_decided_proposals;
   if (!resume || !Array.isArray(listed) || !listed.includes(resume)) { warnings.push('decided_in_not_listed'); return null; }
-  const home = homeChatKey(config.channels);
+  const home = homeChatKey(config);
   if (source === 'auto-detected') {
     const bound = ownedTarget(config.routines, grabHeader(header, 'Routine') ?? undefined);
     const boundKey = bound && conversationKey(bound.id, bound.chat_id);

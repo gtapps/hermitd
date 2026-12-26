@@ -16,7 +16,7 @@ import { readExecution } from './turn-state';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readFileWithFrontmatter, readFrontmatter, globDir } from './frontmatter';
-import { audienceVisible, operatorPage, recallScope } from './channel-auth';
+import { audienceVisible, closedChats, operatorPage, recallScope } from './channel-auth';
 import { cachedChat } from './channel-chats';
 import { baseChat, conversationKey, parseKey } from './conversation-key';
 import { homeChatKey } from './home-chat';
@@ -160,11 +160,12 @@ function clientFacing(operatorProfile: string): boolean {
  *  home chat counts once its metadata is cached; until then its records stay hidden. */
 function homeChatVisible(hermitDir: string): (audience: string) => boolean {
   const config = readSettledConfig(hermitDir);
-  const key = homeChatKey(config.channels);
+  const key = homeChatKey(config);
   if (key === null) return audience => audienceVisible({}, audience);
   const { source, chat } = parseKey(key);
   const scope = recallScope(config, source, chat, hermitDir);
   return audience => {
+    if (scope.closed?.(audience)) return false;
     if (audienceVisible(scope, audience) || baseChat(audience) === conversationKey(source, chat)) return true;
     const child = parseKey(audience);
     if (source !== 'discord' || child.source !== source) return false;
@@ -173,11 +174,18 @@ function homeChatVisible(hermitDir: string): (audience: string) => boolean {
   };
 }
 
+/** What the page may name: what the home chat sees on a client-facing one, else everything outside a private chat. */
+function pageVisible(hermitDir: string, client: boolean): (audience: string) => boolean {
+  const closed = closedChats(readSettledConfig(hermitDir), hermitDir);
+  const home = client ? homeChatVisible(hermitDir) : () => true;
+  return audience => !closed?.(audience) && home(audience);
+}
+
 /** On a client-facing install: no proposal text and no question from another chat. */
 export function loadWaiting(hermitDir: string, client = false): DashboardState['waiting'] {
   const inventory = pendingDecisions(hermitDir);
   if (!inventory.ok) throw new Error('decision_inventory_unreadable');
-  const visible = client ? homeChatVisible(hermitDir) : () => true;
+  const visible = pageVisible(hermitDir, client);
   return inventory.records.filter(({ task, decision }) =>
     (task.conversation === null && decision.authority === 'admin') || visible(task.audience),
   ).map(({ task, decision }) => {
@@ -312,8 +320,8 @@ export function loadDashboardState(hermitDir: string): DashboardState {
   let tasks = readTaskReports(hermitDir);
   const open_tasks = tasks.filter(task => task.outcome === 'open' || task.outcome === 'unconfirmed').length;
   const waiting = loadWaiting(hermitDir, client);
-  if (client) {
-    const visible = homeChatVisible(hermitDir);
+  if (client || closedChats(config, hermitDir)) {
+    const visible = pageVisible(hermitDir, client);
     const ids = new Set([...waiting.map(row => row.id), ...readTasks(hermitDir).filter(task => visible(task.audience)).map(task => task.id)]);
     const shown = (row: { id: string }) => ids.has(row.id);
     tasks = tasks.filter(task => ids.has(path.basename(task.source_path, '.md')));
@@ -334,7 +342,8 @@ export function loadDashboardState(hermitDir: string): DashboardState {
     alerts,
     waiting,
     weekly: loadWeekly(hermitDir, client),
-    last_brief: loadLastBrief(hermitDir),
+    // A brief written for a private home chat stays there.
+    last_brief: closedChats(config, hermitDir)?.(homeChatKey(config)) ? null : loadLastBrief(hermitDir),
     compiled_index: loadCompiledIndex(hermitDir, client),
     strings,
   };

@@ -8,7 +8,36 @@ import { freshAccessRecord } from '../scripts/lib/access';
 import { search } from '../scripts/lib/search';
 import { logMessage } from '../scripts/lib/channel-log';
 
+/** Discord text channels an earlier lookup already stored. */
+function placed(dir: string, ...ids: string[]) {
+  fs.mkdirSync(path.join(dir, 'state'), { recursive: true });
+  const chats = Object.fromEntries(ids.map(id => [id, { type: 0, parent_id: null, guild_id: 'g', fetched_at: new Date().toISOString() }]));
+  write(path.join(dir, 'state', 'channel-chats.json'), JSON.stringify({ discord: { chats } }));
+}
+
 describe('search', () => {
+  // A Discord chat nobody looked up yet may be a thread of the private lab chat.
+  test('search looks up a Discord chat it has not placed, and leaves it out when it is a private thread or the lookup fails', withDir(async (dir) => {
+    const types: Record<string, object> = { OPEN: { type: 0 }, THREAD: { type: 12, parent_id: 'LAB' } };
+    const server = Bun.serve({ port: 0, fetch: req => {
+      const chat = types[new URL(req.url).pathname.split('/').pop()!];
+      return chat ? Response.json(chat) : new Response('{}', { status: 403 });
+    } });
+    try {
+      const tokens = path.join(dir, '.claude.local', 'channels', 'discord');
+      fs.mkdirSync(tokens, { recursive: true });
+      write(path.join(tokens, '.env'), 'DISCORD_BOT_TOKEN=test-token\n');
+      write(hermit(dir, 'config.json'), JSON.stringify({ channels: {
+        discord: { maintainer_channel_id: 'LAB', state_dir: '.claude.local/channels/discord' }, telegram: { maintainer_channel_id: 'TLAB' } } }));
+      for (const chat_id of ['OPEN', 'THREAD', 'GONE']) logMessage(hermit(dir), { source: 'discord', chat_id, direction: 'in', text: `cliscope hit-${chat_id}` });
+      const run = async () => (await runScript('search.ts', { args: [hermit(dir), '--chat=telegram:TLAB', 'cliscope'], env: { HERMIT_DISCORD_API_URL: server.url.origin } })).stdout;
+      for (const out of [await run(), await run()]) {
+        expect(out).toContain('hit-OPEN');
+        expect(out).not.toContain('hit-THREAD');
+        expect(out).not.toContain('hit-GONE');
+      }
+    } finally { server.stop(true); }
+  }));
   const open = (who: string[]) => ({ channels: { discord: { operators: ['1'] } }, chat_grants: { 'discord:C1': { recall_all: who } }, chat_commands: { $access: freshAccessRecord() } });
   const chatCases: [string, object | null, string | null, string[]][] = [
     ['a chat the lab opened to everyone in it', open(['members']), 'discord:C1', ['C1', 'C2']],
@@ -27,6 +56,7 @@ describe('search', () => {
     test(`search --chat: ${name}`, withDir(async (dir) => {
       const hermitPath = hermit(dir);
       write(hermit(dir, 'config.json'), config === null ? '{' : JSON.stringify(config));
+      placed(hermitPath, 'C1', 'C2');
       for (const chat_id of ['C1', 'C2']) {
         expect(logMessage(hermitPath, { source: 'discord', chat_id, direction: 'in', text: `cliscope hit-${chat_id}` }).ok).toBe(true);
       }
@@ -55,6 +85,7 @@ describe('search', () => {
     test(`search --chat audience: ${name}`, withDir(async (dir) => {
       const hermitPath = hermit(dir);
       write(hermit(dir, 'config.json'), JSON.stringify(config));
+      placed(hermit(dir), 'C2');
       fs.mkdirSync(hermit(dir, 'compiled', '.archive'), { recursive: true });
       fs.mkdirSync(hermit(dir, 'sessions'), { recursive: true });
       write(hermit(dir, 'compiled', 'topic-x.md'),
