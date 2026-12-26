@@ -33,6 +33,11 @@ const PT_TEXT: Record<MessageKey, string> = {
   mcp_usage: 'Uso: !mcp reconnect <servidor>, !mcp enable <servidor> ou !mcp disable <servidor>.',
   mcp_channel_gate: '"{server}" serve um canal de chat deste agente, por isso fica ligado. Desligá-lo pelo chat pode cortar o chat que o volta a ligar. Para o permitir, defina `channel_mcp_gate: false`.',
   task_report_truncated: 'O resto deste relatório está na tarefa.',
+  question_waiting: 'Isto aguarda uma resposta das pessoas que gerem este agente.',
+  host_questions_header: 'Perguntas à sua espera aqui. Nenhum chat foi perguntado:',
+  host_questions_row: '{id} ({age}): {question} [{choices}]',
+  host_questions_more: 'e mais {n}: execute {command} num terminal.',
+  host_questions_answer: 'Responda na sessão do agente com {command}, o id e a palavra ou o número indicado.',
   transcript_echo: '🎙️ "{text}"',
   dream_flagged: 'A arrumação noturna da memória falhou uma verificação de segurança. As alterações mantêm-se; diga "desfaz o sonho" para as reverter.',
   dream_behind: 'A arrumação noturna da memória está mais de uma semana atrasada. Para recuperar, peça ao agente para aumentar o orçamento noturno do sonho (`knowledge.dream_max_budget_usd`).',
@@ -76,8 +81,12 @@ const PT_TEXT: Record<MessageKey, string> = {
   deny_suppressed: ' (+{count} nos 30 min anteriores)',
   deny_tail: '. A sessão continua; o agente vai tentar outra via. Se foi intencional, diga-o ao agente na conversa.',
   mint_ack_prompt:
-    'O início de sessão Claude do seu agente expirou e ele não pode trabalhar até ser renovado. ' +
-    "Responda '{keyword}' na conversa onde normalmente fala comigo e envio-lhe um link de início de sessão de utilização única.",
+    'A minha sessão Claude expirou, por isso não consigo trabalhar até que alguém com permissão para iniciar a minha sessão a renove. ' +
+    "Responda '{keyword}' aqui quando estiver num navegador e eu envio um link de início de sessão único.",
+  mint_renew_prompt: "Está na altura de renovar a minha sessão Claude. Se tiver permissão para iniciar a minha sessão, responda '{keyword}' aqui quando estiver num navegador e eu envio um link único.",
+  mint_account_changed: 'Reinicio como uma conversa nova na nova conta.',
+  mint_helpers_stall: 'Estes ajudantes param na próxima mensagem até alguém responder ao pedido de conta deles: {helpers}.',
+  agent_offline: 'Estou indisponível por agora, até que as pessoas que me gerem voltem a iniciar a minha sessão.',
   mint_open_link: 'Abra este link para iniciar sessão e envie-me o código que ele lhe der:\n{url}',
   mint_failed: 'Esse início de sessão não foi concluído. Nada mudou — podemos tentar de novo quando quiser.',
   mint_signed_in: 'Sessão renovada. Não precisa de fazer mais nada — a próxima renovação será {date} e eu aviso-o nessa altura.',

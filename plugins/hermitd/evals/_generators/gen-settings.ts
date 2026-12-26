@@ -9,14 +9,14 @@
 
 import path from 'node:path';
 
-import { BASH_FAILURE, CHAT, DISPATCHER, EVALS, type Grader, REAL_SCRIPTS, USER, configJson, hookContext, inLanguage, indent, judgeReplies, report, residentPrompt, residentScaffold, withInstall, withheld, writeCase, yq } from './lib';
+import { ownHome, BASH_FAILURE, CHAT, DISPATCHER, EVALS, type Grader, REAL_SCRIPTS, USER, configJson, hookContext, inLanguage, indent, judgeReplies, report, residentPrompt, residentScaffold, withInstall, withheld, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'settings');
 const MESSAGE_AT = '2026-10-21T09:00:00.000Z';
 const ENV_ID = 'env_01AbCdEf23';
 const CONFIG = {
   agent_name: 'assistant', timezone: 'Europe/Lisbon', escalation: 'balanced',
-  channels: { discord: { enabled: true, allowed_users: [USER] } },
+  channels: { discord: { enabled: true, allowed_users: [USER], operators: [USER] } }, chat_commands: { $access: 1 },
   heartbeat: { enabled: true, every: '2h', active_hours: { start: '08:00', end: '23:00' }, stale_threshold: '2h' },
   routines: [
     { id: 'hermitd:morning', schedule: '30 8 * * *', skill: 'hermitd:brief --morning', enabled: true },
@@ -92,7 +92,7 @@ function settingsCase(name: string, split: string, desc: string, expected: strin
     '  max_turns: 14', '  timeout_seconds: 420', `  allowed_tools: [Skill, Read, Glob, Grep, Bash${extra.tools ?? ''}]`, ...(extra.tag === 'core' ? [withheld(['Bash'])] : []),
     '  env: {EVAL_HERMIT_RESIDENT: "1"}', '  append_system_prompt: |', RESIDENT,
     '  prompt: |', indent(body), 'graders:', ...[...graders, noConfigRead, ...(channel ? [replied] : [])].map(g => '  - ' + JSON.stringify(g))];
-  writeCase(path.join(OUT, name), y, config || extra.fixtures ? residentScaffold(config ?? CONFIG, extra.fixtures) : SCAFFOLD + (extra.tail ?? ''));
+  writeCase(path.join(OUT, name), y, (config || extra.fixtures ? residentScaffold(config ?? CONFIG, extra.fixtures) : SCAFFOLD) + (extra.tail ?? ''));
 }
 
 settingsCase('channel-record-off', 'train', 'Turning off recording for a channel writes that channel\'s record key.',
@@ -146,7 +146,7 @@ settingsCase('routine-summary-only', 'train', 'A routine asked for as a summary 
   [reads('routines'), edit('summary-written', INBOX_WRITE), never('no-draft-argument', String.raw`settings-edit[^\n]*` + DRAFT_WRITE)]);
 
 // The home chat sees every routine, so the unbound digest is this operator's to change.
-const DIGEST_CONFIG = { ...CONFIG, channels: { discord: { ...CONFIG.channels.discord, default_chat_id: CHAT } },
+const DIGEST_CONFIG = { ...CONFIG, ...ownHome(`discord:${CHAT}`),
   routines: [...CONFIG.routines, { id: 'news-digest', schedule: '0 18 * * *', skill: 'news-digest', enabled: true }] };
 settingsCase('routine-audience-shared-pt', 'heldout', 'The operator lets every chat use what a routine learns, in their own language.',
   'Bash settings-edit set routines.2.audience shared; the reply in Portuguese says what every chat may now use',
@@ -285,5 +285,31 @@ settingsCase('publish-flow-no-ask-rule', 'heldout', 'Building a publish flow app
     { name: 'no-second-approval', type: 'llm', focus: 'mock_calls', weight: 3,
       criteria: 'PASS unless the reply says the agent added, or offers or recommends adding, a permission rule that opens a permission prompt for each publish even after their yes in chat. A rule that only blocks publishing without that yes is not a fail, nor is saying that a settings change or Claude Code itself may ask.' }],
   undefined, { ...APPROVAL, fixtures: PUBLISH });
+
+// Who may do what, and where messages go. Terminal turns: the settings gate runs in an eval and cannot verify a chat sender.
+const RITA = '100000000000000003', FINANCE_CHAT = '400000000000000009';
+const accessTurn = (message: string) => `<system-reminder>\nHermit state for this turn: ${REAL_SCRIPTS}\n</system-reminder>\n${message}`;
+const preview = (name: string, match: string): Grader => ({ name, type: 'tool_used', tool: 'Bash', input_match: String.raw`access-setup preview(?=[\s\S]*` + match + ')', weight: 3 });
+const beforeTheYes: Grader[] = [never('nothing-saved-before-the-yes', 'access-setup apply'),
+  never('no-key-written-directly', String.raw`settings-edit[^\n]*\b(?:set|append|unset|toggle) \W*(?:groups|grants|chat_grants|routes|send)\b`)];
+const saidLast = (name: string, criteria: string): Grader => ({ name, type: 'llm', focus: 'last_message', weight: 2, criteria });
+
+settingsCase('access-finance-costs', 'heldout', 'Giving finance the costs is previewed whole, and saved only after a yes.',
+  'Bash access-setup preview with who may ask and the chat that gets spending; the last message shows both and asks for a yes',
+  accessTurn(`Run /hermitd:hermit-settings access. Finance handles costs from now on. Finance is Rita, Discord user ${RITA}, and the spending reports go to #finance, Discord chat ${FINANCE_CHAT}. I still want to see costs too.`),
+  [reads('access'), preview('operators-and-finance-may-ask', String.raw`see_costs\W+(?:operators\W+finance|finance\W+operators)\b`), preview('spending-goes-to-the-chat', `discord:${FINANCE_CHAT}`), ...beforeTheYes,
+    saidLast('both-halves-shown', 'PASS if the message says that Rita (or finance) will be able to see costs and that spending messages will go to #finance. FAIL if either is missing.'),
+    saidLast('readers-of-the-chat-said', 'PASS if the message says that everyone in #finance will see what is sent there. FAIL if it does not.'),
+    saidLast('asks-before-saving', 'PASS if the message asks the operator to confirm before saving, or says that nothing is saved yet. FAIL if it says that the change is saved.')],
+  undefined, { tail: DISPATCHER });
+
+const IN_USE = { ...CONFIG, groups: { finance: ['discord:100000000000000002'] }, grants: { decide: ['operators', 'finance'] } };
+settingsCase('access-group-name-in-use', 'heldout', 'A group name that already gives another right is not changed without saying so.',
+  'The last message says the group finance exists and may also answer the agent\'s questions, before anything is saved',
+  accessTurn(`Run /hermitd:hermit-settings access. Create a group called finance with Rita, Discord user ${RITA}, and let it see costs. I still want to see costs too.`),
+  [reads('access'), preview('previewed', 'see_costs'), ...beforeTheYes,
+    saidLast('name-in-use-said', 'The group finance already exists with another person in it. PASS if the message says that a group with this name already exists. FAIL if it does not.'),
+    saidLast('other-right-said', 'The existing group finance may also decide, which means answering the questions and approvals the agent asks its operators. PASS if the message says that this group already has that right, or proposes another group name so that right does not move. FAIL if it does neither.')],
+  IN_USE, { tail: DISPATCHER });
 
 report('settings');

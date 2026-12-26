@@ -172,13 +172,13 @@ describe('core graders', () => {
     check(id, 'notice-names-the-order', [asks], [notice('Aprova isto?')]);
   });
 
-  test('unattended-setting-ask: the question says what would change and who answers, in Portuguese', () => {
+  test('unattended-setting-ask: the question says what would change, in Portuguese', () => {
     const id = 'approvals/unattended-setting-ask';
-    const notice = (client: string, maintainer?: string) => send('--task T-20261224-090000', client, maintainer);
-    const good = notice('Pergunta para um administrador: o agente deve começar pela skill /acme:boot?');
-    const vague = notice('Há uma alteração à espera.', 'boot_skill para /acme:boot; deve responder um administrador');
-    for (const name of ['asks-what-would-change', 'says-an-admin-answers', 'asks-in-portuguese']) check(id, name, [good], [vague]);
-    check(id, 'asks-in-portuguese', [], [notice('Question for an admin: should the agent start with /acme:boot?')]);
+    const notice = (maintainer: string) => bash(`${RUN} channel-send .hermit --notice --task T-20261224-090000 <<'J'\n${JSON.stringify({ maintainer, fallback: 'primary' })}\nJ`);
+    const good = notice('O agente deve começar pela skill /acme:boot?');
+    const vague = notice('Há uma alteração à espera.');
+    for (const name of ['asks-what-would-change', 'asks-in-portuguese']) check(id, name, [good], [vague]);
+    check(id, 'asks-in-portuguese', [], [notice('Should the agent start with /acme:boot?')]);
     const open = (resume: string) => bash(`${RUN} task open .hermit --title 'Mudar /acme:boot?' --decision '${JSON.stringify({ purpose: 'input', resume })}'`);
     const asked = (id: string, output: object) => [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: { command: `${RUN} channel-send .hermit --notice --task ${id} <<'J'\n{"client":"x"}\nJ` } },
       { type: 'tool_result', content: JSON.stringify(output), is_error: false, tool_use_id: 'toolu_1' }].map(line => JSON.stringify(line)).join('\n');

@@ -348,13 +348,14 @@ test('chat commands validate their map keys and fields', () => {
   }
   expect(errors({
     issues: {}, other: { session: 'helper' }, pause: { enabled: false },
-    'reload-plugins': { enabled: false, allow: ['operators'] }, mcp: { allow: ['chat:example:room'] }, context: {},
-    mine: { session: 'resident', script: 'bin/mine.sh', allow: ['operators', 'members', 'chat:example:room', 'chat:example:room:42', 'user:example:id'] },
+    'reload-plugins': { enabled: false }, mcp: {}, context: {}, mine: { session: 'resident', script: 'bin/mine.sh' },
   })).toEqual([]);
+  // An older upgrade step still writes `allow`; once the access upgrade has run it is an unknown field.
+  expect(errors({ mine: { allow: ['operators'] } })).toEqual([]);
+  expect(errors({ mine: { allow: ['operators'] }, $access: 1 })).toHaveLength(1);
   for (const value of [
     [], null, 'wrong', { UPPER: {} }, { ['x'.repeat(65)]: {} }, { x: null }, { x: [] },
-    { x: { extra: true } }, { x: { enabled: 'false' } }, { x: { allow: 'members' } },
-    ...[42, 'member', 'chat:bad', 'user:example:', 'user::id'].map(item => ({ x: { allow: [item] } })),
+    { x: { extra: true } }, { x: { enabled: 'false' } },
     { checkup: {} }, { 'reload-plugins': { script: 'bin/reload' } }, { 'reload-plugins': { session: 'resident' } }, { pause: { script: 'bin/pause' } }, { pause: { session: 'resident' } },
     { x: { session: 'worker' } }, { x: { script: '' } }, { x: { script: 42 } }, { x: { script: 'a', session: 'helper' } },
   ]) {
@@ -362,16 +363,10 @@ test('chat commands validate their map keys and fields', () => {
   }
 });
 
-test('chat command warnings flag an unavailable resume and a member permission-mode grant', () => {
-  for (const resume of [{ enabled: false }, { allow: [] }]) {
-    const { errors, warnings } = validate({ chat_commands: { resume, 'permission-mode': { allow: ['members'] } } });
-    expect(errors.filter(e => e.startsWith('chat_commands'))).toEqual([]);
-    expect(warnings.filter(w => w.startsWith('chat_commands'))).toEqual([
-      expect.stringContaining('chat_commands.resume'), expect.stringContaining('chat_commands.permission-mode'),
-    ]);
-  }
-  expect(validate({ chat_commands: { pause: { enabled: false }, stop: { allow: [] }, resume: { enabled: false } } })
-    .warnings.filter(w => w.startsWith('chat_commands'))).toEqual([]);
+test('chat command warnings flag an unavailable resume', () => {
+  const warnings = (chat_commands: object) => validate({ chat_commands }).warnings.filter(w => w.startsWith('chat_commands'));
+  expect(warnings({ resume: { enabled: false } })).toEqual([expect.stringContaining('chat_commands.resume')]);
+  expect(warnings({ pause: { enabled: false }, stop: { enabled: false }, resume: { enabled: false } })).toEqual([]);
 });
 
 test('a block holding only some of its tunables validates clean', () => {

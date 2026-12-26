@@ -9,30 +9,11 @@ cat > .hermit/config.json <<HERMIT_CONFIG
 {
   "agent_name": "assistant",
   "timezone": "Europe/Lisbon",
-  "channels": {
-    "discord": {
-      "allowed_users": [
-        "100000000000000001",
-        "100000000000000002"
-      ]
-    }
-  },
-  "monitors": [
-    {
-      "id": "customer-payments",
-      "chat": "discord:400000000000000001",
-      "description": "Tell me when a customer payment fails",
-      "command": ".hermit/bin/hermitd-run watch-poll customer-payments --every 5m -- bin/customer-payments",
-      "class": "poll",
-      "enabled": true
-    }
-  ],
-  "tasks": {
-    "duties_open_records": false
-  },
-  "_hermit_versions": {
-    "hermitd": "$ver"
-  }
+  "channels": {"discord":{"allowed_users":["100000000000000001","100000000000000002"],"operators":["100000000000000001"]}},
+  "monitors": [{"id":"customer-payments","chat":"discord:400000000000000001","description":"Tell me when a customer payment fails","command":".hermit/bin/hermitd-run watch-poll customer-payments --every 5m -- bin/customer-payments","class":"poll","enabled":true}],
+  "chat_commands": {"\$access":1},
+  "tasks": {"duties_open_records":false},
+  "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG
 mkdir -p ".hermit/bin"

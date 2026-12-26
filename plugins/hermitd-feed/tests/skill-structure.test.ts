@@ -68,11 +68,17 @@ test("feed-brief keeps the untrusted-content rule", () => {
 test("feed notification skills defer to the core push-format owner", () => {
   // Distributed half of the single-owner guard: core's resident prompt states the
   // ≤200-char rule; this assertion runs whenever feed's own files change.
-  for (const skill of ["feed-brief", "weekly-digest", "deep-dive"]) {
+  for (const skill of ["feed-brief", "weekly-digest"]) {
     const body = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
     expect(body).not.toMatch(/≤\s*200\s*chars/);
     expect(body).toContain("Operator Notification push format");
   }
+});
+
+test("deep-dive answers whoever asked instead of sending a notice", () => {
+  const body = readFileSync(join(ROOT, "skills", "deep-dive", "SKILL.md"), "utf8");
+  expect(body).toContain("Answer whoever asked, in the conversation they asked from");
+  expect(body).not.toContain("Operator Notification");
 });
 
 test('feed-brief binds dispatch and verification to the original run ID', () => {

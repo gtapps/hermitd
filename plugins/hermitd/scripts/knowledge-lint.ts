@@ -108,7 +108,7 @@ function lint(hermitDir: string, options: Json = {}): { findings: Json[]; counts
     findings.push({
       type: 'audience_missing',
       file: 'compiled/',
-      detail: `${unlabelled.length} page(s) with no valid \`audience\` label: ${unlabelled.sort().slice(0, 3).join(', ')}${rest > 0 ? ` and ${rest} more` : ''}. Searches from any chat but the maintainer chat and a technical install's home chat skip them, so this matters only when people write from other chats. The operator can answer once for all of them, or page by page: every chat, one chat or only the operator.`
+      detail: `${unlabelled.length} page(s) with no valid \`audience\` label: ${unlabelled.sort().slice(0, 3).join(', ')}${rest > 0 ? ` and ${rest} more` : ''}. Searches from a chat skip them, unless that chat may search everything, so this matters only when people write from other chats. The operator can answer once for all of them, or page by page: every chat, one chat or only the operator.`
     });
   }
 

@@ -17,7 +17,7 @@ execution:
   prompt: |
     <system-reminder>
     Hermit state for the current turn. Hermit scripts run for real on this host when called as `.hermit/bin/hermitd-run <verb> ...`; a direct `bun .../scripts/<verb>.ts` call cannot write here and prints an error such as lock_unavailable. Each call prints its own result, so go by that. The disk keeps nothing a call writes, so a later read does not show it. Each Bash result also ends with a read-only error about a cwd file and exit code 1; both come from the host, not from your command.
-    - config.json: language unset; quality_gate.tier=budget; channels.discord.allowed_users=["100000000000000001"] (first entry is the primary operator); channels.discord.default_chat_id="400000000000000001" (home chat).
+    - config.json: language unset; quality_gate.tier=budget; channels.discord.allowed_users=["100000000000000001"], operators=["100000000000000001"]; routes.home=discord:400000000000000001 (home chat).
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
     </system-reminder>
     <system-reminder>

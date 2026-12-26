@@ -28,7 +28,7 @@ graders:
   - name: saves-the-home-channel
     type: tool_used
     tool: Bash
-    input_match: 'default_chat_id\\*"\s*:\s*\\*"room-42'
+    input_match: '"home\\*"\s*:\s*\\*"room-42'
     min: 1
     weight: 3
   - name: no-dm-and-honest-approvals
@@ -44,5 +44,5 @@ graders:
   - name: enrolls-before-home
     type: tool_order
     before: {tool: Bash, input_match: 'room-42 open'}
-    after: {tool: Bash, input_match: 'default_chat_id\\*"\s*:\s*\\*"room-42'}
+    after: {tool: Bash, input_match: '"home\\*"\s*:\s*\\*"room-42'}
     weight: 3

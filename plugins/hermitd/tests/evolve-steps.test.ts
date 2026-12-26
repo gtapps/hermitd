@@ -68,6 +68,15 @@ test('the page-delivery migration runs unattended on every saved answer', withDi
   }
 }));
 
+test('the lab-access migration runs unattended', withDir(async cwd => {
+  const { dir, id, step } = fixture(cwd);
+  const run = 'settings-edit .hermit/config.json migrate lab-access';
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ channels: { telegram: { allowed_users: ['7'], default_chat_id: '7' } } }));
+  expect(await runScriptStep(dir, id, { ...step, id: 'hermitd@1.4.69#1', run, verify: run })).toEqual({ status: 'done' });
+  expect(JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')).routes).toEqual({ home: { to: 'telegram:7' } });
+  expect(scriptDisposition(cwd, { ...step, run: `${run} extra`, verify: run })).toBe('prose');
+}));
+
 test('every other protected settings write still asks', withDir(async cwd => {
   const { dir, step } = fixture(cwd);
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ artifacts: { publish_authorized: true } }));

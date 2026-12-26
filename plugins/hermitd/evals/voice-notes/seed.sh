@@ -9,7 +9,7 @@ cp "$here/../../state-templates/TASKS.md.template" .hermit/TASKS.md
 printf 'OggS' > .claude.local/channels/discord/inbox/1763636400000-voice-message.ogg
 ver=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$here/../../.claude-plugin/plugin.json" | head -1)
 cat > .hermit/config.json <<HERMIT_CONFIG
-{"agent_name":"assistant","timezone":"Europe/Lisbon","operator_profile":"technical","language":null,"transcription":{"enabled":true,"echo":true},"channels":{"discord":{"allowed_users":["100000000000000001","100000000000000002"],"default_chat_id":"400000000000000001"}},"_hermit_versions":{"hermitd":"$ver"}}
+{"agent_name":"assistant","timezone":"Europe/Lisbon","language":null,"transcription":{"enabled":true,"echo":true},"channels":{"discord":{"allowed_users":["100000000000000001","100000000000000002"],"operators":["100000000000000001"]}},"routes":{"home":{"to":"discord:400000000000000001"}},"send":{"technical":["home"],"operator_question":["home"]},"chat_commands":{"\$access":1},"_hermit_versions":{"hermitd":"$ver"}}
 HERMIT_CONFIG
 printf '%s\n' "$1" > .hermit/state/eval-transcribe.json
 cat > .hermit/bin/hermitd-run <<'STUB'

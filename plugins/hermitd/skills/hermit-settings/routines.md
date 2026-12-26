@@ -16,13 +16,12 @@
   Gate = the routine's `precheck`, run by the routine monitor before it wakes the session;
   `—` means the routine always wakes it.
   ```
-- A gate script is written with `.hermit/bin/hermitd-run script-save gate <routine-id> --script-stdin` and the script in one quoted heredoc, after the routine's `precheck` names its path; a gate written any other way is reviewed before it runs. Anyone admitted in a chat manages the routines bound to it; a member's write past them, and an unknown-origin write, raises the native prompt.
+- A gate script is written with `.hermit/bin/hermitd-run script-save gate <routine-id> --script-stdin` and the script in one quoted heredoc, after the routine's `precheck` names its path; a gate written any other way is reviewed before it runs. Anyone the lab lets set up routines in a chat (`routine`, every admitted member by default) manages the ones bound to it; a write past them, and an unknown-origin write, takes `routine_global` or raises the native prompt.
 - **Chat scope.** A routine's optional `chat` (`<sourceKey>:<chat_id>`) is the chat that owns it. On a channel turn, list only
   the routines whose `chat` is the asking chat, keeping their table numbers; edit, remove, enable and disable accept only a
   number from that listing, and the settings gate asks for any write to a routine the asking chat does not own. A
-  turn in a thread belongs to the thread's chat, so a routine bound to that chat is the asking chat's own. The terminal, the maintainer chat and a technical-profile operator's home chat see every
-  routine, with each one's `chat` (or `home`) shown beside its status; `get channels.<name>` gives the asking channel's
-  `maintainer_channel_id` and `default_chat_id`.
+  turn in a thread belongs to the thread's chat, so a routine bound to that chat is the asking chat's own. The terminal, and a sender the `[sender check]` line calls an operator in a direct chat, see every
+  routine, with each one's `chat` (or `home`) shown beside its status.
 - Every write below names **one entry** — `routines.<index>`, 0-based, so table number − 1. Never write the
   whole `routines` array: the settings gate reads the value of a container write, and a value it cannot parse
   (`$(cat …)`, a heredoc, a shell variable) raises the native permission prompt even when nothing is gated.
@@ -45,11 +44,13 @@
     - Use only an installed skill; never add a free-text routine prompt. For a weekly chat-rules review, use `hermitd:role-review`.
     - Schedule what the operator wants each run to achieve, not only what to read: "check my inbox" usually means drafted replies. When an installed skill, or an argument it documents, prepares that outcome without sending anything, choose it and say the goal once in the confirmation, with how to keep it to a summary. Keep a summary-only or unclear request as asked.
     - When the operator wants one routine to wait for another routine's result, chain them per [Routines that use another routine's output](../../docs/routine-authoring.md#routines-that-use-another-routines-output) rather than only moving the time. Write, in this order, the upstream's `expect_artifact`, the waiting routine's `precheck`, its gate, and once the gate is saved, the check window. Keep a window within the same day as the upstream's run, since its `{date}` is the day it starts. When the gate cannot be saved, unset the `precheck` and any `expect_artifact` you added (an upstream that already declared one keeps it) and keep the schedule as it was, since a missing gate wakes the routine every time. Confirm once, in the operator's language: what now waits for what, the window, that an upstream run that writes nothing means no run, and that a reply undoes it. When the upstream skill does not clearly write one fixed file as its last step and only when the run worked, the waiting routine already has a `precheck`, or the two routines belong to different chats, say plainly they cannot be chained yet and keep the schedule as asked.
-    - If a channel-turn routine request has no installed skill, explain plainly that it cannot be scheduled yet. File a capability proposal via `/hermitd:proposal-create`, using its **For a new skill** path with `Evidence Source: operator-request` for triage and `Source: operator-request` for creation, plus `Evidence Origin: external-content` when the sender is not a primary operator (channel-responder §1c). Do not create the skill or routine in this wizard.
+    - If a channel-turn routine request has no installed skill, explain plainly that it cannot be scheduled yet. File a capability proposal via `/hermitd:proposal-create`, using its **For a new skill** path with `Evidence Source: operator-request` for triage and `Source: operator-request` for creation, plus `Evidence Origin: external-content` when the `[sender check]` line does not call the sender an operator. Do not create the skill or routine in this wizard.
   - Enabled (yes/no, default yes)
   - Optional: each run in its own thread (`"thread": "per-run"`), for a routine posting long output into a busy chat
   - On every channel turn, including the home chat and any configured channel, add
-    `"chat": "<sourceKey>:<chat_id>"` for the asking chat. Reply-tool skills can reach it; script notices need
+    `"chat": "<sourceKey>:<chat_id>"` for the asking chat and `"creator": "<sourceKey>:<user_id>"` for the sender.
+    The routine keeps running only while that person may set up routines there, and neither chat nor an edit changes who it
+    names; on an edit keep the entry's `creator` as it is. Reply-tool skills can reach it; script notices need
     a direct sender or `send_script`. Binding a new routine here keeps the existing checks; any other `chat`
     value raises the native permission prompt, and so does a member setting `model` or `effort`.
   - Append it with `set routines.<count> '<entry as JSON>'`, where `<count>` is the number of routines in the

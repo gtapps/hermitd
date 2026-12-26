@@ -2,6 +2,7 @@
 // writes are last-writer-wins, like channel-health; a lost entry is fetched again.
 import fs from 'node:fs';
 import path from 'node:path';
+import type { ParentChat } from './access';
 import { readChannelToken } from './channel-token';
 import { writeFileAtomic } from './md-write';
 import { clip } from './sanitize';
@@ -11,6 +12,8 @@ export interface Chat {
   parent_id: string | null;
   guild_id: string | null;
   type: number;
+  /** The other person in a direct chat; null when Discord names no single one, absent when nobody asked yet. */
+  person?: string | null;
   fetched_at: string;
 }
 export interface GuildRoles {
@@ -61,8 +64,12 @@ export function cachedGuildRoles(hermitDir: string, guildId: string): GuildRoles
 async function lookup(hermitDir: string, config: Json, bucket: Bucket, id: string, retryError: boolean | number = false, cacheResult = true): Promise<Entry | null> {
   try {
     const cached = cachedEntry(hermitDir, bucket, id);
-    const retry = typeof retryError === 'number' ? Date.parse(cached?.fetched_at ?? '') < retryError : retryError;
-    if (cached && !('error' in cached && retry)) return 'error' in cached ? null : cached;
+    // A refusal (no access, no such chat) will not change by the next message; an outage or a rate limit can.
+    const passing = !!cached && 'error' in cached && !(typeof cached.error === 'number' && cached.error < 500 && cached.error !== 429);
+    const retry = typeof retryError === 'number' ? passing && Date.parse(cached?.fetched_at ?? '') < retryError : retryError;
+    // A direct chat stored before its person was asked for is fetched once more.
+    const unasked = !!cached && 'type' in cached && cached.type === 1 && cached.person === undefined;
+    if (cached && !unasked && !('error' in cached && retry)) return 'error' in cached ? null : cached;
     let entry: Entry;
     const fetched_at = new Date().toISOString();
     try {
@@ -77,7 +84,8 @@ async function lookup(hermitDir: string, config: Json, bucket: Bucket, id: strin
       else {
         const body = await response.json() as Json;
         entry = bucket === 'chats'
-          ? { parent_id: body.parent_id ?? null, guild_id: body.guild_id ?? null, type: body.type, fetched_at }
+          ? { parent_id: body.parent_id ?? null, guild_id: body.guild_id ?? null, type: body.type,
+            ...(body.type === 1 && { person: body.recipients?.length === 1 && typeof body.recipients[0].id === 'string' ? body.recipients[0].id : null }), fetched_at }
           : { role_ids: body.roles, fetched_at };
       }
     } catch { entry = { error: 'network', fetched_at }; }
@@ -97,9 +105,19 @@ async function lookup(hermitDir: string, config: Json, bucket: Bucket, id: strin
 
 // `retryError` refetches past a cached failure. A task open asks for it, since a day-long
 // cached timeout would otherwise refuse every task in that chat. A time (epoch ms) retries only
-// failures recorded before it, so one hook run does not wait on the same dead lookup twice.
+// passing failures recorded before it, so one hook run does not wait on the same dead lookup twice.
 export async function lookupChat(hermitDir: string, config: Json, chatId: string, retryError: boolean | number = false, cacheResult = true): Promise<Chat | null> {
   return await lookup(hermitDir, config, 'chats', chatId, retryError, cacheResult) as Chat | null;
+}
+
+/**
+ * The person a chat is private with, as far as the channel proves it. Discord names them on the chat, once looked up; a
+ * Telegram private chat has its person's own, positive, id. Any other channel proves nothing, so its answer is null.
+ */
+export function directPerson(hermitDir: string, source: string, chatId: string): string | null {
+  if (source === 'telegram') return /^[1-9]\d*$/.test(chatId) ? chatId : null;
+  const chat = source === 'discord' ? cachedChat(hermitDir, chatId) : null;
+  return chat?.type === 1 ? chat.person ?? null : null;
 }
 
 /** The private chat between this agent's bot and one person, or null when Discord will not open it. */
@@ -125,6 +143,22 @@ export async function threadParent(hermitDir: string, config: Json, source: stri
   if (!chat) return { status: 'unresolved' };
   if (chat.type !== 10 && chat.type !== 11) return { status: 'none' };
   return chat.parent_id ? { status: 'public', parent: chat.parent_id } : { status: 'unresolved' };
+}
+
+/** The chat a Discord thread belongs to and whether everyone there can read it; other channels put the thread in the key. */
+export async function parentChat(hermitDir: string, config: Json, source: string, chatId: string,
+  { retryError = false, cacheResult = true }: { retryError?: boolean | number; cacheResult?: boolean } = {}): Promise<ParentChat> {
+  return source === 'discord' ? parentOf(await lookupChat(hermitDir, config, chatId, retryError, cacheResult)) : { status: 'none' };
+}
+
+/** `parentChat` from what earlier lookups stored, for a hook that cannot wait. */
+export const cachedParentChat = (hermitDir: string, source: string, chatId: string): ParentChat =>
+  source === 'discord' ? parentOf(cachedChat(hermitDir, chatId)) : { status: 'none' };
+
+function parentOf(chat: Chat | null): ParentChat {
+  if (!chat) return { status: 'unresolved' };
+  if (!isThreadChannelType(chat)) return { status: 'none' };
+  return chat.parent_id ? { status: chat.type === 12 ? 'private' : 'public', key: `discord:${chat.parent_id}` } : { status: 'unresolved' };
 }
 
 export async function lookupGuildRoles(hermitDir: string, config: Json, guildId: string): Promise<GuildRoles | null> {

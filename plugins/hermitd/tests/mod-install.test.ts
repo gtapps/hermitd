@@ -270,7 +270,7 @@ test('doctor counts mods and command scripts, and names a mod key before hermitd
   const { checkScriptPins, resolvePaths } = await import('../scripts/doctor-check');
   const paths = resolvePaths(hermit(r.dir), PLUGIN_ROOT);
   await install(r, ['weather', '--bundle-stdin']);
-  expect(checkScriptPins(paths)).toEqual({ id: 'script-pins', status: 'ok', detail: 'script-pins: 0 gate, 0 send, 0 command, 0 check, 1 mod; all match their reviewed text' });
+  expect(checkScriptPins(paths)).toEqual({ id: 'script-pins', status: 'ok', detail: 'script-pins: 0 gate, 0 send, 0 command, 0 check, 0 skill, 1 mod; all match their reviewed text' });
   fs.appendFileSync(path.join(r.dir, '.claude/mods/weather/hooks/register.ts'), '// edited\n');
   const settings = path.join(r.dir, '.claude', 'settings.local.json');
   fs.writeFileSync(settings, JSON.stringify({ enabledPlugins: { 'weather@ada-bot-mods': true, 'hermitd@hermitd': true } }));

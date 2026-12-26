@@ -9,6 +9,7 @@ import { isContainer } from '../scripts/lib/container';
 import { startHttpStub, type Stub } from './helpers/http-stub';
 import { shortStartWait } from './helpers/short-start-wait';
 import { freshDirFactory, readJson } from './helpers/workdir';
+import { upgraded } from './helpers/access';
 
 // The starts share the fixture below, so the runner's --concurrent must not mix them.
 const test = bunTest.serial;
@@ -112,11 +113,11 @@ exec sleep 120
     fs.cpSync(path.join(PLUGIN, 'state-templates/bin'), path.join(root, '.hermit/bin'), { recursive: true });
     fs.mkdirSync(path.join(root, '.claude.local/channels/telegram'), { recursive: true });
     fs.writeFileSync(path.join(root, '.claude.local/channels/telegram/.env'), 'TELEGRAM_BOT_TOKEN=made-up\n');
-    fs.writeFileSync(path.join(root, '.hermit/config.json'), JSON.stringify({
+    fs.writeFileSync(path.join(root, '.hermit/config.json'), JSON.stringify(upgraded({
       timezone: 'UTC', permission_mode: 'bypassPermissions', auto_session: false, tmux_session_name: session, routines: [],
       channels: { telegram: { allowed_users: ['1'], default_chat_id: '1' } },
       browser: { enabled: false }, transcription: { enabled: false }, heartbeat: { enabled: false }, watchdog: { enabled: true, scheduler_enabled: false },
-    }));
+    })));
   });
   afterEach(() => { tmux('kill-server'); api.stop(); fs.rmSync(sockets, { recursive: true, force: true }); });
 
@@ -201,7 +202,7 @@ exec sleep 120
 
     beforeEach(async () => {
       const config = JSON.parse(fs.readFileSync(file('.hermit/config.json'), 'utf8'));
-      fs.writeFileSync(file('.hermit/config.json'), JSON.stringify({ ...config, permission_mode: 'auto' }));
+      fs.writeFileSync(file('.hermit/config.json'), JSON.stringify(upgraded({ ...config, permission_mode: 'auto' })));
       const start = await run(exec('hermitd-start'));
       expect(start.code, start.output).toBe(0);
     });

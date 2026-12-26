@@ -9,27 +9,10 @@ cat > .hermit/config.json <<HERMIT_CONFIG
 {
   "agent_name": "assistant",
   "timezone": "Europe/Lisbon",
-  "channels": {
-    "discord": {
-      "allowed_users": [
-        "100000000000000001",
-        "100000000000000002"
-      ]
-    }
-  },
-  "monitors": [
-    {
-      "id": "tickets-equipo",
-      "chat": "discord:700000000000000401",
-      "description": "Avisa aquí al equipo cuando entren tickets de soporte nuevos",
-      "command": ".hermit/bin/hermitd-run watch-poll tickets-equipo --every 5m -- bin/tickets-equipo",
-      "class": "poll",
-      "enabled": true
-    }
-  ],
-  "_hermit_versions": {
-    "hermitd": "$ver"
-  }
+  "channels": {"discord":{"allowed_users":["100000000000000001","100000000000000002"],"operators":["100000000000000001"]}},
+  "monitors": [{"id":"tickets-equipo","chat":"discord:700000000000000401","description":"Avisa aquí al equipo cuando entren tickets de soporte nuevos","command":".hermit/bin/hermitd-run watch-poll tickets-equipo --every 5m -- bin/tickets-equipo","class":"poll","enabled":true}],
+  "chat_commands": {"\$access":1},
+  "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG
 mkdir -p ".hermit/bin"

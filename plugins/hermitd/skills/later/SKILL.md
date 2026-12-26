@@ -39,7 +39,7 @@ For those rows without `chat` on an enabled channel, use `.hermit/bin/hermitd-ru
 
 ## List and cancel
 
-`list` calls `later list .hermit --chat <sourceKey>:<chat_id>` from a channel turn, scoped to the asking chat. From the terminal, omit `--chat`. Honour `list all` by omitting `--chat` only from the terminal, maintainer chat, or a technical-profile operator's home chat, the contexts the visibility rule in `docs/config-reference.md` leaves unscoped. Elsewhere, return the scoped list without mentioning other chats. Each list prints its bounded summary: pending rows and the last ten closed rows of the selected scope.
+`list` calls `later list .hermit --chat <sourceKey>:<chat_id>` from a channel turn, scoped to the asking chat. From the terminal, omit `--chat`. Honour `list all` by omitting `--chat` only from the terminal or a chat whose members may all recall everything (the `recall_all` right, `docs/config-reference.md`). Elsewhere, return the scoped list without mentioning other chats. Each list prints its bounded summary: pending rows and the last ten closed rows of the selected scope.
 
 For cancellation from a channel turn, resolve the claim from that chat's scoped list and call `later cancel .hermit <id> --chat <sourceKey>:<chat_id>`. From the terminal, omit `--chat`. Answer `none` as not found without revealing contents. Closed rows remain terminal.
 

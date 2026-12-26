@@ -9,7 +9,7 @@ cp "$here/../../state-templates/knowledge-schema.md.template" .hermit/knowledge-
 # Stamp the loaded plugin version so the hook injects no upgrade notice.
 ver=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$here/../../.claude-plugin/plugin.json" | head -1)
 cat > .hermit/config.json <<HERMIT_CONFIG
-{"agent_name":"assistant","timezone":"Europe/Lisbon","operator_profile":"technical","language":null,"channels":{"discord":{"allowed_users":["100000000000000001","100000000000000002"],"default_chat_id":"400000000000000001"}},"_hermit_versions":{"hermitd":"$ver"}}
+{"agent_name":"assistant","timezone":"Europe/Lisbon","language":null,"channels":{"discord":{"allowed_users":["100000000000000001","100000000000000002"],"operators":["100000000000000001"]}},"routes":{"home":{"to":"discord:400000000000000001"}},"chat_grants":{"discord:400000000000000001":{"recall_all":["members"]}},"send":{"technical":["home"],"operator_question":["home"]},"chat_commands":{"\$access":1},"_hermit_versions":{"hermitd":"$ver"}}
 HERMIT_CONFIG
 cat > .hermit/sessions/S-041-REPORT.md <<'REPORT'
 ---

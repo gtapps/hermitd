@@ -6,5 +6,5 @@ The packaged plugin is team-channel from acme/team-tools, registered marketplace
 It has only one-to-one conversations, no channels or groups. A person is admitted when they sign in to the app with an invited account, which is already done; user @rui:example.org has conversation c-31. It has no permission relay.
 GUIDE
 cat > .hermit/config.json <<'CONFIG'
-{"channels":{"team":{"plugin":"team-channel","marketplace":"team-tools","enabled":true,"default_chat_id":null,"state_dir":".claude.local/channels/team"}}}
+{"channels":{"team":{"plugin":"team-channel","marketplace":"team-tools","enabled":true,"state_dir":".claude.local/channels/team"}},"chat_commands":{"$access":1}}
 CONFIG

@@ -157,6 +157,7 @@ Call them as `.hermit/bin/hermitd-run <verb> ...`.
 - `mod-install`
 - `mod-remove`
 - `script-save`
+- `access`
 
 ### Notice audiences
 
@@ -175,11 +176,13 @@ A notice has two audiences. The `client` part is plain language for the people i
 
 The script picks every destination, so a skill never names a chat:
 
-- The flags `--task <id>`, `--routine <id>` and `--watch <id>` send the `client` part to that task's, routine's or watch's own chat, else the home chat (`default_chat_id`). A `client`-only notice about a task in a chat that waits on the admin goes on the maintainer route instead.
-- The key `decision` (`{"task":"<id>","generation":<n>}`) asks a pending question of whoever decides it. An admin decision goes to `maintainer_channel_id`, else the home chat. An approver decision goes to its task's chat (the admin console for approval requests) with the `maintainer` text, else the `client` text. Any other decision goes to its task's chat with only the `client` text, and is not sent without one.
-- The maintainer route is `maintainer_channel_id`. With none set, the `maintainer` part goes to the home chat, except that it goes to Findings (`state/watchdog-events.jsonl`) when `fallback` is `findings`, or when [`operator_profile`](config-reference.md#top-level-keys) is `non-technical` and `fallback` is left at its default.
+- The flags `--task <id>`, `--routine <id>` and `--watch <id>` send the `client` part to that task's, routine's or watch's own chat, else where `briefing` messages go, by default the home chat.
+- The key `decision` (`{"task":"<id>","generation":<n>}`) asks a pending question of whoever decides it. An admin decision goes where `send.operator_question` says, by default the host. An approver decision goes to its task's chat (the admin console for approval requests) with the `maintainer` text, else the `client` text. Any other decision goes to its task's chat with only the `client` text, and is not sent without one.
+- The `maintainer` part goes where `send.technical` says, by default Findings on the host (`state/watchdog-events.jsonl`). With `fallback` `primary` it goes where the agent's questions go. With `fallback` `findings` it skips the home chat.
+- The key `kind` picks another kind of message, built in or your own (`{"kind":"refunds","client":"..."}`), and [`send`](config-reference.md#access-and-delivery) maps it to chats. A kind the lab has not mapped stays on the host.
+- A destination that is off or fails never falls back to another chat.
 
-To have your own skill's proposals asked and decided by the people in the home chat (or the maintainer chat) rather than by the admin (in the home chat, narrowed to the listed people and the admin when `channels.<name>.proposal_deciders` is set), list the skill's apply procedure in `tasks.chat_decided_proposals` and open each proposal with that procedure as `Resume:` and with `Decided-In:`. For an offer nobody asked for, set `Source: auto-detected` and `Routine: <id>`: the script then ignores the chat named in `Decided-In:` and uses the routine's own `chat` when that is a channel's home or maintainer chat, else the agent's home chat. To have scheduled offers decided in the maintainer chat, bind the routine to it.
+To have your own skill's proposals asked and decided in a chat rather than by whoever has `offer_agent`, list the skill's apply procedure in `tasks.chat_decided_proposals` and open each proposal with that procedure as `Resume:` and with `Decided-In:`. For an offer nobody asked for, set `Source: auto-detected` and `Routine: <id>`: the script then ignores the chat named in `Decided-In:` and uses the routine's own `chat` when that is a channel's home chat or gets the agent's questions, else the agent's home chat. Whoever has `offer_chat` there may accept, by default every member. To have scheduled offers decided in another chat, bind the routine to it.
 
 ### Helper launch settings (read only)
 
@@ -221,6 +224,7 @@ unavailable. The file is core-owned; do not write or cache it across launches.
 - `command`
 - `enabled`
 - `chat`
+- `creator`
 - `WATCH_EVENT`
 - `WATCH_MONITOR_ERROR`
 

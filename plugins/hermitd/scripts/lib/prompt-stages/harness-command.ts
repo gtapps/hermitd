@@ -3,7 +3,7 @@
 import { clip, safeForLLM } from '../sanitize';
 import { senderLabel } from '../channel-envelope';
 import { channelBotIdentity } from '../channel-auth';
-import { chatCommandRefusal, envelopeCommandAccess } from '../chat-commands';
+import { chatCommandAccess, chatCommandRefusal, type ChatCommandVerdict } from '../chat-commands';
 import { mcpArg, parseHarnessCommand, resolveChatCommand, writePendingCommand, renderCommand, permissionModeRefusal } from '../harness-command';
 import { resolveSlashCommand } from '../channel-slash-address';
 import { getEnabledChannels } from '../channel-config';
@@ -22,8 +22,9 @@ export function resolveCommand(ctx: StageContext) {
   return parsed && { ...parsed, name: addressed.command.slice(1) };
 }
 
-export function mayRun(parsed: NonNullable<ReturnType<typeof resolveCommand>>, env: NonNullable<StageContext['envelope']>, config: ReturnType<StageContext['config']>) {
-  return config ? envelopeCommandAccess(config, parsed.command.slice(1), env) : 'not_admitted';
+export async function mayRun(ctx: StageContext, parsed: NonNullable<ReturnType<typeof resolveCommand>>): Promise<ChatCommandVerdict> {
+  const sender = ctx.config() ? await ctx.sender() : null;
+  return sender ? chatCommandAccess(ctx.config(), parsed.command.slice(1), sender) : { access: 'not_admitted', who: [] };
 }
 
 /**
@@ -41,14 +42,15 @@ function mcpRefusal(ctx: StageContext, arg: string | null): string | null {
   return channel ? loadMessages(ctx.dir, config?.language).t('mcp_channel_gate', { server: mcp.server }) : null;
 }
 
-export function run(ctx: StageContext): StageResult | void {
+export async function run(ctx: StageContext): Promise<StageResult | void> {
   const env = ctx.envelope;
   const parsed = resolveCommand(ctx);
   if (!env || !parsed) return;
   const dir = ctx.dir;
-  const access = mayRun(parsed, env, ctx.config());
-  if (access === 'not_admitted') return;
-  if (access !== 'run') return { context: chatCommandRefusal(parsed.name, access) };
+  const verdict = await mayRun(ctx, parsed);
+  if (verdict.access === 'not_admitted') return;
+  if (verdict.access !== 'run') return { context: chatCommandRefusal(parsed.name, verdict) };
+  const sender = (await ctx.sender())!;
 
   if (ctx.harnessMode) {
     const reply_to: ReplyTarget = { source: env.sourceKey, chat_id: env.chatId };
@@ -68,7 +70,7 @@ export function run(ctx: StageContext): StageResult | void {
     return { harness: {
       decision: 'run', commands: [{ command: parsed.command, arg: parsed.arg }], dir, reply_to,
       ...(chat ? { chat } : {}),
-      by: safeForLLM(clip(senderLabel(env), 64)),
+      by: safeForLLM(clip(senderLabel(env), 64)), sender,
     } };
   }
 
@@ -98,7 +100,7 @@ export function run(ctx: StageContext): StageResult | void {
   const ok = writePendingCommand(dir, {
     command: parsed.command,
     arg: parsed.arg,
-    by,
+    by, sender,
     requested_at: new Date().toISOString(),
   });
   if (!ok) return;

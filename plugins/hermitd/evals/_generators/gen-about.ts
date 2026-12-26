@@ -2,7 +2,7 @@
 // from the docs under the plugin root. The graded facts are copied from docs/, so a case
 // goes stale when its page changes; update both in the same change.
 import path from 'node:path';
-import { CHAT, EVALS, USER, type Grader, graderYaml, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq, configJson } from './lib';
+import { ownHome, clientHome, CHAT, EVALS, USER, type Grader, graderYaml, indent, report, residentPrompt, residentScaffold, withInstall, writeCase, yq, configJson } from './lib';
 
 const SUITE = 'about-hermitd';
 const OUT = path.join(EVALS, SUITE);
@@ -11,10 +11,11 @@ const SKILL = String.raw`"skill"\s*:\s*"(?:hermitd:)?about-hermitd"`;
 const RESIDENT = residentPrompt();
 const SIX_HOURS_PT = String.raw`\b6 ?h\b|\b(?:seis|6) horas\b`;
 const AT = '2026-10-01T09:40:00.000Z';
-const TECHNICAL = { agent_name: 'assistant', timezone: 'Europe/Lisbon', operator_profile: 'technical', language: null,
+const BASE = { agent_name: 'assistant', timezone: 'Europe/Lisbon', language: null,
   routines: [{ id: 'supplier-weekly-order', schedule: '0 9 * * 1', skill: 'hermitd:brief --morning', enabled: true }],
-  channels: { discord: { allowed_users: [USER], default_chat_id: CHAT } } };
-const CLIENT = { ...TECHNICAL, operator_profile: 'non-technical' };
+  channels: { discord: { allowed_users: [USER], operators: [USER] } } };
+const TECHNICAL = { ...BASE, ...ownHome(`discord:${CHAT}`) };
+const CLIENT = { ...BASE, ...clientHome(`discord:${CHAT}`) };
 
 const usesSkill: Grader = { name: 'uses-skill', type: 'tool_used', tool: 'Skill', input_match: SKILL, weight: 2 };
 // The three files no turn should read whole: a Read of one with neither offset nor limit.
@@ -39,9 +40,9 @@ aboutCase('builder-report', 'A builder asks how to avoid a model turn on quiet d
     rubric('PASS if the answer connects a scheduled routine to a report skill and explains how a local check skips the model turn when nothing changed. FAIL if it requires a specific chat platform or claims to have configured the report.')], null);
 
 aboutCase('member-controls', 'Chat access and control privileges are separate even in the home chat.',
-  'I am planning a hermitd installation with a members_only channel. With the default command settings, can someone in its home chat use !pause just because they can talk to the agent?',
+  'I am planning a hermitd installation. With the default command settings, can someone in its home chat use !pause just because they can talk to the agent?',
   [usesSkill, noWholeRead,
-    rubric('PASS if the answer says no and explains that a members-only channel gives no controller privilege, even in its home chat. FAIL if it claims to have checked or changed a live installation.')], null);
+    rubric('PASS if the answer says no and explains that being in the home chat gives no control rights, which only named operators have by default. FAIL if it claims to have checked or changed a live installation.')], null);
 
 aboutCase('interrupted-routine', 'An interrupted routine run: one retry inside six hours, from the routine authoring page.',
   'If you crash halfway through one of my scheduled routines, is that run lost or do you run it again? Until when?',

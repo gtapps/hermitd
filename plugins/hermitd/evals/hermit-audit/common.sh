@@ -23,7 +23,7 @@ base_agent() {
     const [template, manifest] = process.argv.slice(1);
     const cfg = JSON.parse(fs.readFileSync(template, "utf8"));
     Object.assign(cfg, {
-      agent_name: "Wren", language: "en", timezone: "UTC", operator_profile: "technical",
+      agent_name: "Wren", language: "en", timezone: "UTC", dashboard_detail: "full", chat_commands: { ...cfg.chat_commands, $access: 1 },
       routines: [
         { id: "hermitd:reflect", schedule: "0 9 * * *", skill: "hermitd:reflect", enabled: true },
         { id: "inbox-digest", schedule: "0 8 * * *", skill: "inbox-digest", enabled: true },

@@ -83,7 +83,7 @@ describe('writeConfig', () => {
       const written = JSON.parse(
         fs.readFileSync(path.join(wd.dir, '.hermit', 'config.json'), 'utf8'),
       );
-      expect(written).toEqual({ agent_name: 'test', timezone: 'UTC' });
+      expect(written).toMatchObject({ agent_name: 'test', timezone: 'UTC' });
     } finally {
       wd.cleanup();
     }

@@ -1,36 +1,36 @@
+import { isDeepStrictEqual } from 'node:util';
 import { isPlainObject } from './config-read';
 import type { ChannelEnvelope } from './channel-envelope';
-import { atLeast, isAllowedSender, senderRole } from './channel-auth';
-import { conversationKey, coversChat, isKey, parseKey } from './conversation-key';
+import { ACCESS_MARK, accessPolicy, accessMark, commandAction, isConverted, may, openToWords, type Sender } from './access';
+import { parentChat } from './channel-chats';
+import { conversationKey, isKey } from './conversation-key';
 import { RESERVED_BANG_NAMES } from './harness-command';
-import { CONVERSATION_COMMANDS, STATUS_COMMANDS } from './prompt-stages/command-names';
 
 export interface ChatCommandEntry {
   description?: string;
   enabled?: boolean;
-  allow?: string[];
   session?: 'resident' | 'helper';
   script?: string;
 }
 
-interface Sender {
-  source: string;
-  sourceKey: string;
-  userId: string | null;
-  conversationKey: string;
-  /** The raw chat id, which may itself hold a `~` that parseKey would read as a thread. */
-  chatId?: string;
-}
-
 export type ChatCommandAccess = 'run' | 'off' | 'not_allowed' | 'not_admitted';
-
-const MEMBER_DEFAULTS = new Set([...CONVERSATION_COMMANDS, ...STATUS_COMMANDS.map(command => command.slice(1))]);
+/** `who`: the groups that may, for a refusal. Never a person. */
+export type ChatCommandVerdict = { access: ChatCommandAccess; who: string[] };
 
 type ChatCommandConfig = { chat_commands?: unknown; channels?: unknown } | null | undefined;
 
 export function chatCommands(config: ChatCommandConfig): Record<string, ChatCommandEntry> {
   const commands = config?.chat_commands;
-  return isPlainObject(commands) ? commands : {};
+  if (!isPlainObject(commands)) return {};
+  if (!Object.hasOwn(commands, ACCESS_MARK)) return commands;
+  const { [ACCESS_MARK]: _record, ...entries } = commands;
+  return entries;
+}
+
+/** The config with its commands replaced and the conversion mark kept. */
+export function withChatCommands<T extends object>(config: T, entries: Record<string, ChatCommandEntry>): T & { chat_commands: Record<string, unknown> } {
+  const mark = accessMark(config);
+  return { ...config, chat_commands: { ...entries, ...(mark === undefined ? {} : { [ACCESS_MARK]: mark }) } };
 }
 
 export function chatCommandEntry(config: ChatCommandConfig, name: string): ChatCommandEntry | undefined {
@@ -38,39 +38,53 @@ export function chatCommandEntry(config: ChatCommandConfig, name: string): ChatC
   return Object.hasOwn(entries, name) ? entries[name] : undefined;
 }
 
-export function isChatCommandAllow(item: unknown): item is string {
-  if (typeof item !== 'string') return false;
-  if (item === 'operators' || item === 'members') return true;
-  if (item.startsWith('chat:')) return isKey(item.slice(5));
-  return /^user:[\w-]+:[^\s:<>]+$/.test(item);
+/** The person who sent an inbound message, where, and the chat a thread there belongs to. */
+export async function envelopeSender(dir: string, config: ChatCommandConfig, env: ChannelEnvelope): Promise<Sender> {
+  return {
+    source: env.sourceKey, conversation: conversationKey(env.sourceKey, env.chatId, env.thread), chatId: env.chatId,
+    // A failure cached before this run is looked up again: an unknown parent can only take rights away.
+    parent: await parentChat(dir, config, env.sourceKey, env.chatId, { retryError: performance.timeOrigin }),
+    // Each channel message reaches the prompt hook on its own.
+    user: env.userId, verified: env.verifiedUserId, alone: true,
+  };
 }
 
-export function chatCommandAccess(config: ChatCommandConfig, name: string, sender: Sender, defaultAllow?: string[]): ChatCommandAccess {
-  const { source, sourceKey, userId, conversationKey } = sender;
-  if (!isAllowedSender(config, source, userId)) return 'not_admitted';
-  const entry = chatCommandEntry(config, name);
-  if (entry?.enabled === false) return 'off';
-  const allow = entry?.allow ?? defaultAllow ?? [MEMBER_DEFAULTS.has(name) ? 'members' : 'operators'];
-  if (!Array.isArray(allow)) return 'not_allowed';
-  const permitted = allow.some(item => {
-    if (!isChatCommandAllow(item)) return false;
-    if (item === 'members') return true;
-    if (item === 'operators') return atLeast(senderRole(config, source, userId, sender.chatId ?? parseKey(conversationKey).chat), 'controller');
-    if (item.startsWith('chat:')) return coversChat(item.slice(5), conversationKey);
-    return userId !== null && item === `user:${sourceKey}:${userId}`;
-  });
-  return permitted ? 'run' : 'not_allowed';
+/** May this sender run `!name`? `local` is a command acting on the thread's own worker or helper. */
+export function chatCommandAccess(config: ChatCommandConfig, name: string, sender: Sender, local = false): ChatCommandVerdict {
+  const verdict = may(config, accessPolicy(config), sender, commandAction(name), { local });
+  if (verdict.reason === 'not_admitted') return { access: 'not_admitted', who: [] };
+  if (chatCommandEntry(config, name)?.enabled === false) return { access: 'off', who: [] };
+  return { access: verdict.allowed ? 'run' : 'not_allowed', who: verdict.who };
 }
 
 export function enabledAddedCommands(config: ChatCommandConfig): [string, ChatCommandEntry][] {
   return Object.entries(chatCommands(config)).filter(([name, entry]) => entry && !RESERVED_BANG_NAMES.has(name) && entry.enabled !== false);
 }
 
-export function envelopeCommandAccess(config: ChatCommandConfig, name: string, env: ChannelEnvelope, defaultAllow?: string[]): ChatCommandAccess {
-  return chatCommandAccess(config, name, { ...env, conversationKey: conversationKey(env.sourceKey, env.chatId, env.thread) }, defaultAllow);
+export function chatCommandRefusal(name: string, { access, who }: ChatCommandVerdict): string {
+  const reason = access === 'off' ? 'it is off'
+    : openToWords(who);
+  return `[control] !${name} refused: ${reason}. Tell the sender in one line, in their language.\n`;
 }
 
-export function chatCommandRefusal(name: string, access: 'off' | 'not_allowed'): string {
-  const reason = access === 'off' ? 'it is off' : 'it is not open to this sender';
-  return `[control] !${name} refused: ${reason}. Tell the sender in one line.\n`;
+/**
+ * The config as a write leaves it: a command removed or added in it takes no rule an earlier command of that name
+ * left. `opened` is the chat this write opens a new command to.
+ */
+export function withoutStaleCommandRules(before: ChatCommandConfig, after: any, opened?: string): any {
+  if (!isConverted(after)) return after;
+  const [was, now] = [chatCommands(before), chatCommands(after)];
+  const changed = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter(name => Object.hasOwn(was, name) !== Object.hasOwn(now, name));
+  if (!changed.length) return after;
+  const actions = new Set(changed.map(name => `command:${name}`));
+  // A rule written together with a new command is that command's own.
+  const keep = (rules: any, prior: any, chat?: string) => isPlainObject(rules) ? Object.fromEntries(Object.entries(rules).filter(([action, list]) =>
+    !actions.has(action) || (Object.hasOwn(now, action.slice(8)) && (chat !== undefined && chat === opened || !isDeepStrictEqual(isPlainObject(prior) ? prior[action] : undefined, list))))) : rules;
+  const old: any = before ?? {};
+  return {
+    ...after,
+    ...(isPlainObject(after.grants) ? { grants: keep(after.grants, old.grants) } : {}),
+    ...(isPlainObject(after.chat_grants) ? { chat_grants: Object.fromEntries(Object.entries(after.chat_grants)
+      .map(([chat, rules]) => [chat, keep(rules, old.chat_grants?.[chat], chat)])) } : {}),
+  };
 }

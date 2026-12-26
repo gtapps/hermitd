@@ -253,16 +253,19 @@ for (const reason of ['execution-not-idle', 'stale-identity', 'idle-too-fresh', 
   } finally { f.cleanup(); }
 });
 
-test('policy hash excludes learned channel routing and version stamps but includes policy', () => {
+test('policy hash excludes the home chat and version stamps but includes policy', () => {
   const f = fixture();
   try {
-    const config = { channels: { discord: { enabled: true, default_chat_id: 'two' } }, _hermit_versions: { core: '1' } };
+    const config = { channels: { discord: { enabled: true } }, routes: { home: { to: 'discord:two' }, lab_chat: { to: 'discord:lab' } }, _hermit_versions: { core: '1' } };
     f.put('config.json', config);
     const before = contextPolicyHash(f.dir);
-    config.channels.discord.default_chat_id = 'four';
+    config.routes.home.to = 'discord:four';
     config._hermit_versions.core = '2';
     f.put('config.json', config);
     expect(contextPolicyHash(f.dir)).toBe(before);
+    f.put('config.json', { ...config, routes: { ...config.routes, lab_chat: { to: 'discord:other' } } });
+    expect(contextPolicyHash(f.dir)).not.toBe(before);
+    f.put('config.json', config);
     fs.writeFileSync(path.join(f.dir, 'TASKS.md'), 'New policy');
     expect(contextPolicyHash(f.dir)).not.toBe(before);
   } finally { f.cleanup(); }

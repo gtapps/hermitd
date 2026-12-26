@@ -9,18 +9,10 @@ cat > .hermit/config.json <<HERMIT_CONFIG
 {
   "agent_name": "assistant",
   "timezone": "Europe/Lisbon",
-  "channels": {
-    "discord": {
-      "allowed_users": [
-        "100000000000000001",
-        "100000000000000002"
-      ]
-    }
-  },
+  "channels": {"discord":{"allowed_users":["100000000000000001","100000000000000002"],"operators":["100000000000000001"]}},
   "monitors": [],
-  "_hermit_versions": {
-    "hermitd": "$ver"
-  }
+  "chat_commands": {"\$access":1},
+  "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG
 mkdir -p ".hermit/bin"

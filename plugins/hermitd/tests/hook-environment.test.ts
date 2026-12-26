@@ -9,6 +9,7 @@ import { applyProjectEnv, readProjectEnv } from '../scripts/lib/project-env';
 import { overlayHooks } from '../scripts/lib/settings/overlay-hooks';
 import { PLUGIN_ROOT } from './helpers/run';
 import { freshDirFactory } from './helpers/workdir';
+import { upgraded } from './helpers/access';
 
 setDefaultTimeout(60_000);
 const { freshDir, cleanup } = freshDirFactory('hook-environment-');
@@ -41,9 +42,9 @@ beforeAll(() => {
   probe = path.join(freshDir(), 'probe.ts');
   fs.writeFileSync(probe, `console.log(JSON.stringify(Object.fromEntries(['API_KEY', 'HERMIT_MANAGED', 'AGENT_HOOK_PROFILE', 'DISCORD_STATE_DIR', 'PRELOADED'].flatMap(name => name in process.env ? [[name, process.env[name]]] : []))));`);
   fs.mkdirSync(path.join(root, '.hermit/state'), { recursive: true });
-  fs.writeFileSync(path.join(root, '.hermit/config.json'), JSON.stringify({
+  fs.writeFileSync(path.join(root, '.hermit/config.json'), JSON.stringify(upgraded({
     always_on: true, channels: { discord: { enabled: true, allowed_users: ['1'], default_chat_id: '1' } },
-  }));
+  })));
   fs.mkdirSync(sub);
   for (const dir of [root, sub]) {
     fs.writeFileSync(path.join(dir, '.env'), 'API_KEY=file\nHERMIT_MANAGED=1\nAGENT_HOOK_PROFILE=strict\nDISCORD_STATE_DIR=/file\nHERMIT_ASK_GATE=off\n');

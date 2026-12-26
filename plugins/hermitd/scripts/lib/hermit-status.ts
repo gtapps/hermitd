@@ -1,3 +1,7 @@
+import { readLoginNeeded } from './agent-login';
+import { waitingOnHost } from './decisions';
+import { hostQuestionLines } from './host-questions';
+import { EN_MESSAGES } from './messages';
 import { costLogPath } from './cc-compat';
 import { costIndexPath, readCostIndex } from './cost-log';
 import { resolveTimezone } from './spend-status';
@@ -85,6 +89,15 @@ export function statusCost(dir: string, timezone: string, now = new Date()) {
   return { timezone, last_7_days_usd: weekly, month_to_date_usd: monthly };
 }
 
+/** An expired Claude login, how long it has waited and what signs the agent in from the host. Null while the login works. */
+function loginState(dir: string, docker: boolean) {
+  const needed = readLoginNeeded(dir);
+  if (!needed) return null;
+  return { state: 'expired', since: needed.since, waits_on: needed.waits_on, sign_in: docker
+    ? [`hermitd docker ${(readConfigOrNull(dir) as any)?.auth_mode === 'token' ? 'setup-token' : 'login'}`]
+    : ['.hermit/bin/hermitd-run setup-token-mint terminal', '.hermit/bin/hermitd-watchdog restart reauth'] };
+}
+
 export function projectStatus(project: string, docker = isDockerProject(project), json = false) {
   const dir = path.join(project, '.hermit');
   const config = readConfigOrNull(dir);
@@ -107,6 +120,8 @@ export function projectStatus(project: string, docker = isDockerProject(project)
     open: records.filter(r => r.status === 'open').length, waiting: records.filter(r => r.status === 'open' && r.waiting_on && r.requester !== 'agent').length,
     agent_waiting: records.filter(r => r.status === 'open' && r.waiting_on && r.requester === 'agent').length,
     working_on: currentWork(records)?.title ?? null,
+    host_questions: waitingOnHost(dir),
+    login: loginState(dir, docker),
     // As the host's last lifecycle check left the inputs; read with transport for liveness.
     docker_inputs: docker ? deploymentState(project) : null,
     // The core version hatch or the last evolve recorded, not proof that an upgrade finished.
@@ -136,5 +151,13 @@ export function renderStatus(rows: Record<string, unknown>[], json = false): str
   const columns = ['name', 'runtime', 'transport', 'execution', 'age', 'open', 'waiting', 'agent_waiting', 'working_on', 'state', 'registered'];
   const cells = [columns.map(c => c === 'working_on' ? 'WORKING ON' : c.toUpperCase()), ...rows.map(row => columns.map(c => String(row[c] ?? '-').replace(/[\r\n\t\x1b]/g, ' ')))];
   const widths = columns.map((_, i) => Math.max(...cells.map(row => Bun.stringWidth(row[i]))));
-  return cells.map(row => row.map((cell, i) => cell + ' '.repeat(widths[i] - Bun.stringWidth(cell))).join('  ').trimEnd()).join('\n');
+  const waiting = rows.flatMap(row => {
+    const lines = hostQuestionLines((row.host_questions ?? []) as ReturnType<typeof waitingOnHost>, EN_MESSAGES, '/hermitd:task-decide');
+    return lines.length ? ['', ...(rows.length > 1 ? [`${row.name}:`] : []), ...lines] : [];
+  });
+  const logins = rows.flatMap(row => {
+    const login = row.login as ReturnType<typeof loginState>;
+    return login ? ['', `${row.name}: its Claude login expired (since ${login.since})${login.waits_on === 'chat' ? ', and it asked in the chat set for this' : ''}. Sign it in from ${row.project_dir}: ${login.sign_in.join(', then ')}`] : [];
+  });
+  return [...cells.map(row => row.map((cell, i) => cell + ' '.repeat(widths[i] - Bun.stringWidth(cell))).join('  ').trimEnd()), ...logins, ...waiting].join('\n');
 }

@@ -16,6 +16,7 @@ import { dutyRows } from '../scripts/lib/duty-summary';
 import { routineEventHealth } from '../scripts/lib/routines/history';
 import { composeHoldNotice } from '../scripts/lib/routines/hold-notice';
 import { pinFixtureScript } from './helpers/script-pins';
+import { upgraded } from './helpers/access';
 
 const hermit = (dir: string, ...p: string[]) => path.join(dir, '.hermit', ...p);
 const readJson = (p: string): any => { try { return JSON.parse(fs.readFileSync(p, 'utf-8')); } catch { return null; } };
@@ -43,9 +44,9 @@ const ROUTINE = (overrides: any = {}) => ({
 const SEND_SCRIPT = { custom: { enabled: true, default_chat_id: 'C1', send_script: 'tools/send.sh' } };
 
 function setup(dir: string, opts: { routine?: any; channels?: any } = {}) {
-  fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({
+  fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify(upgraded({
     timezone: 'UTC', routines: [opts.routine ?? ROUTINE()], channels: opts.channels ?? SEND_SCRIPT,
-  }));
+  })));
   fs.writeFileSync(hermit(dir, 'state', 'routine-schedule.json'),
     JSON.stringify({ gated: { last_consumed_mark: '2026-07-15T08:00:00.000Z' } }));
   sendScript(dir, 0);

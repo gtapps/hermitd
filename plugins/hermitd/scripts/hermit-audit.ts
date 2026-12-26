@@ -74,7 +74,6 @@ function agentFacts(stateDir: string): Json {
   return {
     name: cfg?.agent_name ?? null,
     language: cfg?.language ?? null,
-    operator_profile: cfg?.operator_profile ?? null,
     timezone: cfg?.timezone ?? null,
     stated_intent: intent,
     paused,

@@ -242,8 +242,8 @@ describe('self-evaluation uses current alert state', () => {
     expect(created.exitCode).toBe(0);
     const { id } = JSON.parse(created.stdout);
     expect(id).toMatch(/^T-/);
-    const dismissed = await runScript('task.ts', { cwd: path.dirname(stateDir), env: { AGENT_DIR: stateDir }, args: ['answer', stateDir, id, '--chat', 'discord:home', '--user', 'admin', '--reply', 'no'] });
-    expect(dismissed.exitCode).toBe(0);
+    const dismissed = await runScript('task.ts', { cwd: path.dirname(stateDir), env: { AGENT_DIR: stateDir }, args: ['answer', stateDir, id, '--local', '--reply', 'no'] });
+    expect(JSON.parse(dismissed.stdout)).toMatchObject({ status: 'match' });
     for (const proposed of [true, false]) {
       const result = evaluate({ [QUIET_KEY]: { proposed, clean_ticks: 20, sessions_seen: 3 } }, stateDir);
       expect(result.self_eval[QUIET_KEY]).toMatchObject({ proposed: true });

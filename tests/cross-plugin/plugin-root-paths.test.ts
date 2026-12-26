@@ -13,6 +13,7 @@ const CROSS_READERS: Record<string, Record<string, ReadKind>> = {
     'docker-setup -> channel-setup/references/credential.md': 'commands',
     'docker-setup -> channel-setup/references/access.md': 'commands',
     'hermit-settings -> channel-setup/references/group-enrollment.md': 'commands',
+    'channel-setup -> hermit-settings/access.md': 'commands',
     'task -> watch/session-watch.md': 'commands',
     'task -> watch/notices.md': 'commands',
     'task -> spawn-session/reuse-spawned-helper.md': 'commands',

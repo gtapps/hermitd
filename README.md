@@ -197,7 +197,7 @@ Tune from a terminal with `/hermit-settings`, or change permitted settings from 
 | Key | Default / options (default **bold**) |
 |-----|--------------------------------------|
 | `agent_name` | your assistant's name |
-| `operator_profile` | primary-chat audience: **`technical`** / `non-technical` |
+| `groups`, `grants` | the lab's own groups, and who may do what |
 | `timezone` | machine's zone stored at setup; must be usable by the scheduler |
 | `language` | unset until chosen or learned in the first conversation |
 | `escalation` | how much it does before asking: `conservative` / **`balanced`** / `autonomous` |
@@ -207,10 +207,10 @@ Tune from a terminal with `/hermit-settings`, or change permitted settings from 
 | `AGENT_HOOK_PROFILE` | guardrail profile: `minimal` / **`standard`** (interactive) / **`strict`** (always-on) |
 | `channels` | Discord / Telegram / iMessage / third-party channel plugins (+ `allowed_users`) |
 | `channels.primary` | which channel gets outbound pings |
-| `channels.<name>.maintainer_channel_id` | optional separate chat for technical alerts, diagnostics, and usage details |
+| `routes`, `send` | which chat gets briefings, technical detail, spending and the agent's questions; everything but briefings stays on the **host** until you choose |
 | `push_notifications` | native/mobile push on alerts: **`true`** |
 | `remote` | remote control; `false` also requires approval for cross-machine peer messages; **`true`** |
-| `approvals` | auto-mode approval policy: **`personal`** (existing behavior) or `team` (typed turns and DM-paired approvers in chats on the maintainer chat's channel, narrowed to the maintainer chat by `approval_chats: "console"`; chat prompts close after 60 seconds); effective at next start |
+| `approvals` | auto-mode approval policy: **`personal`** (existing behavior) or `team` (typed turns and DM-paired approvers in chats on the approval chat's channel, narrowed to that chat by `approval_chats: "console"`; chat prompts close after 60 seconds); effective at next start |
 | `ask_gate` | route unattended questions to a paired channel: **`true`** |
 | `budget` | optional daily / weekly / monthly caps; **`alert`** or binding `pause` action |
 | `artifacts` | dashboard page: **off**, turn on with `/hermit-settings artifact-dashboard` |
@@ -351,7 +351,7 @@ You can run separate agents for different responsibilities, each with its own wo
 
 - **Check the agent.** Run `hermitd status` for current work, `hermitd list` for other agents on the host, or `hermitd doctor` for health findings. In a host terminal, `hermitd doctor --fix` can upgrade Bun for all your agents and open a pending Docker review. You decide whether to approve the changes. Run `hermitd audit` for a report of what to change, also over SSH. [Audit an agent](plugins/hermitd/docs/always-on-ops.md#9-audit-an-agent) [Troubleshooting](plugins/hermitd/docs/troubleshooting.md)
 - **Manage it from the host.** Start, stop, restart, or attach with the `hermitd` CLI. Use `hermitd agents` to open Claude Code’s agent view and `hermitd skills --help` to see how to manage learned skills. Run `hermitd --help` for the full command list. [Host operations](plugins/hermitd/docs/always-on-ops.md)
-- **Renew sign-ins.** Use `/relogin` from your connected chat to renew the agent’s Claude sign-in. An admin reconnects tools and Claude connectors with `/mcp` in the agent’s terminal. The agent uses that account across chats and routines. [Login renewal](plugins/hermitd/docs/always-on-ops.md#6-login-renewal)
+- **Renew sign-ins.** Use `/relogin` to renew the agent’s Claude sign-in: at its terminal, or from the chat you choose for sign-in requests. An admin reconnects tools and Claude connectors with `/mcp` in the agent’s terminal. The agent uses that account across chats and routines. [Login renewal](plugins/hermitd/docs/always-on-ops.md#6-login-renewal)
 - **Back up its state.** Optional scheduled backups save knowledge, session reports, settings, and Claude Code memory to Git, with an optional private remote copy. Backups use no model tokens. [Backup guide](plugins/hermitd/docs/backup.md)
 - **Audit instructions.** Type `/doctor prompt-audit` in the agent’s terminal or the Claude app to check its `CLAUDE.md` files, skills, and subagents for outdated or conflicting guidance. The agent’s standing instructions are not included by default, so check them by path: `/doctor prompt-audit .hermit/INSTRUCTIONS.md`. Do the same for `.hermit/HEARTBEAT.md`.
 

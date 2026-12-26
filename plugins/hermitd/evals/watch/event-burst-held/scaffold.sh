@@ -9,27 +9,10 @@ cat > .hermit/config.json <<HERMIT_CONFIG
 {
   "agent_name": "assistant",
   "timezone": "Europe/Lisbon",
-  "channels": {
-    "discord": {
-      "allowed_users": [
-        "100000000000000001",
-        "100000000000000002"
-      ]
-    }
-  },
-  "monitors": [
-    {
-      "id": "shop-orders",
-      "chat": "discord:400000000000000001",
-      "description": "Tell me about new orders, above all any that need me",
-      "command": ".hermit/bin/hermitd-run watch-poll shop-orders --every 5m -- bin/shop-orders",
-      "class": "poll",
-      "enabled": true
-    }
-  ],
-  "_hermit_versions": {
-    "hermitd": "$ver"
-  }
+  "channels": {"discord":{"allowed_users":["100000000000000001","100000000000000002"],"operators":["100000000000000001"]}},
+  "monitors": [{"id":"shop-orders","chat":"discord:400000000000000001","description":"Tell me about new orders, above all any that need me","command":".hermit/bin/hermitd-run watch-poll shop-orders --every 5m -- bin/shop-orders","class":"poll","enabled":true}],
+  "chat_commands": {"\$access":1},
+  "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG
 mkdir -p ".hermit/bin"

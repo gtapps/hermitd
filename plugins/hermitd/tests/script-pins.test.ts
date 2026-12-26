@@ -17,6 +17,7 @@ import { configuredScripts, readPins, hashText, pinState, sameScript } from '../
 import { reviewSendScripts } from '../scripts/lib/send-script-review';
 import { reviewEnv } from '../scripts/lib/script-review';
 import { decideSettingsGate } from '../scripts/settings-gate';
+import { upgraded } from './helpers/access';
 
 const hermit = (dir: string, ...p: string[]) => path.join(dir, '.hermit', ...p);
 const readJson = (p: string): any => { try { return JSON.parse(fs.readFileSync(p, 'utf-8')); } catch { return null; } };
@@ -49,11 +50,11 @@ function write(dir: string, rel: string, body: string) {
 }
 
 function setup(dir: string, sender = SEND) {
-  fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({
+  fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify(upgraded({
     timezone: 'UTC',
     routines: [{ id: 'gated', skill: 'my-plugin:thing', schedule: '0 * * * *', enabled: true, precheck: 'tools/gate.sh' }],
     channels: { custom: { enabled: true, default_chat_id: 'C1', send_script: 'tools/send.sh' } },
-  }));
+  })));
   fs.writeFileSync(hermit(dir, 'state', 'routine-schedule.json'),
     JSON.stringify({ gated: { last_consumed_mark: '2026-07-15T08:00:00.000Z' } }));
   write(dir, 'tools/gate.sh', GATE);
@@ -110,8 +111,8 @@ describe('gate scripts', () => {
     const config = readJson(hermit(dir, 'config.json'));
     config.routines[0].chat = 'custom:team';
     if (route === 'maintainer') config.channels.custom.maintainer_channel_id = 'ops';
-    if (route === 'findings') config.operator_profile = 'non-technical';
-    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify(config));
+    if (route === 'findings') { delete config.send; delete config.dashboard_detail; config.operator_profile = 'non-technical'; }
+    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify(upgraded(config)));
   }
 
   for (const delivery of ['monitor', 'cron-create']) for (const verdict of ['WAKE', 'SKIP', 'HOLD']) {
@@ -147,7 +148,7 @@ describe('gate scripts', () => {
     const config = readJson(hermit(dir, 'config.json'));
     config.channels.reply = { enabled: true };
     config.routines[0].chat = 'reply:team';
-    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify(config));
+    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify(upgraded(config)));
     write(dir, 'tools/gate.sh', '#!/bin/sh\necho SKIP\n');
     expect((await due(dir, fakeClaude(dir, 'approve'))).exitCode).toBe(0);
     expect(read(path.join(dir, 'ops.out'))).toContain('A review found it safe');
@@ -157,7 +158,7 @@ describe('gate scripts', () => {
     setupTeam(dir, 'primary');
     const config = readJson(hermit(dir, 'config.json'));
     delete config.channels.custom.send_script;
-    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify(config));
+    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify(upgraded(config)));
     write(dir, 'tools/gate.sh', '#!/bin/sh\necho WAKE\n# changed\n');
     const bin = fakeClaude(dir, 'approve');
     const result = await runScript('routines.ts', {
@@ -249,7 +250,7 @@ describe('gate scripts', () => {
   test('script_review.enabled false holds a changed gate with no review run', withDir(async dir => {
     setup(dir);
     const config = readJson(hermit(dir, 'config.json'));
-    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ ...config, script_review: { enabled: false } }));
+    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify(upgraded({ ...config, script_review: { enabled: false } })));
     write(dir, 'tools/gate.sh', '#!/bin/sh\necho SKIP\n');
     await due(dir, fakeClaude(dir, 'approve'));
     expect(reviews(dir)).toBe(0);
@@ -336,7 +337,7 @@ describe('script-save', () => {
     setup(dir);
     const config = readJson(hermit(dir, 'config.json'));
     config.doctor = { checks: [{ id: 'export', script: 'tools/checks/export.sh' }] };
-    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify(config));
+    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify(upgraded(config)));
     const env = { AGENT_DIR: hermit(dir) };
     const body = '#!/bin/sh\necho OK\n';
     const saved = await runScript('script-save.ts', { args: ['check', 'export', '--script-stdin'], stdin: body, env });
@@ -391,7 +392,7 @@ describe('settings gate on script-save', () => {
     setup(dir);
     const config = readJson(hermit(dir, 'config.json'));
     config.doctor = { checks: [{ id: 'export', script: 'tools/checks/export.sh' }] };
-    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify(config));
+    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify(upgraded(config)));
     write(dir, 'tools/checks/export.sh', '#!/bin/sh\necho OK\n');
     pinFixtureScript(dir, 'tools/checks/export.sh', 'check');
     const save = `.hermit/bin/hermitd-run script-save check export --script-stdin <<'G'\n#!/bin/sh\necho OK\nG`;
@@ -432,7 +433,7 @@ describe('plugin send scripts', () => {
     setup(dir);
     const config = readJson(hermit(dir, 'config.json'));
     config.channels.relay = { enabled: true, plugin: 'relay', marketplace: 'market', default_chat_id: 'R1', send_script: 'plugin:send.ts' };
-    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify(config));
+    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify(upgraded(config)));
     // A project file once pinned under the same spelling, now changed: a review would start if the value were read as a project path.
     write(dir, 'plugin:send.ts', SEND);
     pinFixtureScript(dir, 'plugin:send.ts', 'send');
@@ -451,13 +452,13 @@ describe('plugin send scripts', () => {
   }));
 
   test('a refused save on an agent with no pin store writes nothing', withDir(async dir => {
-    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({
+    fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify(upgraded({
       timezone: 'UTC',
       channels: {
         relay: { enabled: true, plugin: 'relay', marketplace: 'market', default_chat_id: 'R1', send_script: 'plugin:send.ts' },
         custom: { enabled: true, default_chat_id: 'C1', send_script: 'tools/send.sh' },
       },
-    }));
+    })));
     write(dir, 'tools/send.sh', SEND);
     const saved = await runScript('script-save.ts', { args: ['send', 'relay', '--script-stdin'], stdin: SEND, env: { AGENT_DIR: hermit(dir) } });
     expect(JSON.parse(saved.stdout)).toEqual({ error: 'plugin_send_script' });

@@ -1,4 +1,4 @@
-import { chatCommandRefusal, envelopeCommandAccess } from '../chat-commands';
+import { chatCommandAccess, chatCommandRefusal } from '../chat-commands';
 import { STATUS_COMMANDS } from './command-names';
 export { STATUS_COMMANDS } from './command-names';
 // UserPromptSubmit stage: deterministic status and scheduled-work replies.
@@ -16,7 +16,8 @@ export { STATUS_COMMANDS } from './command-names';
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { senderRole, atLeast, channelBotIdentity, isAdminRoute } from '../channel-auth';
+import { accessPolicy, may } from '../access';
+import { channelBotIdentity } from '../channel-auth';
 import { resolveSlashCommand } from '../channel-slash-address';
 import { isPaused, pauseReasonLabel } from '../pause';
 import { resolveTimezone, budgetLine } from '../spend-status';
@@ -27,7 +28,9 @@ import { loadMessages, type Messages } from '../messages';
 import { readTasks, currentWork, latestWaitIsStall, waitingParty, type Task } from '../tasks';
 import { baseChat, conversationKey } from '../conversation-key';
 import { homeChatKey } from '../home-chat';
-import { decodeDecision } from '../tasks';
+import { tasksFor } from '../decisions';
+import { relativeAge } from '../relative-age';
+import { decodeDecision, pendingDecision } from '../tasks';
 import { clip } from '../sanitize';
 import type { StageContext, StageResult } from './types';
 
@@ -58,20 +61,6 @@ function readRecords(dir: string): Task[] {
   } catch {
     return [];
   }
-}
-
-// Only worth a line when something is actually pending — an empty queue
-// shouldn't crowd out the "all quiet" fallback in composeStatusReply.
-const AGE_UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
-  ['year', 365 * 86400], ['month', 30 * 86400], ['week', 7 * 86400], ['day', 86400],
-  ['hour', 3600], ['minute', 60], ['second', 1],
-];
-
-// How long ago `start` was, as locale relative time ("3 hours ago").
-function relativeAge(start: number, m: Messages): string {
-  const seconds = Math.max(0, (Date.now() - start) / 1000);
-  const [unit, size] = AGE_UNITS.find(([, duration]) => seconds >= duration) ?? AGE_UNITS[AGE_UNITS.length - 1];
-  return new Intl.RelativeTimeFormat(m.locale, { numeric: 'always' }).format(-Math.floor(seconds / size), unit);
 }
 
 // Open records whose wait is on this sender (or on the admin or maintainer for the
@@ -149,7 +138,7 @@ function nextRoutineLine(config: Json, chatKey: string | undefined, timezone: st
 
   let best: { id: string; hour: number; minute: number; delta: number } | null = null;
   for (const r of routines) {
-    if (!r || r.enabled === false || typeof r.schedule !== 'string' || !belongsToChat(r, chatKey, homeChatKey(config?.channels))) continue;
+    if (!r || r.enabled === false || typeof r.schedule !== 'string' || !belongsToChat(r, chatKey, homeChatKey(config))) continue;
     const fireTime = parseSimpleCronTime(r.schedule);
     if (!fireTime) continue;
     const dowField = String(r.schedule).trim().split(/\s+/)[4] ?? '*';
@@ -165,17 +154,21 @@ function nextRoutineLine(config: Json, chatKey: string | undefined, timezone: st
 
 export function composeStatusReply(dir: string, config: Json, opts: {
   redact?: boolean;
+  /** Whether the asker may see spending. */
+  costs?: boolean;
   senderKey?: string | null;
   chatKey?: string;
   primary?: boolean;
-  /** The chat is the home or maintainer chat, where admin decisions of every chat are asked. */
-  adminRoute?: boolean;
 } = {}): string {
   const timezone = resolveTimezone(config);
   const m = loadMessages(dir, config?.language);
   const records = readRecords(dir);
-  const scoped = records.filter(task => task.conversation === opts.chatKey || (opts.primary && (task.conversation === null || opts.adminRoute) && task.decision && decodeDecision(task.decision).authority === 'admin'));
-  const current = currentWork(opts.redact ? records : records.filter(task => task.conversation === opts.chatKey));
+  const shown = tasksFor(dir, opts.chatKey === undefined ? [] : [opts.chatKey], records);
+  // A question asked elsewhere is no wait anyone can end here.
+  const asks = new Set(records.filter(task => task.decision !== null).map(task => task.id));
+  const scoped = shown.filter(task => (task.decision !== null || !asks.has(task.id))
+    && (task.conversation === opts.chatKey || (opts.primary && pendingDecision(task)?.authority === 'admin')));
+  const current = currentWork(opts.redact ? records : shown.filter(task => task.conversation === opts.chatKey));
   const lines: string[] = [];
 
   const pause = pauseLine(dir, timezone, m);
@@ -191,7 +184,7 @@ export function composeStatusReply(dir: string, config: Json, opts: {
   // The age lets the operator judge whether long-running work has stalled.
   if (current) lines.push(m.t('status_working_on', { task: current.title, age: relativeAge(Date.parse(current.opened_at), m) }));
 
-  const budget = budgetLine(dir, config, timezone, m);
+  const budget = opts.costs === false ? null : budgetLine(dir, config, timezone, m);
   if (budget) lines.push(budget);
 
   const routine = nextRoutineLine(config, opts.chatKey, timezone, m);
@@ -219,7 +212,7 @@ export function composeStatusReply(dir: string, config: Json, opts: {
 
 function composeScheduledReply(dir: string, config: Json, chatKey: string, trusted: boolean): string {
   const m = loadMessages(dir, config?.language);
-  const home = homeChatKey(config?.channels);
+  const home = homeChatKey(config);
   const routines = (Array.isArray(config?.routines) ? config.routines : [])
     .filter((entry: Json) => entry && belongsToChat(entry, chatKey, home));
   const watches = (Array.isArray(config?.monitors) ? config.monitors : [])
@@ -271,21 +264,23 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
   if (!addressed || !STATUS_COMMANDS.includes(addressed.command) || addressed.rest.length > 0) return;
 
   const name = addressed.command.slice(1);
-  const access = envelopeCommandAccess(config, name, envelope);
-  if (access === 'not_admitted') return;
-  if (access !== 'run') return { context: chatCommandRefusal(name, access) };
-  const role = senderRole(config, envelope.source, envelope.userId, envelope.chatId);
+  const sender = (await ctx.sender())!;
+  const verdict = chatCommandAccess(config, name, sender);
+  if (verdict.access === 'not_admitted') return;
+  if (verdict.access !== 'run') return { context: chatCommandRefusal(name, verdict) };
+  const policy = accessPolicy(config);
+  const allowed = (action: string) => may(config, policy, sender, action).allowed;
 
-  // Full status only for a controller; any other admitted sender gets a redacted, coarse reply.
-  const trusted = atLeast(role, 'controller');
   const chatKey = conversationKey(envelope.sourceKey, envelope.chatId, envelope.thread);
   const scheduled = addressed.command === '/scheduled';
+  // Anyone else gets a coarse reply.
+  const trusted = allowed(scheduled ? 'scheduled_detail' : 'status_detail');
   const reply = scheduled ? composeScheduledReply(dir, config, chatKey, trusted) : composeStatusReply(dir, config, {
     redact: !trusted,
+    costs: allowed('see_costs'),
     senderKey: envelope.userId === null ? null : `${envelope.sourceKey}:${envelope.userId}`,
     chatKey,
-    primary: role === 'operator',
-    adminRoute: isAdminRoute(config, envelope.source, envelope.chatId),
+    primary: allowed('decide'),
   });
   // Reply to the chat the request arrived on — not the globally-resolved
   // outbound channel — so a status asked in a group or a non-primary channel is

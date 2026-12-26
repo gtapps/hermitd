@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { encodeTask, type Task } from '../scripts/lib/tasks';
 import { freshDirFactory } from './helpers/workdir';
+import { upgraded } from './helpers/access';
 
 const SCRIPT = path.resolve(import.meta.dir, '../scripts/health-snapshot.ts');
 const { freshDir, cleanup } = freshDirFactory('hermitd-health-snapshot-');
@@ -96,7 +97,7 @@ describe('health-snapshot', () => {
     const fiveDaysAgo = new Date(Date.now() - 5 * 86_400_000).toISOString();
     const tenDaysAgo = new Date(Date.now() - 10 * 86_400_000).toISOString();
 
-    fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify({
+    fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify(upgraded({
       routines: [
         { id: 'hermitd:reflect', schedule: '0 9 * * *', skill: 'hermitd:reflect', enabled: true },
         { id: 'hermitd:dream', schedule: '0 1 * * *', skill: 'hermitd:dream', enabled: false },
@@ -106,7 +107,7 @@ describe('health-snapshot', () => {
         telegram: { default_chat_id: '12345' },
         discord: {},
       },
-    }));
+    })));
 
     fs.writeFileSync(path.join(hermit, 'state/alert-state.json'), JSON.stringify({
       alerts: {
@@ -237,7 +238,7 @@ describe('health-snapshot', () => {
 
   test('stays under 30,000 characters even with huge task lessons', () => {
     const { root, hermit } = makeProject();
-    fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify({ routines: [], channels: {} }));
+    fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify(upgraded({ routines: [], channels: {} })));
     const huge = 'x'.repeat(12_000);
     for (let i = 1; i <= 5; i++) {
       writeTask(hermit, {

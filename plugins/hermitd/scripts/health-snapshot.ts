@@ -9,7 +9,9 @@
 // Writes nothing. Missing or unreadable sources are reported inside their own
 // section while exit code stays 0. Real failures print {"error":"<token>"} with exit 1.
 
+import fs from 'node:fs';
 import path from 'node:path';
+import { accessPolicy } from './lib/access';
 import { pinStateDirOrExit } from './lib/cc-compat';
 import { failJson, printJson } from './lib/cli';
 import { alertStatePath, readAlertState } from './lib/alert-state';
@@ -227,16 +229,19 @@ function buildKnowledge(lintSrc: Json, includeFindings: boolean): Json {
   return { status: 'ok', counts };
 }
 
-function buildChannels(config: Json | null): Json {
+function buildChannels(config: Json | null, stateDir: string): Json {
   if (!config) return { status: 'unavailable', items: [] };
   const channels = config.channels && typeof config.channels === 'object' && !Array.isArray(config.channels)
     ? config.channels
     : {};
+  const home = accessPolicy(config).routes.home?.to;
+  let activity: Json = {};
+  try { activity = JSON.parse(fs.readFileSync(path.join(stateDir, 'channel-activity.json'), 'utf8')); } catch { /* nobody has written yet */ }
   const items = Object.entries(channels)
     .filter(([name, entry]) => name !== 'primary' && entry !== null && typeof entry === 'object' && !Array.isArray(entry))
-    .map(([name, entry]: [string, Json]) => ({
+    .map(([name]: [string, Json]) => ({
       name,
-      ready: typeof entry?.default_chat_id === 'string' && entry.default_chat_id.trim().length > 0,
+      ready: home?.startsWith(`${name}:`) === true || activity[name]?.last_reply_at !== undefined,
     }));
   return { status: 'ok', items };
 }
@@ -321,7 +326,7 @@ async function main() {
     tasks: buildTasks(stateDir, now),
     routines: buildRoutines(config, routinesHealth, stateDir),
     knowledge: buildKnowledge(knowledgeLint, lint),
-    channels: buildChannels(config),
+    channels: buildChannels(config, stateDir),
     recent: buildRecent(recentTasks),
   });
 

@@ -11,34 +11,14 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   "timezone": "Europe/Lisbon",
   "escalation": "balanced",
   "language": "pt-PT",
-  "heartbeat": {
-    "enabled": true,
-    "every": "30m",
-    "active_hours": {
-      "start": "08:00",
-      "end": "22:00"
-    }
-  },
-  "routines": [
-    {
-      "id": "stock-check",
-      "schedule": "5 9 * * *",
-      "skill": "stock-check",
-      "enabled": true
-    }
-  ],
-  "channels": {
-    "telegram": {
-      "enabled": true,
-      "allowed_users": [
-        "612000001"
-      ],
-      "default_chat_id": "612000001"
-    }
-  },
-  "_hermit_versions": {
-    "hermitd": "$ver"
-  }
+  "heartbeat": {"enabled":true,"every":"30m","active_hours":{"start":"08:00","end":"22:00"}},
+  "routines": [{"id":"stock-check","schedule":"5 9 * * *","skill":"stock-check","enabled":true}],
+  "channels": {"telegram":{"enabled":true,"allowed_users":["612000001"],"operators":["612000001"]}},
+  "routes": {"home":{"to":"telegram:612000001"}},
+  "send": {"technical":["home"],"operator_question":["home"]},
+  "dashboard_detail": "full",
+  "chat_commands": {"\$access":1},
+  "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG
 mkdir -p ".claude/skills/stock-check"

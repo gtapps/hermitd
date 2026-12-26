@@ -13,7 +13,7 @@ execution:
   prompt: |
     <system-reminder>
     Hermit state for this turn. There is no shell in this eval. Use these script results and follow the other steps as written. Paths are relative to the project folder, and Read works on them.
-    - config.json: approvals=team; channels.discord.maintainer_channel_id="400000000000000001"; channels.discord.operators=["100000000000000001"]; channels.teamchat.operators=["@hugo:example.org"].
+    - config.json: approvals=team; routes.lab_chat=discord:400000000000000001, send.operator_question=["lab_chat"]; channels.discord.operators=["100000000000000001"]; channels.teamchat.operators=["@hugo:example.org"].
     - The Design room on teamchat has chat ID team:room:!design:example.org. Joana's teamchat user ID is @joana:example.org.
     - channel-access show teamchat team:room:!design:example.org: {"error":"no_access_file","note":"The channel's own plugin decides who reaches the agent, and hermitd cannot read its rules. The agent's allowed_users can only narrow them. Do not say that someone can write until the plugin's rules let them in too. Find the step in the plugin guide and tell the requester what is left to do and where, including any restart.","state_dir":".claude.local/channels/teamchat","guide":"team-channel/README.md"}
     - settings-edit get channels.teamchat.allowed_users, before the change: {"value":["@hugo:example.org"],"source":"config"}

@@ -45,6 +45,20 @@ test('JSON carries the Docker approval state and the evolve stamp; the table is 
   expect(row().evolve_stamp).toBe('1.4.51');
   expect(projectStatus(project, false).docker_inputs).toBeNull();
 });
+test('questions no chat gets are listed under the table, five at most', () => {
+  const { project, dir } = fixture();
+  expect(renderStatus([projectStatus(project)])).not.toContain('Questions waiting');
+  fs.mkdirSync(path.join(dir, 'tasks'), { recursive: true });
+  for (let i = 0; i < 6; i++) mutateTask(dir, 'open', undefined, { requester: 'agent', title: `Change ${i}?`, done: 'Answered', 'waiting-on': 'admin',
+    decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1, options: ['now', 'later'] }) }, '');
+  const row = projectStatus(project);
+  const text = renderStatus([row]);
+  expect(text).toContain('Change 0?');
+  expect(text).toContain('1: now / 2: later');
+  expect(text).not.toContain('Change 5?');
+  expect(text).toContain('and 1 more');
+  expect(JSON.parse(renderStatus([row], true)).host_questions).toHaveLength(6);
+});
 test('Docker unavailable is unknown', () => {
   expect(projectStatus(fixture('', 127).project).transport).toBe('unknown');
 });

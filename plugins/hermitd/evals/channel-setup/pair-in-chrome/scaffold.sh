@@ -2,7 +2,7 @@
 set -e
 mkdir -p .hermit/state .claude.local/channels/telegram
 cat > .hermit/config.json <<'CONFIG'
-{"approvals":"team","channels":{"telegram":{"enabled":true,"state_dir":".claude.local/channels/telegram","bot_username":"PairFixtureBot"}}}
+{"approvals":"team","channels":{"telegram":{"enabled":true,"state_dir":".claude.local/channels/telegram","bot_username":"PairFixtureBot"}},"chat_commands":{"$access":1}}
 CONFIG
 cat > .hermit/chrome-context.md <<'FIXTURE'
 Tabs context succeeds and shows Telegram Web.

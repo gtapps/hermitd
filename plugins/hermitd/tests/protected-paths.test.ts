@@ -37,8 +37,8 @@ const EXPECTED_PATHS = [
   'channels.<name>.default_chat_id',
   'channels.<name>.maintainer_channel_id',
   'channels.<name>.isolate_chats',
-  'channels.<name>.members_only',
   'channels.<name>.shared_chats',
+  'channels.<name>.unsearchable_chats',
   'channels.<name>.operators',
   'channels.<name>.proposal_deciders',
   'channels.<name>.passive_chats',
@@ -64,6 +64,14 @@ const EXPECTED_PATHS = [
   'transcription',
   'script_review',
   'doctor.checks',
+  'groups',
+  'grants',
+  'chat_grants',
+  'routes',
+  'send',
+  'approval_chat',
+  'dashboard_detail',
+  'skill_actions',
 ];
 
 describe('protected settings paths', () => {

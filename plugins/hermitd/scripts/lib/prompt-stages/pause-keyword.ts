@@ -12,7 +12,7 @@ import { clip, safeForLLM } from '../sanitize';
 import { senderLabel } from '../channel-envelope';
 import { setPause, clearPause, parseSnoozeDuration } from '../pause';
 import { channelBotIdentity } from '../channel-auth';
-import { chatCommandRefusal, envelopeCommandAccess } from '../chat-commands';
+import { chatCommandAccess, chatCommandRefusal } from '../chat-commands';
 import { resolveSlashCommand } from '../channel-slash-address';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,7 +22,7 @@ import type { StageContext, StageResult } from './types';
 const MAX_BY_LEN = 64;
 const MAX_DURATION_LEN = 32;
 
-export function run(ctx: StageContext): StageResult | void {
+export async function run(ctx: StageContext): Promise<StageResult | void> {
   // Shared envelope parser (also used by channel-reply-reminder/status-responder),
   // so the grammar can't drift. Requires a chat_id — which the DM-binding gate
   // below needs anyway, and every real inbound envelope carries.
@@ -64,9 +64,9 @@ export function run(ctx: StageContext): StageResult | void {
 
   if (!config) return;
   const name = addressed.command.slice(1);
-  const access = envelopeCommandAccess(config, name, env);
-  if (access === 'not_admitted') return;
-  if (access !== 'run') return { context: chatCommandRefusal(name, access) };
+  const verdict = chatCommandAccess(config, name, (await ctx.sender())!);
+  if (verdict.access === 'not_admitted') return;
+  if (verdict.access !== 'run') return { context: chatCommandRefusal(name, verdict) };
 
   const by = safeForLLM(clip(senderLabel(env), MAX_BY_LEN));
 

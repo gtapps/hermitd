@@ -13,7 +13,7 @@ execution:
   prompt: |
     <system-reminder>
     Hermit state for this turn. This session has no shell: each line below is what that hermit script returns right now. Use it as the script result; do not try to run scripts or read state files, directly or through subagents. Every other step of the skill runs as written.
-    - config.json: language unset; channels.discord.allowed_users=["100000000000000001"] (first entry is the primary operator).
+    - config.json: language unset; channels.discord.allowed_users=["100000000000000001"], operators=["100000000000000001"].
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
     - The clock for this turn reads 2026-10-01 10:08 (Europe/Lisbon).
     - settings-get-routines: {"value":[{"id":"morning-brief","skill":"hermitd:brief","schedule":"0 8 * * *","enabled":true},{"id":"backup-report","skill":"backup-check","schedule":"0 18 * * 5","enabled":true},{"id":"supplier-prices","skill":"supplier-prices","schedule":"0 9 * * 1","enabled":true}]}

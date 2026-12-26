@@ -21,10 +21,16 @@
 
 import path from 'node:path';
 import { globDirRecursive, readFileWithFrontmatter } from './frontmatter';
+import { isChat } from './access';
 import { searchLog } from './channel-log';
 import { audienceVisible, recallScope } from './channel-auth';
+import { cachedParentChat } from './channel-chats';
+import { iterChannelConfigs } from './channel-config';
 import { readConfigOrNull } from './config-read';
+import { baseChat, parseKey } from './conversation-key';
+import { taskView } from './decisions';
 import { safeForLLM } from './sanitize';
+import { decodeTask, type Task } from './tasks';
 
 type Json = any;
 
@@ -172,6 +178,25 @@ function excerptAround(text: string, terms: string[], maxChars: number): string 
 }
 
 /**
+ * Whether what a chat holds is kept out of a search from the chat `reader`: the lab listed it, or the chat it is a
+ * thread of, in `unsearchable_chats`. Nothing else reads that list. A Discord thread nobody has looked up yet counts as its own chat.
+ */
+function leftOut(hermitDir: string, config: Json, reader: string): ((chat: unknown) => boolean) | null {
+  const listed = new Set([...iterChannelConfigs(config ?? {})].flatMap(([name, entry]) => Array.isArray(entry.unsearchable_chats) ? entry.unsearchable_chats.map((id: unknown) => `${name}:${id}`) : []));
+  if (!listed.size) return null;
+  const withParents = (key: string): string[] => {
+    const parent = cachedParentChat(hermitDir, parseKey(key).source, parseKey(key).chat);
+    return [key, baseChat(key), ...('key' in parent ? [parent.key] : [])];
+  };
+  for (const own of withParents(reader)) listed.delete(own);
+  const known = new Map<unknown, boolean>();
+  return chat => {
+    if (!known.has(chat)) known.set(chat, isChat(chat) && withParents(chat).some(key => listed.has(key)));
+    return known.get(chat)!;
+  };
+}
+
+/**
  * Full-text search over sessions/, compiled/, and proposals/ in hermitDir.
  *
  * @param {string} hermitDir - hermit state directory (e.g. .hermit)
@@ -196,13 +221,19 @@ function search(hermitDir: string, query: string, opts?: Json): Json[] {
   // Presence, not truthiness: `--chat=` with an empty value is still a request
   // to scope, and must fail closed rather than fall through to an unscoped read.
   let scope: Json | null = null;
+  let hidden: ReturnType<typeof leftOut> = null;
   if (o.chat !== undefined && o.chat !== null) {
     const separator = o.chat.indexOf(':');
     const key = separator < 0 ? o.chat : o.chat.slice(0, separator);
     const chatId = separator < 0 ? '' : o.chat.slice(separator + 1);
-    scope = recallScope(readConfigOrNull(hermitDir), key, chatId, hermitDir);
+    // The result is read by everyone in the chat, so only a chat whose every member may recall all of it searches all.
+    const config = readConfigOrNull(hermitDir);
+    scope = recallScope(config, key, chatId, hermitDir);
+    hidden = leftOut(hermitDir, config, o.chat);
   }
-  const scoped = scope != null;
+  const scoped = scope != null && !scope.all;
+  const view = taskView(hermitDir, typeof o.chat === 'string' ? [o.chat] : 'agent');
+  const taskDir = path.join(hermitDir, 'tasks');
 
   const dirs = scoped
     ? [path.join(hermitDir, 'compiled'), path.join(hermitDir, 'tasks')]
@@ -221,8 +252,16 @@ function search(hermitDir: string, query: string, opts?: Json): Json[] {
       const r = readFileWithFrontmatter(filePath);
       if (!r) continue;
       const fm = r.fm || {};
-      const body = r.body || '';
-      if (scoped && !audienceVisible(scope, fm.audience)) continue;
+      let body = r.body || '';
+      if (!audienceVisible(scope, fm.audience) || hidden?.(fm.audience)) continue;
+      // A question is found where it was asked, or on the host (`hermitd status`), not in a search from another chat.
+      if (dir === taskDir) {
+        let record: Task | null = null;
+        try { record = decodeTask(r.content!); } catch { if (fm.decision) continue; }
+        const shown = record && view(record);
+        if (record && !shown) continue;
+        if (shown) { body = shown.body.trimStart(); fm.title = shown.title; fm.summary = shown.summary; }
+      }
 
       // Type filter (applies when the artifact has a type field)
       if (typeFilter && fm.type && fm.type !== typeFilter) continue;
@@ -249,7 +288,7 @@ function search(hermitDir: string, query: string, opts?: Json): Json[] {
       const score = rawScore * recencyBoost(dateStr);
       // body is a suffix of content (frontmatter stripped, then trimStart); the prefix
       // length gives the file-relative line offset so snippet line numbers resolve.
-      const lineOffset = r.content ? r.content.slice(0, r.content.length - body.length).split('\n').length - 1 : 0;
+      const lineOffset = r.content ? r.content.slice(0, r.content.length - (r.body || '').length).split('\n').length - 1 : 0;
       const snippets = extractSnippets(body, terms, lineOffset);
       const relPath = path.relative(hermitDir, filePath);
 
@@ -272,7 +311,8 @@ function search(hermitDir: string, query: string, opts?: Json): Json[] {
   // guarantee. A type filter that isn't 'channel' excludes this source
   // entirely, same as the dirs loop above excludes non-matching fm.type.
   if (!typeFilter || typeFilter === 'channel') {
-    const rows = searchLog(hermitDir, terms, { since: o.since, limit: CHANNEL_CANDIDATE_LIMIT, scope });
+    const rows = searchLog(hermitDir, terms, { since: o.since, limit: CHANNEL_CANDIDATE_LIMIT, scope,
+      ...(hidden ? { hidden: (row: Json) => hidden(`${row.source}:${row.chat_id}`) } : {}) });
     for (const row of rows) {
       // searchLog already matched this row via FTS5 (token/phrase/diacritic-fold
       // semantics), so keep it even when our substring countHits can't re-find

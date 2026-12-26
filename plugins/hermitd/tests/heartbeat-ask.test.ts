@@ -8,6 +8,7 @@ import { mutateTask } from '../scripts/lib/tasks';
 import { acquireLock, releaseLock } from '../scripts/lib/lockfile';
 import { pendingDecisions } from '../scripts/lib/decisions';
 import { startHttpStub } from './helpers/http-stub';
+import { upgraded } from './helpers/access';
 
 const ITEM = normalizeItemKey('- Check the carrier page until the tea order has arrived [note]')!;
 const HASH = '0123456789abcdef';
@@ -20,7 +21,7 @@ function telegram(dir: string, url: string) {
   fs.writeFileSync(path.join(tokens, '.env'), 'TELEGRAM_BOT_TOKEN=test-token\n');
   return { HERMIT_TELEGRAM_API_URL: url };
 }
-const telegramConfig = { channels: { telegram: { enabled: true, default_chat_id: '12345', allowed_users: ['owner'], state_dir: '.claude.local/channels/telegram' } } };
+const telegramConfig = { channels: { telegram: { enabled: true, maintainer_channel_id: '12345', allowed_users: ['owner'], state_dir: '.claude.local/channels/telegram' } } };
 
 it('ask refuses its own arguments and question text before the writer lock', async () => {
   const f = taskFixture();
@@ -49,7 +50,7 @@ it('ask stop opens one unbound question in one write, sends it once, and never a
   const stub = startHttpStub();
   const f = taskFixture();
   try {
-    f.put('config.json', telegramConfig);
+    f.put('config.json', upgraded(telegramConfig));
     const env = telegram(f.dir, stub.url);
     const first = JSON.parse((await ask(f.dir, 'stop', ITEM, ['--title', 'Stop checking the carrier page?'], 'The tea arrived. Stop checking the carrier page?', env)).stdout);
     expect(first).toMatchObject({ created: true, notice: { status: 'delivered' } });
@@ -72,7 +73,7 @@ it('ask restore opens the consent question the quarantine tick reads and sends i
   const stub = startHttpStub();
   const f = taskFixture();
   try {
-    f.put('config.json', telegramConfig);
+    f.put('config.json', upgraded(telegramConfig));
     const env = telegram(f.dir, stub.url);
     const first = JSON.parse((await ask(f.dir, 'restore', HASH, ['--title', 'Put back the check I removed?'], 'One check was removed. Put it back?', env)).stdout);
     expect(first).toMatchObject({ created: true, notice: { status: 'delivered' } });

@@ -105,7 +105,7 @@ test('a qualifying close names the review guide by absolute path; other closes s
 test('startup context carries no review recovery line', () => {
   const dir = fixture();
   close(dir, open(dir, { owner: 'helper:review' }));
-  expect(startupTasks(dir, 0)).toEqual(['Open tasks: 0']);
+  expect(startupTasks(dir, undefined, 0)).toEqual(['Open tasks: 0']);
 });
 test('helper dedupe keys mark new resident records delegated but preserve reused records', () => {
   const dir = fixture();

@@ -9,6 +9,8 @@
 // closed on OVERSIZE, since a payload too large to parse is exactly the shape
 // an evasion would take.
 
+import fs from 'node:fs';
+
 export const MAX_HOOK_STDIN = 1024 * 1024; // 1MB
 
 // Returned when stdin exceeds the cap — kept distinct from null (empty /
@@ -45,15 +47,25 @@ export async function readHookInput(
 // single-shot handler (no internal early exit(0) branches).
 // `onOversize` lets a default-deny gate fail closed on a payload too large to
 // parse (it may call process.exit(2)); omit it to fail open, the default hook
-// contract.
+// contract. `blockReason` makes a gate fail closed on an unreadable payload or an
+// exception too: exit 2 blocks the action and shows the reason. Its hooks.json entry
+// pairs with `onFailure: "block"`, which covers a timeout and a hook that cannot start.
 export async function runHook(
   main: (payload: any) => void | Promise<void>,
-  onOversize?: () => void
+  onOversize?: () => void,
+  blockReason?: string
 ): Promise<void> {
   try {
     const payload = await readHookInput();
     if (payload === OVERSIZE) onOversize?.();
     else if (payload) await main(payload);
-  } catch { /* fail-open */ }
+    else if (blockReason) throw new Error('unreadable_payload');
+  } catch {
+    if (blockReason) {
+      fs.writeSync(2, blockReason + '\n');
+      process.exit(2);
+    }
+    /* fail-open */
+  }
   process.exit(0);
 }

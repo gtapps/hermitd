@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { homeSeedBlock, messageToolChannel, replyToolChannel } from './lib/channel-config';
+import { accessPolicy, homeBlock, setHome } from './lib/access';
+import { messageToolChannel, replyToolChannel } from './lib/channel-config';
 import { safe } from './lib/sanitize';
 import { hermitDir, transcriptPath, readTurn } from './lib/cc-compat';
 import { readConfigRaw } from './lib/config-read';
@@ -21,7 +22,7 @@ type Json = any;
  *   scripts/lib/channel-log.ts). Runs before the "channel configured" gate
  *   below so replies on not-yet-configured channels are still captured.
  *   A plugin's `send_message` gets this step only.
- * - Seeding default_chat_id from chat_id in tool input (config.json) — but
+ * - Saving the channel's home chat from chat_id in tool input (config.json) — but
  *   ONLY when the reply was sent during a turn that a matching inbound
  *   envelope actually opened (see isEligibleInboundReply). A proactive send
  *   (routine wake, heartbeat, scheduled brief) carries no inbound envelope at
@@ -53,34 +54,27 @@ function seedHome(event: Json, toolName: string, input: Json): void {
     if (!channelKey || !config?.channels?.[channelKey]) return;
     const chatId = input[config.channels[channelKey].attributes?.chat_id ?? 'chat_id'];
     const before = structuredClone(config);
-    if (!seedDefaultChatId(config, channelKey, chatId, isEligibleInboundReply(event, channelKey, chatId, config))) return;
+    if (!seedHomeChat(config, channelKey, chatId, isEligibleInboundReply(event, channelKey, chatId, config))) return;
     writeFileAtomic(CONFIG_PATH, JSON.stringify(config, null, 2) + '\n');
     auditConfigChange(HERMIT_DIR, before, config, 'channel-hook');
   });
 }
 
-export function seedDefaultChatId(config: Json, channelKey: string, chatId: Json, isInboundReply: boolean): boolean {
-  const channel = config.channels[channelKey];
-  if (!chatId || channel?.members_only === true) return false; // a members-only channel never gets a home
+export function seedHomeChat(config: Json, channelKey: string, chatId: Json, isInboundReply: boolean): boolean {
+  if (!chatId) return false;
   // Channel plugins may deliver numeric IDs; config IDs are always strings.
   const id = String(chatId);
-  const block = homeSeedBlock(channel, id);
+  const say = (text: string) => process.stderr.write(`[channel-hook] ${text}\n`);
+  const block = homeBlock(config, channelKey, id);
   if (block === 'pinned') return false;
-  if (!isInboundReply) {
-    process.stderr.write(
-      `[channel-hook] skipped ${channelKey}.default_chat_id — ${safe(id)} reply wasn't opened by a matching inbound message\n`
-    );
-    return false;
+  if (!isInboundReply) say(`${channelKey} home chat not saved: the reply to ${safe(id)} wasn't opened by a matching inbound message`);
+  else if (block) say(`${channelKey} home chat not saved: ${safe(id)} (${block})`);
+  else {
+    setHome(config, channelKey, id);
+    say(`${channelKey} home chat saved: ${safe(id)}`);
+    return true;
   }
-  if (block === 'maintainer') {
-    process.stderr.write(
-      `[channel-hook] skipped ${channelKey}.default_chat_id — ${safe(id)} is the maintainer chat\n`
-    );
-    return false;
-  }
-  channel.default_chat_id = id;
-  process.stderr.write(`[channel-hook] seeded ${channelKey}.default_chat_id = ${safe(id)}\n`);
-  return true;
+  return false;
 }
 
 function updateLastReplyAt(channelKey: string, ts: string): void {
@@ -123,7 +117,7 @@ export function isEligibleInboundReply(event: Json, channelKey: string, chatId: 
     // proactive send in the log.
     if (!prompt.boundaryFound) {
       process.stderr.write(
-        `[channel-hook] undetermined ${channelKey}.default_chat_id: ${safe(chatId)} found no turn boundary in the readable transcript tail\n`
+        `[channel-hook] undetermined ${channelKey} home chat: ${safe(chatId)} found no turn boundary in the readable transcript tail\n`
       );
       return false;
     }
@@ -188,8 +182,7 @@ function main() {
 
       if (messageChannel || !config || !config.channels || !config.channels[channelKey]) return;
 
-      const home = config.channels[channelKey].default_chat_id;
-      if (home == null || home === '') seedHome(event, toolName, input);
+      if (!accessPolicy(config).routes.home) seedHome(event, toolName, input);
 
       const ts = new Date().toISOString();
       updateLastReplyAt(channelKey, ts);
@@ -200,7 +193,7 @@ function main() {
   });
 }
 
-// Guard so importing this module (e.g. a unit test of seedDefaultChatId or
+// Guard so importing this module (e.g. a unit test of seedHomeChat or
 // isEligibleInboundReply) doesn't run the hook. Direct execution as a hook
 // keeps import.meta.main true.
 if (import.meta.main) main();

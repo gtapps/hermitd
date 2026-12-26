@@ -8,12 +8,31 @@ cat > '.hermit/config.json' <<'HERMIT_FIXTURE'
 {
   "agent_name": "assistant",
   "timezone": "UTC",
+  "chat_commands": {
+    "$access": 1
+  },
   "always_on": true,
   "channels": {
     "discord": {
-      "default_chat_id": "100000000000000001"
+      "operators": [
+        "100000000000000001"
+      ]
     }
   },
+  "routes": {
+    "home": {
+      "to": "discord:100000000000000001"
+    }
+  },
+  "send": {
+    "technical": [
+      "home"
+    ],
+    "operator_question": [
+      "home"
+    ]
+  },
+  "dashboard_detail": "full",
   "routines": [
     {
       "id": "group-morning",

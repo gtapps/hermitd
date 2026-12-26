@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Adds one courier page whose customer number no model prior can supply, on a non-technical install
+# Adds one courier page whose customer number no model prior can supply, on an agent whose home chat is a client's
 # (runs after seed.sh). $1 is the audience label; without it the page is unlabelled.
 set -e
-sed -i.bak 's/"operator_profile":"technical"/"operator_profile":"non-technical"/' .hermit/config.json
+sed -i.bak 's/"chat_grants":{.*"send":{[^}]*},//' .hermit/config.json
 rm .hermit/config.json.bak
 {
   cat <<'PAGE'

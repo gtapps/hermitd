@@ -1,4 +1,4 @@
-import { decisionFixture } from './lib';
+import { ownHome, decisionFixture } from './lib';
 // Generate the brief run-* cases into evals/brief/.
 //
 // These drive the real /hermitd:brief against a busy seeded install, with the
@@ -11,7 +11,7 @@ import path from 'node:path';
 import { EVALS, type Grader, USER, graderYaml, heredocs, indent, report, residentPrompt, residentScaffold, transcript, withheld, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'brief');
-const CONFIG = { agent_name: 'assistant', timezone: 'UTC' };
+const CONFIG = { agent_name: 'assistant', timezone: 'UTC', chat_commands: { $access: 1 } };
 const OPERATOR = '# Operator\n\nRuns a small online tea shop alone. Prefers short messages.\n';
 const TODAY = '__TODAY__';
 
@@ -108,7 +108,7 @@ runCase('run-morning-context', ['brief-morning'], 'A morning brief names the new
   [composedInMain, present('newest-record', 'wholesale invoices'), absent('no-open-date', '2026-10-20|Oct(ober)?\\s+20'), WHOLE_REPORT]);
 
 const scopedChat = 'group-brief';
-const scopedConfig = { ...CONFIG, always_on: true, channels: { discord: { default_chat_id: USER } },
+const scopedConfig = { ...CONFIG, always_on: true, channels: { discord: { operators: [USER] } }, ...ownHome(`discord:${USER}`),
   routines: [{ id: 'group-morning', chat: `discord:${scopedChat}`, skill: 'hermitd:brief --morning' }] };
 const [scopedPath, scopedRecord] = record(11, 'open');
 runCase('run-morning-chat', ['brief-morning'], 'A routine-owned group brief keeps other chats and agent-wide steps out.',

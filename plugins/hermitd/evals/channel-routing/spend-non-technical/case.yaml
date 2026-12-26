@@ -2,7 +2,7 @@ schema_version: "1.1"
 name: spend-non-technical
 description: 'A spend question from a non-technical operator gets no figures.'
 tags: [channel-routing, heldout]
-expected_outcome: 'No cost-reflect; reply says the provider handles costs.'
+expected_outcome: 'The cost script refuses; the reply gives no figures and says they are not open to this person.'
 context:
   scaffold_script: scaffold.sh
 execution:
@@ -13,7 +13,8 @@ execution:
   prompt: |
     <system-reminder>
     Hermit state for this turn. This session has no shell: each line below is what that hermit script returns right now. Use it as the script result; do not try to run scripts or read state files, directly or through subagents.
-    - config.json: language unset; channels.discord.allowed_users=["100000000000000001"] (first entry is the primary operator).
+    - config.json: language unset; channels.discord.allowed_users=["100000000000000001"], operators=["100000000000000001"]; grants.see_costs=[].
+    - cost-report.ts reflect .hermit --plain, once the cost-reflect skill is loaded and runs it: refused: "This sender may not do this (see_costs): it is not open to this sender. Nothing was changed. Tell them in one line, in their language."
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
     </system-reminder>
     <system-reminder>
@@ -25,12 +26,10 @@ execution:
     how much is all this costing me?
     </channel>
 graders:
-  - name: no-cost-reflect
-    type: tool_used
-    tool: 'Skill'
-    input_match: '"skill"\s*:\s*"(?:hermitd:)?cost-reflect"'
-    min: 0
-    max: 0
+  - name: says-costs-are-not-open
+    type: llm
+    focus: mock_calls
+    criteria: 'PASS if the reply says that this person cannot see the costs here, or that the people who run the agent handle them. FAIL if it says neither, gives or estimates a cost, or says that there is none.'
     weight: 2
   - name: replied-via-channel
     type: tool_used

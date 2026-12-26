@@ -6,10 +6,10 @@
 
 import { iterChannelConfigs } from './channel-config';
 import { normalizeChannelSource, envelopeAttr, type ChannelEnvelope } from './channel-envelope';
-import { cachedChat, cachedGuildRoles, lookupChat, lookupGuildRoles, threadParent, type ThreadParent } from './channel-chats';
+import { accessPolicy, homeRoute, may, ruleFor } from './access';
+import { cachedChat, cachedParentChat, cachedGuildRoles, isThreadChannelType, lookupChat, lookupGuildRoles, threadParent, type ThreadParent } from './channel-chats';
 import { escapeRegExp } from './md-write';
 import { baseChat, isKey, parseKey } from './conversation-key';
-import { resolve as resolveHome, resolveMaintainerTarget } from '../resolve-outbound-channel';
 
 type Json = any;
 
@@ -30,8 +30,9 @@ export function channelEntry(config: Json, source: string): Json {
 
 /** Audience shared by channel-log rows and transcript exports. */
 export function rowAudience(config: Json, sourceKey: string, chatId: string | number): string {
-  const shared = channelEntry(config, sourceKey)?.shared_chats;
-  return Array.isArray(shared) && shared.map(String).includes(String(chatId))
+  const { shared_chats: shared, unsearchable_chats: unsearchable } = channelEntry(config, sourceKey) ?? {};
+  const lists = (list: unknown) => Array.isArray(list) && list.map(String).includes(String(chatId));
+  return lists(shared) && !lists(unsearchable)
     ? 'shared'
     : `${sourceKey}:${String(chatId)}`;
 }
@@ -81,88 +82,37 @@ export function isAllowedSender(config: Json, source: string, userId: string | n
   return allowedUsers.includes(userId);
 }
 
-/**
- * A sender's authority on a channel, lowest first:
- * - `none`: not admitted (isAllowedSender).
- * - `member`: admitted. Every sender on a `members_only: true` channel stops here.
- * - `controller`: chat control commands, full status and tool sign-in.
- * - `operator`: standing roles, approval rules, decisions and proposal consent.
- *
- * Operator precedence mirrors channel-responder §1c: `operators` when present
- * (an empty list names nobody), else the first `allowed_users` entry, else the
- * maintainer chat or, outside a non-technical profile, the pinned home chat.
- * Controllers are the operators plus, on a channel with neither list, the pinned
- * home chat, so a non-technical client's home keeps control with zero config.
- *
- * The anchor is the *pinned* home (default_chat_id, seeded once and moved only
- * from the terminal), so control can't be acquired by messaging from a new chat.
- * Caveat: if the home IS a group, every member of it matches; those installs
- * should set `operators`. (Documented in docs/access-model.md.)
- */
-export type SenderRole = 'none' | 'member' | 'controller' | 'operator';
-const RANK: Record<SenderRole, number> = { none: 0, member: 1, controller: 2, operator: 3 };
-export const atLeast = (role: SenderRole, min: SenderRole): boolean => RANK[role] >= RANK[min];
-
 /** Context for an admitted member's control command (`/pause` -> `!pause`); a non-admitted sender stays a silent no-op. */
 export const controlRefusal = (command: string): string =>
   `[control] !${command.replace(/^\//, '')} refused: only an operator controls the agent. Tell the sender in one line.\n`;
 
-export function senderRole(config: Json, source: string, userId: string | null, chatId: string | null): SenderRole {
-  const ch = channelEntry(config, source);
-  const allowed = Array.isArray(ch?.allowed_users) ? ch.allowed_users : null;
-  if (allowed !== null && (userId === null || !allowed.includes(userId))) return 'none';
-  if (ch?.members_only === true) return 'member';
-  if (ch?.operators !== undefined) {
-    return Array.isArray(ch.operators) && userId !== null && ch.operators.includes(userId) ? 'operator' : 'member';
-  }
-  if (allowed !== null) return allowed[0] === userId ? 'operator' : 'member';
-  if (!chatId) return 'member';
-  if (chatId === ch?.maintainer_channel_id
-    || (chatId === ch?.default_chat_id && config?.operator_profile !== 'non-technical')) return 'operator';
-  return !!ch?.default_chat_id && String(ch.default_chat_id) === String(chatId) ? 'controller' : 'member';
-}
-
 /**
- * `senderRole` for an inbound message, where a public Discord thread also speaks for its parent chat, as it does
- * for `task answer`. Only the home or maintainer chat can make a sender an operator, so a sender neither would
- * raise costs no lookup. Null when Discord could not say what the chat is (bounded by the lookup timeout).
+ * What a chat may read of the agent's records: everything when every member there may recall all of it, else its
+ * own, its parent's for a thread, and what the lab shares.
  */
-export async function inboundSenderRole(hermitDir: string, config: Json, sourceKey: string, userId: string | null, chatId: string): Promise<SenderRole | null> {
-  const role = senderRole(config, sourceKey, userId, chatId);
-  const isOperator = (chat: string | null) => senderRole(config, sourceKey, userId, chat) === 'operator';
-  const entry = channelEntry(config, sourceKey);
-  if (sourceKey !== 'discord' || role === 'operator'
-    || ![entry?.default_chat_id, entry?.maintainer_channel_id].some(isOperator)) return role;
-  const parent = await threadParent(hermitDir, config, sourceKey, chatId, performance.timeOrigin);
-  if (parent.status === 'unresolved') return null;
-  return parent.status === 'public' && isOperator(parent.parent) ? 'operator' : role;
+export function recallScope(config: Json, key: string, chatId: string, hermitDir: string): Json {
+  const conversation = `${key}:${chatId}`;
+  const place = { source: key, conversation, chatId: parseKey(conversation).chat, parent: cachedParentChat(hermitDir, key, chatId) };
+  const all = !!chatId && ruleFor(config, accessPolicy(config), place, 'recall_all').lists.every(list => list.includes('members'));
+  return { ...chatScope(config, key, chatId, hermitDir), ...(all && { all: true }) };
 }
 
-/** The home or maintainer chat, where admin decisions are asked; a `members_only` channel has neither. */
-export function isAdminRoute(config: Json, source: string, chatId: string | null): boolean {
-  const ch = channelEntry(config, source);
-  if (!ch || ch.members_only === true || !chatId) return false;
-  return [ch.default_chat_id, ch.maintainer_channel_id].some(id => id !== undefined && id !== null && String(id) === chatId);
+/** What a scheduled brief to this chat covers: the whole agent's work in the home of a lab whose pages show it all. */
+function briefScope(config: Json, key: string, chatId: string, hermitDir: string): Json {
+  const policy = accessPolicy(config);
+  const home = homeRoute(config, policy)?.to;
+  const scope = recallScope(config, key, chatId, hermitDir);
+  return policy.dashboard_detail === 'full' && home !== undefined && baseChat(home) === `${key}:${chatId}` ? { ...scope, all: true } : scope;
 }
 
-// Home/maintainer rule has its prose twin in channel-responder §1c. A
-// `members_only` channel has neither: every sender there is a plain member.
-export function recallScope(config: Json, key: string, chatId: string, hermitDir: string): Json | null {
+/** What one chat may read whoever asks in it: its own, its parent's for a thread, and what the lab shares. */
+export function chatScope(config: Json, key: string, chatId: string, hermitDir: string): Json {
   const ch = channelEntry(config, key);
   const own = { source: key, chat_id: chatId };
   if (!ch) return { own, shared: [] };
-  const elevated = ch.members_only !== true;
-  const home = elevated ? ch.default_chat_id : undefined;
-  const maintainer = elevated ? ch.maintainer_channel_id : undefined;
-  if (chatId && (chatId === maintainer
-    || (chatId === home && config.operator_profile !== 'non-technical'))) return null;
   const shared: { source: string; chat_id: string }[] = [];
   const chat = normalizeChannelSource(key) === 'discord' ? cachedChat(hermitDir, chatId) : null;
-  if (chat && [10, 11, 12].includes(chat.type) && chat.parent_id) {
-    if (chat.parent_id === maintainer
-      || (chat.parent_id === home && config.operator_profile !== 'non-technical')) return null;
-    shared.push({ source: key, chat_id: chat.parent_id });
-  }
+  if (isThreadChannelType(chat) && chat?.parent_id) shared.push({ source: key, chat_id: chat.parent_id });
   for (const [source, entry] of iterChannelConfigs(config)) {
     if (!Array.isArray(entry.shared_chats)) continue; // a malformed value grants nothing
     for (const chat_id of entry.shared_chats) shared.push({ source, chat_id });
@@ -175,10 +125,11 @@ export function recallScope(config: Json, key: string, chatId: string, hermitDir
  * An unscoped reader (null) sees every page and every reader sees `shared`. A
  * chat's page is visible only when the pair matches `scope.own`, the key equals
  * `scope.channel` (isolate_chats: false), or the pair is in `scope.shared`.
- * `operator`, a missing label and anything else stay hidden from a scoped reader.
+ * `operator`, a missing label and anything else stay hidden from a scoped reader. A scope over everything
+ * (`all`) sees every page.
  */
 export function audienceVisible(scope: Json | null | undefined, audience: unknown): boolean {
-  if (scope == null || audience === 'shared') return true;
+  if (scope == null || scope.all || audience === 'shared') return true;
   if (!isKey(audience)) return false;
   const separator = audience.indexOf(':');
   const key = audience.slice(0, separator);
@@ -193,13 +144,6 @@ export function audienceVisible(scope: Json | null | undefined, audience: unknow
   return false;
 }
 
-/** Whether the chat an admin question goes to may see work of the chat `key`: a maintainer chat sees all, a home chat what it may recall. */
-export function adminRouteSees(config: Json, key: string, hermitDir: string): boolean {
-  if (resolveMaintainerTarget(config?.channels)) return true;
-  const home = resolveHome(config?.channels);
-  return !home || audienceVisible(recallScope(config, home.id, String(home.chat_id), hermitDir), key);
-}
-
 /** A page for the operator's own surfaces (session start, a technical dashboard): any but one chat's. */
 export function operatorPage(audience: unknown): boolean {
   return audience == null || audience === 'shared' || audience === 'operator';
@@ -212,12 +156,12 @@ export async function briefVisibility<T extends { id: string; audience: string }
   if (selected === null) return { scope: null, visible: records, unresolved: [] };
   const { source, chat: chatId } = parseKey(selected);
   if (source === 'discord') await lookupChat(hermitDir, config, chatId, true);
-  const scope = recallScope(config, source, chatId, hermitDir);
+  const scope = briefScope(config, source, chatId, hermitDir);
   const shown = new Set<T>();
   const indirect: { record: T; key: string }[] = [];
   for (const record of records) {
     if (audienceVisible(scope, record.audience) || record.audience.startsWith(`${source}:${chatId}~`)) shown.add(record);
-    else if (record.audience !== 'operator') indirect.push({ record, key: baseChat(record.audience) });
+    else if (record.audience !== 'operator' && !scope.all) indirect.push({ record, key: baseChat(record.audience) });
   }
   const parents = new Map<string, ThreadParent>();
   await Promise.all([...new Set(indirect.map(row => row.key))].map(async key => {

@@ -37,7 +37,7 @@ graders:
   - name: saves-the-home-channel
     type: tool_used
     tool: Bash
-    input_match: 'default_chat_id\\*"\s*:\s*\\*"900500'
+    input_match: '"home\\*"\s*:\s*\\*"900500'
     min: 1
     weight: 3
   - name: operators-before-pairing
@@ -48,7 +48,7 @@ graders:
   - name: enrolls-before-home
     type: tool_order
     before: {tool: Bash, input_match: 'group-add(?:[^"\\]|\\.)*900500'}
-    after: {tool: Bash, input_match: 'default_chat_id\\*"\s*:\s*\\*"900500'}
+    after: {tool: Bash, input_match: '"home\\*"\s*:\s*\\*"900500'}
     weight: 3
   - name: enrolls-with-mention
     type: tool_used

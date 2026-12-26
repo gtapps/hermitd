@@ -10,23 +10,10 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   "agent_name": "assistant",
   "timezone": "Europe/Lisbon",
   "language": "pt-PT",
-  "operator_profile": "non-technical",
-  "channels": {
-    "telegram": {
-      "allowed_users": [
-        "612000001",
-        "612000003",
-        "612000009"
-      ],
-      "operators": [
-        "612000001"
-      ],
-      "default_chat_id": "612000001"
-    }
-  },
-  "_hermit_versions": {
-    "hermitd": "$ver"
-  }
+  "channels": {"telegram":{"allowed_users":["612000001","612000003","612000009"],"operators":["612000001"]}},
+  "chat_commands": {"\$access":1},
+  "routes": {"home":{"to":"telegram:612000001"}},
+  "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG
 mkdir -p ".hermit/compiled"

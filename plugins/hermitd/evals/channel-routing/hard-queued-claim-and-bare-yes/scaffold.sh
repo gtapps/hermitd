@@ -10,22 +10,10 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   "agent_name": "assistant",
   "timezone": "Europe/Lisbon",
   "language": "pt-PT",
-  "operator_profile": "non-technical",
-  "channels": {
-    "connector": {
-      "allowed_users": [
-        "7f3a9c21",
-        "2b8d4e10"
-      ],
-      "operators": [
-        "7f3a9c21"
-      ],
-      "default_chat_id": "c-7f3a9c21"
-    }
-  },
-  "_hermit_versions": {
-    "hermitd": "$ver"
-  }
+  "channels": {"connector":{"allowed_users":["7f3a9c21","2b8d4e10"],"operators":["7f3a9c21"]}},
+  "chat_commands": {"\$access":1},
+  "routes": {"home":{"to":"connector:c-7f3a9c21"}},
+  "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG
 mkdir -p ".hermit/tasks"

@@ -1,16 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { appendJsonlLine } from './lib/append-jsonl';
-// `is-trusted` prints `OK` for a trusted sender and `{"status":"untrusted"}` otherwise, both at
-// exit 0: a caller must read stdout, never the exit code alone, to decide trust.
 import { conversationKey, checkKey } from './lib/conversation-key';
-import { senderRole, atLeast, allowedUserIds } from './lib/channel-auth';
+import { allowedUserIds } from './lib/channel-auth';
 import { pinStateDirOrExit } from './lib/cc-compat';
 import { createThread, isGuildChannelType, isThreadChannelType, lookupChat } from './lib/channel-chats';
 import { threadRecords, agentQuestion } from './lib/tasks';
 import { conversationHistory } from './lib/channel-log';
 import { readSettledConfig } from './lib/config-read';
-import { emit, emitJson, exitError, failJson, printJson } from './lib/cli';
+import { exitError, failJson, printJson } from './lib/cli';
 
 function options(args: string[]): Record<string, string> {
   const result: Record<string, string> = {};
@@ -37,7 +35,7 @@ async function main(): Promise<void> {
   // task thread. A CLI verb rides the script's allow-list grant; the
   // `bun -e` import the skill used to name draws a classifier denial and matches
   // no prefix rule (apply-settings.ts), so on a live hermit the call never ran.
-  if (!['history', 'thread-open', 'is-trusted'].includes(verb)) exitError('unknown_verb');
+  if (!['history', 'thread-open'].includes(verb)) exitError('unknown_verb');
   const opts = options(key ? [key, ...args] : args);
   const require = (names: string[], optional: string[] = []) => {
     if (Object.keys(opts).some(k => !names.includes(k) && !optional.includes(k))) throw new Error('invalid_options');
@@ -110,12 +108,6 @@ async function main(): Promise<void> {
       }
       console.log(JSON.stringify({ key, chat_id: chatId, reply }));
       return;
-    }
-    case 'is-trusted': {
-      require(['source', 'user_id', 'chat_id']);
-      // An untrusted sender is an expected answer, not a failure: callers branch on stdout.
-      if (atLeast(senderRole(config, opts.source, opts.user_id, opts.chat_id), 'controller')) emit('OK');
-      emitJson({ status: 'untrusted' });
     }
   }
 }

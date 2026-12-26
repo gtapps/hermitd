@@ -7,6 +7,7 @@ import { MAX_HOOK_STDIN } from '../scripts/lib/hook-input';
 import { permissionGate } from '../scripts/permission-gate';
 import { runScript } from './helpers/run';
 import { freshDirFactory } from './helpers/workdir';
+import { upgraded } from './helpers/access';
 
 const { freshDir, cleanup } = freshDirFactory('permission-gate-');
 afterAll(cleanup);
@@ -21,8 +22,8 @@ function fixture(mode: string, marker: string | null = mode) {
   fs.mkdirSync(state, { recursive: true });
   fs.mkdirSync(channel);
   fs.writeFileSync(path.join(channel, 'access.json'), JSON.stringify({ allowFrom: ['admin'] }));
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ approvals: mode,
-    channels: { custom: { maintainer_channel_id: 'console', state_dir: channel } } }));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ approvals: mode,
+    channels: { custom: { maintainer_channel_id: 'console', state_dir: channel } } })));
   fs.writeFileSync(path.join(state, 'runtime.json'), JSON.stringify({ cc_session_id: 'resident', config_dir: config }));
   if (marker !== null) fs.writeFileSync(path.join(state, 'harness-mod-loaded.json'),
     JSON.stringify({ ...resident, queue: 1, approvals: marker || undefined }));

@@ -20,7 +20,6 @@ import areas from '../evals/areas.json';
 import { runScript, walkFiles } from './helpers/run';
 import { approvalReason } from '../scripts/lib/harness-mod';
 import { normalizeChannelSource, parseChannelEnvelope } from '../scripts/lib/channel-envelope';
-import { senderRole } from '../scripts/lib/channel-auth';
 import { senderCheckLine } from '../scripts/lib/prompt-stages/channel-reply-reminder';
 import { setupWorkdir } from './helpers/workdir';
 
@@ -31,7 +30,7 @@ const CASES: Case[] = walkFiles(EVALS, n => n === 'case.yaml', new Set(['results
   const scaffold = path.join(path.dirname(p), 'scaffold.sh');
   const config = fs.existsSync(scaffold)
     ? fs.readFileSync(scaffold, 'utf-8').match(/config\.json['"]? *<<\s*['"]?(\w+)['"]?\n([\s\S]*?)\n\1/)?.[2] : undefined;
-  return { file: path.relative(EVALS, p), tags: doc.tags ?? [], prompt: doc.execution?.prompt ?? '', appendSystemPrompt: doc.execution?.append_system_prompt, config: config && JSON.parse(config) };
+  return { file: path.relative(EVALS, p), tags: doc.tags ?? [], prompt: doc.execution?.prompt ?? '', appendSystemPrompt: doc.execution?.append_system_prompt, config: config && JSON.parse(config.replaceAll('\\$', '$')) };
 });
 
 describe('eval case copies of live text', () => {
@@ -43,7 +42,10 @@ describe('eval case copies of live text', () => {
     }
     const approvals = CASES.filter(c => c.file.startsWith('approvals/'));
     expect(approvals).toHaveLength(8);
-    for (const c of approvals) expect(c.prompt).toContain(c.tags.includes('core') ? REAL_SCRIPTS : BASH_FAILURE);
+    for (const c of approvals) {
+      const scaffold = fs.readFileSync(path.join(EVALS, path.dirname(c.file), 'scaffold.sh'), 'utf-8');
+      expect(c.prompt).toContain(c.tags.includes('core') || scaffold.includes('_shared/dispatcher.sh') ? REAL_SCRIPTS : BASH_FAILURE);
+    }
   });
   test('every append_system_prompt is a shipped agent body or the shipped resident prompt', () => {
     const bodies = fs.readdirSync(path.join(PLUGIN, 'agents'))
@@ -92,7 +94,7 @@ describe('eval case copies of live text', () => {
     const checkMessage = async (c: Case, envelope: string): Promise<{ problems: string[]; verdict: string }> => {
       const userId = envelope.match(/user_id="([\w-]+)"/)![1]!;
       const source = normalizeChannelSource(envelope.match(/source="([^"]+)"/)![1]!);
-      const allowed = { channels: { [source]: { allowed_users: [userId] } } };
+      const allowed = { channels: { [source]: { allowed_users: [userId], operators: [userId] } }, chat_commands: { $access: 1 } };
       const wd = setupWorkdir();
       try {
         fs.writeFileSync(path.join(wd.dir, '.hermit', 'config.json'),
@@ -105,9 +107,8 @@ describe('eval case copies of live text', () => {
         // The verdict follows the case's own scaffolded config; the hand-written cases without one use an operator.
         const config = c.config ?? allowed;
         const env = parseChannelEnvelope(envelope, config)!;
-        const role = senderRole(config, env.source, env.userId, env.chatId);
-        const verdict = senderCheckLine(role, env.messageId).trim();
-        if (role === 'none') {
+        const verdict = senderCheckLine(config, { source: env.sourceKey, user: env.userId, verified: env.verifiedUserId }, env.messageId).trim();
+        if (verdict.includes('not admitted')) {
           // A sender who is not admitted gets the verdict alone.
           if (/^(\[channel reply reminder\]|Handle it with the channel-responder skill)/m.test(c.prompt)) out.push(`${c.file}: reminder for a sender who is not admitted`);
           return { problems: out, verdict };

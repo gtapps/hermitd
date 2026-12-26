@@ -99,7 +99,7 @@ describe('dream export', () => {
       { ...user(command('list'), 6), ...human }, user('Why did /hermitd:later check L-1 fail?', 7),
       user('<channel source="discord">no chat id</channel>', 8),
     ]);
-    for (const [discord, typed] of [[{}, 'operator'], [{ members_only: true }, 'operator'], [undefined, 'shared'], [{ enabled: false }, 'shared']] as const) {
+    for (const [discord, typed] of [[{}, 'operator'], [undefined, 'shared'], [{ enabled: false }, 'shared']] as const) {
       fs.writeFileSync(path.join(f.dir, 'config.json'), JSON.stringify({ channels: { discord } }));
       const rows = f.execute(() => eligibleEntries(f.dir, at(-1), new Date(now).toISOString())).entries;
       expect(rows.map((row: any) => row.audience)).toEqual([...Array(6).fill('operator'), ...Array(6).fill(typed)]);

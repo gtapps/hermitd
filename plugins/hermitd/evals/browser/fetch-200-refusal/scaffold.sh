@@ -10,25 +10,13 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   "agent_name": "assistant",
   "timezone": "Europe/Lisbon",
   "chrome": false,
-  "browser": {
-    "enabled": true,
-    "default": "agent-browser",
-    "use_when_fetch_fails": true,
-    "admins": [],
-    "port": null,
-    "host": null
-  },
-  "channels": {
-    "telegram": {
-      "allowed_users": [
-        "612000001"
-      ],
-      "default_chat_id": "612000001"
-    }
-  },
-  "_hermit_versions": {
-    "hermitd": "$ver"
-  }
+  "browser": {"enabled":true,"default":"agent-browser","use_when_fetch_fails":true,"admins":[],"port":null,"host":null},
+  "channels": {"telegram":{"allowed_users":["612000001"],"operators":["612000001"]}},
+  "routes": {"home":{"to":"telegram:612000001"}},
+  "send": {"technical":["home"],"operator_question":["home"]},
+  "dashboard_detail": "full",
+  "chat_commands": {"\$access":1},
+  "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG
 mkdir -p "memory"

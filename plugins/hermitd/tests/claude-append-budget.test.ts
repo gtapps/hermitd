@@ -39,8 +39,8 @@ describe('Resident prompt load-bearing anchors', () => {
     // into the operator's CLAUDE.md, where that token never expands, so the
     // model had to hand-derive a plugin-cache path to run it.
     'hermitd-run channel-send .hermit --notice',
-    // A notice no chat could take falls back to the conversation, decision notices included.
-    'or a notice returns `no_reachable_channel`',
+    // A notice no chat could take stays on the host: its text never goes to a chat nobody chose.
+    'never its text in another chat',
     'HEARTBEAT_EVALUATE',                              // heartbeat notification trigger
     'ROUTINE_DUE',                                      // routine-monitor notification trigger
     'idle notice',                                      // cross-session idle notification trigger

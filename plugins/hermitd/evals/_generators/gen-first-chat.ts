@@ -6,7 +6,7 @@ import { EVALS, PLUGIN, type Grader, indent, report, residentPrompt, residentSca
 const OUT = path.join(EVALS, 'first-chat');
 const FIRST_CHAT = fs.readFileSync(path.join(PLUGIN, 'prompts/first-chat.md'), 'utf8');
 const NOW = '[Now: Sunday, 2026-11-15 14:30 UTC]';
-const CONFIG = { timezone: 'UTC', language: null, agent_name: null, channels: {}, routines: [] };
+const CONFIG = { timezone: 'UTC', language: null, agent_name: null, channels: {}, routines: [], chat_commands: { $access: 1 } };
 const STUB = '#!/usr/bin/env bash\necho OK\n';
 const injected = (message: string) => `${NOW}\n${FIRST_CHAT}\n${message}`;
 const rubric = (name: string, criteria: string, focus = 'last_message'): Grader => ({ name, type: 'llm', focus, criteria, weight: 3 });

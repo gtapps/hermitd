@@ -1,4 +1,5 @@
 import { describe, test, expect } from 'bun:test';
+import type { Sender } from '../scripts/lib/access';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -210,11 +211,13 @@ describe('permission-mode targets', () => {
   });
 });
 
+const ASKER: Sender = { source: 'telegram', conversation: 'telegram:1', chatId: '1', parent: { status: 'none' }, user: 'u1', verified: 'u1', alone: true };
+
 describe('pending-command marker', () => {
   test('does not read native commands from the Stop marker', () => {
     const root = tmpRoot();
     for (const command of ['/model', '/effort', '/compact', '/clear', '/advisor']) {
-      writePendingCommand(root, { command, arg: null, by: 'op', requested_at: new Date().toISOString() });
+      writePendingCommand(root, { command, arg: null, by: 'op', sender: ASKER, requested_at: new Date().toISOString() });
       expect(readPendingCommand(root)).toBeNull();
     }
     fs.rmSync(root, { recursive: true });
@@ -222,7 +225,7 @@ describe('pending-command marker', () => {
 
   test('round-trips and renders', () => {
     const root = tmpRoot();
-    const entry = { command: '/permission-mode', arg: 'auto', by: 'op', requested_at: new Date().toISOString() };
+    const entry = { command: '/permission-mode', arg: 'auto', by: 'op', sender: ASKER, requested_at: new Date().toISOString() };
     expect(writePendingCommand(root, entry)).toBe(true);
     expect(readPendingCommand(root)).toEqual(entry);
     expect(renderCommand(entry)).toBe('/permission-mode auto');
@@ -242,7 +245,7 @@ describe('pending-command marker', () => {
   test('marker past its TTL is ignored — a request is a moment, not a standing order', () => {
     const root = tmpRoot();
     const stale = new Date(Date.now() - (COMMAND_MARKER_TTL_SECS + 60) * 1000).toISOString();
-    writePendingCommand(root, { command: '/permission-mode', arg: 'auto', by: 'op', requested_at: stale });
+    writePendingCommand(root, { command: '/permission-mode', arg: 'auto', by: 'op', sender: ASKER, requested_at: stale });
     expect(readPendingCommand(root)).toBeNull();
     fs.rmSync(root, { recursive: true });
   });
@@ -257,7 +260,7 @@ describe('pending-command marker', () => {
 
   test('clear removes it', () => {
     const root = tmpRoot();
-    writePendingCommand(root, { command: '/permission-mode', arg: 'auto', by: 'op', requested_at: new Date().toISOString() });
+    writePendingCommand(root, { command: '/permission-mode', arg: 'auto', by: 'op', sender: ASKER, requested_at: new Date().toISOString() });
     expect(readPendingCommand(root)).not.toBeNull();
     clearPendingCommand(root);
     expect(readPendingCommand(root)).toBeNull();

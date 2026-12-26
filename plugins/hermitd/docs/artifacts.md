@@ -110,13 +110,13 @@ operator can tell two hermits' tabs apart. The weekly and alert sections are omi
 rather than rendered empty; pending decisions are shown in the waiting section,
 which owns that surface, and still count in the "Needs you" tile. Each waiting row
 shows the title and answer options; a proposal row expands to its `## Context`,
-`## Problem` and `## Proposed Solution` sections, rendered as written. On an
-`operator_profile: "non-technical"` install the page leaves out the spend and token
+`## Problem` and `## Proposed Solution` sections, rendered as written. With
+`dashboard_detail: "summary"`, the default, the page leaves out the spend and token
 tiles and the alert text (the count stays); the state also carries no proposal
 sections and the `by_person` card no per-task cost. The compiled-docs index lists up to
 100 docs newest first, each with its frontmatter `title`, `type`, `summary`,
 `updated` (else `created`) date and `tags`; pages scoped to one chat (`audience:
-<key>:<chat_id>`) are left out. On a `non-technical` install the index lists only
+<key>:<chat_id>`) are left out. On a summary page the index lists only
 `audience: shared` pages, the weekly section appears only when that review is labelled
 `shared`, and the waiting section leaves out questions from chats the home chat cannot
 see. The state a custom renderer reads names only tasks that chat may see; the open-task

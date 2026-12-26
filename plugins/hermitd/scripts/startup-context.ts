@@ -1,6 +1,7 @@
 import { hintFor } from './lib/channel-format';
 import { operatorPage } from './lib/channel-auth';
 import { getEnabledChannels } from './lib/channel-config';
+import { tasksFor } from './lib/decisions';
 import { readTaskReports } from './lib/task-report';
 import { handBackWorkerTasks, startupTasks } from './lib/tasks';
 import { seedOperatorActivity, sessionStarted } from './lib/turn-state';
@@ -21,13 +22,14 @@ import { readFileWithFrontmatter, globDir } from './lib/frontmatter';
 import { hermitDir } from './lib/cc-compat';
 import { findStorageDrift, findSchemaDrift } from './lib/drift';
 import { clip, safe, safeForLLMMultiline, scanCredentials } from './lib/sanitize';
-import { resolve as resolveOutboundChannel } from './resolve-outbound-channel';
+import { homeRoute } from './lib/access';
+import { parseKey } from './lib/conversation-key';
 import { operatorLanguage as resolveOperatorLanguage } from './lib/operator-language';
 import { foreignArtifactBackend, readSettledConfig } from './lib/config-read';
 import { residentLiveness, REAL_LIVENESS_DEPS } from './lib/resident-liveness';
 import { readRuntimeJson, writeRuntimeJson } from './lib/runtime';
 import { ownsResidentIdentity, residentPeerName } from './lib/session-registry';
-import { defaultConfigDir, envAuthPresent, resolveAuthMode } from './lib/setup-token';
+import { envAuthPresent } from './lib/setup-token';
 import { actSurfaceLine } from './lib/act-surface';
 import { clearGuest, launchedAsResident, markGuest, pruneGuestMarkers } from './lib/guest-marker';
 import { recordContextPolicy } from './lib/context-policy';
@@ -39,7 +41,7 @@ import { loadedCoreUnpinned } from './lib/core-pin';
 
 type Json = any;
 
-const NOTICE = 'Send one `channel-send .hermit --notice`: `client` leg, in plain words, that the admin must finish an update; `maintainer` leg, the versions and `hermitd update` on the host. No command in the client leg.';
+const NOTICE = 'Send one `channel-send .hermit --notice`: `"kind":"maintenance"`; `client` leg, plainly, that the admin must finish an update; `maintainer` leg, the versions and `hermitd update` on the host. No command in the client leg.';
 
 const AGENT_DIR = hermitDir();
 const PLUGIN_ROOT = process.env.CLAUDE_PLUGIN_ROOT || path.resolve(import.meta.dir, '..');
@@ -119,8 +121,7 @@ function operatorLanguage(agentDir: string): string | null {
 }
 
 function identityLines(config: ReturnType<typeof readSettledConfig>): string[] {
-  const profile = config.operator_profile === 'non-technical' ? 'non-technical' : 'technical';
-  const lines = [`operator_profile: ${profile}`];
+  const lines: string[] = [];
   const raw = config.agent_name;
   if (typeof raw !== 'string') return lines;
   const name = raw.trim();
@@ -134,10 +135,7 @@ function identityLines(config: ReturnType<typeof readSettledConfig>): string[] {
 
 function actSurface(config: ReturnType<typeof readSettledConfig>): string[] {
   try {
-    // Remote Control connects only on a claude.ai sign-in; hermitd-start enables it unless
-    // `remote` is off, defaulting it on like the settled config does.
-    const line = actSurfaceLine(config, () =>
-      config.remote !== false && resolveAuthMode(config, defaultConfigDir()) === 'login');
+    const line = actSurfaceLine(config);
     return line ? [line] : [];
   } catch { return []; }
 }
@@ -185,12 +183,12 @@ function buildCompactionPointers(agentDir: string): string {
   parts.push('Task policy: read TASKS.md before intake or confirmation.');
 
   try {
-    const route = resolveOutboundChannel(config.channels);
-    if (route) parts.push(`outbound channel: ${safe(route.id)} (chat_id: ${safe(route.chat_id)})`);
+    const route = homeRoute(config);
+    if (route) parts.push(`outbound channel: ${safe(parseKey(route.to).source)} (chat_id: ${safe(parseKey(route.to).chat)})`);
   } catch {}
 
   try {
-    const report = readTaskReports(agentDir).at(-1);
+    const report = readTaskReports(agentDir, tasksFor(agentDir, 'agent')).at(-1);
     if (report) parts.push(`latest task: tasks/${path.basename(report.source_path)}`);
   } catch {}
 
@@ -431,7 +429,7 @@ function upgradeNotice(): { title: string; text: string; missing: boolean } | nu
 function emitCompactCapsule(): void {
   try {
     let openTasks = '';
-    try { openTasks = startupTasks(AGENT_DIR, 0).join('\n'); } catch { /* malformed task record must not drop the capsule */ }
+    try { openTasks = startupTasks(AGENT_DIR, undefined, 0).join('\n'); } catch { /* malformed task record must not drop the capsule */ }
     const pointers = [openTasks === 'Open tasks: 0' ? '' : openTasks, buildCompactionPointers(AGENT_DIR)].filter(Boolean).join('\n');
     if (!pointers) return;
     const header = '---Compaction Pointers---\n';
@@ -502,7 +500,7 @@ function emitFullContext(source: string | null) {
     if (policy.trim()) emit('Task policy (TASKS.md)', guarded('TASKS.md', cut(policy.trimEnd(), BUDGETS.taskPolicy)));
   } catch { /* no task policy yet */ }
 
-  try { emit('Open tasks', guarded('tasks/', startupTasks(AGENT_DIR).join('\n'))); } catch { /* malformed task record */ }
+  try { emit('Open tasks', guarded('tasks/', startupTasks(AGENT_DIR, tasksFor(AGENT_DIR, 'agent')).join('\n'))); } catch { /* malformed task record */ }
 
   // -------------------------------------------------------
   // 4. Compiled knowledge (priority 2.5, budget from config — default 2500)
@@ -637,8 +635,7 @@ function emitFullContext(source: string | null) {
   if (source === 'clear') emit('Context cleared', CLEARED_NOTE);
   if (totalChars < HARD_CAP) {
     try {
-      const reports = readTaskReports(AGENT_DIR);
-      const latest = reports.at(-1);
+      const latest = readTaskReports(AGENT_DIR, tasksFor(AGENT_DIR, 'agent')).at(-1);
       if (latest) emit('Last Task', guarded(latest.source_path, cut(JSON.stringify(latest), BUDGETS.report)));
     } catch { /* malformed records do not break startup */ }
   }

@@ -41,13 +41,13 @@ On either surface, read [Cheap always-on](../../docs/always-on-ops.md#cheap-alwa
 ## Step 3 — Channel delivery
 
 When `$ARGUMENTS` contains `--maintainer` (or the invocation is a routine/proactive prompt rather than
-a direct operator conversation), deliver the report through the operator's channel. Spend detail is
-maintainer-tier by definition, so send it as the `maintainer` leg only (no `client` leg):
+a direct operator conversation), deliver the report through the operator's channel. Send it as
+the `spend` kind, as the `maintainer` leg only (no `client` leg):
 
 ```
 bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-send.ts .hermit --notice
 ```
-with `{"maintainer": "<report>"}` on stdin. On a technical install with no maintainer chat configured, `sendOperatorNotice`'s default `fallback: "client"` puts it in the primary chat. On a `non-technical` install with no maintainer chat, the report goes to `state/watchdog-events.jsonl` and no chat sees it (fail-closed on spend disclosure). If nothing was delivered, follow § Operator Notification's fallback (push if enabled).
+with `{"kind": "spend", "maintainer": "<report>"}` on stdin. The script sends it to the chats the lab picked for spending, else the home chat, or keeps it on the host. If nothing was delivered, follow § Operator Notification's fallback (push if enabled).
 
 To set a preferred channel, add `"primary": "<channel-name>"` inside `channels` in `config.json`.
 
@@ -56,4 +56,4 @@ To set a preferred channel, add `"primary": "<channel-name>"` inside `channels` 
 - **Scheduling:** this skill doesn't self-register a routine. To run it on a schedule, add
   `hermitd:cost-reflect --maintainer` as a routine via `/hermitd:hermit-settings`.
 - **What it measures:** cold-start turns are context warm-ups with no prior cache hit; `by_type` shares are of rows that record a split. For week-over-week totals, use `/hermitd:hermit-doctor trends` instead.
-- **Non-technical installs** (the session's `operator_profile` line says `non-technical`): a client-chat spend question never reaches this skill, since `channel-responder` deflects it with a plain "handled by your provider" reply. Spend figures stay maintainer-side (terminal, maintainer chat, weekly review), so a channel-tagged run here is expected only from a maintainer-audience surface.
+- **Who may see figures:** a channel turn's data comes only for someone with the `see_costs` right. When the call is refused, give no figures and say who may see them, as the refusal names them.

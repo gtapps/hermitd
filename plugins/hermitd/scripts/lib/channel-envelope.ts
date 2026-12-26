@@ -26,6 +26,11 @@ export interface ChannelEnvelope {
    * allowlist.
    */
   userId: string | null;
+  /**
+   * The sender id only when the channel vouches for it: the one `user_id` value. A display name is never
+   * one, so a sender without it holds no right above a plain member's. Null otherwise.
+   */
+  verifiedUserId: string | null;
   /** Raw `user` attribute — human-readable display name, never an auth input. */
   userName: string | null;
   messageId: string | null;
@@ -109,6 +114,9 @@ export function parseChannelEnvelope(prompt: string, config?: any): ChannelEnvel
   const users = attrValues(attrs, mapping?.user ?? 'user');
   const userName = users.length === 1 ? users[0] || null : null;
   const userId = userIds.length > 1 ? null : userIds[0] || userName;
+  // Claude's own iMessage plugin sends the handle itself as `user`, and no `user_id`.
+  const channel = config?.channels?.[sourceKey];
+  const idValues = sourceKey === 'imessage' && !mapping && !channel?.marketplace && !channel?.plugin ? attrValues(attrs, 'user') : userIds;
   const messageIds = attrValues(attrs, mapping?.message_id ?? 'message_id');
   const threads = mapping?.thread_id ? attrValues(attrs, mapping.thread_id) : [];
   const tsMatch = attrs.match(/\bts="([^"]*)"/);
@@ -123,6 +131,7 @@ export function parseChannelEnvelope(prompt: string, config?: any): ChannelEnvel
     sourceKey,
     chatId: chatIds[0],
     userId,
+    verifiedUserId: idValues.length === 1 ? idValues[0] || null : null,
     userName,
     messageId: messageIds[0] ?? null,
     thread: threads.length === 1 ? threads[0] : null,

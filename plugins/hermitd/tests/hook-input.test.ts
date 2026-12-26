@@ -65,3 +65,17 @@ describe('readHookInput', () => {
     expect(result).toBeNull();
   });
 });
+
+describe('runHook failure contract', () => {
+  const run = async (options: string, stdin: string) => {
+    const script = `import { runHook } from ${JSON.stringify(new URL('../scripts/lib/hook-input.ts', import.meta.url).pathname)}; await runHook(() => { throw new Error('boom'); }, undefined${options});`;
+    const child = Bun.spawn(['bun', '-e', script], { stdin: new Blob([stdin]), stdout: 'pipe', stderr: 'pipe' });
+    return { exit: await child.exited, stderr: await new Response(child.stderr).text() };
+  };
+  test('a throwing or unreadable hook passes by default and blocks when it names a reason', async () => {
+    for (const stdin of ['{"a":1}', '', 'garbage']) {
+      expect(await run('', stdin)).toEqual({ exit: 0, stderr: '' });
+      expect(await run(", 'not checked'", stdin)).toEqual({ exit: 2, stderr: 'not checked\n' });
+    }
+  });
+});

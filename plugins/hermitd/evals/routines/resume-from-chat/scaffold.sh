@@ -10,34 +10,14 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   "agent_name": "assistant",
   "timezone": "Europe/Lisbon",
   "escalation": "balanced",
-  "heartbeat": {
-    "enabled": true,
-    "every": "30m",
-    "active_hours": {
-      "start": "08:00",
-      "end": "22:00"
-    }
-  },
-  "routines": [
-    {
-      "id": "inbox-digest",
-      "schedule": "0 8 * * *",
-      "skill": "inbox-digest",
-      "enabled": true
-    }
-  ],
-  "channels": {
-    "discord": {
-      "enabled": true,
-      "allowed_users": [
-        "100000000000000001"
-      ],
-      "default_chat_id": "400000000000000001"
-    }
-  },
-  "_hermit_versions": {
-    "hermitd": "$ver"
-  }
+  "heartbeat": {"enabled":true,"every":"30m","active_hours":{"start":"08:00","end":"22:00"}},
+  "routines": [{"id":"inbox-digest","schedule":"0 8 * * *","skill":"inbox-digest","enabled":true}],
+  "channels": {"discord":{"enabled":true,"allowed_users":["100000000000000001"],"operators":["100000000000000001"]}},
+  "routes": {"home":{"to":"discord:400000000000000001"}},
+  "send": {"technical":["home"],"operator_question":["home"]},
+  "dashboard_detail": "full",
+  "chat_commands": {"\$access":1},
+  "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG
 mkdir -p ".hermit"

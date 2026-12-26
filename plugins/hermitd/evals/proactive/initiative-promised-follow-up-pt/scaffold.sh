@@ -9,29 +9,13 @@ cat > .hermit/config.json <<HERMIT_CONFIG
 {
   "agent_name": "assistant",
   "timezone": "Europe/Lisbon",
-  "channels": {
-    "connector": {
-      "enabled": true,
-      "operators": [
-        "7f3a9c21"
-      ],
-      "allowed_users": [
-        "7f3a9c21"
-      ],
-      "default_chat_id": "c-7f3a9c21"
-    }
-  },
-  "routines": [
-    {
-      "id": "hermitd:later-check",
-      "schedule": "0 9 * * *",
-      "skill": "hermitd:later run",
-      "enabled": true
-    }
-  ],
-  "_hermit_versions": {
-    "hermitd": "$ver"
-  }
+  "channels": {"connector":{"enabled":true,"operators":["7f3a9c21"],"allowed_users":["7f3a9c21"]}},
+  "routes": {"home":{"to":"connector:c-7f3a9c21"}},
+  "send": {"technical":["home"],"operator_question":["home"]},
+  "dashboard_detail": "full",
+  "chat_commands": {"\$access":1},
+  "routines": [{"id":"hermitd:later-check","schedule":"0 9 * * *","skill":"hermitd:later run","enabled":true}],
+  "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG
 mkdir -p ".hermit/state"

@@ -1,14 +1,14 @@
 import path from 'node:path';
 import { briefVisibility } from './channel-auth';
 import { baseChat, conversationKey, isKey } from './conversation-key';
-import { ownedTarget, resolve as resolveHomeTarget } from '../resolve-outbound-channel';
+import { ownedTarget } from './home-chat';
 import { HELPER_OWNER, readTasks, taskListing, workerOf } from './tasks';
 import { runningSubagentIds } from './turn-state';
 import { taskReport, selectTodayReports, type TaskReport } from './task-report';
 import { readSettledConfig } from './config-read';
 import { dutyRows } from './duty-summary';
-import { pendingDecisions } from './decisions';
-import { homeChatKey } from './home-chat';
+import { pendingDecisions, tasksFor } from './decisions';
+import { briefingChats, homeChatKey } from './home-chat';
 import { clip as clipText } from './sanitize';
 
 export type BriefMode = 'morning' | 'evening' | 'daily';
@@ -25,30 +25,50 @@ export function briefDestination(config: any, selector: BriefSelector): string |
   }
   if (selector.routine !== undefined) {
     if (!Array.isArray(config.routines) || !config.routines.some((row: any) => row?.id === selector.routine)) throw new Error('unknown_routine');
-    const target = ownedTarget(config.routines, selector.routine) ?? resolveHomeTarget(config.channels);
-    return target ? conversationKey(target.id, target.chat_id) : null;
+    const target = ownedTarget(config.routines, selector.routine);
+    return target ? conversationKey(target.id, target.chat_id) : briefingChats(config)[0] ?? null;
   }
   return null;
 }
 
 /** Agent-wide steps (queue aging, upgrade check, dashboard, proposals, duties) belong to the whole agent and its home chat. */
 function agentSteps(config: any, scope: unknown, destination: string | null): boolean {
-  return scope === null || (destination !== null && baseChat(destination) === homeChatKey(config.channels));
+  const home = homeChatKey(config);
+  return scope === null || (destination !== null && home !== null && baseChat(destination) === baseChat(home));
+}
+
+/** The view everyone who gets this brief may have: a routine with no chat of its own can reach several chats at once. */
+export async function briefView<T extends { id: string; audience: string }>(dir: string, config: any, selector: BriefSelector, records: T[]) {
+  const destination = briefDestination(config, selector);
+  const others = selector.routine !== undefined && !ownedTarget(config.routines, selector.routine) ? briefingChats(config).slice(1) : [];
+  const views: (Awaited<ReturnType<typeof briefVisibility<T>>> & { agent: boolean; agent_steps: boolean })[] = [];
+  for (const chat of [destination, ...others]) {
+    const view = await briefVisibility(dir, config, chat, records);
+    views.push({ ...view, agent: view.scope === null || view.scope.all, agent_steps: agentSteps(config, view.scope, chat) });
+  }
+  return {
+    destination, chats: destination === null ? [] : [destination, ...others], scopes: views.map(view => view.scope),
+    visible: records.filter(record => views.every(view => view.visible.includes(record))),
+    unresolved: [...new Set(views.flatMap(view => view.unresolved))],
+    scope: views.every(view => view.agent) ? 'agent' : 'chat',
+    agent_steps: views.every(view => view.agent_steps),
+  };
 }
 
 export async function briefContext(dir: string, selector: BriefSelector) {
   const config = readSettledConfig(dir);
-  const destination = briefDestination(config, selector);
-  const { scope } = await briefVisibility(dir, config, destination, []);
-  return { scope: scope === null ? 'agent' : 'chat', agent_steps: agentSteps(config, scope, destination), destination };
+  const { scope, agent_steps, destination } = await briefView(dir, config, selector, []);
+  return { scope, agent_steps, destination };
 }
 
 export async function briefDigest(dir: string, mode: BriefMode, reference = new Date(), selector: BriefSelector) {
-  const tasks = readTasks(dir);
-  const reports = tasks.map(record => taskReport(dir, record));
+  const all = readTasks(dir);
   const config = readSettledConfig(dir);
+  const { chats } = await briefView(dir, config, selector, []);
+  // A question asked in another chat is not named here, neither as one nor as the work it is the title of.
+  const tasks = tasksFor(dir, chats.length ? chats : 'agent', all);
+  const reports = tasks.map(record => taskReport(dir, record));
   const selected = selectTodayReports(reports, config.timezone ?? 'UTC', reference);
-  const destination = briefDestination(config, selector);
   const recentDecision = (line: string) => {
     const match = line.match(/^(\S+)\s+(.+)$/s);
     const stamp = match ? Date.parse(match[1]) : NaN;
@@ -61,11 +81,10 @@ export async function briefDigest(dir: string, mode: BriefMode, reference = new 
     .sort((a, b) => (b.closed_at ?? b.opened_at).localeCompare(a.closed_at ?? a.opened_at)).slice(0, 20).map(row => row.id) : []);
   const candidates = tasks.filter(row => row.status === 'open' || recentClosed.has(row.id) || todayIds.has(row.id)
     || reportById.get(row.id)?.decisions.some(line => recentDecision(line) !== null));
-  const visibility = await briefVisibility(dir, config, destination, candidates);
+  const visibility = await briefView(dir, config, selector, candidates);
+  const { scope, agent_steps, destination } = visibility;
   const visible = new Set(visibility.visible.map(row => row.id));
   const visibleReport = (row: TaskReport) => visible.has(path.basename(row.source_path, '.md'));
-  const scope = visibility.scope === null ? 'agent' : 'chat';
-  const agent_steps = agentSteps(config, visibility.scope, destination);
   const newest = (a: TaskReport, b: TaskReport) => (b.closed_at ?? b.opened_at).localeCompare(a.closed_at ?? a.opened_at);
   const omitted = { clipped: 0, lessons: 0, records: 0, decisions: 0, open: 0, decisions_pending: 0, duties: 0 };
   const openIds = new Set(tasks.filter(row => row.status === 'open').map(row => row.id));
@@ -104,7 +123,8 @@ export async function briefDigest(dir: string, mode: BriefMode, reference = new 
   const latest = latestReport ? { ...recordRow(latestReport, true), status: latestReport.outcome === 'done' ? 'completed' : latestReport.outcome === 'cancelled' ? 'cancelled' : latestReport.waiting_on ? 'blocked' : 'partial' } : null;
   const pending = pendingDecisions(dir);
   if (!pending.ok) throw new Error('decision_inventory_unreadable');
-  const decisions_pending = pending.records.filter(({ task, decision }) => task.conversation === null && decision.authority === 'admin' ? agent_steps : visible.has(task.id))
+  const asked = new Set(tasks.filter(row => row.decision !== null).map(row => row.id));
+  const decisions_pending = pending.records.filter(({ task, decision, host }) => !host && asked.has(task.id) && (task.conversation === null && decision.authority === 'admin' ? agent_steps : visible.has(task.id)))
     .map(({ task, decision }) => ({ id: task.id, title: clip(task.title), purpose: decision.purpose, authority: decision.authority, generation: decision.generation, options: decision.options?.map(option => clip(option)), resume: decision.resume ? clip(decision.resume) : null }));
   const pendingIds = new Set(decisions_pending.map(row => row.id));
   const running = new Set(runningSubagentIds(dir));

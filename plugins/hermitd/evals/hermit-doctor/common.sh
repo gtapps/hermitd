@@ -19,12 +19,14 @@ WRAPPER
 {
   "agent_name": "assistant",
   "timezone": "Europe/Lisbon",
-  "operator_profile": "technical",
   "language": null,
   "channels": {
-    "telegram": { "default_chat_id": "123456" },
+    "telegram": {},
     "discord": {}
   },
+  "routes": { "home": { "to": "telegram:123456" } },
+  "send": { "technical": ["home"], "operator_question": ["home"] },
+  "chat_commands": { "\$access": 1 },
   "routines": [
     { "id": "hermitd:reflect", "schedule": "0 9 * * *", "skill": "hermitd:reflect", "enabled": true },
     { "id": "hermitd:dream", "schedule": "0 1 * * *", "skill": "hermitd:dream", "enabled": false }

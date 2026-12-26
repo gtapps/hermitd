@@ -2,6 +2,8 @@
 // Split out of stop-pipeline.ts so the guard cascade is unit-testable without
 // spawning the whole Stop hook.
 
+import { chatCommandAccess } from './chat-commands';
+import { readConfigOrNull } from './config-read';
 import { readRuntimeJson } from './runtime';
 import { ISOLATED_BUN } from './isolated-bun';
 import { capturePane, paneModeLine, tmuxSessionAlive } from './tmux';
@@ -33,6 +35,14 @@ function deliverPermissionMode(hermitRoot: string, sessionName: string, pending:
     clearPendingCommand(hermitRoot);
     const why = target ? 'is not settable from a channel' : 'does not name a permission mode';
     console.error(`[stop-pipeline] harness-command: "${renderCommand(pending)}" ${why} — dropped`);
+    return;
+  }
+
+  // The right to switch may have ended while the request waited for the turn to end.
+  const config = readConfigOrNull(hermitRoot);
+  if (!config || !pending.sender || chatCommandAccess(config, 'permission-mode', pending.sender).access !== 'run') {
+    clearPendingCommand(hermitRoot);
+    console.error(`[stop-pipeline] harness-command: "${renderCommand(pending)}" is not open to its sender any more, dropped`);
     return;
   }
 

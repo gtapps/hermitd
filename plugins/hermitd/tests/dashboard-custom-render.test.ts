@@ -2,6 +2,7 @@
 // verb a hermit-local renderer reads, and the delegation that lets it own the page.
 // Usage: bun run test hermitd -- tests/dashboard-custom-render.test.ts   (from the repo root)
 
+import { upgraded } from './helpers/access';
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -16,7 +17,7 @@ function makeHermitDir(): { hermitDir: string; cleanup(): void } {
   for (const d of ['state', 'sessions', 'proposals', 'compiled']) {
     fs.mkdirSync(path.join(hermitDir, d), { recursive: true });
   }
-  fs.writeFileSync(path.join(hermitDir, 'config.json'), JSON.stringify({ artifacts: { dashboard: true } }));
+  fs.writeFileSync(path.join(hermitDir, 'config.json'), JSON.stringify(upgraded({ artifacts: { dashboard: true } })));
   return { hermitDir, cleanup: () => { try { fs.rmSync(root, { recursive: true, force: true }); } catch {} } };
 }
 
@@ -142,6 +143,7 @@ process.stdout.write(JSON.stringify({ path: out, bytes: html.length, hash: 'x' }
   test('a renderer that re-enters render dashboard does not recurse', withHermitDir(async (hermitDir) => {
     writeRenderer(hermitDir, `
 import { spawnSync } from 'node:child_process';
+import { upgraded } from './helpers/access';
 const artifactTs = ${JSON.stringify(path.resolve(import.meta.dir, '..', 'scripts', 'artifact.ts'))};
 const res = spawnSync(process.execPath, [artifactTs, 'render', 'dashboard', process.argv[2]], { encoding: 'utf8' });
 process.stdout.write(res.stdout);

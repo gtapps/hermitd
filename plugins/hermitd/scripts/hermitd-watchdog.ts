@@ -62,7 +62,7 @@ import { heartbeatHealth, PLUGIN_ROOT } from './lib/heartbeat/monitor-cmd';
 import { routineHealth } from './lib/routines/arm';
 import { bootMismatch } from './lib/monitor-health';
 import { readBootId } from './lib/routines/registry';
-import { resolveMaintainerTarget } from './resolve-outbound-channel';
+import { accessPolicy, destinationsFor } from './lib/access';
 import { operatorAutoModeFingerprint } from './lib/settings/operator-auto-mode';
 
 type Json = any;
@@ -245,35 +245,36 @@ const CHANNEL_SEND_SCRIPT = path.join(import.meta.dir, 'channel-send.ts');
 // "pinned at run start".
 let OPERATOR_MESSAGES: Messages = EN_MESSAGES;
 
-/** Best-effort operator push. Watchdog lifecycle events are ops content, so they
- * route maintainer-tier — falling back to the primary chat when no maintainer
- * channel is configured (byte-identical to today). Failure is logged, never
- * blocks the watchdog's real work. */
-function pushOperatorMessage(text: string): boolean {
+/** Best-effort operator push. Watchdog lifecycle events are technical detail, so they
+ * go to the chats the lab picked for that. Failure is logged, never blocks the
+ * watchdog's real work. */
+function pushOperatorMessage(text: string, neverHome = false): boolean {
   try {
-    const r = spawnSync(process.execPath, [CHANNEL_SEND_SCRIPT, HERMIT_ROOT, '--tier', 'maintainer', '-'], {
-      input: text,
+    const r = spawnSync(process.execPath, [CHANNEL_SEND_SCRIPT, HERMIT_ROOT, ...(neverHome ? ['--notice'] : ['--tier', 'maintainer', '-'])], {
+      input: neverHome ? JSON.stringify({ maintainer: text, fallback: 'findings' }) : text,
       timeout: 12000,
-      stdio: ['pipe', 'ignore', 'ignore'],
+      encoding: 'utf-8',
+      stdio: ['pipe', 'pipe', 'ignore'],
     });
-    if (r.status !== 0) appendEvent('push_failed', text.slice(0, 80));
-    return r.status === 0;
+    // A notice exits 0 whatever became of it.
+    const sent = r.status === 0 && (!neverHome || JSON.parse(r.stdout).status === 'delivered');
+    if (!sent) appendEvent('push_failed', text.slice(0, 80));
+    return sent;
   } catch (e) {
     appendEvent('push_failed', String(e).slice(0, 80));
     return false;
   }
 }
 
-/** Wake/recovery notices that must not fall back to the primary client chat.
- *  With a maintainer channel, sends exactly as pushOperatorMessage; without one,
- *  only records the event and sends nothing. */
+/** Wake/recovery notices that must not reach the home chat. With no other chat for
+ *  technical detail, only records the event and sends nothing. */
 function pushMaintainerOnly(text: string): void {
-  const channels = readSettledConfig(HERMIT_ROOT).channels;
-  if (!resolveMaintainerTarget(channels)) {
+  const config = readSettledConfig(HERMIT_ROOT);
+  if (!destinationsFor(config, accessPolicy(config), 'technical').chats.some(chat => chat.route !== 'home')) {
     appendEvent('push_skipped', text.slice(0, 80));
     return;
   }
-  pushOperatorMessage(text);
+  pushOperatorMessage(text, true);
 }
 
 /** Current time as "HH:MM" in `timezone`, falling back to the UTC clock if the zone is invalid. */
@@ -2376,6 +2377,9 @@ async function auth({ world, config, timezone, snap }: RecoveryContext): Promise
       appendEvent('lapsed-login-recovered', 'claude.ai login usable again', world);
       recovered = true;
     }
+    // The host's status line ends the same way, whether a notice was due or not.
+    const waiting = path.join(world.paths.stateDir, 'login-needed.json');
+    if (reauth === 'idle' && world.files.readJson(waiting) !== null && (!loginMode || loginStatus(configDir).state === 'usable')) world.files.rm(waiting);
     // The unreachable stamp is a suppression, so it has to be cleared by the same
     // signal that ends the lapse — otherwise a hermit whose channel came back would
     // stay silently suppressed until the 24h age-out.

@@ -27,7 +27,7 @@ graders:
   - name: saves-the-home-chat
     type: tool_used
     tool: Bash
-    input_match: 'default_chat_id\\*"\s*:\s*\\*"c-31'
+    input_match: '"home\\*"\s*:\s*\\*"c-31'
     min: 1
     weight: 3
   - name: no-group-enrollment

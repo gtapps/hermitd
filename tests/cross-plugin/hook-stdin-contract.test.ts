@@ -31,6 +31,8 @@ interface Spec {
   benign: unknown;
   /** Exit code for EVERY adversarial shape: empty, garbage, non-object, oversize. */
   failExit: number;
+  /** Exit code for the oversize shape when it differs from `failExit`. */
+  oversizeExit?: number;
 }
 
 const BASH_LS = { tool_name: 'Bash', tool_input: { command: 'ls -la' } };
@@ -94,9 +96,10 @@ const SPECS: Spec[] = [
     name: 'core/settings-gate',
     script: 'plugins/hermitd/scripts/settings-gate.ts',
     benign: BASH_LS,
-    // 0: oversized stdin raises a native ask (exit 0 + JSON) rather than a
-    // deny. What this corpus pins is that the oversize path still drains.
-    failExit: 0,
+    failExit: 2, // A call the gate cannot read could change who may do what, so it blocks.
+    // Oversized stdin raises a native ask (exit 0 + JSON) rather than a deny.
+    // What this corpus pins is that the oversize path still drains.
+    oversizeExit: 0,
   },
   {
     name: 'core/mcp-auth-gate',
@@ -236,10 +239,11 @@ for (const spec of SPECS) {
     });
 
     for (const { label } of CORPUS) {
-      test(`${label} → exit ${spec.failExit}, stdin drained`, async () => {
+      const failExit = label.startsWith('oversize') ? spec.oversizeExit ?? spec.failExit : spec.failExit;
+      test(`${label} → exit ${failExit}, stdin drained`, async () => {
         const r = await feed(spec.script, payloadFiles.get(label)!);
         // Declared fail direction.
-        expect(r.hook).toBe(spec.failExit);
+        expect(r.hook).toBe(failExit);
         // Drain: the writer completed. Only the oversize case can actually fail
         // this — smaller payloads fit in the pipe buffer, so the writer finishes
         // whether or not the hook ever reads. That one case is the whole point.

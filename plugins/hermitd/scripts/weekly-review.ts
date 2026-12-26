@@ -24,9 +24,10 @@ import { shortPropId } from './lib/dashboard';
 import { lint as knowledgeLint } from './knowledge-lint';
 import { LearnedSkills, SKILL_NAME } from './lib/learned-skills';
 import { exitError, flagValue, printJson } from './lib/cli';
-import { audienceVisible, briefVisibility } from './lib/channel-auth';
-import { briefDestination } from './lib/brief-digest';
+import { audienceVisible } from './lib/channel-auth';
+import { briefDestination, briefView, type BriefSelector } from './lib/brief-digest';
 import { homeChatKey } from './lib/home-chat';
+import { tasksFor } from './lib/decisions';
 
 type Json = any;
 
@@ -36,9 +37,11 @@ type Json = any;
 const hermitArg = process.argv[2];
 const hermitDir = hermitArg && path.isAbsolute(hermitArg) ? hermitArg : resolveHermitRoot();
 const settled = readSettledConfig(hermitDir);
-let destination = homeChatKey(settled.channels);
+const home = homeChatKey(settled);
+let reader: BriefSelector = home === null ? { agent: true } : { chat: home };
 if (process.argv.includes('--routine')) {
-  try { destination = briefDestination(settled, { routine: flagValue(process.argv, '--routine') ?? '' }); } catch { exitError('unknown_routine'); }
+  reader = { routine: flagValue(process.argv, '--routine') ?? '' };
+  try { briefDestination(settled, reader); } catch { exitError('unknown_routine'); }
 }
 
 // --- ISO week calculation ---
@@ -99,7 +102,8 @@ try {
 } catch { /* No dream history yet. */ }
 
 // Task reports are the only work-record input; frozen archives are not read.
-const reports = readTaskReports(hermitDir);
+const taskRecords = readTasks(hermitDir);
+const reports = readTaskReports(hermitDir, taskRecords);
 const allSessions = reports.filter(record => record.closed_at !== null).map(record => ({
   file: record.source_path,
   fm: { id: path.basename(record.source_path, '.md'), date: record.closed_at!, cost_usd: record.cost,
@@ -112,7 +116,6 @@ const deliveredReports = reports.filter(record => record.outcome === 'done' && r
 const delivered = deliveredReports.map(record => record.title);
 
 // Proposal lifecycle counts come from records; consent timestamps come from the ledger.
-const taskRecords = readTasks(hermitDir);
 const proposalRecords = taskRecords.filter(record => record.kind === 'proposal');
 const acceptedDates = acceptedProposalDates(hermitDir);
 const allProposals = proposalRecords.map(record => ({ file: record.id, fm: {
@@ -579,11 +582,12 @@ fs.writeFileSync(reviewPath, report, 'utf8');
 
 // The summary reaches one chat, so its titles and names pass the check that chat's brief uses.
 const deliveredIds = new Set(deliveredReports.map(record => path.basename(record.source_path, '.md')));
-const { scope, visible } = await briefVisibility(hermitDir, settled, destination, taskRecords.filter(record => deliveredIds.has(record.id)));
+const { chats } = await briefView(hermitDir, settled, reader, []);
+const { scopes, visible } = await briefView(hermitDir, settled, reader, tasksFor(hermitDir, chats.length ? chats : 'agent', taskRecords.filter(record => deliveredIds.has(record.id))));
 const client = {
   delivered_count: visible.length,
   delivered: visible.slice(0, 5).map(record => record.title),
-  archived: autoArchived.filter(stem => audienceVisible(scope, archivedAudience.get(stem))),
+  archived: autoArchived.filter(stem => scopes.every(scope => audienceVisible(scope, archivedAudience.get(stem)))),
 };
 printJson({ path: reviewPath, client, knowledge_findings: knowledgeFindings, usage_docs: autoArchived.length + untouchedDocs.length, dream });
 
