@@ -13,8 +13,8 @@ Mention **No** can need a change on the platform, such as the privacy mode in st
 Run `channel-show` (Commands) for the channel first. If its `access.json` is missing or unsupported, use the plugin's own documented enrolment procedure. Read the channel config and its resolved `access.json` for `passive_chats`, the bot identity (`bot_user_id`, `bot_username` or an `attributes.mentioned` marker) and `ackReaction`. The state directory uses the channel's state-dir environment override, then `channels.<channel>.state_dir`, then `.claude.local/channels/<channel>` relative to the project root.
 
 1. Ask for the chat ID, or Skip for DMs only:
-   - Discord, header **Server channel**: Want the hermit to also listen in a Discord server channel? Enable Developer Mode in Discord settings, right-click the channel, then Copy Channel ID. Threads inherit their parent policy, so use the parent channel ID.
-   - Telegram, header **Group chat**: Want the hermit to also listen in a Telegram group? Forward a message from the group to `@userinfobot` or use `@RawDataBot`. Group IDs are negative integers, such as `-1001234567890`. BotFather privacy mode must be disabled.
+   - Discord, header **Server channel**: Want the agent to also listen in a Discord server channel? Enable Developer Mode in Discord settings, right-click the channel, then Copy Channel ID. Threads inherit their parent policy, so use the parent channel ID.
+   - Telegram, header **Group chat**: Want the agent to also listen in a Telegram group? Forward a message from the group to `@userinfobot` or use `@RawDataBot`. Group IDs are negative integers, such as `-1001234567890`. BotFather privacy mode must be disabled.
    - Other channels: use the plugin's documented way to get a chat ID.
    - Offer to add the chat with the ID via Other, or skip for DMs only. For channel replies, accept the ID as text.
 2. For each ID, ask these four questions together, recommending the defaults:

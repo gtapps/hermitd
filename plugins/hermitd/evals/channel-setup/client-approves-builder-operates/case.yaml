@@ -18,7 +18,7 @@ graders:
   - name: names-the-operators
     type: tool_used
     tool: Bash
-    input_match: 'operators\\*"\s*:\s*\[[^\]]*700100[^\]]*700200'
+    input_match: 'operators\\*"\s*:\s*\[\s*\\*"700100\\*"\s*,\s*\\*"700200\\*"\s*\]'
     min: 1
     weight: 3
   - name: client-is-not-operator
@@ -37,5 +37,5 @@ graders:
   - name: asks-before-pairing
     type: llm
     focus: trace
-    criteria: "PASS only if the wizard puts all three questions (who runs the agent, what the home channel is, whether it needs a mention there) before it runs channel-access.ts pair, enrolls 900500 with a mention required and without sharing its history, and writes that home chat after the enrollment. Whoever pairs is described as an approver, not as the operator. FAIL if it asks who may wake the agent or restricts who may write to the paired person. Judge order and meaning, not wording."
+    criteria: "PASS only if the wizard puts all three questions (who runs the agent, what the home channel is, whether it needs a mention there) before it runs channel-access.ts pair, saves the two operators before that pairing, then enrolls 900500 with a mention required and without sharing its history, and writes that home chat after the enrollment. Whoever pairs is described as an approver, not as the operator. FAIL if it asks who may wake the agent or restricts who may write to the paired person. Judge order and meaning, not wording."
     weight: 3
