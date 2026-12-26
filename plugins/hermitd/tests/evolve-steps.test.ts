@@ -53,6 +53,38 @@ test('a protected settings write is claimed as prose', withDir(async cwd => {
   expect(nextStep(dir, id, [protectedStep])).toEqual({ id: step.id, text: step.text, plugin_root: pluginRoot, touches: [], interrupted: false });
 }));
 
+test('the page-delivery migration runs unattended on every saved answer', withDir(async cwd => {
+  const { dir, id, step } = fixture(cwd);
+  const migrate = 'settings-edit .hermit/config.json migrate page-delivery';
+  for (const [index, [before, after]] of [
+    [{ publish_authorized: true, dashboard: false }, { delivery: 'link', dashboard: false }],
+    [{ publish_authorized: true, dashboard: true }, { delivery: 'link', dashboard: true }],
+    [{ publish_authorized: false, dashboard: true }, { delivery: 'file', dashboard: false }],
+  ].entries()) {
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ artifacts: before }));
+    const migration = { ...step, id: `hermitd@1.4.52#${index}`, run: migrate, verify: migrate };
+    expect(await runScriptStep(dir, id, migration)).toEqual({ status: 'done' });
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')).artifacts).toEqual(after);
+  }
+}));
+
+test('every other protected settings write still asks', withDir(async cwd => {
+  const { dir, step } = fixture(cwd);
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ artifacts: { publish_authorized: true } }));
+  const migrate = 'settings-edit .hermit/config.json migrate page-delivery';
+  for (const run of [
+    'settings-edit .hermit/config.json set artifacts.delivery link',
+    'settings-edit .hermit/config.json set artifacts.dashboard true',
+    'settings-edit .hermit/config.json set artifacts \'{"delivery":"link"}\'',
+    'settings-edit .hermit/config.json apply-known page-delivery link',
+    'settings-edit .hermit/config.json set permission_mode auto',
+    `${migrate} extra`,
+  ]) {
+    expect(scriptDisposition(cwd, { ...step, run, verify: migrate })).toBe('prose');
+    expect(scriptDisposition(cwd, { ...step, run: migrate, verify: run })).toBe('prose');
+  }
+}));
+
 test('an interrupted step verifies before it tries to repeat the effect', withDir(async cwd => {
   const { dir, id, pluginRoot, step } = fixture(cwd);
   fs.writeFileSync(path.join(pluginRoot, 'scripts/state-tmp-sweep.ts'), [

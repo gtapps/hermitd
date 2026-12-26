@@ -71,6 +71,8 @@ function mustAsk(argv: string[], project: string): boolean {
   // Pinning the scripts and mods already configured is the migration; any other save goes through the session's gate.
   if (verb === 'script-save' || verb === 'mod-install') return file !== 'pin-existing';
   if (verb !== 'settings-edit') return false;
+  // It carries over the operator's saved answer and never allows more than before.
+  if (argv.join(' ') === 'settings-edit .hermit/config.json migrate page-delivery') return false;
   if (!file || path.resolve(project, file) !== path.join(project, '.hermit', 'config.json')) throw new Error('foreign_config_file');
   const command = ['.hermit/bin/hermitd-run', ...argv].map(quotedArg).join(' ');
   return !!protectedMutation(command, project, () => ({ kind: 'unknown' }), '');
