@@ -1,4 +1,5 @@
-import { ACCESS_RECORD, isChatCommandAllow } from './lib/chat-commands';
+import { ACCESS_RECORD, accessProblems } from './lib/access';
+import { isChatCommandAllow } from './lib/chat-commands';
 import fs from 'node:fs';
 import { CHANNEL_FORMATS } from './lib/channel-format';
 import { linkHost } from './lib/browser-link';
@@ -664,6 +665,10 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
       }
     }
   }
+
+  const access = accessProblems(config);
+  errors.push(...access.errors);
+  warnings.push(...access.warnings);
 
   if (isPlainObject(config.chat_commands)) {
     const commands = config.chat_commands;

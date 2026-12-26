@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { runScript, PLUGIN_ROOT } from './helpers/run';
 import { freshDirFactory } from './helpers/workdir';
+import { freshAccessRecord } from '../scripts/lib/access';
 
 const TEMPLATE_PATH = path.join(PLUGIN_ROOT, 'state-templates', 'config.json.template');
 const OWN_PLUGIN_JSON = JSON.parse(
@@ -86,6 +87,7 @@ describe('hatch-config.ts', () => {
       agent_name: 'Aria', language: 'en', timezone: 'Europe/London',
       escalation: 'balanced', remote: true, permission_mode: 'auto',
       _hermit_versions: { 'hermitd': CORE_VERSION },
+      chat_commands: { $access: freshAccessRecord() },
       routines: [
         ...template.routines,
         { id: 'hermitd:morning', schedule: '30 8 * * *', skill: 'hermitd:brief --morning', enabled: true },
@@ -101,6 +103,19 @@ describe('hatch-config.ts', () => {
     expect(onDisk).not.toHaveProperty('sign_off');
     expect(onDisk).not.toHaveProperty('idle_behavior');
     expect(r.stdout.trim()).toBe('OK');
+  });
+
+  test('only a fresh hatch writes the access record, with its first chats', async () => {
+    const dir = freshDir();
+    const record = () => JSON.parse(fs.readFileSync(configPathFor(dir), 'utf8')).chat_commands?.$access;
+    expect((await runHatchConfig(dir, { project_name: 'x', channels: { slack: { default_chat_id: 'C7' } } })).exitCode).toBe(0);
+    expect(record()).toEqual(freshAccessRecord(['slack:C7']));
+    expect((await runHatchConfig(dir, { channels: { slack: { default_chat_id: 'C8' } } }, true)).exitCode).toBe(0);
+    expect(record()).toEqual(freshAccessRecord(['slack:C7']));
+    const old = freshDir();
+    seedConfig(old, { ...JSON.parse(fs.readFileSync(configPathFor(dir), 'utf8')), chat_commands: {} });
+    expect((await runHatchConfig(old, { agent_name: 'Aria' }, true)).exitCode).toBe(0);
+    expect(JSON.parse(fs.readFileSync(configPathFor(old), 'utf8')).chat_commands).toEqual({});
   });
 
   test('fresh hatch: refuses if config.json already exists (no --reinit)', async () => {

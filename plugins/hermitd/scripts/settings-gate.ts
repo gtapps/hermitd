@@ -19,7 +19,8 @@
 // chat). What the text does show is judged strictly: a target the shell would
 // expand at run time is asked, because the hook cannot know what it names.
 
-import { ACCESS_RECORD, accessRecord, chatCommandEntry, chatCommands, isChatCommandAllow } from './lib/chat-commands';
+import { ACCESS_RECORD, accessRecord } from './lib/access';
+import { chatCommandEntry, chatCommands, isChatCommandAllow } from './lib/chat-commands';
 import { PROTECTED_FILES, PROTECTED_FOLDERS } from './lib/settings/protected-files';
 import { parseDecideArgs, canonicalDecideCommand } from './lib/task-decide-args';
 import fs from 'node:fs';
@@ -578,8 +579,8 @@ const PROTECTED_FILE_ALT = PROTECTED_FILES
   .join('|');
 
 function targetsConfigFile(p: string): string | undefined {
-  const normalized = p.replace(/\\/g, '/');
-  return PROTECTED_FOLDERS.find((folder) => path.posix.normalize(normalized).includes(`.hermit/${folder}`))
+  const normalized = path.posix.normalize(p.replace(/\\/g, '/'));
+  return PROTECTED_FOLDERS.find((folder) => normalized.includes(`.hermit/${folder}`))
     ?? PROTECTED_FILES.find((name) => normalized.endsWith(`.hermit/${name}`));
 }
 
@@ -906,15 +907,85 @@ function deny(reason: string): void {
  * `.hermit/config.json` tail, or by a `$`-expanded prefix ending in
  * `config.json`, since the hook cannot resolve the variable.
  */
-const CONFIG_FILE_PATH = String.raw`(?:\S*\.hermit\/|\$\S*\/)(?:${PROTECTED_FILE_ALT})["']?`;
-const CONFIG_FILE_WRITE = new RegExp(
-  String.raw`>\s*["']?${CONFIG_FILE_PATH}`
-  + String.raw`|\b(?:cp|mv)\s[^|;&\n]*?\s["']?${CONFIG_FILE_PATH}(?=\s*(?:[|;&]|$))`
-  + String.raw`|\b(?:tee|sed\s+(?:-\S+\s+)*-i\S*)\s[^|;&\n]*?["']?${CONFIG_FILE_PATH}`
-  // Removing or moving one away counts too: a missing pin store, for one, re-adopts every script as approved.
-  + String.raw`|\b(?:rm|unlink|mv)\s[^|;&\n]*?["']?${CONFIG_FILE_PATH}`,
-  'm',
-);
+const fileWritePattern = (prefix: string) => {
+  const CONFIG_FILE_PATH = String.raw`${prefix}(?:${PROTECTED_FILE_ALT})(?![\w.-])["']*`;
+  return new RegExp(
+    String.raw`>\s*["']?${CONFIG_FILE_PATH}`
+    + String.raw`|\b(?:cp|mv|ln|install|rsync)\s[^|;&\n]*?\s["']?${CONFIG_FILE_PATH}(?=\s*(?:[|;&<>()#]|\d>|$))`
+    + String.raw`|\b(?:tee|truncate|(?:sed|perl)\s+(?:-\S+\s+)*-(?![MI])\w*i\S*)\s[^|;&\n]*?["']?${CONFIG_FILE_PATH}`
+    + String.raw`|\bdd\s[^|;&\n]*?\bof=["']?${CONFIG_FILE_PATH}`
+    // Removing or moving one away counts too: a missing pin store, for one, re-adopts every script as approved.
+    + String.raw`|\b(?:rm|unlink|mv)\s[^|;&\n]*?["']?${CONFIG_FILE_PATH}`,
+    'm',
+  );
+};
+const CONFIG_FILE_WRITE = fileWritePattern(String.raw`(?:\S*\.hermit\/(?:\.?\/)*|\$\S*\/)`);
+/** The same writes by bare name, for a command that runs inside `.hermit`. */
+const CONFIG_FILE_WRITE_INSIDE = fileWritePattern(String.raw`(?<![\w./-])(?:\.\/+)?`);
+const ENTERS_HERMIT = /\b(?:cd|pushd)\s+(?:--\s+)?["']?(?:[^\s"';&|]*\/)?\.hermit\/*["']?\s*(?:[;&|\n)]|$)/g;
+/** A `cd` out of the folder, to one whose path does not name `.hermit`. */
+const LEAVES = /^(?:cd|pushd)\s+(?:--\s+)?["']?(?![^\s"';&|]*\.hermit)(?:\.\.|\/|~|-(?=\s|$))/;
+
+/** The parts of a command that run inside `.hermit`, where its files go by bare name. */
+function insideHermit(text: string, cwd: string): string[] {
+  const starts = [...(path.basename(cwd) === '.hermit' ? [0] : []), ...[...text.matchAll(ENTERS_HERMIT)].map(match => match.index + match[0].length)];
+  if (starts.length > 20) return [text.slice(starts[0])];
+  return starts.map((start) => {
+    const rest = text.slice(start);
+    // Only the next `cd` counts, and not one a subshell may undo.
+    const next = /\b(?:cd|pushd)\s/.exec(rest);
+    return next && !rest.slice(0, next.index).includes('(') && LEAVES.test(rest.slice(next.index)) ? rest.slice(0, next.index) : rest;
+  });
+}
+
+/** Programs that only read the files they name. */
+const READS = /^\s*(?:\w+=[^\s'"]*\s+)*(?:rg|[ef]?grep|ag|cat|head|tail|less|wc|jq|diff|ls|stat)\s/;
+
+/**
+ * The command without the words that write nothing: what a reading program is given, where input is
+ * redirected from, and what `rsync` leaves out. Output redirects stay. Text a shell may run is kept whole.
+ */
+function withoutReads(text: string): string {
+  // An apostrophe in a comment pairs with a later quote, so the parts of a commented command are not known.
+  if (COMMAND_SUBSTITUTION.test(text) || /(?:^|[\s;&|()])#/.test(text)) return text;
+  const kept = text.replace(/>\|/g, '> ').replace(SHELL_COMMAND_PARTS, part => READS.test(part) && !/[<>]\(|\s--pre\b/.test(part)
+    ? (part.match(/>\s*(?:"[^"]*"|'[^']*'|\\.|[^\s;&|<>'"\\])+|"[^"]*"|'[^']*'/g) ?? []).filter(word => word.startsWith('>')).join(' ')
+    : part.replace(/(?<!<)<(?![<>(&])\s*(?:"[^"]*"|'[^']*'|[^\s;&|<>]+)/g, ' ')
+      .replace(/\s--(?:exclude|include)(?:-from)?[= ]\s*(?:"[^"]*"|'[^']*'|[^\s;&|<>]+)/g, ' '));
+  return RUNS_SHELL_TEXT.test(kept) ? text : kept;
+}
+
+/** Quote and escape splices inside a word undone (`con''fig.json`, `con\\fig.json`), so a path reads as the shell reads it. */
+const unspliced = (text: string) => text.replace(/\\\n/g, ' ').replace(/>\|/g, '> ')
+  .replace(/(?<=[\w./])(['"])([\w./-]*)\1|(['"])([\w./-]*)\3(?=[\w./])/g, '$2$4').replace(/\\([\w./-])/g, '$1');
+
+/** One shell word, whatever its quoting. */
+const SHELL_WORD = String.raw`(?:'[^']*'|"[^"]*"|\\[^\n]|[^\s;&|<>'"\\])+`;
+const WORD_GAP = String.raw`(?:[ \t]|\\\n)+`;
+const SETTINGS_EDIT_WORDS = new RegExp(String.raw`settings-edit(?:\.ts)?["']?${WORD_GAP}${SHELL_WORD}${WORD_GAP}(${SHELL_WORD})(?:${WORD_GAP}(${SHELL_WORD}))?`, 'g');
+
+/**
+ * The settings a settings-edit call names in a spelling the main reader below does not take: a quoted
+ * verb, a spliced or escaped word, a continued line, or arguments that arrive through `xargs`.
+ */
+function disguisedEdits(text: string): string[] {
+  if (!text.replace(/['"\\]/g, '').includes('settings-edit')) return [];
+  const found: string[] = [];
+  const named = unspliced(withoutReads(text));
+  // `xargs` supplies whatever the text does not show, unless the call already names a verb that only reads.
+  const fed = /\bxargs\b([^;&|\n]*?)\bsettings-edit(?:\.ts)?["']?(?:\s+[^\s;&|<>]+\s+["']?([a-z-]+))?/.exec(named);
+  if (fed && !/^\s+(?:-\S+\s+(?:\d+\s+)?)*(?:rg|[ef]?grep|ag|cat|head|tail|wc|ls|stat)\s/.test(fed[1]) && (!fed[2] || WRITE_VERBS.has(fed[2]))) return ['settings-edit through xargs'];
+  for (const [call, verb, target = ''] of named.matchAll(SETTINGS_EDIT_WORDS)) {
+    const words = [verb, target].map(word => word.replace(/['"\\]/g, ''));
+    if (SHELL_EXPANDS.test(verb) || /[{*?[]/.test(verb)) { found.push('settings-edit with an unreadable verb'); continue; }
+    if (!WRITE_VERBS.has(words[0])) continue;
+    const plain = verb === words[0] && stripQuotes(target) === words[1] && text.includes(call);
+    if (plain) continue;
+    const dotted = resolveTarget(words[0], words[1]);
+    if (SHELL_EXPANDS.test(target) || ASK_PATH.test(dotted) || ASK_CONTAINER.test(dotted) || /^routines(?:\.|$)/.test(dotted)) found.push(dotted);
+  }
+  return found;
+}
 
 /** Command substitution, which still runs inside double quotes and unquoted-tag heredocs. */
 const COMMAND_SUBSTITUTION = /\$\(|`/;
@@ -1310,7 +1381,11 @@ export function protectedMutation(
   // An opaque write of the whole file can replace any asked path, so it
   // raises the native prompt regardless of what it happens to contain.
   // Blanking only removes matches, so a command the raw scan clears needs no second pass.
-  const fileWrite = CONFIG_FILE_WRITE.test(command) ? CONFIG_FILE_WRITE.exec(literalShellText(command)) : null;
+  const written = unspliced(command);
+  const maybeInside = insideHermit(written, cwd).some(part => CONFIG_FILE_WRITE_INSIDE.test(part));
+  const real = maybeInside || CONFIG_FILE_WRITE.test(written) ? unspliced(withoutReads(literalShellText(command))) : '';
+  const fileWrite = CONFIG_FILE_WRITE.exec(real)
+    ?? (maybeInside ? insideHermit(real, cwd).map(part => CONFIG_FILE_WRITE_INSIDE.exec(part)).find(Boolean) : null);
   if (fileWrite) {
     // The file being WRITTEN is the last path in the match — `cp <src> <dest>`
     // and `tee`/`sed -i <file>` both put it at the end, and the redirect
@@ -1320,7 +1395,7 @@ export function protectedMutation(
     return [...listen, ...channelFiles, names ? names[names.length - 1] : 'config.json'];
   }
 
-  const shown: string[] = [...listen, ...channelFiles];
+  const shown: string[] = [...listen, ...channelFiles, ...disguisedEdits(settingsText)];
   if (targets.length) {
     const scripts = configScripts();
     for (const target of targets) {
@@ -1512,6 +1587,7 @@ function main(payload: any): void {
   // Pure string matching first, no I/O: this hook fires on every Bash, Edit
   // and Write, and almost none of them are settings mutations.
   const input = payload?.tool_input ?? {};
+  if (typeof (tool === 'Bash' ? input.command : input.file_path) !== 'string') throw new Error('unreadable_payload');
   const cwd = typeof payload.cwd === 'string' ? payload.cwd : process.cwd();
   let turn: RoutineOrigin | undefined;
   const origin = () => (turn === undefined ? (turn = turnConversation(payload)) : turn);

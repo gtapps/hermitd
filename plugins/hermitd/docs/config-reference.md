@@ -95,7 +95,7 @@ The lab names its own groups, says what each may do, and picks where messages go
 - `grants` maps an action to `members`, `operators`, lab groups or single people. An empty list means nobody in chat. An action that is not listed keeps its default.
 - `chat_grants` holds the same map for one conversation key. Its list replaces the agent-wide one there.
 - A custom command's action is `command:<name>`, and a lab skill's is `skill:<name>`.
-- `routes` names destinations as `{"to": "<channel>:<chat id>", "private": true}`. `host` is built in and means the machine the agent runs on.
+- `routes` names destinations as `{"to": "<channel>:<chat id>", "private": true}`. `host` is built in and means the machine the agent runs on. `home_<channel>` and `lab_<channel>` are that channel's own home and lab chat: they take over when the active one's channel is off, and become `home` and `lab` when you make that channel primary. If the name that would keep the old chat is already used for something else, the route stays where it was, and `access routes` lists it under `not_moved_to_primary`.
 - `send` maps a kind of message to route names or `host`. An empty list means `host`.
 - `skill_actions` maps a project-relative script to the one action it needs.
 

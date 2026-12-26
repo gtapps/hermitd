@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { validate } from '../validate-config';
-import { accessRecord } from './chat-commands';
+import { accessRecord, followPrimary } from './access';
 import { auditConfigChange } from './config-audit';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
@@ -40,6 +40,7 @@ export function persistConfig({ hermitDir, actor, mutate, allowEmpty = false, wr
     const mutation = mutate(structuredClone(before), raw !== undefined);
     if (!mutation) return { newErrors: [], keptErrors: [], newWarnings: [] };
     if (!writesAccessRecord && !isDeepStrictEqual(accessRecord(before), accessRecord(mutation.after))) throw new Error('access_record_protected');
+    mutation.after = followPrimary(before, mutation.after);
     const prior = before === undefined ? { errors: [], warnings: [] } : validate(before);
     const acceptedErrors = mutation.priorErrors ?? prior.errors;
     const report = validate(mutation.after);

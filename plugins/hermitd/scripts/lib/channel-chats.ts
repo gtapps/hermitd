@@ -2,6 +2,7 @@
 // writes are last-writer-wins, like channel-health; a lost entry is fetched again.
 import fs from 'node:fs';
 import path from 'node:path';
+import type { ParentChat } from './access';
 import { readChannelToken } from './channel-token';
 import { writeFileAtomic } from './md-write';
 import { clip } from './sanitize';
@@ -125,6 +126,15 @@ export async function threadParent(hermitDir: string, config: Json, source: stri
   if (!chat) return { status: 'unresolved' };
   if (chat.type !== 10 && chat.type !== 11) return { status: 'none' };
   return chat.parent_id ? { status: 'public', parent: chat.parent_id } : { status: 'unresolved' };
+}
+
+/** The chat a Discord thread belongs to and whether everyone there can read it; other channels put the thread in the key. */
+export async function parentChat(hermitDir: string, config: Json, source: string, chatId: string, cacheResult = true): Promise<ParentChat> {
+  if (source !== 'discord') return { status: 'none' };
+  const chat = await lookupChat(hermitDir, config, chatId, false, cacheResult);
+  if (!chat) return { status: 'unresolved' };
+  if (!isThreadChannelType(chat)) return { status: 'none' };
+  return chat.parent_id ? { status: chat.type === 12 ? 'private' : 'public', key: `discord:${chat.parent_id}` } : { status: 'unresolved' };
 }
 
 export async function lookupGuildRoles(hermitDir: string, config: Json, guildId: string): Promise<GuildRoles | null> {

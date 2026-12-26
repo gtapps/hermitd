@@ -1,5 +1,6 @@
 import { isPlainObject } from './config-read';
 import type { ChannelEnvelope } from './channel-envelope';
+import { ACCESS_RECORD, accessRecord } from './access';
 import { atLeast, isAllowedSender, senderRole } from './channel-auth';
 import { conversationKey, coversChat, isKey, parseKey } from './conversation-key';
 import { RESERVED_BANG_NAMES } from './harness-command';
@@ -28,14 +29,6 @@ const MEMBER_DEFAULTS = new Set([...CONVERSATION_COMMANDS, ...STATUS_COMMANDS.ma
 
 type ChatCommandConfig = { chat_commands?: unknown; channels?: unknown } | null | undefined;
 
-/** The host's conversion record, kept in this protected map. `$` cannot start a command name. */
-export const ACCESS_RECORD = '$access';
-
-export function accessRecord(config: ChatCommandConfig): unknown {
-  const commands = config?.chat_commands;
-  return isPlainObject(commands) && Object.hasOwn(commands, ACCESS_RECORD) ? commands[ACCESS_RECORD] : undefined;
-}
-
 export function chatCommands(config: ChatCommandConfig): Record<string, ChatCommandEntry> {
   const commands = config?.chat_commands;
   if (!isPlainObject(commands)) return {};
@@ -46,7 +39,7 @@ export function chatCommands(config: ChatCommandConfig): Record<string, ChatComm
 
 /** The config with its commands replaced and the access record kept. */
 export function withChatCommands<T extends object>(config: T, entries: Record<string, ChatCommandEntry>): T & { chat_commands: Record<string, unknown> } {
-  const record = accessRecord(config as ChatCommandConfig);
+  const record = accessRecord(config);
   return { ...config, chat_commands: { ...entries, ...(record === undefined ? {} : { [ACCESS_RECORD]: record }) } };
 }
 

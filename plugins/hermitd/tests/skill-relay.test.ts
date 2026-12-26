@@ -72,6 +72,7 @@ describe('skill-relay prompt stage', () => {
       sourceKey: 'telegram',
       chatId: 'chat-123',
       userId: 'operator',
+      verifiedUserId: 'operator',
       userName: 'operator',
       body: '/doctor',
       messageId: null,

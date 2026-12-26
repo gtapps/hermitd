@@ -2807,6 +2807,42 @@ describe('access settings are protected before anything reads them', () => {
     expectSilent(await runGate(payload({ dir, tool: 'Write', input: { file_path: '.hermit/state/upgrade-notes.txt', content: 'x' } }), dir));
   });
 
+  test('a respelled settings call or file write asks like the plain one', async () => {
+    const dir = fixture({ channels: {} });
+    const verdict = async (command: string, tool: 'Bash' | 'Write' = 'Bash') => {
+      const input = tool === 'Bash' ? { command } : { file_path: command, content: '{}' };
+      const r = await runGate(payload({ dir, tool, input }), dir);
+      return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.permissionDecision : 'silent';
+    };
+    for (const command of [
+      cmd(`"set" "grants.pause" '["members"]'`), cmd(`set gr''ants.pause '["members"]'`), cmd(`set gr\\ants.pause '["members"]'`),
+      cmd(`s"et" grants.pause '["members"]'`), cmd(`\\\n set grants.pause '["members"]'`), cmd(`$V grants.pause '["members"]'`),
+      cmd(`bash -c "x"; ${cmd('unset "routes"')}`), `bash -c "${cmd('unset grants')}"`, cmd(`{set,grants,'{}'}`),
+      `bun /p/scripts/settings-ed''it.ts .hermit/config.json set grants '{}'`, `xargs ${cmd('set')} < /tmp/args`,
+      'ln -sf /tmp/x .hermit/config.json', 'dd if=/tmp/x of=.hermit/config.json', 'install /tmp/x .hermit/config.json',
+      'rsync /tmp/x .hermit/config.json', 'truncate -s0 .hermit/config.json', "perl -pi -e 's/a/b/' .hermit/config.json",
+      'cd .hermit; cat /tmp/x > config.json', 'cd "./.hermit/" && cp /tmp/x ./config.json', 'echo x > .hermit//config.json',
+      'cp /tmp/x .hermit/config.json 2>/dev/null', 'tee < /tmp/x .hermit/config.json', 'rg x /tmp/a > .hermit/config.json',
+      'cat /tmp/x | tee .hermit/config.json', `echo "cp /tmp/x .hermit/config.json" | sh`, 'sudo install /tmp/x .hermit/config.json',
+      'cd .hermit && ls && cd .. && cd .hermit && rm config.json', 'cd .hermit && cd state && cd .. && rm config.json', 'cd .hermit && (cd ..; ls) && rm config.json',
+      "ls # it's\ncat > .hermit/config.json <<'E'\nx\nE", 'grep a b >| .hermit/config.json', `bash -c 'cp /tmp/x "./.hermit/config.json"'`, 'cd .hermit && cd state && rm script-pins.json', 'grep "$(rm .hermit/config.json)" x',
+      'jq . x > .hermit/config.json.tmp && mv .hermit/config.json.tmp .hermit/config.json', 'find /tmp -name x -exec cp {} .hermit/config.json ;',
+      "echo x > .hermit/con''fig.json", 'echo x > .hermit/con\\fig.json', 'echo x > .hermit/"config.json"',
+    ]) expect(await verdict(command), command).toBe('ask');
+    expect(await verdict('.hermit//config.json', 'Write')).toBe('ask');
+    expect(await verdict('.hermit/./config.json', 'Write')).toBe('ask');
+    for (const command of [
+      cmd('"get" "grants.pause"'), cmd('"set" "model" haiku'), cmd('get \\\n grants.pause'), 'cat .hermit//config.json',
+      'cp .hermit/config.json /tmp/x', 'rsync .hermit/config.json /tmp/x', 'dd if=.hermit/config.json of=/tmp/x',
+      'cd .hermit && jq . config.json > /tmp/x', 'cd app && echo x > config.json', "perl -ne 'print' .hermit/config.json",
+      'rg "install script" .hermit/config.json', 'grep rm .hermit/config.json', 'cd .hermit && jq . config.json > config.json.bak',
+      'cp .hermit/config.json .hermit/config.json.bak', 'tee /tmp/x < .hermit/config.json', 'rsync -a a/ b/ --exclude .hermit/config.json',
+      'cd .hermit && rm /tmp/config.json', 'cd .hermit && ls; cd ../app && echo x > config.json', 'perl -Mstrict -ne print .hermit/config.json',
+      'git ls-files | xargs grep -n settings-edit.ts', 'rg settings-edit plugins/a plugins/*/scripts', `xargs ${cmd('get')} < /tmp/keys`,
+      `git commit -m 'settings-edit asks when it writes grants'`,
+    ]) expect(await verdict(command), command).toBe('silent');
+  });
+
   test('a direct file edit that changes the access record is refused off a typed terminal turn', async () => {
     const dir = fixture({ chat_commands: { $access: { version: 1 } } });
     const file = path.join(dir, '.hermit/config.json');

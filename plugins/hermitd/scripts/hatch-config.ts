@@ -42,6 +42,8 @@ import { validate } from './validate-config';
 import { persistConfig } from './lib/config-write';
 import { emit, emitJson, exitError } from './lib/cli';
 import { machineTimeZone } from './lib/time';
+import { ACCESS_RECORD, freshAccessRecord } from './lib/access';
+import { conversationKey, isKey } from './lib/conversation-key';
 
 type Json = any;
 
@@ -205,13 +207,19 @@ function assembleConfig(existing: Json, exists: boolean): { after: Json; priorEr
     // base (template default `true`, or the existing re-init value) already carries.
   }
 
+  if (!reinit) {
+    // A new agent starts under the lab's own access keys. Its first home and lab chat are where a routine change needs no extra prompt.
+    const first = Object.entries<Json>(config.channels ?? {}).flatMap(([name, entry]) =>
+      [entry?.default_chat_id, entry?.maintainer_channel_id].filter(id => id != null && id !== '').map(id => conversationKey(name, String(id))));
+    config.chat_commands = { ...(config.chat_commands ?? {}), [ACCESS_RECORD]: freshAccessRecord([...new Set(first)].filter(isKey)) };
+  }
   return { after: config, priorErrors };
 }
 
 // Only errors introduced by this run block persistence.
 let result;
 try {
-  result = persistConfig({ hermitDir, actor: 'hatch-config', mutate: assembleConfig });
+  result = persistConfig({ hermitDir, actor: 'hatch-config', mutate: assembleConfig, writesAccessRecord: !reinit });
 } catch (error) {
   const message = (error as Error).message;
   if (/^(?:config_empty|config_json_invalid|config_exists|no_config|invalid_answers|template_unreadable):/.test(message)) {
