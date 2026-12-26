@@ -134,6 +134,8 @@ If the operator reports that the bot sent no code, run `docker compose "${COMPOS
 
 Later changes: `/hermitd:hermit-settings channels` (home channel, groups, recall, recording, operators).
 
+For each channel whose home was skipped, add one plain sentence in the operator's language: which chat is home now, that it is because they skipped the choice, and that `/hermitd:hermit-settings channels` changes it. Home is the chat saved as home, such as the DM just paired. When none is saved, say that the first chat the agent replies to becomes home.
+
 ### 8b. Finalize — clean restart
 
 **Skip this step entirely if the operator chose "No — manual" at step 8.** The container isn't running, so there's nothing to restart.

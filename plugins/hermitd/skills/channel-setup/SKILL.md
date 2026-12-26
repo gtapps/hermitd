@@ -161,6 +161,8 @@ Channel setup complete!
   Later changes: /hermitd:hermit-settings channels (home channel, groups, recall, recording, operators, members-only)
 ```
 
+When the home channel was skipped, write right after the block one plain sentence in the operator's language: which chat is home now, that it is because they skipped the choice, and that `/hermitd:hermit-settings channels` changes it. Home is the chat saved as home, such as the DM just paired. When none is saved, say that the first chat the agent replies to becomes home.
+
 When `channels.<channel>.marketplace` is set in `config.json` (third-party channel), also print this line after the block; never for built-in channels:
 
 ```
