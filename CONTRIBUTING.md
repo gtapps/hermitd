@@ -4,6 +4,8 @@
 
 Bugs and ideas go through the [issue forms](https://github.com/gtapps/hermitd/issues/new/choose). Questions and install help are faster in [Discord](https://discord.gg/54sJqAxhUh).
 
+For a security problem, do not open an issue. Follow [SECURITY.md](SECURITY.md).
+
 The rest of this guide is for code changes.
 
 ## Design Constraints
