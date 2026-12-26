@@ -349,7 +349,7 @@ Claude Code's `--permission-mode auto` (the hermit's default) routes tool calls 
   | Identity and execution | `agent_name`, `approvals`, `enroll_chats`, `permission_mode`, `voice.prose`, `env`, `monitors`, `boot_skill`, `shutdown_skill`, `backup` |
   | Rights and destinations | `groups`, `grants`, `chat_grants`, `routes`, `send`, `approval_chat`, `dashboard_detail`, `skill_actions` |
   | Channel routing | `channels.primary` |
-  | Channel boundaries | A channel entry's existence, plus per-channel `allowed_users`, `operators`, `passive_chats`, `instructions`, `isolate_chats`, `members_only`, `shared_chats`, `state_dir`, `marketplace`, `enabled`, `plugin`, `send_script`, `attributes` |
+  | Channel boundaries | A channel entry's existence, plus per-channel `allowed_users`, `operators`, `passive_chats`, `instructions`, `isolate_chats`, `shared_chats`, `state_dir`, `marketplace`, `enabled`, `plugin`, `send_script`, `attributes` |
   | Export and publishing | `telemetry_export.enabled`, `telemetry_export.destination`, `telemetry_export.redact_operator_text`, `artifacts.dashboard`, `artifacts.delivery`, `artifacts.backend` |
   | Tools and credentials | `docker.packages`, `docker.git_identity_mount`, `docker.security`, `docker.recommended_plugins`, `docker.fleet_mesh`, `browser`, `remote`, `chrome`, `auth_mode` |
 

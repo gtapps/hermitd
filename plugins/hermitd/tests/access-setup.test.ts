@@ -219,32 +219,17 @@ describe('a channel whose plugin declares its senders plain members', () => {
     return may(config, accessPolicy(config), { source: 'app', conversation: 'app:1', chatId: '1', parent: { status: 'none' }, user: 'OP', verified: 'OP', alone: true }, 'pause').allowed;
   };
 
-  test('the declaration alone holds, without being written, and its absence changes nothing', () => {
+  test('an old members_only declaration or setting decides nothing', async () => {
     const a = plugged({ channel: { members_only: true } });
-    expect(operator(a)).toBe(false);
-    expect(a.config().channels.app).not.toHaveProperty('members_only');
-    for (const meta of [null, {}, { channel: { members_only: 'yes' } }]) expect(operator(plugged(meta))).toBe(true);
-  });
-
-  test('its first reply never becomes home', async () => {
-    const a = plugged({ channel: { members_only: true } }, base({ routes: {} }));
-    const before = a.bytes();
-    const transcript = path.join(a.dir, 't.jsonl');
-    fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: { content: '<channel source="app" chat_id="1">hi</channel>' } }) + '\n');
-    const result = await runScript('channel-hook.ts', { cwd: a.dir, env: { AGENT_DIR: a.hermit }, stdin: JSON.stringify({
-      tool_name: 'mcp__app__reply', tool_input: { chat_id: '1', text: 'hello' }, transcript_path: transcript }) });
-    expect(result.exitCode).toBe(0);
-    expect(a.bytes()).toBe(before);
-  });
-
-  test('registering writes the setting, whether the plugin says so or the registration requires it', async () => {
-    const a = plugged({ channel: { members_only: true } });
-    await a.edit(['channel-register', 'app', '{"format":"passthrough"}']).catch(() => null);
-    await a.edit(['channel-register', 'later', '{"plugin":"later-channel","requires":["members_only"]}']).catch(() => null);
-    expect(a.config().channels.app.members_only).toBe(true);
-    expect(a.config().channels.later).toEqual({ plugin: 'later-channel', enabled: true, members_only: true, state_dir: '.claude.local/channels/later' });
-    expect(await a.edit(['channel-register', 'new', '{"requires":["teleport"]}'])).toEqual({ error: 'unsupported_capability:teleport' });
-    expect(a.config().channels).not.toHaveProperty('new');
+    expect(operator(a)).toBe(true);
+    // What the connector's older setup guide sends.
+    expect((await a.edit(['channel-register', 'connector', '{"plugin":"hermitd-connector","marketplace":"hermitd","members_only":true,"docker_source":"gtapps/hermitd"}']).catch(() => null))).toBeNull();
+    expect(a.config().channels.connector).toEqual({ plugin: 'hermitd-connector', marketplace: 'hermitd', enabled: true, state_dir: '.claude.local/channels/connector' });
+    const old = a.config();
+    old.channels.app.members_only = true;
+    fs.writeFileSync(a.file, JSON.stringify(old));
+    expect(operator(a)).toBe(true);
+    expect(validate(old).errors.filter((error: string) => error.includes('members_only'))).toEqual([]);
   });
 });
 

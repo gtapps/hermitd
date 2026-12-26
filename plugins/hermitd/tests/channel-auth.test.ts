@@ -262,8 +262,8 @@ describe('rowAudience', () => {
 
 describe('may: the lab\'s own access rules', () => {
   const base = {
-    channels: { slack: { allowed_users: ['U1', 'U2', 'U3', 'U4'], operators: ['U1'] }, discord: { allowed_users: ['U1', '456'], operators: [] }, line: { members_only: true, operators: ['L1'] } },
-    groups: { support: ['slack:U2', 'discord:456', 'slack:GONE', 'line:L1'], finance: ['slack:U3'] },
+    channels: { slack: { allowed_users: ['U1', 'U2', 'U3', 'U4'], operators: ['U1'] }, discord: { allowed_users: ['U1', '456'], operators: [] }, line: { operators: [] } },
+    groups: { support: ['slack:U2', 'discord:456', 'slack:GONE'], finance: ['slack:U3'] },
     grants: { pause: ['operators', 'support'], model: ['support'], 'permission-mode': ['slack:U1'], resume: [], 'command:deploy': ['support'] },
     chat_grants: { 'slack:C7': { admit: ['support'], pause: ['slack:U4'], grants_manage: ['members'], stop: ['members'] } },
     chat_commands: { deploy: {}, admit: {}, $access: 1 },
@@ -323,7 +323,7 @@ describe('may: the lab\'s own access rules', () => {
     expect(verdicts({ status: 'none' })).toEqual([false, true]);
   });
 
-  test('a display name, a members-only channel and a joined turn hold no more than a member', () => {
+  test('a display name, a channel that names no operators and a joined turn hold no more than a member', () => {
     expect(allowed(base, at('slack', 'U1', 'C1', { verified: null }), 'pause')).toBe(false);
     expect(allowed(base, at('slack', 'U1', 'C1', { verified: null }), 'status')).toBe(true);
     expect(allowed(base, at('line', 'L1'), 'pause')).toBe(false);
@@ -374,19 +374,10 @@ describe('may: the lab\'s own access rules', () => {
   });
 
   test('a bad route name keeps the whole message on the host', () => {
-    const config: any = { ...base, routes: { lab: { to: 'slack:C9', private: true }, line: { to: 'line:X' } }, send: { technical: ['lab', 'typo'], spend: ['line'], briefing: [], bot_news: ['lab'] } };
+    const config: any = { ...base, routes: { lab: { to: 'slack:C9', private: true }, line: { to: 'off:X' } }, send: { technical: ['lab', 'typo'], spend: ['line'], briefing: [], bot_news: ['lab'] } };
     const policy = accessPolicy(config);
     const to = (kind: string) => routesFor(policy, kind).map(name => routeTarget(config, policy, name)?.to ?? 'host');
     expect([to('technical'), to('spend'), to('briefing'), to('bot_news'), to('unknown_kind')]).toEqual([['host'], ['host'], ['host'], ['slack:C9'], ['host']]);
-  });
-
-  test('a members-only channel opens only commands and lab actions to its members', () => {
-    const config: any = { channels: { line: { members_only: true } }, chat_commands: { $access: 1 }, skill_actions: { 'a.ts': 'refund' },
-      grants: { grants_manage: ['members'], see_costs: ['members'], pause: ['members'], 'skill:refund': ['members'] } };
-    const actor = { source: 'line', conversation: 'line:C', chatId: 'C', parent: { status: 'none' as const }, user: 'U', verified: 'U', alone: true };
-    const verdict = (action: string) => may(config, accessPolicy(config), actor, action);
-    expect(['grants_manage', 'see_costs', 'pause', 'skill:refund', 'status'].map(action => verdict(action).allowed)).toEqual([false, false, true, true, true]);
-    expect(verdict('grants_manage').who).toEqual(['host']);
   });
 
   test('two scripts for one action, or a path outside the project, close it to chat', () => {

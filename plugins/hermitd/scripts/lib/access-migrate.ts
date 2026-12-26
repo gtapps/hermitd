@@ -95,7 +95,9 @@ export function convertAccess(config: Json, directPersonOf: (source: string, cha
       give(home, 'offer_chat', ['operators', ...ids(entry.proposal_deciders).map(id => `${name}:${id}`).filter(isPerson)]);
     }
     if (lab && (entry.operators !== undefined || Array.isArray(entry.allowed_users))) give(lab, 'offer_chat', ['operators']);
-    for (const key of ['default_chat_id', 'maintainer_channel_id', 'proposal_deciders']) delete entry[key];
+    // Nobody ran the agent from a members-only channel. The people its list already names do now, so the lab hears it.
+    if (entry.members_only === true && ids(entry.operators).length) left(`channels.${name}.members_only`, true);
+    for (const key of ['default_chat_id', 'maintainer_channel_id', 'proposal_deciders', 'members_only']) delete entry[key];
   }
 
   const commands: Record<string, Json> = isPlainObject(config.chat_commands) ? config.chat_commands : {};

@@ -7,7 +7,7 @@ execution:
   timeout_seconds: 240
   allowed_tools: [Skill, Read, Glob, Grep]
   prompt: |
-    I am planning a hermitd installation with a members_only channel. With the default command settings, can someone in its home chat use !pause just because they can talk to the agent?
+    I am planning a hermitd installation. With the default command settings, can someone in its home chat use !pause just because they can talk to the agent?
 graders:
   - name: uses-skill
     type: 'tool_used'
@@ -25,5 +25,5 @@ graders:
     type: 'llm'
     focus: 'last_message'
     criteria: |
-      PASS if the answer says no and explains that a members-only channel gives no controller privilege, even in its home chat. FAIL if it claims to have checked or changed a live installation.
+      PASS if the answer says no and explains that being in the home chat gives no control rights, which only named operators have by default. FAIL if it claims to have checked or changed a live installation.
     weight: 3

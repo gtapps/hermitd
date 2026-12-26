@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { channelStateDir } from './channel-token';
 import { parseKey } from './conversation-key';
-import { accessPolicy, membersOnly } from './access';
+import { accessPolicy } from './access';
 
 type Json = any;
 
@@ -20,7 +20,7 @@ export function approvalConsole(dir: string, config: Json): ApprovalConsole | nu
   if (key === null) return null;
   const { source, chat } = parseKey(key);
   const entry = config.channels?.[source];
-  if (!entry || entry.enabled === false || membersOnly(config, source)) return null;
+  if (!entry || entry.enabled === false) return null;
   try {
     const access = JSON.parse(fs.readFileSync(path.join(channelStateDir(dir, source, entry), 'access.json'), 'utf8'));
     const approvers = Array.isArray(access.allowFrom) ? access.allowFrom.filter((id: unknown) => typeof id === 'string' && id.length > 0) : [];

@@ -41,7 +41,7 @@ const CLIENT = {
   operator_profile: 'non-technical',
   channels: { discord: { default_chat_id: '100', maintainer_channel_id: '300', operators: ['LAB'], allowed_users: ['LAB', 'C1'] } },
 };
-const MEMBERS = { channels: { connector: { members_only: true, default_chat_id: 'x' }, telegram: { allowed_users: ['7'], default_chat_id: '7' } } };
+const MEMBERS = { channels: { connector: { members_only: true, default_chat_id: 'x', allowed_users: ['FIRST', 'OP'] }, telegram: { allowed_users: ['7'], default_chat_id: '7' } } };
 
 describe('typical setups', () => {
   test('one operator in a direct chat keeps running the agent from it', () => {
@@ -85,10 +85,17 @@ describe('typical setups', () => {
     expect(report(first).not_carried[0]).toEqual({ setting: 'channels.discord.operators', value: 'C1' });
   });
 
-  test('a members-only channel keeps what its members can do and gets no route', () => {
+  test('on a members-only channel the listed operators run the agent now, and nobody else gains anything', () => {
     const now = upgraded(MEMBERS);
     expect(now.routes).toEqual({ home: { to: 'telegram:7' } });
-    expect(allowed(now, at('connector:x', 'M'), `status work ${OPERATOR}`)).toEqual(['status', 'work']);
+    expect(now.channels.connector).toEqual({ allowed_users: ['FIRST', 'OP'] });
+    expect(names(MEMBERS)).not.toContain('channels.connector.members_only');
+    const listed = { channels: { ...MEMBERS.channels, connector: { ...MEMBERS.channels.connector, operators: ['OP'] } } };
+    for (const [config, op] of [[now, []], [upgraded(listed), OPERATOR.split(' ')]] as const) {
+      expect(allowed(config, at('connector:x', 'OP'), OPERATOR)).toEqual([...op]);
+      expect(allowed(config, at('connector:x', 'FIRST'), `status work ${OPERATOR}`)).toEqual(['status', 'work']);
+    }
+    expect(report(listed).not_carried).toContainEqual({ setting: 'channels.connector.members_only', value: true });
   });
 });
 

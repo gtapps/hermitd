@@ -7,7 +7,7 @@
 
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { ACTIONS, accessPolicy, admitted, commandAction, heldRoutes, isChat, membersOnly, routesFor, routeTarget, ruleFor, SEND_KINDS, type AccessPolicy, type Place } from './lib/access';
+import { ACTIONS, accessPolicy, admitted, commandAction, heldRoutes, isChat, routesFor, routeTarget, ruleFor, SEND_KINDS, type AccessPolicy, type Place } from './lib/access';
 import { parentChat } from './lib/channel-chats';
 import { pinStateDirOrExit } from './lib/cc-compat';
 import { failJson, isHelp, printJson, printUsage } from './lib/cli';
@@ -57,7 +57,6 @@ async function show(dir: string, key: string): Promise<Json> {
   return {
     conversation: key, ...standing(policy),
     ...(place.parent.status === 'none' ? {} : { thread_of: 'key' in place.parent ? place.parent.key : 'unknown' }),
-    ...(membersOnly(config, source) ? { members_only: true } : {}),
     operators: policy.operators[source]?.length ?? 0,
     groups: Object.fromEntries(Object.entries(policy.groups).map(([name, list]) => [name, list.length])),
     rules: [...rows.values()],

@@ -205,7 +205,7 @@ test('group-remove drops access before config and completes on a retry after par
 }
 
 test('unpair skips the operator warning when the sender holds no operator role', async () => {
-  for (const extra of [{ members_only: true, allowed_users: ['1'] }, { operators: ['1'], allowed_users: ['2'] }]) {
+  for (const extra of [{ operators: ['1'], allowed_users: ['2'] }]) {
     const f = peopleFixture();
     const config = JSON.parse(fs.readFileSync(f.configFile, 'utf8'));
     Object.assign(config.channels.custom, extra);

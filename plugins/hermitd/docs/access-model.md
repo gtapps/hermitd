@@ -32,8 +32,6 @@ For plugins using the official access file, use `/hermitd:channel-access` to sho
 
 A member's requested watch is saved disabled until someone who may decide says yes in that chat. A no leaves it disabled.
 
-**Members-only channels.** With `channels.<name>.members_only: true`, every admitted sender has member status, even a listed operator. It cannot hold a home chat, and none of the agent's own messages or questions go there. A right reaches people there only when the rule says `members`, and only for commands, the lab's own actions and what any member may do. Admission, [command audiences](#control-commands) and the channel plugin's own permission relay are separate checks. Rights on other channels stay intact.
-
 **Connector chats.** Each person paired through the [connector](connector.md) gets their own chat, isolated by default. Listing it in `shared_chats` shares it with every chat on every channel, so do that only where every chat on the agent is the operator's own.
 
 **Recall scope.** Per-channel `isolate_chats` and `shared_chats` own channel-log visibility: own chat by default, the whole channel when isolation is false, plus listed shared chats from any configured channel. Both a shared chat and `recall_all` include the questions the agent asks its admins, so do not give them where those should stay unseen. Removing a shared id removes that grant; removing `isolate_chats` restores isolation. A chat searches everything only when [`recall_all`](config-reference.md#access-and-delivery) is open to every member there. No chat has it by default, the home chat included. What belongs to a chat a route calls `private` stays out of every other chat's search, whatever else is shared. An unknown channel sees only itself. Terminal search is unscoped. Briefs follow the recall scope of the chat they answer in and also count records in that chat's public threads. Shared-chat grants do not expand to their children; private threads are not rolled up. Briefs require `--agent`, `--chat` or `--routine`; terminal and Remote Control use `--agent`. Chat briefs list decisions on visible conversation records. Briefs to any chat other than the home chat omit null-conversation admin decisions, duties and priorities and skip upgrade checks and dashboard refresh. With `dashboard_detail: "full"`, the home chat's brief covers every chat that is not private. Compiled pages are scoped by frontmatter `audience`: `shared` is every chat, `<key>:<chat_id>` is that chat, and `operator`, a missing label or an invalid one is for the host and chats with `recall_all`. The weekly review counts the pages without a valid label, and the operator says in chat who may see each one. Session reports and proposals are operator material, unavailable to scoped readers. The resident's own context is shared across chats for non-task turns.
@@ -74,7 +72,7 @@ Each chat command answers the people the lab named for it in `grants`, or in `ch
 
 By default control commands answer the channel's named `operators`. Being in the home chat gives nobody that right, and neither does a display name: the channel has to send the person's id. To open one command to more people, grant that command instead of adding operators. `!permission-mode` answers nobody until it is granted.
 
-On a members-only channel nobody counts as an operator. A command answers there only if its rule includes `members`, which `!status` and `!scheduled` do by default. Bare `!release` releases human browser control, keeps the task claim, and reports whether anything was held.
+On a channel with no `operators`, everyone is a member, and `!status` and `!scheduled` answer them by default. `members` means everyone admitted on every channel, so name a group to give a right to one team. Bare `!release` releases human browser control, keeps the task claim, and reports whether anything was held.
 
 ## Connections
 
@@ -136,11 +134,12 @@ An agent set up before the lab could define access has its old settings moved on
 
 | Before | Now |
 |---|---|
-| `channels.<name>.default_chat_id` | `routes.home`, or `routes.home_<name>` when another channel's chat is the main one. It keeps `recall_all`, unless it was a client's (`operator_profile: "non-technical"`) or the channel was `members_only`. |
+| `channels.<name>.default_chat_id` | `routes.home`, or `routes.home_<name>` when another channel's chat is the main one. It keeps `recall_all`, unless it was a client's (`operator_profile: "non-technical"`); a `members_only` channel's chat gets no route. |
 | `channels.<name>.maintainer_channel_id` | `routes.lab`, or `routes.lab_<name>` in the same way, private unless the channel's `shared_chats` names it. Technical details, spending and the agent's questions go there, as before. The agent's sign-in does too when this is also the home chat. |
 | `channels.<name>.operators` | Unchanged. Where it was missing, the first person in `allowed_users` is written there, except for a client. |
 | `channels.<name>.proposal_deciders` | `chat_grants.<home chat>.offer_chat` |
 | `chat_commands.<name>.allow` | `grants` and `chat_grants` |
+| `channels.<name>.members_only` | Gone. People listed in that channel's `operators` now run the agent from there. |
 | `operator_profile` | `dashboard_detail: "full"` for a technical operator, `grants.see_costs: []` for a client |
 
 These do not carry over by themselves. Set them with `/hermitd:hermit-settings access`:
@@ -151,6 +150,7 @@ These do not carry over by themselves. Set them with `/hermitd:hermit-settings a
 | `send.operator_question` | The agent's questions wait on the host. | `send.operator_question` with a chat |
 | `chat_commands.permission-mode` | Nobody can use `!permission-mode` in chat. | `grants.permission-mode` |
 | `channels.<name>.operators` | That channel has no operators, so nobody there runs the agent. | `channels.<name>.operators` |
+| `channels.<name>.members_only` | The people in that channel's `operators` now run the agent from there. | An empty `channels.<name>.operators` |
 | `chat_commands.<name>` | Being in the home chat no longer allows that custom command. | `chat_grants.<home chat>.command:<name>` |
 | `chat_commands.<name>.allow` | An entry that was not a valid person, chat or group is gone. | `grants` with the people meant |
 | `channels.<name>.default_chat_id` or `maintainer_channel_id` | That chat id cannot be used, so the chat gets nothing. | `routes` with a valid chat |

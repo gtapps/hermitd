@@ -465,7 +465,7 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
           errors.push(`channels.${name}.passive_chats: every entry must be a string`);
         }
       }
-      for (const key of ['isolate_chats', 'log_chats', 'members_only']) {
+      for (const key of ['isolate_chats', 'log_chats']) {
         if (ch[key] !== undefined && typeof ch[key] !== 'boolean') {
           errors.push(`channels.${name}.${key}: must be a boolean`);
         }

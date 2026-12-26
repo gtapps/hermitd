@@ -264,10 +264,6 @@ test('being in the home or maintainer chat gives nobody the right to decide; a n
       f.put('config.json', upgraded({ operator_profile: profile, channels: { discord: { ...discord, operators: ['admin'] } } }));
       expect(answerFrom(f, id, where, 'admin')).toMatchObject({ status: 'match', id });
     }
-    f.put('config.json', upgraded({ channels: { discord: { default_chat_id: 'home', members_only: true } } }));
-    const third = teamAdminQuestion(f);
-    markAsked(f.dir, chat, [third]);
-    expect(answerFrom(f, third, chat, 'admin')).toEqual({ status: 'none', reason: 'no_pending' });
   } finally { f.cleanup(); }
 });
 

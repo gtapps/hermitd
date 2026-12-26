@@ -34,7 +34,6 @@ describe('seedHomeChat', () => {
   for (const [name, extra] of [
     ['the lab chat', { routes: { lab: { to: 'discord:9' } } }],
     ['a chat a route calls private', { routes: { ops: { to: 'discord:9', private: true } } }],
-    ['a members-only channel', { channels: { discord: { members_only: true } } }],
     ['a pin name the lab uses for another chat', { routes: { home: { to: 'my-app:7' }, home_discord: { to: 'my-app:8' } } }],
     ['any chat before the upgrade has run', { chat_commands: { $access: true } }],
     ['a home the lab wrote that cannot be read', { routes: { home: 'discord' } }],

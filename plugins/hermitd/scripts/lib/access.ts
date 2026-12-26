@@ -114,9 +114,6 @@ export const ACCESS_KEYS: readonly string[] = ['groups', 'grants', 'chat_grants'
 const channelsOf = (config: Json): [string, Json][] =>
   isDict(config) ? [...iterChannelConfigs(config)].filter(([name]) => name !== 'primary') : [];
 
-/** A channel every sender of which stays a plain member. */
-export const membersOnly = (config: Json, source: string): boolean => config?.channels?.[source]?.members_only === true;
-
 function namedOperators(config: Json): Record<string, string[]> {
   return Object.fromEntries(channelsOf(config).map(([name, entry]) => [name, strings(entry.operators) ? entry.operators : []]));
 }
@@ -254,7 +251,7 @@ function narrowingRules(policy: AccessPolicy, actor: Place, action: string): Cha
 function includes(policy: AccessPolicy, config: Json, actor: Sender, list: string[]): boolean {
   if (list.includes('members')) return true;
   const id = actor.verified;
-  if (id === null || membersOnly(config, actor.source)) return false;
+  if (id === null) return false;
   const person = `${actor.source}:${id}`;
   return list.some(item => item === 'operators' ? policy.operators[actor.source]?.includes(id) === true
     : item.includes(':') ? item === person : policy.groups[item]?.includes(person) === true);
@@ -263,7 +260,7 @@ function includes(policy: AccessPolicy, config: Json, actor: Sender, list: strin
 /** Whether the sender is one of the channel's operators, and the lab's own groups that name them. */
 export function standingOf(config: Json, policy: AccessPolicy, actor: Pick<Sender, 'source' | 'verified'>): { operator: boolean; groups: string[] } {
   const { source, verified } = actor;
-  if (verified === null || membersOnly(config, source)) return { operator: false, groups: [] };
+  if (verified === null) return { operator: false, groups: [] };
   return { operator: policy.operators[source]?.includes(verified) === true,
     groups: Object.keys(policy.groups).filter(name => policy.groups[name].includes(`${source}:${verified}`)) };
 }
@@ -273,10 +270,6 @@ const defaultList = (action: string, local: boolean): string[] | undefined => {
   const def = local && LOCAL_COMMANDS.has(action) ? 'members' : ACTIONS.get(action);
   return def === undefined ? undefined : def === 'nobody' ? [] : [def];
 };
-
-/** What a members-only channel can still open to its members: commands, the lab's own actions and what any member may do. */
-const openToMembers = (action: string): boolean =>
-  action.includes(':') || BUILT_IN_COMMANDS.has(action) || ACTIONS.get(action) === 'members';
 
 const registered = (config: Json, policy: AccessPolicy, action: string): boolean =>
   action.startsWith('command:') ? isPlainObject(config?.chat_commands) && Object.hasOwn(config.chat_commands, action.slice(8)) && isActionName(action)
@@ -297,7 +290,7 @@ export function ruleFor(config: Json, policy: AccessPolicy, place: Place, action
   if (chat?.list === null || narrowing.some(rule => rule.list === null)) return { lists: null, source: 'none' };
   // One chat's rule cannot hand out an agent-wide right, only take it away there.
   const lists = [...(AGENT_WIDE.has(action) && chat ? [agentList, chat.list] : [chat?.list ?? agentList]), ...narrowing.map(rule => rule.list!)];
-  return { lists: membersOnly(config, place.source) && !openToMembers(action) ? lists.map(list => list.filter(item => item !== 'members')) : lists, source: chat ? 'chat' : own ? 'agent' : 'default' };
+  return { lists, source: chat ? 'chat' : own ? 'agent' : 'default' };
 }
 
 /** May `actor` do `action`? The owner at the host always may. The caller still applies its ownership, approval and review checks. */
@@ -326,7 +319,7 @@ export const openToWords = (who: string[]): string => who.includes('host') ? 'on
 function routeOpen(config: Json, route: Route): boolean {
   const { source } = parseKey(route.to);
   const entry = config?.channels?.[source];
-  return isDict(entry) && entry.enabled !== false && !membersOnly(config, source)
+  return isDict(entry) && entry.enabled !== false
     && !(route.private !== true && Array.isArray(entry.allowed_users) && entry.allowed_users.length === 0);
 }
 
@@ -391,17 +384,16 @@ export function heldRoutes(config: Json, policy: AccessPolicy): { route: string;
 /** The chats where the agent's admin questions are asked, which are also where they are answered: a location, never a right. */
 export function questionChats(config: Json, policy: AccessPolicy): string[] {
   return [...new Set([...pinnedChats(config, policy, 'lab'),
-    ...routesFor(policy, 'operator_question').flatMap(name => routeTarget(config, policy, name)?.to ?? [])])]
-    .filter(chat => !membersOnly(config, parseKey(chat).source));
+    ...routesFor(policy, 'operator_question').flatMap(name => routeTarget(config, policy, name)?.to ?? [])])];
 }
 
 /** The chats that get the agent's questions, and its home chats: a place, never a right. */
 export const adminChats = (config: Json, policy: AccessPolicy): string[] =>
-  [...questionChats(config, policy), ...pinnedChats(config, policy, 'home').filter(chat => !membersOnly(config, parseKey(chat).source))];
+  [...questionChats(config, policy), ...pinnedChats(config, policy, 'home')];
 
 /** Is this conversation one where an admin question may be answered: a question chat, a home chat, or a thread of one? */
 export const decidesHere = (config: Json, policy: AccessPolicy, conversation: string): boolean =>
-  !membersOnly(config, parseKey(conversation).source) && adminChats(config, policy).some(chat => coversChat(chat, conversation));
+  adminChats(config, policy).some(chat => coversChat(chat, conversation));
 
 /** `home` or `lab`, and each channel's own pin of it. */
 const pinnedChats = (config: Json, policy: AccessPolicy, kind: 'home' | 'lab'): string[] =>
@@ -422,7 +414,7 @@ export const channelChat = (policy: AccessPolicy, kind: 'home' | 'lab', channel:
   Object.hasOwn(policy.routes, kind) && parseKey(policy.routes[kind].to).source === channel ? policy.routes[kind] : pinOf(policy.routes, kind, channel);
 
 /** Why a chat cannot be this channel's home. Only `pinned` gives way to an explicit choice. */
-export type HomeBlock = 'pinned' | 'lab_chat' | 'members_only' | 'name_taken' | 'locked' | 'invalid_chat';
+export type HomeBlock = 'pinned' | 'lab_chat' | 'name_taken' | 'locked' | 'invalid_chat';
 
 /** Where this channel's home chat is saved: `home` unless another channel's chat holds it, then the channel's own pin. */
 const homeName = (config: Json, policy: AccessPolicy, channel: string): string =>
@@ -430,7 +422,6 @@ const homeName = (config: Json, policy: AccessPolicy, channel: string): string =
 
 /** Why the first chat seen on a channel does not become its home, or null when it does. */
 export function homeBlock(config: Json, channel: string, id: string): HomeBlock | null {
-  if (membersOnly(config, channel)) return 'members_only';
   const policy = accessPolicy(config);
   const chat = conversationKey(channel, id);
   if (channelChat(policy, 'home', channel)) return 'pinned';

@@ -102,7 +102,6 @@ describe('settings-gate ask list', () => {
     const dir = fixture();
     for (const [args, labels] of [
       [`channel-register custom '{"plugin":"bridge"}'`, ['channels.custom']],
-      [`channel-register custom '{"plugin":"bridge","members_only":true}'`, ['channels.custom']],
       [`channel-register custom '{"plugin":"bridge","docker_source":"org/repo"}'`, ['channels.custom', 'docker.recommended_plugins']],
       ['channel-register custom "$PAYLOAD"', ['channels.custom', 'docker.recommended_plugins']],
       [`channel-register custom "{\\"plugin\\":\\"bridge\\",\\"docker_source\\":\\"org/repo\\"}"`, ['channels.custom', 'docker.recommended_plugins']],
@@ -178,7 +177,7 @@ describe('settings-gate ask list', () => {
     expectSilent(r);
   });
 
-  for (const [key, value] of [['isolate_chats', 'false'], ['members_only', 'true'], ['shared_chats', "'[]'"], ['operators', "'[]'"], ['proposal_deciders', "'[]'"], ['instructions', "'[]'"]]) {
+  for (const [key, value] of [['isolate_chats', 'false'], ['shared_chats', "'[]'"], ['operators', "'[]'"], ['proposal_deciders', "'[]'"], ['instructions', "'[]'"]]) {
     test(`channel ${key} asks`, async () => {
       const dir = fixture();
       const r = await runGate(payload({ dir, tool: 'Bash', input: { command: cmd(`set channels.discord.${key} ${value}`) } }), dir);
@@ -1006,10 +1005,9 @@ describe('routine chat binding', () => {
     expect(asked(await runFromThread('100', 'T1', 'set routines.0.enabled false'))).toBe(false);
     expect(asked(await runFromThread('100', 'T1', all))).toBe(false);
     expect(asked(await runFromThread('900', 'T1', 'set routines.0.enabled false', 'u1', maintainer))).toBe(false);
-    // The sender check, other chats and members-only channels are unchanged.
+    // The sender check and other chats are unchanged.
     expect(asked(await runFromThread('100', 'T1', 'set routines.0.enabled false', 'u2'))).toBe(true);
     expect(asked(await runFromThread('555', 'T1', all))).toBe(true);
-    expect(asked(await runFromThread('100', 'T1', 'set routines.0.enabled false', 'u1', { members_only: true }))).toBe(true);
   });
 
   test('a Discord thread of the home or maintainer chat edits the operator routines without a prompt', async () => {
@@ -1037,10 +1035,9 @@ describe('routine chat binding', () => {
     expect(asked(await runFromDiscordThread(thread('100'), edit))).toBe(false);
     expect(asked(await runFromDiscordThread(thread('100'), `set routines '${JSON.stringify(ROUTINES)}'`))).toBe(false);
     expect(asked(await runFromDiscordThread(thread('900', 12), edit))).toBe(false);
-    // The sender check, other chats, members-only channels and unknown threads still ask.
+    // The sender check, other chats and unknown threads still ask.
     expect(asked(await runFromDiscordThread(thread('100'), edit, 'u2'))).toBe(true);
     expect(asked(await runFromDiscordThread(thread('555'), edit))).toBe(true);
-    expect(asked(await runFromDiscordThread(thread('100'), edit, 'u1', { members_only: true }))).toBe(true);
     expect(asked(await runFromDiscordThread(undefined, edit))).toBe(true);
     expect(asked(await runFromDiscordThread({ error: 'network', fetched_at: at }, edit))).toBe(true);
     // A text channel's parent is its category, which never makes it a thread of home.
@@ -2724,7 +2721,6 @@ describe('a list the channel plugin keeps', () => {
       ['a wake', [delivered('<task-notification>\n<task-id>b1</task-id>\n<event>HEARTBEAT_EVALUATE</event>\n</task-notification>', 'task-notification')], 'someone who has that right'],
       ['no named admin', [admin], 'channels.teamchat.operators', { channel: { operators: undefined, allowed_users: undefined } }],
       ['an empty operators list', [admin], 'channels.teamchat.operators', { channel: { operators: [] } }],
-      ['a members_only channel', [admin], 'of another channel', { channel: { members_only: true } }],
       ['a hand-back of work the admin started', [admin,
         { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Agent', input: {} }] } },
         delivered('<task-notification>\n<task-id>a1</task-id>\n<tool-use-id>toolu_1</tool-use-id>\n<status>completed</status>\n</task-notification>', 'task-notification')], 'someone who has that right'],

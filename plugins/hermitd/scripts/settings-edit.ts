@@ -35,7 +35,6 @@ import { persistConfig } from './lib/config-write';
 import { convertAccess, prepareAccessUpgrade } from './lib/access-migrate';
 import { accessSetup } from './lib/access-setup';
 import { directPerson } from './lib/channel-chats';
-import { declaresMembersOnly } from './lib/plugin-access';
 import { validate, ROUTINE_ID_RE } from './validate-config';
 import { foreignArtifactBackend, specAt, settleConfig, isWrittenPath, dropDefaults, isPlainObject, acceptsNull, TABLE, REQUIRED_KEYS, type Spec } from './lib/config-read';
 import { flagValue, flagEq, emit, emitJson, exitError, failJson, readJson, isHelp, printUsage } from './lib/cli';
@@ -695,13 +694,11 @@ export function applyEdit(config: Json, op: string, args: string[], hermitDir: s
         || ['primary', '__proto__', 'constructor', 'prototype'].includes(key)) throw new Error('invalid_channel_key');
       const prior = JSON.stringify(config);
       const payload = parseValue(raw);
-      const allowed = ['plugin', 'marketplace', 'attributes', 'send_script', 'format', 'state_dir', 'members_only', 'docker_source', 'requires'];
+      const allowed = ['plugin', 'marketplace', 'attributes', 'send_script', 'format', 'state_dir', 'members_only', 'docker_source'];
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new Error('invalid_registration');
       if (Object.keys(payload).some(field => !allowed.includes(field))) throw new Error('unknown_registration_field');
-      const { docker_source: dockerSource, requires = [], ...fields } = payload;
-      if (!Array.isArray(requires)) throw new Error('invalid_registration');
-      const unknown = requires.find((name: Json) => name !== 'members_only');
-      if (unknown !== undefined) throw new Error(`unsupported_capability:${unknown}`);
+      // The connector's older setup guide still sends `members_only`; it decides nothing.
+      const { docker_source: dockerSource, members_only: _, ...fields } = payload;
       if (Object.hasOwn(payload, 'docker_source')
         && (typeof dockerSource !== 'string' || !/^[^/\s]+\/[^/\s]+$/.test(dockerSource))) throw new Error('invalid_docker_source');
       const existing = getPath(config, `channels.${key}`);
@@ -710,8 +707,6 @@ export function applyEdit(config: Json, op: string, args: string[], hermitDir: s
       for (const [field, value] of Object.entries({ enabled: true, state_dir: `.claude.local/channels/${key}` })) {
         if (!Object.hasOwn(merged, field)) merged[field] = value;
       }
-      // Written as well as read from the plugin, so it holds while the plugin is not installed yet or cannot be found.
-      if (requires.includes('members_only') || declaresMembersOnly(hermitDir, key, merged)) merged.members_only = true;
       setPath(config, `channels.${key}`, merged);
       if (dockerSource !== undefined) {
         const plugin = merged.plugin ?? key;

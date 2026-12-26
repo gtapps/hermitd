@@ -8,12 +8,12 @@
 - `mcp_login` decides who may ask in chat to sign a tool in. The link goes where the agent's questions go, or waits on the host.
 - `recall_all` lets a chat search everything the agent keeps, except private chats. It includes the questions the agent asks its admins.
 - `skill_actions` gives a reviewed lab script the one right it needs. Run it with `access run`.
-- A channel plugin can declare that everyone who writes through it is a plain member.
 - The `chat-access` health check reports access and delivery settings that do not work the way they read.
 
 ### Changed
 
 - Being in the home or lab chat no longer gives anyone a right. Only the people named as operators, or in a group with that right, have it.
+- `members_only` is gone. Whoever is listed as an operator on such a channel now runs the agent from there, and a right the lab opens to `members` includes everyone there. To limit a right to one team, name a group.
 - `!permission-mode` is closed in chat until the lab grants it.
 - The home chat searches only its own history, like any other chat, unless it has `recall_all`. An upgrade gives `recall_all` to a home chat that could already search everything, so nothing changes there. A client's home chat does not get it.
 - The agent's questions count as answered only in the chat that was asked, or on the host. Other chats do not see them unless the lab gave them `recall_all` or shared that chat.
@@ -36,7 +36,7 @@
    run: settings-edit .hermit/config.json migrate lab-access
    verify: settings-edit .hermit/config.json migrate lab-access
 
-2. Tell the lab what the move changed. Read `.hermit/state/access-upgrade.json`; if it is missing, record this step as skipped. Never open or quote the old config next to it. Look each entry up in [access model § Upgrades](docs/access-model.md#upgrades). Write one `upgrade-attempt note` with `maintainer_only: true`, in plain words: each chat in `recall_all` can still search everything the agent keeps, and how to remove that; a command opened to one Discord channel now also works in its public threads; and for each `not_carried` entry what the old setting did, what happens now, and the setting that restores it. When the list holds anything besides `send.agent_login`, `send.operator_question` and `chat_commands.permission-mode`, also record this step as deferred. Name those entries in the question, with the options "Restore the ones we name" and "Leave it as it is", and say that skipping leaves the new defaults. Restore only what someone who may change these settings asks for, with `/hermitd:hermit-settings access`.
+2. Tell the lab what the move changed. Read `.hermit/state/access-upgrade.json`; if it is missing, record this step as skipped. Never open or quote the old config next to it. Look each entry up in [access model § Upgrades](docs/access-model.md#upgrades). Write one `upgrade-attempt note` with `maintainer_only: true`, in plain words: each chat in `recall_all` can still search everything the agent keeps, and how to remove that; a command opened to one Discord channel now also works in its public threads; the listed operators of a `members_only` channel now run the agent from there; and for each `not_carried` entry what the old setting did, what happens now, and the setting that restores it. When the list holds anything besides `send.agent_login`, `send.operator_question` and `chat_commands.permission-mode`, also record this step as deferred. Name those entries in the question, with the options "Restore the ones we name" and "Leave it as it is", and say that skipping leaves the new defaults. Restore only what someone who may change these settings asks for, with `/hermitd:hermit-settings access`.
    touches: `.hermit/config.json`
 
 **Leftover check:** The access settings have new names. Prompts, routines, skills and scripts of the operator's that read or write an old one need the new one: a channel's `default_chat_id` and `maintainer_channel_id` are the entries in `routes` that name its chat (`home` and `lab`, or `home_<channel>` and `lab_<channel>` on a second channel; read `routes` before proposing one), `proposal_deciders` is `chat_grants.<chat>.offer_chat`, `chat_commands.<name>.allow` is `grants` or `chat_grants`, and `operator_profile` is `dashboard_detail` and `grants.see_costs`.

@@ -19,7 +19,7 @@
 // chat). What the text does show is judged strictly: a target the shell would
 // expand at run time is asked, because the hook cannot know what it names.
 
-import { ACCESS_MARK, accessMark, accessPolicy, ACTIONS, adminChats, admitted, commandAction, destinationsFor, may, membersOnly, openToWords, type AccessPolicy, type Sender, type Verdict } from './lib/access';
+import { ACCESS_MARK, accessMark, accessPolicy, ACTIONS, adminChats, admitted, commandAction, destinationsFor, may, openToWords, type AccessPolicy, type Sender, type Verdict } from './lib/access';
 import { chatCommandEntry, chatCommands } from './lib/chat-commands';
 import { PROTECTED_FILES, PROTECTED_FOLDERS } from './lib/settings/protected-files';
 import { parseDecideArgs, canonicalDecideCommand } from './lib/task-decide-args';
@@ -711,7 +711,6 @@ function ownsChat(saved: unknown, asking: string | null): boolean {
 function operatorChat(key: string): boolean {
   const { config, policy } = access();
   const { source } = parseKey(key);
-  if (membersOnly(config, source)) return false;
   const chats = adminChats(config, policy);
   // Matched against the id as recorded, since a chat id may itself hold a `~`.
   if (chats.some(chat => key === chat || key.startsWith(`${chat}~`))) return true;
@@ -1510,9 +1509,6 @@ function pluginListRefusal(payload: Json, turn: RoutineOrigin): string | null {
   const { source } = parseKey(turn.key);
   const { config, policy } = access();
   if (!originMay(turn, 'channel_access')) {
-    if (membersOnly(config, source)) {
-      return refused(`${source} is members-only, so nobody has that right there. Someone who has it must ask from the home chat of another channel.`);
-    }
     const verdict = verdictOf(turn, 'channel_access')!;
     if (verdict.source !== 'default') return refused(`${openToWords(verdict.who)}. Tell the sender in one line, in their language.`);
     return refused(policy.operators[source]?.length

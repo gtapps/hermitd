@@ -4,7 +4,7 @@ import path from 'node:path';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
 import { MAINTAINER_NEXT, readTaskInventory, readTasks, decodeDecision, pendingDecision, type Task, type Decision } from './tasks';
-import { accessPolicy, destinationsFor, isPerson, membersOnly } from './access';
+import { accessPolicy, destinationsFor, isPerson } from './access';
 import { audienceVisible, closedChats, recallScope } from './channel-auth';
 import { readSettledConfig } from './config-read';
 import { cachedThreadParent } from './channel-chats';
@@ -96,8 +96,7 @@ export function claimOriginLine(dir: string, key: string, told = true): boolean 
 export function chosenChats(dir: string): (task: Task, decision: Decision) => string[] {
   const config = readSettledConfig(dir);
   const { chats } = destinationsFor(config, accessPolicy(config), 'operator_question');
-  return task => chats.map(chat => chat.key).filter(key => !membersOnly(config, parseKey(key).source)
-      && !(task.conversation && closedChats(config, dir, key)?.(task.conversation)));
+  return task => chats.map(chat => chat.key).filter(key => !(task.conversation && closedChats(config, dir, key)?.(task.conversation)));
 }
 
 /**
@@ -109,7 +108,7 @@ export function askedIn(dir: string, budget = readDeliveryBudget(dir)): (task: T
   const chosen = chosenChats(dir);
   return (task, decision) => {
     const entry = budget[`${task.id}:${decision.generation}`];
-    if (entry?.asked) return entry.asked.filter(key => !membersOnly(config, parseKey(key).source));
+    if (entry?.asked) return entry.asked;
     const chats = chosen(task, decision);
     return entry?.delivered ? chats : chats.filter(key => partOf(dir, key, task.conversation));
   };
@@ -195,7 +194,7 @@ export function taskView(dir: string, readers: Readers): (task: Task) => Task | 
       const from = scope.all && !chats.length ? meant : chats;
       return (scope.all && !from.length) || from.some(chat => (reader !== null && partOf(dir, chat, reader)) || audienceVisible(scope, chat));
     });
-  const repairs = destinationsFor(config, accessPolicy(config), 'operator_question').chats.map(chat => chat.key).filter(key => !membersOnly(config, parseKey(key).source));
+  const repairs = destinationsFor(config, accessPolicy(config), 'operator_question').chats.map(chat => chat.key);
   const repairShown = readers === 'agent' || got(repairs);
   return record => {
     const task = repairShown ? record : withoutRepair(record);

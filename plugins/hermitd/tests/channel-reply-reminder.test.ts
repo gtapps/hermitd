@@ -264,7 +264,6 @@ describe('channel-reply-reminder', () => {
     ['operators list, listed sender in an unknown chat', { ...HOME, operators: ['1'] }, '99', '1', 'an operator'],
     ['operators list, unlisted sender in an unknown chat', { ...HOME, operators: ['1'] }, '99', '9', 'an admitted member'],
     ['allowed_users, later entry in a home thread', { ...HOME, allowed_users: ['1', '9'] }, '10', '9', 'an admitted member'],
-    ['members-only channel', { ...HOME, members_only: true }, '10', '9', 'an admitted member'],
   ] as const) {
     test(`sender check: ${name}`, withDir(async (dir) => {
       cacheChats(dir);

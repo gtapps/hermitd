@@ -5,7 +5,6 @@ import { messageToolChannel, replyToolChannel } from './lib/channel-config';
 import { safe } from './lib/sanitize';
 import { hermitDir, transcriptPath, readTurn } from './lib/cc-compat';
 import { readConfigRaw } from './lib/config-read';
-import { withPluginTraits } from './lib/plugin-access';
 import { auditConfigChange } from './lib/config-audit';
 import { withConfigLock } from './lib/config-write';
 import { writeFileAtomic } from './lib/md-write';
@@ -55,8 +54,6 @@ function seedHome(event: Json, toolName: string, input: Json): void {
     if (!channelKey || !config?.channels?.[channelKey]) return;
     const chatId = input[config.channels[channelKey].attributes?.chat_id ?? 'chat_id'];
     const before = structuredClone(config);
-    // What the plugin itself declares counts here, and is not written to the file.
-    if (homeBlock(withPluginTraits(HERMIT_DIR, config), channelKey, String(chatId)) === 'members_only') return;
     if (!seedHomeChat(config, channelKey, chatId, isEligibleInboundReply(event, channelKey, chatId, config))) return;
     writeFileAtomic(CONFIG_PATH, JSON.stringify(config, null, 2) + '\n');
     auditConfigChange(HERMIT_DIR, before, config, 'channel-hook');
@@ -69,7 +66,7 @@ export function seedHomeChat(config: Json, channelKey: string, chatId: Json, isI
   const id = String(chatId);
   const say = (text: string) => process.stderr.write(`[channel-hook] ${text}\n`);
   const block = homeBlock(config, channelKey, id);
-  if (block === 'pinned' || block === 'members_only') return false;
+  if (block === 'pinned') return false;
   if (!isInboundReply) say(`${channelKey} home chat not saved: the reply to ${safe(id)} wasn't opened by a matching inbound message`);
   else if (block) say(`${channelKey} home chat not saved: ${safe(id)} (${block})`);
   else {

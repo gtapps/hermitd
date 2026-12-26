@@ -311,7 +311,6 @@ test('a sign-in link goes where the lab sends its questions, else it stays on th
   expect(await attempt({ send: { operator_question: ['it_chat'] } })).toEqual(['telegram:-900']);
   expect(await attempt({ send: { operator_question: ['home'] } })).toEqual(['discord:group']);
   expect(await attempt({ send: { technical: ['lab'] } })).toEqual([]);
-  expect(await attempt({ send: { operator_question: ['home'] } }, { members_only: true })).toEqual([]);
 });
 
 test('background elicitation sends one sensitive maintainer notice per server per boot', async () => {

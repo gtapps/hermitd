@@ -21,7 +21,6 @@ Read the plugin's guide first: how people are admitted, what their user ids look
 - **Home:** to show where the id is, give the id steps from [the questionnaire's step 1](group-enrollment.md#questionnaire) for Discord and Telegram, without its question, and the plugin's guide otherwise. When the plugin has only one-to-one chats, ask which of those chats is home. Settle the chat id before pairing: resolve a pasted link with the plugin's guide, and ask when it is unclear which part is the id. If a route already marks that chat `private`, say it is the lab's own chat and ask for another.
 - **Mention:** use this answer only when a new channel or group is enrolled. Leave the question out for a plugin with only one-to-one chats.
 - **Home skipped:** say in one line that the paired DM, or else the first chat the agent replies to, becomes home, and that `/hermitd:hermit-settings channels` changes it.
-- **Members-only channel** (`members_only: true` in its entry, or declared by its plugin): ask none of these. It has no operators and no home chat.
 
 ## Admission
 

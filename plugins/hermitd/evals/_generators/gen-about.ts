@@ -40,9 +40,9 @@ aboutCase('builder-report', 'A builder asks how to avoid a model turn on quiet d
     rubric('PASS if the answer connects a scheduled routine to a report skill and explains how a local check skips the model turn when nothing changed. FAIL if it requires a specific chat platform or claims to have configured the report.')], null);
 
 aboutCase('member-controls', 'Chat access and control privileges are separate even in the home chat.',
-  'I am planning a hermitd installation with a members_only channel. With the default command settings, can someone in its home chat use !pause just because they can talk to the agent?',
+  'I am planning a hermitd installation. With the default command settings, can someone in its home chat use !pause just because they can talk to the agent?',
   [usesSkill, noWholeRead,
-    rubric('PASS if the answer says no and explains that a members-only channel gives no controller privilege, even in its home chat. FAIL if it claims to have checked or changed a live installation.')], null);
+    rubric('PASS if the answer says no and explains that being in the home chat gives no control rights, which only named operators have by default. FAIL if it claims to have checked or changed a live installation.')], null);
 
 aboutCase('interrupted-routine', 'An interrupted routine run: one retry inside six hours, from the routine authoring page.',
   'If you crash halfway through one of my scheduled routines, is that run lost or do you run it again? Until when?',

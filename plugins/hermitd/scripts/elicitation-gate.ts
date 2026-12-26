@@ -11,7 +11,7 @@ import { approvalConsole } from './lib/approvers';
 import { clip, safeForLLM } from './lib/sanitize';
 import type { Decision } from './lib/tasks';
 import { residentMarker } from './model-switch-gate';
-import { accessPolicy, destinationsFor, membersOnly } from './lib/access';
+import { accessPolicy, destinationsFor } from './lib/access';
 import { turnConversation } from './settings-gate';
 
 const TERMINAL = "An admin must act at the agent's terminal.";
@@ -143,7 +143,7 @@ export async function relayElicitation(dir: string, store: ElicitationStore, pay
         // Whoever opens the link connects their own account, and nothing here can tell who that is. So it goes only where the
         // lab sends its operating questions, never to the chat that asked for the work.
         const { chats } = destinationsFor(config, accessPolicy(config), 'operator_question');
-        for (const { key } of chats.filter(chat => !membersOnly(config, parseKey(chat.key).source))) {
+        for (const { key } of chats) {
           const result = await send(dir, messages.t('elicitation_sign_in', { server: safeForLLM(server), host: url.hostname, message: text, url: url.href }),
             { target: targetOf(key), sensitive: true, config });
           delivered ||= result.ok;

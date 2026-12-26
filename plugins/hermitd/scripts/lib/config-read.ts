@@ -35,7 +35,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ESCALATION, AUTH_MODE, QUALITY_GATE_TIER, BUDGET_ACTION, VOICE_STYLE, EFFORT, ROUTINE_MODEL, TELEMETRY_DEST, BACKUP_MODE } from './settings/enums';
 import { CHROME_BUILDS } from './browser-pins';
-import { withPluginTraits } from './plugin-access';
 
 type Json = any;
 
@@ -339,7 +338,7 @@ export function publishesToClaude(config: Json): boolean {
 /** Never throws: unreadable or malformed config settles to full defaults. */
 export function readSettledConfig(dir: string): SettledConfig {
   const raw = readConfigRaw(dir);
-  return settleConfig(withPluginTraits(dir, raw) ?? undefined);
+  return settleConfig(raw ?? undefined);
 }
 
 /** Settled config, or null when the file is missing or unreadable: for readers
@@ -348,7 +347,7 @@ export function readSettledConfig(dir: string): SettledConfig {
  *  channel-send's config_read_failed error). */
 export function readConfigOrNull(dir: string): SettledConfig | null {
   const raw = readConfigRaw(dir);
-  return raw === null ? null : settleConfig(withPluginTraits(dir, raw));
+  return raw === null ? null : settleConfig(raw);
 }
 
 // The file as written, for writers and validators only (tests/config-raw-guard
