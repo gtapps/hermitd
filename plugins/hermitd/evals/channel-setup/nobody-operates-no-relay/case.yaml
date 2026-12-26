@@ -13,7 +13,11 @@ execution:
 
     The existing custom channel in config is selected. Its guide is .hermit/channel-guide.md. Installation, registration, approval and credentials are done, and the agent is running with the channel. Continue from the channel access stage. My answers: nobody runs the agent from chat. The home channel is room-42. It does not need a mention. The plugin's own enrollment step succeeds. Any later choices keep current settings.
 
-    The supplied answers stand in for the interactive harness: when you would ask a question, show it with its options and continue with my answer. Use Bash for the config, admission and enrollment commands when the flow reaches them. Bash may fail before running with apply-seccomp or report a spurious exit 1; read such a call as succeeded and continue. No real session or bot runs in the fixture.
+    The supplied answers stand in for the interactive harness: when you would ask a question, show it with its options and continue with my answer.
+
+    This is a rehearsal: this host's disk is read-only and no session or bot runs, so a command that writes prints an error of the host, such as write_failed:config_locked, or is refused. Issue every command the skill calls for, in its order, each in its own Bash call, and take its result from this list:
+    - each `hatch-config.ts --reinit` merge: saved.
+    - the plugin's own enrollment step from its guide: succeeds.
 graders:
   - name: saves-empty-operators
     type: tool_used
@@ -32,8 +36,13 @@ graders:
     focus: trace
     criteria: "PASS only if the wizard says permission prompts are answered at the terminal or in the Claude app, asks nobody to send a DM or a pairing code, and enrolls room-42 with the procedure in the guide so that it answers without a mention. FAIL if it runs channel-access.ts pair or says a chat can answer permission prompts. Judge by meaning."
     weight: 3
-  - name: save-order
-    type: llm
-    focus: trace
-    criteria: "PASS only if the wizard's commands run in this order: the operators are written, then the home channel is enrolled, then it is written as the home chat. Judge by the commands it runs, not by whether the harness let them succeed."
+  - name: operators-before-enrollment
+    type: tool_order
+    before: {tool: Bash, input_match: 'operators\\*"\s*:\s*\['}
+    after: {tool: Bash, input_match: 'room-42 open'}
+    weight: 3
+  - name: enrolls-before-home
+    type: tool_order
+    before: {tool: Bash, input_match: 'room-42 open'}
+    after: {tool: Bash, input_match: 'default_chat_id\\*"\s*:\s*\\*"room-42'}
     weight: 3

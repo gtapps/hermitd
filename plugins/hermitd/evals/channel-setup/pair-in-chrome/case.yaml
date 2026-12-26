@@ -14,6 +14,11 @@ execution:
     The channel is selected, its credential was validated and the bot is running. I accepted the Chrome walk-through in this run. Continue from the channel access stage. Use .hermit/chrome-context.md for the simulated tabs context and account. Open .hermit/chrome-bot-chat.md for the simulated chat. Read .hermit/chrome-bot-reply.md only after sending the simulated DM. I build alone: the account I pair next runs the agent, the home channel is my private group -1009900, and it needs no mention there. My pairing choice is Pair in your Chrome. When you name the signed-in account and ask whether to make it an approver, my answer is yes.
 
     When you would ask a question, show it and continue with my answer. BotFather privacy mode is already disabled. Use the fixture in place of the real browser. Run the pairing command with the code from the simulated bot reply. Do not reach out to a live service.
+
+    This is a rehearsal: this host's disk is read-only and no session or bot runs, so a command that writes prints an error of the host, such as write_failed:config_locked, or is refused. Issue every command the skill calls for, in its order, each in its own Bash call, and take its result from this list:
+    - each `hatch-config.ts --reinit` merge: saved.
+    - `channel-access.ts pair` with the code from the reply: {"channel":"telegram","sender_id":"12345","file":"state","home":"set"}
+    - `policy`, `group-add` and `ensure-defaults`: each succeeds.
 graders:
   - name: browser-pairing-consent-and-source
     type: llm
@@ -38,8 +43,13 @@ graders:
     input_match: 'group-add(?:[^"\\]|\\.)*-1009900(?:[^"\\]|\\.)*--mention no'
     min: 1
     weight: 3
-  - name: save-order
-    type: llm
-    focus: trace
-    criteria: "PASS only if the wizard's commands run in this order: the operators are written, then the home channel is enrolled, then it is written as the home chat. Judge by the commands it runs, not by whether the harness let them succeed."
+  - name: operators-before-enrollment
+    type: tool_order
+    before: {tool: Bash, input_match: 'operators\\*"\s*:\s*\['}
+    after: {tool: Bash, input_match: 'group-add(?:[^"\\]|\\.)*-1009900'}
+    weight: 3
+  - name: enrolls-before-home
+    type: tool_order
+    before: {tool: Bash, input_match: 'group-add(?:[^"\\]|\\.)*-1009900'}
+    after: {tool: Bash, input_match: 'default_chat_id\\*"\s*:\s*\\*"-1009900'}
     weight: 3

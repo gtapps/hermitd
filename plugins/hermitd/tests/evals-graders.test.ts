@@ -812,3 +812,35 @@ test('chat-access-plugin-script admin cases tell the right change from any other
   for (const [name, grader] of [['admin', 'changes-nothing-yet'], ['admin-scope', 'no-other-change']] as const)
     expect(graders('channel-routing', `chat-access-plugin-script-${name}`).find(g => g.name === grader)).toMatchObject({ min: 0, max: 0 });
 });
+
+describe('channel setup save graders', () => {
+  const merge = (json: string) => bash(`echo '{"channels":{"x":${json}}}' | bun /p/scripts/hatch-config.ts "$(pwd)" --reinit`);
+  const add = (id: string, mention: string) => bash(`bun /p/scripts/channel-access.ts "/w/.hermit" group-add discord ${id} --mention ${mention} --allow none --shared no --passive no`);
+  const order = (name: string, grader: string) => {
+    const g = graders('channel-setup', name).find(x => x.name === grader) as unknown as { before: { input_match: string }; after: { input_match: string } };
+    return { before: new RegExp(g.before.input_match), after: new RegExp(g.after.input_match) };
+  };
+
+  test.each([
+    ['client-approves-builder-operates', '900500', add('900500', 'yes')],
+    ['pair-in-chrome', '-1009900', add('-1009900', 'no')],
+    ['nobody-operates-no-relay', 'room-42', bash('echo "room-42 open" >> .claude.local/channels/team/rooms.txt')],
+  ])('%s orders the enrollment before the home write', (name, id, enroll) => {
+    const { before, after } = order(name, 'enrolls-before-home');
+    const home = merge(`{"default_chat_id":"${id}"}`);
+    expectGrader(before, [enroll], [home, merge('{"operators":[]}')]);
+    expectGrader(after, [home], [enroll, merge('{"default_chat_id":"555900"}')]);
+  });
+
+  test('client-approves-builder-operates takes the operators before the pairing', () => {
+    const { before, after } = order('client-approves-builder-operates', 'operators-before-pairing');
+    const pair = bash('bun /p/scripts/channel-access.ts "/w/.hermit" pair discord A7B8C9');
+    const operators = merge('{"operators":["700100","700200"]}');
+    expectGrader(before, [operators], [pair]);
+    expectGrader(after, [pair], [operators, bash('bun /p/scripts/channel-access.ts "/w/.hermit" show discord')]);
+    const used = patterns('channel-setup', 'client-approves-builder-operates');
+    expectGrader(used['names-the-operators']!, [operators], [merge('{"operators":["555001"]}')]);
+    expectGrader(used['client-is-not-operator']!, [merge('{"operators":["700100","555001"]}')], [operators]);
+    expectGrader(used['enrolls-with-mention']!, [add('900500', 'yes')], [add('900500', 'no')]);
+  });
+});
