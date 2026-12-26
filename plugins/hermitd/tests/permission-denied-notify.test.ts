@@ -67,7 +67,7 @@ const DENIAL_PAYLOAD = {
   hook_event_name: 'PermissionDenied',
   permission_mode: 'auto',
   tool_name: 'Bash',
-  tool_input: { command: 'bun scripts/apply-settings.ts .claude/settings.local.json artifact-allow' },
+  tool_input: { command: 'bun scripts/apply-settings.ts .claude/settings.local.json permissions-sync' },
   reason: 'Blocked by classifier',
 };
 

@@ -36,7 +36,7 @@ Speak unasked only when it saves the reader something they would miss or redo. S
 
 ## Artifact Pages
 
-The dashboard is published only by its skills; on-demand publish needs no gate.
+The dashboard is published only by its skills; `page delivery` covers others.
 
 ## Knowledge Discipline
 

@@ -64,7 +64,7 @@ On a channel-tagged turn, every free-form `Ask:` prompt in this skill is deliver
 /hermitd:hermit-settings prompt-waiting-notice: toggle the notice when a permission prompt waits unanswered
 /hermitd:hermit-settings push-notifications — toggle PushNotification doorbell (fires when no channel is enabled or a configured channel is unreachable)
 /hermitd:hermit-settings artifact-dashboard — toggle the Hermit Dashboard artifact (single-URL status/waiting/weekly-evolution page)
-/hermitd:hermit-settings artifact-authorization — record the unattended Artifact publish decision (applied by hermitd-start at boot, not from this session)
+/hermitd:hermit-settings page-delivery: how a page someone asks for arrives: `file` (default, attached in the chat) or `link` (published)
 /hermitd:hermit-settings artifact-backend — where pages publish: `claude` (default), or the name of a connected MCP artifact server you registered yourself
 /hermitd:hermit-settings history [path] — recent recorded settings changes (who changed what, when)
 ```
@@ -104,7 +104,7 @@ Compose the summary from its JSON: per area (`identity`, `operational`, `artifac
 
 **Scalar and enum arguments, one shape.**
 
-These arguments each write one value: `name`, `timezone`, `escalation`, `remote`, `chrome`, `browser`, `browser-default`, `browser-use-when-fetch-fails`, `browser-inactivity-timeout`, `browser-viewport`, `browser-temporary-links`, `browser-link-url`, `browser-saved-logins`, `browser-software-webgl`, `browser-executable-path`, `browser-chrome`, `browser-engine`, `browser-engine-path`, `browser-default-args`, `transcription`, `transcription-echo`, `auth-mode`, `model`, `delegation-model`, `delegation-effort`, `boot-skill`, `permissions`, `push-notifications`, `unattended-prompts`, `prompt-waiting-notice`, `skills-learning`, `skills-notify`, `reflection`, `artifact-dashboard`, `artifact-backend`.
+These arguments each write one value: `name`, `timezone`, `escalation`, `remote`, `chrome`, `browser`, `browser-default`, `browser-use-when-fetch-fails`, `browser-inactivity-timeout`, `browser-viewport`, `browser-temporary-links`, `browser-link-url`, `browser-saved-logins`, `browser-software-webgl`, `browser-executable-path`, `browser-chrome`, `browser-engine`, `browser-engine-path`, `browser-default-args`, `transcription`, `transcription-echo`, `auth-mode`, `model`, `delegation-model`, `delegation-effort`, `boot-skill`, `permissions`, `push-notifications`, `unattended-prompts`, `prompt-waiting-notice`, `skills-learning`, `skills-notify`, `reflection`, `artifact-dashboard`, `page-delivery`, `artifact-backend`.
 
 With a value, write it with
 
@@ -112,7 +112,7 @@ With a value, write it with
 bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json apply-known <argument> <value>
 ```
 
-Pass the **argument name**, not the dotted path: the script looks the path up, coerces the value by kind, and refuses an out-of-enum value or an unknown argument with `status: refused` and a `detail` to relay (this matters: `settings-edit` writes through `fs`, so the `validate-config.ts` PostToolUse hook never sees the write and a bad value would otherwise land silently). On success relay the new `value`, the `previous` one it replaced (absent or `null`: it was not set) and when it `applies`. `none`/`clear` maps to null where the setting is `nullable`. After a `timezone` write, invoke `/hermitd:hermit-routines load` with the Skill tool so the schedule follows the new zone. When the reply carries `ask`, continue with that argument’s section in the same turn.
+Pass the **argument name**, not the dotted path: the script looks the path up, coerces the value by kind, and refuses an out-of-enum value or an unknown argument with `status: refused` and a `detail` to relay (this matters: `settings-edit` writes through `fs`, so the `validate-config.ts` PostToolUse hook never sees the write and a bad value would otherwise land silently). On success relay the new `value`, the `previous` one it replaced (absent or `null`: it was not set) and when it `applies`. `none`/`clear` maps to null where the setting is `nullable`. After a `timezone` write, invoke `/hermitd:hermit-routines load` with the Skill tool so the schedule follows the new zone.
 
 With no value, read the setting's row first:
 
@@ -136,7 +136,7 @@ The remaining arguments each do more than write one leaf, so each has its own pr
 - `heartbeat`, `watchdog`: Read [heartbeat-watchdog.md](heartbeat-watchdog.md) and follow the section for the argument.
 - `env`, `docker`, `browser-chrome-args`, `browser-options`: Read [runtime.md](runtime.md) and follow the section for the argument.
 - `remote-environments`, `accounts`: Read [helpers.md](helpers.md) and follow the section for the argument.
-- `quality-gate`, `artifact-authorization`: Read [decisions.md](decisions.md) and follow the section for the argument.
+- `quality-gate`: Read [decisions.md](decisions.md) and follow the section for the argument.
 
 **If argument is "history":**
 Run `settings-edit ... history [dotted.path] [--limit N]` (the operator may name a setting: "history heartbeat"). Relay the rows in the operator's language, naming who made each change — `settings-edit` is an operator edit, `hermit-evolve` a change an upgrade made, `evolve-finalize` an upgrade's version stamp alone, `channel-hook` a channel the hermit learned, `hermitd-start`/`hermitd-stop` a boot flip, `heartbeat-edit` a checklist edit made from chat (hash and line count, never the text). In a channel reply, drop the dotted paths and script names for plain language ("the heartbeat interval went from 2h to 30m on the 18th"). An empty ledger means nothing has changed since the audit trail started, not that the setting is unset.

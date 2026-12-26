@@ -1066,7 +1066,7 @@ Rota body.
     // Line-boundary truncation: every emitted pointer line is intact, not a
     // partial fragment of the field that follows it.
     for (const line of r.stdout.split('---Operator Instructions')[0].trimEnd().split('\n').slice(1)) {
-      expect(line).toMatch(/^(operator language|operator_profile|channel format|Task policy|pending micro-proposals|outbound channel|latest task|operator context|proposals dir|Full state): /);
+      expect(line).toMatch(/^(operator language|operator_profile|channel format|page delivery|Task policy|pending micro-proposals|outbound channel|latest task|operator context|proposals dir|Full state): /);
     }
   }));
 

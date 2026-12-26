@@ -45,7 +45,7 @@ test('critique uses the launch composition plus candidate, and leaves stores unc
   const previous = process.env.CLAUDE_CONFIG_DIR;
   process.env.CLAUDE_CONFIG_DIR = env.CLAUDE_CONFIG_DIR;
   try {
-    const expected = mergeOperatorAutoMode(generatedAutoMode(config), operator).autoMode;
+    const expected = mergeOperatorAutoMode(generatedAutoMode(), operator).autoMode;
     expected.allow = [...(expected.allow as string[]), 'rule B'];
     expect(captured).toEqual({ autoMode: expected });
   } finally {

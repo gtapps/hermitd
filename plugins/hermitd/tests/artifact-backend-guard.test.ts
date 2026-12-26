@@ -1,5 +1,5 @@
-// Contract tests for scripts/artifact-backend-guard.ts — the PreToolUse
-// binding gate on Artifact publish when artifacts.backend is not "claude".
+// Contract tests for scripts/artifact-backend-guard.ts, the PreToolUse gate on
+// claude.ai page writes for another artifacts.backend and for file delivery.
 // Exercised as a subprocess (stdin in, exit code out), the same boundary
 // Claude Code sees.
 //
@@ -21,11 +21,25 @@ function setBackend(dir: string, backend: string) {
 
 const PUBLISH_PAYLOAD = { tool_name: 'Artifact', tool_input: { action: 'publish' } };
 
-const run = (payload: object, dir: string) =>
+const run = (payload: object, dir: string, resident = '') =>
   runScript('artifact-backend-guard.ts', {
     stdin: JSON.stringify(payload),
     cwd: dir,
+    env: { HERMIT_RESIDENT: resident },
   });
+
+// How Claude Code 2.1.358 names each claude-artifacts server tool to a hook.
+const WRITES = [
+  ['Artifact', undefined], // the built-in tool, whose action defaults to publish
+  ['Artifact', 'publish'], // publish_files, create_from_type, copy_file, copy_asset, upload_asset, declare_capabilities
+  ['Artifact', 'delete'], // delete_artifact, delete_asset
+  ['ArtifactData', 'set'], ['ArtifactData', 'update'], ['ArtifactData', 'delete'], // db_write, db_write_files
+  ['ArtifactData', 'str_replace'], ['ArtifactData', 'batch'],
+  ['ArtifactComments', 'reply'], ['ArtifactComments', 'resolve'],
+] as const;
+const READS = [
+  ['Artifact', 'read'], ['Artifact', 'list'], ['ArtifactData', 'get'], ['ArtifactData', 'query'], ['ArtifactComments', 'read'],
+] as const;
 
 describe('artifact-backend-guard', () => {
   test('backend "claude" publish — allow', withDir(async (dir) => {
@@ -74,5 +88,30 @@ describe('artifact-backend-guard', () => {
     setBackend(dir, 'dropartifact');
     const r = await run({ tool_name: 'Read', tool_input: { file_path: 'x.md' } }, dir);
     expect(r.exitCode).toBe(0);
+  }));
+
+  test('refuses every write and passes every read, by setting and session', withDir(async (dir) => {
+    for (const [artifacts, resident, refused] of [
+      [{ backend: 'my-host', delivery: 'link' }, '', true],
+      [{ delivery: 'file' }, '1', true],
+      [{ delivery: 'file' }, '', false], // a person's own session in the folder
+      [{ delivery: 'link' }, '1', false],
+      [{ delivery: 'file', dashboard: true }, '1', false],
+    ] as const) {
+      writeConfig(dir, { artifacts });
+      const codes = async (calls: readonly (readonly [string, string | undefined])[]) => new Set((await Promise.all(
+        calls.map(([tool_name, action]) => run({ tool_name, tool_input: { action } }, dir, resident)))).map(r => r.exitCode));
+      // The whole list once per outcome; a sample is enough for the other settings.
+      const whole = resident === '1' && !('dashboard' in artifacts);
+      expect(await codes(whole ? WRITES : WRITES.slice(0, 1))).toEqual(new Set([refused ? 2 : 0]));
+      expect(await codes(whole ? READS : READS.slice(0, 1))).toEqual(new Set([0]));
+    }
+  }));
+
+  test('file delivery tells the agent to attach the file', withDir(async (dir) => {
+    writeConfig(dir, {});
+    const r = await run({ tool_name: 'Artifact', tool_input: { file_path: '/tmp/page.html' } }, dir, '1');
+    expect(r.exitCode).toBe(2);
+    expect(r.stderr).toContain('Attach /tmp/page.html');
   }));
 });

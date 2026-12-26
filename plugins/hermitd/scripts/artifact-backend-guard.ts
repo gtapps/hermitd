@@ -1,45 +1,52 @@
 // Suppress EPIPE errors (e.g. when stdout pipe closes early in tests)
 process.stdout.on('error', () => {});
 
-// PreToolUse hook (matcher "Artifact") — binds the artifacts.backend routing
-// rule that docs/artifacts.md states but an operator chat request never loads.
-// On a non-claude backend, a native Artifact publish would land the page on
-// claude.ai; this hook denies that call with a reason that names the backend
-// and its MCP tools. Every other action stays allowed: publish is the one that
-// mints a page on the wrong host, and the rest only reach artifacts that
-// already exist there. The tool and the artifact-design skills stay available
-// (enableArtifact:false would drop them).
+// PreToolUse hook: refuses the Claude Code page calls that create or change a
+// claude.ai page, its data, comments or files, and leaves the reads alone. Two
+// settings ask for that:
+//   artifacts.backend  names another server, so nothing may land on claude.ai.
+//     Any session in the folder: an attended one publishing is the same leak.
+//   artifacts.delivery `file` with the dashboard off. Only the agent's own
+//     session: a person's own session here is theirs to publish from.
 //
-// No HERMIT_MANAGED / always_on gate: an attended maintenance session
-// publishing to claude.ai on a self-hosted-backend install is the same leak.
+// A hook, not permissions.deny: a deny rule cannot match a built-in publish that
+// leaves `action` out, which is its default. Claude Code hands the claude-artifacts
+// server's tools to this hook under the same three names and actions, so new tools
+// there need no entry here.
 //
-// Fail-open: missing/malformed config, non-Artifact tool name, unreadable
-// stdin, or any other error resolves to exit 0 (allow).
+// Fail-open on an unreadable payload or an error; missing config means defaults.
 
 import { hermitDir } from './lib/cc-compat';
-import { foreignArtifactBackend, readSettledConfig } from './lib/config-read';
+import { foreignArtifactBackend, publishesToClaude, readSettledConfig } from './lib/config-read';
+import { launchedAsResident } from './lib/guest-marker';
 import { runHook } from './lib/hook-input';
+
+const WRITE_ACTIONS: Record<string, readonly string[]> = {
+  Artifact: ['publish', 'delete'],
+  ArtifactData: ['set', 'update', 'delete', 'str_replace', 'batch'],
+  ArtifactComments: ['reply', 'resolve'],
+};
 
 function main(payload: any): void {
   const toolName = payload && typeof payload.tool_name === 'string' ? payload.tool_name : '';
-  if (toolName !== 'Artifact') return; // allow (defensive; matcher already scopes)
-
-  const input = payload.tool_input && typeof payload.tool_input === 'object'
+  const input = payload?.tool_input && typeof payload.tool_input === 'object'
     ? payload.tool_input
     : {};
-  const action = input.action;
-  if (action !== undefined && action !== 'publish') return;
+  const action = input.action ?? (toolName === 'Artifact' ? 'publish' : '');
+  if (!WRITE_ACTIONS[toolName]?.includes(action)) return;
 
-  const backend = foreignArtifactBackend(readSettledConfig(hermitDir()));
-  if (backend === null) return;
+  const config = readSettledConfig(hermitDir());
+  if (publishesToClaude(config)) return;
+  const backend = foreignArtifactBackend(config);
+  if (backend === null && !launchedAsResident()) return;
 
   const filePath = typeof input.file_path === 'string' ? input.file_path : '';
-  const fileClause = filePath ? ` ${filePath} is the content to publish.` : '';
-  process.stderr.write(
-    `This hermit's artifacts.backend is "${backend}". Do not retry Artifact. ` +
-    `Publish with that server's own MCP tools (mcp__${backend}__*) following its instructions.` +
-    `${fileClause}\n`,
-  );
+  process.stderr.write(backend === null
+    ? 'This agent\'s artifacts.delivery is "file": it reads claude.ai pages but does not create or change them. '
+      + `Do not retry. Attach ${filePath || 'the file'} to the reply instead.\n`
+    : `This hermit's artifacts.backend is "${backend}". Do not retry ${toolName}. `
+      + `Publish with that server's own MCP tools (mcp__${backend}__*) following its instructions.`
+      + `${filePath ? ` ${filePath} is the content to publish.` : ''}\n`);
   process.exit(2);
 }
 

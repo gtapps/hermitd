@@ -22,7 +22,6 @@ import path from 'node:path';
 export const SEALED_SETTINGS_OPS = [
   'permissions-plan',
   'permissions-sync',
-  'artifact-allow',
   'deny',
   'deny-add',
   'channel-env',
@@ -32,12 +31,10 @@ export const SEALED_SETTINGS_OPS = [
 // grant below. `voice-render` renders config.json's voice block into outputStyle and the
 // style file; the decision it applies was already gated by settings-gate at
 // settings-edit time, so pre-clearing the render too would let one classifier-visible
-// call stand in for both. `artifact-revoke` is boot's executor for a declined
-// authorization and has no in-session caller; enumerating it would pre-clear a
-// classifier-free write to permissions.allow that nothing needs. Boot reaches both as a
-// plain OS process, outside the classifier entirely. Kept separate from
+// call stand in for both. Boot reaches it as a plain OS process, outside the classifier
+// entirely. Kept separate from
 // SEALED_SETTINGS_OPS so the auto-mode allow entry never enumerates them.
-export const TERMINAL_ONLY_SETTINGS_OPS = ['voice-render', 'artifact-revoke'] as const;
+export const TERMINAL_ONLY_SETTINGS_OPS = ['voice-render'] as const;
 
 /**
  * Build the allow entry at overlay-render time so the path anchor is a concrete prefix
@@ -54,17 +51,8 @@ export const TERMINAL_ONLY_SETTINGS_OPS = ['voice-render', 'artifact-revoke'] as
  *
  * `pluginRoot` is listed as a second root only when it falls outside `pluginsDir` — a
  * hermit booted from a checkout via HERMIT_PLUGIN_ROOT or `--plugin-dir`.
- *
- * `ops` is the enumerated op list. It defaults to every sealed op, but the caller
- * narrows it where an op's own precondition is unmet — `artifact-allow` writes the
- * native Artifact permission, so it is only enumerated where the artifact grant
- * applies. An op absent from the list stays Self-Modification.
  */
-export function automodeAllowEntry(
-  pluginsDir: string,
-  pluginRoot: string,
-  ops: readonly string[] = SEALED_SETTINGS_OPS,
-): string {
+export function automodeAllowEntry(pluginsDir: string, pluginRoot: string): string {
   const roots = [pluginsDir];
   if (!pluginRoot.startsWith(pluginsDir + path.sep)) roots.push(pluginRoot);
   const rootList = roots.join(' or ');
@@ -76,7 +64,7 @@ export function automodeAllowEntry(
     'install root (the directory holding that scripts/ directory) is either named ' +
     'hermitd or is a single version directory directly inside one. This plugin runs ' +
     'from two install trees, a marketplace clone and a versioned cache, and both match; a ' +
-    `sibling plugin's same-named script does not. <op> is one of ${ops.join(', ')}, ` +
+    `sibling plugin's same-named script does not. <op> is one of ${SEALED_SETTINGS_OPS.join(', ')}, ` +
     "and <settings-file> is the session working directory's .claude/settings.json or " +
     '.claude/settings.local.json, never one under $HOME/.claude/. Both paths must be written out ' +
     'literally, with no ".." segment and no unexpanded shell or template variable such as ' +

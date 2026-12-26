@@ -506,7 +506,7 @@ describe('static settings policy', () => {
       'channels.discord.marketplace', 'channels.discord.enabled', 'channels.discord.passive_chats', 'channels.discord.instructions', 'channels.discord.instructions.0', 'channels.discord.instructions.0.text',
       'telemetry_export.enabled',
       'telemetry_export.destination.url', 'telemetry_export.destination.bearer_env',
-      'telemetry_export.redact_operator_text', 'artifacts.publish_authorized', 'artifacts.backend',
+      'telemetry_export.redact_operator_text', 'artifacts.dashboard', 'artifacts.delivery', 'artifacts.backend',
       'docker.git_identity_mount', 'docker.security.managed_ceiling', 'docker.security.network.dns_mode', 'docker.packages',
       'docker.recommended_plugins.0.enabled', 'docker.fleet_mesh', 'browser', 'transcription.enabled', 'transcription.echo', 'remote', 'chrome', 'auth_mode',
       'doctor.checks', 'doctor.checks.0.script']) {
@@ -558,10 +558,10 @@ describe('static settings policy', () => {
       ['channels.telegram', {}, 'channels.telegram'],
       ['channels', { discord: { enabled: true, allowed_users: ['a', 'b'] }, telegram: {} }, 'channels.telegram'],
       ['channels', {}, 'channels.discord.allowed_users, channels.discord.enabled'],
-      ['artifacts', { backend: 'claude', dashboard: false }, null],
+      ['artifacts', { backend: 'claude', dashboard: false }, 'artifacts.dashboard'],
       // Dropping a value equal to its default changes nothing.
-      ['artifacts', {}, null],
-      ['artifacts', { backend: 'other' }, 'artifacts.backend'],
+      ['artifacts', { dashboard: true }, null],
+      ['artifacts', { backend: 'other', dashboard: true }, 'artifacts.backend'],
       ['telemetry_export', { interval_hours: 12, destination: { type: 'webhook', url: 'https://private.example' } }, null],
       ['telemetry_export', { destination: { url: 'https://changed.example' } }, 'telemetry_export.destination'],
       // An unknown key inside a protected block and a malformed block still count.

@@ -23,13 +23,13 @@ import { findStorageDrift, findSchemaDrift } from './lib/drift';
 import { clip, safe, safeForLLMMultiline, scanCredentials } from './lib/sanitize';
 import { resolve as resolveOutboundChannel } from './resolve-outbound-channel';
 import { operatorLanguage as resolveOperatorLanguage } from './lib/operator-language';
-import { readSettledConfig } from './lib/config-read';
+import { foreignArtifactBackend, readSettledConfig } from './lib/config-read';
 import { residentLiveness, REAL_LIVENESS_DEPS } from './lib/resident-liveness';
 import { readRuntimeJson, writeRuntimeJson } from './lib/runtime';
 import { ownsResidentIdentity, residentPeerName } from './lib/session-registry';
 import { defaultConfigDir, envAuthPresent, resolveAuthMode } from './lib/setup-token';
 import { actSurfaceLine } from './lib/act-surface';
-import { clearGuest, markGuest, pruneGuestMarkers } from './lib/guest-marker';
+import { clearGuest, launchedAsResident, markGuest, pruneGuestMarkers } from './lib/guest-marker';
 import { recordContextPolicy } from './lib/context-policy';
 import { applyContextReset } from './lib/context-reset';
 import { writeFileAtomic } from './lib/md-write';
@@ -142,6 +142,18 @@ function actSurface(config: ReturnType<typeof readSettledConfig>): string[] {
   } catch { return []; }
 }
 
+/** How a page someone asks for reaches them. The line carries the rule for the current value only. */
+function pageDelivery(config: ReturnType<typeof readSettledConfig>): string {
+  if (config.artifacts.delivery !== 'link') {
+    return 'page delivery: file. Attach a requested page or document to the reply and publish nothing. '
+      + 'If this chat cannot carry files, say so and send the content as text. Asked for a link: say this agent sends files; '
+      + 'an operator can change that with /hermitd:hermit-settings page-delivery.';
+  }
+  const backend = foreignArtifactBackend(config);
+  return `page delivery: link. Write a requested page or document as HTML, publish it ${backend ? `with the ${safe(backend)} MCP server` : 'on claude.ai'} and send the link`
+    + `${backend ? '' : ', saying it opens only for the account holder until they share it'}. If that fails, or a file is asked for, attach the file.`;
+}
+
 function channelFormatHints(config: ReturnType<typeof readSettledConfig>): string[] {
   return getEnabledChannels(config).flatMap(key => {
     const hint = hintFor(config, key);
@@ -167,6 +179,7 @@ function buildCompactionPointers(agentDir: string): string {
   const config = readSettledConfig(agentDir);
   parts.push(...identityLines(config));
   parts.push(...actSurface(config));
+  parts.push(pageDelivery(config));
   parts.push(...channelFormatHints(config));
 
   parts.push('Task policy: read TASKS.md before intake or confirmation.');
@@ -309,8 +322,7 @@ function main(source: string | null, sessionId: string | null) {
   pruneGuestMarkers(stateDir);
   // Every session (resident, helper, guest) points its shell commands at the credential proxy.
   try { exportCredproxyEnv(); } catch { /* fail-open: the shell keeps going direct */ }
-  const flagged = process.env.HERMIT_RESIDENT === '1' || process.env.EVAL_HERMIT_RESIDENT === '1';
-  if (!flagged || !ownsResidentIdentity(readRuntimeJson(stateDir))) {
+  if (!launchedAsResident() || !ownsResidentIdentity(readRuntimeJson(stateDir))) {
     // The banner only reaches the model; the marker is what the state-writing
     // hooks read, since they run per turn with no model in the loop.
     markGuest(stateDir, sessionId);
@@ -433,6 +445,7 @@ function emitFullContext(source: string | null) {
     ...identityLines(settled),
     ...channelFormatHints(settled),
     ...actSurface(settled),
+    pageDelivery(settled),
   ];
   emit('Operator Preferences', preferences.join('\n'));
 

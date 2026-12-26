@@ -55,7 +55,7 @@ function check(): never {
 function critique(list: List, text: string): never {
   const operator = readOperator();
   if (operator.error || invalidAutoMode(operator.value)) return emitJson({ status: 'unchecked', reason: 'cli_error' });
-  const merged = mergeOperatorAutoMode(generatedAutoMode(readConfigOrNull('.hermit') ?? {}), operator.value);
+  const merged = mergeOperatorAutoMode(generatedAutoMode(), operator.value);
   const entries = merged.autoMode[list];
   merged.autoMode[list] = [...(Array.isArray(entries) ? entries : []), text];
   const scratch = path.resolve('.hermit/state', `operator-auto-mode-critique-${randomUUID()}.json`);

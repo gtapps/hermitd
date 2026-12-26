@@ -30,7 +30,6 @@ const CROSS_READERS: Record<string, Record<string, ReadKind>> = {
     'spawn-session -> watch/notices.md': 'prose-only',
     'proposal-create -> docs/artifacts.md': 'commands',
     'weekly-review -> docs/artifacts.md': 'commands',
-    'hermit-settings -> docs/artifacts.md': 'commands',
     'brief -> docs/artifacts.md': 'commands',
     'hermit-dashboard-design -> docs/artifacts.md': 'commands',
     'hermit-routines -> channel-responder/SKILL.md': 'prose-only',

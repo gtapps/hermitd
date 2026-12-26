@@ -20,6 +20,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+/** Whether this process belongs to a session launched as the agent's own: hermitd-start sets
+ *  HERMIT_RESIDENT, and an eval case sets EVAL_HERMIT_RESIDENT, since only EVAL_* reaches an eval run. */
+export function launchedAsResident(): boolean {
+  return process.env.HERMIT_RESIDENT === '1' || process.env.EVAL_HERMIT_RESIDENT === '1';
+}
+
 /** A marker older than this belongs to a session that is long gone. */
 const MARKER_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 

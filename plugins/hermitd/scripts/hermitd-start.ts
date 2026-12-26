@@ -21,7 +21,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawn, spawnSync, type SpawnOptions } from 'node:child_process';
 import { acquireLock, acquireLockWithWait, releaseLock } from './lib/lockfile';
-import { readConfigOrNull, readConfigRaw, settleConfig } from './lib/config-read';
+import { publishesToClaude, readConfigOrNull, readConfigRaw, settleConfig } from './lib/config-read';
 import { isHelp, printUsage, readJson } from './lib/cli';
 import { auditConfigChange } from './lib/config-audit';
 import { writeRuntimeJson, readRuntimeJson, readRuntimeState, refuseProjectionRoot, STATE_DIR, RUNTIME_JSON, RUNTIME_TMP, LIFECYCLE_LOCK, updateRuntimeField } from './lib/runtime';
@@ -39,7 +39,7 @@ import { clearLeakedProjectEnv, projectExports, withoutProjectEnv } from './lib/
 import { cmpSemver } from './lib/semver';
 import { sanitizeLanguage } from './lib/operator-language';
 import { outputStyleFor } from './lib/voice';
-import { artifactGrantApplies, generatedAutoMode, mergeOperatorAutoMode, operatorAutoModeFingerprint } from './lib/settings/operator-auto-mode';
+import { generatedAutoMode, mergeOperatorAutoMode, operatorAutoModeFingerprint } from './lib/settings/operator-auto-mode';
 import { overlayHooks } from './lib/settings/overlay-hooks';
 import { registerProject } from './lib/host-registry';
 import { writeFileAtomic } from './lib/md-write';
@@ -1052,56 +1052,10 @@ function writeSettingsEnv(
   return { profile: resolved.profile, source: resolved.source };
 }
 
-const ARTIFACT_LOCAL_SETTINGS = '.claude/settings.local.json';
-
-/**
- * Every settings file the plugin can have put the grant in. `hatch` writes the file
- * its target names, and the allow path below re-ensures the local file on every boot,
- * so a committed-target install ends up carrying the entry in both and a decline has
- * to clear both. An unstamped target leaves the committed file alone: that entry's
- * provenance is unknown, which is why a `null` flag preserves what it finds too.
- */
-function artifactRevokeTargets(): string[] {
-  const opts = readJson(path.join(STATE_DIR, 'hatch-options.json'));
-  return opts?.target === 'committed'
-    ? ['.claude/settings.json', ARTIFACT_LOCAL_SETTINGS]
-    : [ARTIFACT_LOCAL_SETTINGS];
-}
-
-/**
- * Boot-time artifact publish grant. Runs pre-launch in the operator's shell —
- * outside any Claude session, so the auto-mode classifier is not in play. This
- * is the out-of-session executor for the decision a channel reply recorded in
- * config.artifacts.publish_authorized (a channel reply may only flip hermit
- * config, never permissions — this is where the permission write happens).
- * Idempotent and self-healing: sealed set-merges, re-ensured every boot.
- *
- * Scoped to the default backend. What it grants is the native Artifact tool —
- * exactly the tool a hermit on a non-claude artifacts.backend must never call
- * (the artifacts doc's § Non-claude backend deviations forbids that fallback).
- * A standing grant there would pre-approve, prompt-free, the one publish the
- * operator configured a backend to prevent.
- */
-function applyArtifactGrant(config: Json): void {
-  const revoke = config.artifacts?.publish_authorized === false;
-  if (!revoke && !artifactGrantApplies(config)) return;
-  const op = revoke ? 'artifact-revoke' : 'artifact-allow';
-  const targets = revoke ? artifactRevokeTargets() : [ARTIFACT_LOCAL_SETTINGS];
-  const script = path.join(PLUGIN_ROOT, 'scripts', 'apply-settings.ts');
-  for (const target of targets) {
-    // A declined hermit reaches this on every boot for the rest of its life, and the
-    // steady state after the first removal is nothing to do. Checking here keeps that
-    // boot free; it also makes the run's own receipt redundant, since an exit 0 on a
-    // file that carried the entry removed it.
-    if (revoke && readJson(target)?.permissions?.allow?.includes('Artifact') !== true) continue;
-    const r = spawnSync('bun', [script, target, op], { stdio: 'pipe', encoding: 'utf-8' });
-    if (r.status !== 0) {
-      console.log(`[hermit] WARNING: boot grant '${op}' failed: ${(r.stdout || r.stderr || '').trim()}; continuing boot.`);
-      continue;
-    }
-    console.log(`[hermit] Artifact publish grant ${revoke ? 'removed' : 'ensured'} (permissions.allow in ${target})`);
-  }
-}
+// `Artifact` covers the built-in tool. The claude-artifacts server's names are matched
+// one by one, and a refresh reads the page before it publishes. Deleting still asks.
+const ARTIFACT_PUBLISH_ALLOW = ['Artifact',
+  ...['publish_files', 'get_artifact', 'list_files'].map((tool) => `mcp__claude-artifacts__${tool}`)];
 
 /**
  * Render config.voice into the settings key and (for a custom voice) the style
@@ -1114,10 +1068,10 @@ function applyArtifactGrant(config: Json): void {
  * own /config pick alone on an install that never answered the voice question.
  *
  * Runs as a plain OS process before the session exists, so it is outside the
- * auto-mode classifier entirely — the same property applyArtifactGrant relies on.
+ * auto-mode classifier entirely.
  */
 function applyVoiceRender(config: Json): void {
-  // Gate in-process, like applyArtifactGrant does: an unset voice.style is a
+  // Gate in-process: an unset voice.style is a
   // no-op in the op anyway, and most installs never answer the voice question —
   // no reason to pay a bun startup and a second config read to learn that on
   // every boot. The gate asks the shared resolver, so there is still exactly one
@@ -1176,7 +1130,7 @@ function userScopeSetsInbound(): boolean {
  * pointing at a half-written file.
  */
 function renderLaunchOverlay(config: Json): string | null {
-  const autoMode = generatedAutoMode(config);
+  const autoMode = generatedAutoMode();
   // Cross-session inbox. Claude Code holds an inbound peer message purely on
   // permission class: a prompting receiver (auto/acceptEdits/dontAsk — the hermit
   // default) holds anything from a sender that identifies as bypassPermissions,
@@ -1201,6 +1155,7 @@ function renderLaunchOverlay(config: Json): string | null {
   if (!userScopeSetsInbound()) overlay.crossSessionInbound = 'accept';
   // Opt-in: refuse what would prompt, for an agent nobody answers at a terminal.
   if (config.unattended_prompts === 'deny') overlay.permissions = { denyInsteadOfPrompting: true };
+  if (publishesToClaude(config)) overlay.permissions = { ...overlay.permissions, allow: [...ARTIFACT_PUBLISH_ALLOW] };
 
   const overridePath = hermitFile('claude-settings.json');
   let operatorAutoMode: unknown;
@@ -1211,7 +1166,11 @@ function renderLaunchOverlay(config: Json): string | null {
       const generated = { ...overlay };
       Object.assign(overlay, override, generated);
       overlay.env = { ...(isDict(override.env) ? override.env : {}), ...generated.env };
-      if (generated.permissions) overlay.permissions = { ...(isDict(override.permissions) ? override.permissions : {}), ...generated.permissions };
+      if (generated.permissions) {
+        const own = isDict(override.permissions) ? override.permissions : {};
+        overlay.permissions = { ...own, ...generated.permissions };
+        if (generated.permissions.allow && Array.isArray(own.allow)) overlay.permissions.allow = [...generated.permissions.allow, ...own.allow];
+      }
       operatorAutoMode = override.autoMode;
       const merged = mergeOperatorAutoMode(generated.autoMode, operatorAutoMode);
       overlay.autoMode = merged.autoMode;
@@ -1679,7 +1638,6 @@ async function main(): Promise<void> {
   // After writeSettingsEnv — both write .claude/settings.local.json, and the
   // render must land on the file that call already rewrote, not be overwritten by it.
   applyVoiceRender(config);
-  applyArtifactGrant(config);
   seedWorkspaceTrust();
   seedChromeOnboarding(cmd);
   clearChannelFailureCache(cmd);
@@ -1977,7 +1935,6 @@ export {
   resolveHermitEnv,
   writeSettingsEnv,
   applyVoiceRender,
-  applyArtifactGrant,
   shlexQuote,
   shlexJoin,
   main,
