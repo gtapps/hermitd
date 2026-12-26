@@ -2086,7 +2086,7 @@ function checkMemorySize(p: DoctorPaths = PATHS) {
 // ----------------- Context scan -----------------
 // Reads the record startup-context.ts writes on every SessionStart: which
 // injected entries (compiled/ bodies, catalog summaries, OPERATOR/task records
-// excerpts, last report) tripped the injection-marker scan and were blocked.
+// excerpts, last report) tripped the credential scan and were blocked.
 // The scan itself never mutates files — this check just surfaces its verdict.
 
 function checkContextScan(p: DoctorPaths = PATHS) {

@@ -88,7 +88,8 @@ test('flags each secret shape without including its value in stdout', async () =
   }
   expect(out.secrets).toContainEqual({ path: '.env', reason: 'secret_filename' });
   expect(out.secrets).toContainEqual({ path: 'memory/copy.pem', reason: 'secret_filename' });
-  expect(out.files).toContainEqual(expect.objectContaining({ path: 'memory/directive.md', reason: 'injection_marker' }));
+  expect(out.files).toContainEqual(expect.objectContaining({ path: 'memory/directive.md' }));
+  expect(out.files[0]).not.toHaveProperty('reason');
   expect(out.files).toHaveLength(1);
 });
 

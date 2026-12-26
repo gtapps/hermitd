@@ -20,7 +20,7 @@ import { execSync } from 'node:child_process';
 import { readFileWithFrontmatter, globDir } from './lib/frontmatter';
 import { hermitDir } from './lib/cc-compat';
 import { findStorageDrift, findSchemaDrift } from './lib/drift';
-import { clip, safe, safeForLLMMultiline, scanInjected } from './lib/sanitize';
+import { clip, safe, safeForLLMMultiline, scanCredentials } from './lib/sanitize';
 import { resolve as resolveOutboundChannel } from './resolve-outbound-channel';
 import { operatorLanguage as resolveOperatorLanguage } from './lib/operator-language';
 import { readSettledConfig } from './lib/config-read';
@@ -60,14 +60,14 @@ const BUDGETS = {
 };
 
 // Injection-time content guard: defuse context-marker tags in everything we
-// emit; replace an entry outright when a threat marker matches. The file on
-// disk is never touched — hits are recorded for the doctor context-scan check.
+// emit; replace an entry outright when a credential-shaped string matches. The file
+// on disk is never touched; hits are recorded for the doctor context-scan check.
 const scanHits: { source: string; reason: string }[] = [];
 
 // Scans `text`, records a hit against `source` when a marker fires, and
 // returns the reason (or null when clean).
 function checkThreat(source: string, text: string): string | null {
-  const reason = scanInjected(text);
+  const reason = scanCredentials(text);
   if (reason) scanHits.push({ source, reason });
   return reason;
 }
@@ -112,7 +112,7 @@ function emitArtifacts(artifacts: Json[], budget: number, headerFn: (a: Json) =>
 // It is NOT the only gate: `hermit-settings language` can be driven from a
 // channel-tagged turn, so the value is remote-influenceable and still gets the
 // same threat scan every other injected surface goes through — the whitelist
-// alone would pass a letters-and-spaces injection phrase.
+// alone would pass a credential-shaped string.
 function operatorLanguage(agentDir: string): string | null {
   return resolveOperatorLanguage(agentDir, (reason) =>
     scanHits.push({ source: 'config.json:language', reason }));
