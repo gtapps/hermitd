@@ -470,7 +470,7 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
           errors.push(`channels.${name}.${key}: must be a boolean`);
         }
       }
-      for (const key of ['shared_chats', 'operators']) {
+      for (const key of ['shared_chats', 'unsearchable_chats', 'operators']) {
         if (ch[key] !== undefined) {
           if (!Array.isArray(ch[key])) errors.push(`channels.${name}.${key}: must be an array`);
           else if (!ch[key].every((id: unknown) => typeof id === 'string')) {
@@ -478,6 +478,8 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
           }
         }
       }
+      const both = Array.isArray(ch.shared_chats) && Array.isArray(ch.unsearchable_chats) ? ch.shared_chats.filter((id: unknown) => ch.unsearchable_chats.includes(id)) : [];
+      if (both.length) warnings.push(`channels.${name}: ${both.join(', ')} is in shared_chats and unsearchable_chats, so it stays out of search`);
       if (ch.instructions !== undefined) {
         if (!Array.isArray(ch.instructions)) {
           errors.push(`channels.${name}.instructions: must be an array`);

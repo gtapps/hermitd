@@ -315,13 +315,13 @@ describe('hatch-config.ts', () => {
     expect(out.channels.discord.state_dir).toBe('.claude.local/channels/discord');
   });
 
-  for (const key of ['isolate_chats', 'shared_chats', 'operators', 'log_chats']) {
+  for (const key of ['isolate_chats', 'shared_chats', 'unsearchable_chats', 'operators', 'log_chats']) {
     test(`re-init: ${key} can be added, replaced, cleared, and omitted`, async () => {
       const dir = freshDir();
       const channel = { enabled: true, default_chat_id: 'D1', state_dir: '.claude.local/channels/discord', custom_key: 'keep' };
       const seed = { ...JSON.parse(fs.readFileSync(TEMPLATE_PATH, 'utf8')), _hermit_versions: { 'hermitd': CORE_VERSION }, channels: { discord: channel } };
       seedConfig(dir, seed);
-      const values = key === 'operators' || key === 'shared_chats' ? [['1'], ['2'], []] : [true, false];
+      const values = key === 'operators' || key === 'shared_chats' || key === 'unsearchable_chats' ? [['1'], ['2'], []] : [true, false];
       for (const value of values) {
         const r = await runHatchConfig(dir, { channels: { discord: { [key]: value } } }, true);
         expect(r.exitCode).toBe(0);
@@ -595,20 +595,17 @@ test('a home channel answer replaces the home chat pairing saved, and omitting i
   }
 });
 
-test('a new agent keeps its home chat, its own pins and the lab\'s routes when setup runs again', async () => {
+test('a new agent keeps its home chat and the lab\'s routes when setup runs again, until a new one is named', async () => {
   const dir = freshDir();
   const read = () => JSON.parse(fs.readFileSync(configPathFor(dir), 'utf8'));
-  expect((await runHatchConfig(dir, { project_name: 'x', channels: { discord: { home: 'A' }, slack: { home: 'B' } } })).exitCode).toBe(0);
-  expect(read().routes).toEqual({ home: { to: 'discord:A' }, home_slack: { to: 'slack:B' } });
-  fs.writeFileSync(configPathFor(dir), JSON.stringify({ ...read(), routes: { ...read().routes, lab_chat: { to: 'slack:L', private: true } } }));
+  expect((await runHatchConfig(dir, { project_name: 'x', channels: { discord: { home: 'A' }, slack: {} } })).exitCode).toBe(0);
+  expect(read().routes).toEqual({ home: { to: 'discord:A' } });
+  fs.writeFileSync(configPathFor(dir), JSON.stringify({ ...read(), routes: { ...read().routes, lab: { to: 'slack:L' } } }));
   const edited = read();
   expect((await runHatchConfig(dir, { channels: { discord: {}, slack: {} } }, true)).exitCode).toBe(0);
   expect(read()).toEqual(edited);
   expect((await runHatchConfig(dir, { channels: { slack: { home: 'B2' } } }, true)).exitCode).toBe(0);
-  expect(read().routes).toEqual({ ...edited.routes, home_slack: { to: 'slack:B2' } });
-  const refused = await runHatchConfig(dir, { channels: { slack: { home: 'L' } } }, true);
-  expect(JSON.parse(refused.stdout)).toEqual({ error: 'invalid_answers:channels.slack.home:lab_chat' });
-  expect(read().routes.home_slack).toEqual({ to: 'slack:B2' });
+  expect(read().routes).toEqual({ ...edited.routes, home: { to: 'slack:B2' } });
 });
 
 test('fresh hatch stores team approvals in the initial config', async () => {

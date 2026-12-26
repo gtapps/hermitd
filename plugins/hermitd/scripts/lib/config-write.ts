@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { validate } from '../validate-config';
-import { accessMark, followPrimary } from './access';
+import { accessMark } from './access';
 import { withoutStaleCommandRules } from './chat-commands';
 import { auditConfigChange } from './config-audit';
 import { acquireLockWithWait, releaseLock } from './lockfile';
@@ -42,7 +42,6 @@ export function persistConfig({ hermitDir, actor, mutate, allowEmpty = false, wr
     if (!mutation) return { newErrors: [], keptErrors: [], newWarnings: [] };
     if (!writesAccessMark && !isDeepStrictEqual(accessMark(before), accessMark(mutation.after))) throw new Error('access_mark_protected');
     mutation.after = withoutStaleCommandRules(before, mutation.after, mutation.opened);
-    mutation.after = followPrimary(before, mutation.after);
     const prior = before === undefined ? { errors: [], warnings: [] } : validate(before);
     const acceptedErrors = mutation.priorErrors ?? prior.errors;
     const report = validate(mutation.after);

@@ -6,7 +6,7 @@ import { actSurfaceLine } from '../scripts/lib/act-surface';
 import { runScript } from './helpers/run';
 
 const lab = (config: Record<string, unknown>, channel = {}) => ({
-  channels: { discord: channel }, routes: { home: { to: 'discord:100' }, lab_chat: { to: 'discord:900', private: true } },
+  channels: { discord: channel }, routes: { home: { to: 'discord:100' }, lab_chat: { to: 'discord:900' } },
   ...config, chat_commands: { $access: 1 },
 });
 

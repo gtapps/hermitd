@@ -4,11 +4,11 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { ACCESS_KEYS, ACCESS_MARK, ACTIONS, commandAction, isActionName, isChat, isConverted, isPerson, pinName } from './access';
+import { ACCESS_KEYS, ACCESS_MARK, ACTIONS, commandAction, isActionName, isChat, isConverted, isPerson } from './access';
 import { isDict, iterChannelConfigs } from './channel-config';
 import { directPerson, lookupChat } from './channel-chats';
 import { isPlainObject } from './config-read';
-import { coversChat, isKey } from './conversation-key';
+import { isKey } from './conversation-key';
 import { writeFileAtomic } from './md-write';
 
 type Json = any;
@@ -23,7 +23,6 @@ export type AccessUpgradeReport = {
   not_carried: { setting: string; value?: unknown }[];
 };
 
-const pin = (value: unknown): string | null => value === undefined || value === null || value === '' ? null : String(value);
 const ids = (value: unknown): string[] => Array.isArray(value) ? value.filter(item => typeof item === 'string') : [];
 
 /** Converts `config` in place. `directPersonOf` proves whose private chat a chat is, or null. */
@@ -49,9 +48,10 @@ export function convertAccess(config: Json, directPersonOf: (source: string, cha
   const channels = [...iterChannelConfigs(config)].filter(([name, entry]) => name !== 'primary' && isDict(entry)) as [string, Json][];
   /** The chat a channel's old pin names. An id no route can hold goes on the list. */
   const chatOf = (name: string, entry: Json, key: string): string | null => {
-    const id = pin(entry[key]);
-    if (id === null || entry.members_only === true) return null;
-    if (isChat(`${name}:${id}`)) return `${name}:${id}`;
+    const id = entry[key];
+    if (id === undefined || id === null || id === '' || entry.members_only === true) return null;
+    // An id written as a number never gave its chat the search or messages a route does.
+    if (typeof id === 'string' && isChat(`${name}:${id}`)) return `${name}:${id}`;
     left(`channels.${name}.${key}`, id);
     return null;
   };
@@ -61,22 +61,18 @@ export function convertAccess(config: Json, directPersonOf: (source: string, cha
   const main = (kind: 'home' | 'lab') => [...chats].sort((a, b) => Number(b.name === primary) - Number(a.name === primary))
     .find(row => row[kind] && row.entry.enabled !== false && (kind === 'lab' || row.entry.allowed_users?.length !== 0));
   const [mainHome, mainLab] = [main('home'), main('lab')];
-  const shared = new Set(channels.flatMap(([name, entry]) => (Array.isArray(entry.shared_chats) ? entry.shared_chats : []).map((id: unknown) => `${name}:${id}`)));
+  // One home and one lab chat. With every channel off the first still holds, for when it is on again.
+  const kept = (kind: 'home' | 'lab') => (kind === 'home' ? mainHome : mainLab) ?? chats.find(row => row[kind] && row.entry.enabled === false);
+  for (const [kind, key] of [['home', 'default_chat_id'], ['lab', 'maintainer_channel_id']] as const) {
+    const row = kept(kind);
+    if (row) routes[kind] = { to: row[kind] };
+    for (const other of chats) if (other[kind] && other !== row) left(`channels.${other.name}.${key}`, other.entry[key]);
+  }
 
   /** Home chats whose members controlled the agent only by being there. */
   const openHomes: string[] = [];
   for (const row of chats) {
     const { name, entry, home, lab } = row;
-    if (home) routes[row === mainHome ? 'home' : pinName('home', name)] = { to: home };
-    if (lab) routes[row === mainLab ? 'lab' : pinName('lab', name)] = { to: lab, ...(shared.has(lab) ? {} : { private: true }) };
-    // A thread shared out of a lab chat that was not shared itself: the chat stays private, and so does the thread.
-    if (lab && !shared.has(lab) && Array.isArray(entry.shared_chats)) {
-      const inside = entry.shared_chats.filter((id: unknown) => coversChat(lab, `${name}:${id}`));
-      if (inside.length) {
-        entry.shared_chats = entry.shared_chats.filter((id: unknown) => !inside.includes(id));
-        for (const id of inside) left(`channels.${name}.shared_chats`, id);
-      }
-    }
     for (const chat of new Set([lab, client ? null : home])) {
       if (!chat) continue;
       give(chat, 'recall_all', ['members']);
@@ -110,13 +106,13 @@ export function convertAccess(config: Json, directPersonOf: (source: string, cha
     if (!isPlainObject(entry) || name === ACCESS_MARK) continue;
     const action = commandAction(name);
     if (openHomes.length && action.startsWith('command:') && forOperators(name)) left(`chat_commands.${name}`);
-    if (entry.allow === undefined) continue;
     // A command with a name that cannot be used does not run, whatever its list says.
     if (!isActionName(action)) {
       left(`chat_commands.${name}.allow`, entry.allow);
       delete entry.allow;
       continue;
     }
+    if (entry.allow === undefined) continue;
     grants[action] = [];
     for (const item of Array.isArray(entry.allow) ? entry.allow : []) {
       if (item === 'operators' || item === 'members') grants[action].push(item);
@@ -158,8 +154,8 @@ export async function prepareAccessUpgrade(dir: string): Promise<void> {
   const old = fs.readFileSync(path.join(dir, 'config.json'), 'utf8');
   const config = JSON.parse(old);
   if (isConverted(config)) return;
-  const home = pin(config.channels?.discord?.default_chat_id);
-  if (home) await lookupChat(dir, config, home, Date.now());
+  const home = config.channels?.discord?.default_chat_id;
+  if (typeof home === 'string' && home) await lookupChat(dir, config, home, Date.now());
   const report = convertAccess(config, (source, chat) => directPerson(dir, source, chat));
   fs.mkdirSync(path.join(dir, 'state'), { recursive: true });
   writeFileAtomic(path.join(dir, BACKUP_FILE), old, 0o600, { enforceMode: true });

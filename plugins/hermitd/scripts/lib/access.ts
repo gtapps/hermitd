@@ -5,9 +5,7 @@
 // A config the upgrade has not converted yet lacks the mark `isConverted` reads. Until it does, members keep
 // their defaults, everything else is the host's, and nothing the config says about access is used.
 
-import { isDeepStrictEqual } from 'node:util';
 import { isPlainObject } from './config-read';
-import { sha256 } from './hash';
 import { isDict, iterChannelConfigs } from './channel-config';
 import { baseChat, conversationKey, coversChat, isKey, parseKey } from './conversation-key';
 
@@ -28,9 +26,6 @@ export const ACTIONS: ReadonlyMap<string, Default> = new Map([
   ...named('agent_login mcp_login see_costs technical_detail agent_rules learned_skill_manage', 'operators'),
   ...named('permission-mode recall_all', 'nobody'),
 ]);
-
-/** Changing these reaches every chat, so a right given in one chat only does not cover them. */
-const AGENT_WIDE = new Set(['grants_manage', 'routes_manage', 'channel_access', 'unpair']);
 
 /** Commands that act on the thread's own worker or helper when sent there, which any member may do. */
 const LOCAL_COMMANDS = new Set(['clear', 'model', 'effort']);
@@ -91,7 +86,7 @@ const strings = (value: unknown, check: (item: string) => boolean = () => true):
 // --- The policy -------------------------------------------------------------------------------
 
 type Rules = Record<string, string[]>;
-export type Route = { to: string; private?: boolean };
+export type Route = { to: string };
 
 export type AccessPolicy = {
   /** `configured`: the lab's keys decide. `not_converted`: only member defaults and the host. */
@@ -105,8 +100,6 @@ export type AccessPolicy = {
   approval_chat: string | null;
   dashboard_detail: 'summary' | 'full';
   skill_actions: Record<string, string>;
-  /** Actions with a rule that cannot be read, agent-wide or in one chat (`<chat> <action>`): only the host does them. */
-  locked: Set<string>;
 };
 
 export const ACCESS_KEYS: readonly string[] = ['groups', 'grants', 'chat_grants', 'routes', 'send', 'approval_chat', 'dashboard_detail', 'skill_actions'];
@@ -122,30 +115,22 @@ function namedOperators(config: Json): Record<string, string[]> {
 export function accessPolicy(config: Json): AccessPolicy {
   if (!isConverted(config)) {
     return { state: 'not_converted', operators: {}, groups: {}, grants: {}, chat_grants: {}, routes: {}, send: {}, approval_chat: null,
-      dashboard_detail: 'summary', skill_actions: {}, locked: new Set() };
+      dashboard_detail: 'summary', skill_actions: {} };
   }
-  const locked = new Set<string>();
   const map = (key: string): Record<string, Json> => isPlainObject(config[key]) ? config[key] : {};
 
   const groups: Record<string, string[]> = {};
   for (const [name, people] of Object.entries(map('groups'))) if (isGroupName(name) && strings(people, isPerson)) groups[name] = people;
   const readable = (list: unknown): list is string[] => strings(list, item =>
     item === 'members' || item === 'operators' || (item.includes(':') ? isPerson(item) : Object.hasOwn(groups, item)));
-  const rules = (raw: Json, prefix = ''): Rules => {
-    const out: Rules = {};
-    for (const [action, list] of Object.entries(isPlainObject(raw) ? raw : {})) {
-      if (readable(list)) out[action] = list;
-      else locked.add(prefix + action);
-    }
-    return out;
-  };
-  const grants = rules(map('grants'));
+  // A list that cannot be read names nobody.
+  const rules = (raw: Json): Rules => Object.fromEntries(Object.entries(isPlainObject(raw) ? raw : {}).map(([action, list]) => [action, readable(list) ? list : []]));
   const chat_grants: Record<string, Rules> = {};
-  for (const [chat, raw] of Object.entries(map('chat_grants'))) if (isChat(chat)) chat_grants[chat] = rules(raw, `${chat} `);
+  for (const [chat, raw] of Object.entries(map('chat_grants'))) if (isChat(chat)) chat_grants[chat] = rules(raw);
 
   const routes: Record<string, Route> = {};
   for (const [name, route] of Object.entries(map('routes'))) {
-    if (isGroupName(name) && isPlainObject(route) && isChat(route.to) && (route.private === undefined || typeof route.private === 'boolean')) routes[name] = route as Route;
+    if (isGroupName(name) && isPlainObject(route) && isChat(route.to)) routes[name] = route as Route;
   }
   const send: Record<string, string[]> = {};
   for (const [kind, names] of Object.entries(map('send'))) {
@@ -153,31 +138,10 @@ export function accessPolicy(config: Json): AccessPolicy {
     send[kind] = strings(names, name => name === 'host' || name === 'home' || Object.hasOwn(routes, name)) ? names : [];
   }
   const skill_actions = Object.fromEntries(Object.entries(map('skill_actions')).filter(([, action]) => typeof action === 'string')) as Record<string, string>;
-  // Two scripts for one action, or a name or path that cannot be read: which one a rule means is not known.
-  const names = Object.values(map('skill_actions'));
-  for (const [script, action] of Object.entries(skill_actions)) {
-    if (!NAME.test(action) || !SCRIPT_PATH.test(script) || names.filter(name => name === action).length > 1) locked.add(`skill:${action}`);
-  }
-  return { state: 'configured', operators: namedOperators(config), groups, grants, chat_grants, routes, send,
+  return { state: 'configured', operators: namedOperators(config), groups, grants: rules(map('grants')), chat_grants, routes, send,
     approval_chat: isChat(config.approval_chat) ? config.approval_chat : null,
     dashboard_detail: config.dashboard_detail === 'full' ? 'full' : 'summary',
-    skill_actions, locked };
-}
-
-/**
- * The route name of a channel's own home or lab chat. Only this exact name is one, so no other route the lab
- * names is ever picked for it. A channel name that has to be changed to fit, or that ends like one that was, gets a
- * hash, so two never share one.
- */
-export function pinName(kind: string, channel: string): string {
-  const plain = channel.toLowerCase().replace(/[^a-z0-9_-]/g, '_').slice(0, 40);
-  return `${kind}_${plain === channel && !/-[0-9a-f]{12}$/.test(plain) ? plain : `${plain}-${sha256(channel).slice(0, 12)}`}`;
-}
-
-/** A channel's own pin, when the route by that name is a chat on that channel. */
-function pinOf(routes: Record<string, Route>, kind: string, channel: string): Route | undefined {
-  const name = pinName(kind, channel);
-  return Object.hasOwn(routes, name) && parseKey(routes[name].to).source === channel ? routes[name] : undefined;
+    skill_actions };
 }
 
 // --- One decision -----------------------------------------------------------------------------
@@ -210,7 +174,7 @@ export type Verdict = {
   allowed: boolean;
   /** Which rule answered. */
   source: 'host' | 'default' | 'agent' | 'chat' | 'none';
-  reason?: 'not_admitted' | 'not_alone' | 'not_granted' | 'locked' | 'unknown_action';
+  reason?: 'not_admitted' | 'not_alone' | 'not_granted' | 'unknown_action';
   /** Group names that may, for a refusal: `host` when nobody in chat may. Never a person. */
   who: string[];
 };
@@ -223,29 +187,23 @@ export function admitted(config: Json, source: string, user: string | null): boo
   return !Array.isArray(entry?.allowed_users) || (user !== null && entry.allowed_users.includes(user));
 }
 
-type ChatRule = { chat: string; list: string[] | null };
-
-/** The rule of one chat: `null` for a list that cannot be read, `undefined` when it has none. */
-function ruleAt(policy: AccessPolicy, chat: string, action: string): ChatRule | undefined {
-  if (policy.locked.has(`${chat} ${action}`)) return { chat, list: null };
+const ruleAt = (policy: AccessPolicy, chat: string, action: string): string[] | undefined => {
   const rules = policy.chat_grants[chat];
-  return rules && Object.hasOwn(rules, action) ? { chat, list: rules[action] } : undefined;
-}
+  return rules && Object.hasOwn(rules, action) ? rules[action] : undefined;
+};
 
 /** The first chat rule that covers the actor: this conversation's, then the chat it is a thread of, unless that thread is private. */
-function chatRule(policy: AccessPolicy, actor: Place, action: string): ChatRule | undefined {
+function chatRule(policy: AccessPolicy, actor: Place, action: string): string[] | undefined {
   const chats = [actor.conversation, baseChat(actor.conversation), ...(actor.parent.status === 'public' ? [actor.parent.key] : [])];
   return chats.map(chat => ruleAt(policy, chat, action)).find(Boolean);
 }
 
 /** Rules that may only narrow: those of a private thread's parent, or of any chat this unresolved thread could belong to. */
-function narrowingRules(policy: AccessPolicy, actor: Place, action: string): ChatRule[] {
+function narrowingRules(policy: AccessPolicy, actor: Place, action: string): string[][] {
   const { parent } = actor;
   if (parent.status !== 'private' && parent.status !== 'unresolved') return [];
-  const chats = parent.status === 'private' ? [parent.key]
-    : [...new Set([...Object.keys(policy.chat_grants), ...[...policy.locked].filter(key => key.includes(' ')).map(key => key.split(' ')[0])])]
-      .filter(chat => parseKey(chat).source === actor.source);
-  return chats.flatMap(chat => ruleAt(policy, chat, action) ?? []);
+  const chats = parent.status === 'private' ? [parent.key] : Object.keys(policy.chat_grants).filter(chat => parseKey(chat).source === actor.source);
+  return chats.flatMap(chat => { const list = ruleAt(policy, chat, action); return list ? [list] : []; });
 }
 
 function includes(policy: AccessPolicy, config: Json, actor: Sender, list: string[]): boolean {
@@ -271,26 +229,24 @@ const defaultList = (action: string, local: boolean): string[] | undefined => {
   return def === undefined ? undefined : def === 'nobody' ? [] : [def];
 };
 
-const registered = (config: Json, policy: AccessPolicy, action: string): boolean =>
-  action.startsWith('command:') ? isPlainObject(config?.chat_commands) && Object.hasOwn(config.chat_commands, action.slice(8)) && isActionName(action)
-    : action.startsWith('skill:') ? Object.values(policy.skill_actions).includes(action.slice(6)) : ACTIONS.has(action);
+/** One of the lab's own actions needs exactly one script, at a path the shell reads as it stands. */
+const registered = (config: Json, policy: AccessPolicy, action: string): boolean => {
+  if (action.startsWith('command:')) return isPlainObject(config?.chat_commands) && Object.hasOwn(config.chat_commands, action.slice(8)) && isActionName(action);
+  if (!action.startsWith('skill:')) return ACTIONS.has(action);
+  const scripts = Object.keys(policy.skill_actions).filter(script => policy.skill_actions[script] === action.slice(6));
+  return isActionName(action) && scripts.length === 1 && SCRIPT_PATH.test(scripts[0]);
+};
 
 /**
- * The rule for `action` in one place. Each of `lists` must include the actor; null means only the host does it.
+ * The rule for `action` in one place. Each of `lists` must include the actor, so an empty one leaves it to the host.
  * `local` is a command acting on the thread's own worker or helper.
  */
-export function ruleFor(config: Json, policy: AccessPolicy, place: Place, action: string, local = false): { lists: string[][] | null; source: Verdict['source'] } {
+export function ruleFor(config: Json, policy: AccessPolicy, place: Place, action: string, local = false): { lists: string[][]; source: Verdict['source'] } {
   const fallback = defaultList(action, local);
-  if (!fallback || !registered(config, policy, action) || policy.locked.has(action)
-    || (policy.state !== 'configured' && !fallback.includes('members'))) return { lists: null, source: 'none' };
+  if (!fallback || !registered(config, policy, action) || (policy.state !== 'configured' && !fallback.includes('members'))) return { lists: [[]], source: 'none' };
   const own = Object.hasOwn(policy.grants, action);
-  const agentList = own ? policy.grants[action] : fallback;
   const chat = chatRule(policy, place, action);
-  const narrowing = narrowingRules(policy, place, action);
-  if (chat?.list === null || narrowing.some(rule => rule.list === null)) return { lists: null, source: 'none' };
-  // One chat's rule cannot hand out an agent-wide right, only take it away there.
-  const lists = [...(AGENT_WIDE.has(action) && chat ? [agentList, chat.list] : [chat?.list ?? agentList]), ...narrowing.map(rule => rule.list!)];
-  return { lists, source: chat ? 'chat' : own ? 'agent' : 'default' };
+  return { lists: [chat ?? (own ? policy.grants[action] : fallback), ...narrowingRules(policy, place, action)], source: chat ? 'chat' : own ? 'agent' : 'default' };
 }
 
 /** May `actor` do `action`? The owner at the host always may. The caller still applies its ownership, approval and review checks. */
@@ -299,7 +255,6 @@ export function may(config: Json, policy: AccessPolicy, actor: Actor, action: st
   if (!admitted(config, actor.source, actor.user)) return { allowed: false, source: 'none', reason: 'not_admitted', who: [] };
   if (!registered(config, policy, action)) return { allowed: false, source: 'none', reason: 'unknown_action', who: ['host'] };
   const { lists, source } = ruleFor(config, policy, actor, action, local);
-  if (lists === null) return { allowed: false, source, reason: 'locked', who: ['host'] };
   const failed = lists.find(list => !includes(policy, config, actor, list));
   if (failed) {
     const groups = failed.filter(item => !item.includes(':'));
@@ -315,148 +270,42 @@ export const openToWords = (who: string[]): string => who.includes('host') ? 'on
 
 // --- Destinations -----------------------------------------------------------------------------
 
-/** Whether the agent may start a message on this route's channel. */
-function routeOpen(config: Json, route: Route): boolean {
-  const { source } = parseKey(route.to);
-  const entry = config?.channels?.[source];
-  return isDict(entry) && entry.enabled !== false
-    && !(route.private !== true && Array.isArray(entry.allowed_users) && entry.allowed_users.length === 0);
-}
-
-/**
- * The chat a route names, or null for the host. `home` and `lab` stand for one chat each: when the chosen
- * one's channel is off, another channel's own pin (`home_<channel>`) takes its place, the primary channel's first.
- */
+/** The chat a route names, or null for the host and for a chat whose channel is off or missing. */
 export function routeTarget(config: Json, policy: AccessPolicy, name: string): Route | null {
-  if (name === 'host') return null;
-  const direct = Object.hasOwn(policy.routes, name) ? policy.routes[name] : undefined;
-  if (direct && routeOpen(config, direct)) return direct;
-  if (name !== 'home' && name !== 'lab') return null;
-  const primary = config?.channels?.primary;
-  const pins = channelsOf(config).map(([channel]) => channel).sort((a, b) => Number(b === primary) - Number(a === primary))
-    .flatMap(channel => pinOf(policy.routes, name, channel) ?? []);
-  return pins.find(route => routeOpen(config, route)) ?? null;
+  const route = Object.hasOwn(policy.routes, name) ? policy.routes[name] : undefined;
+  const entry = route && config?.channels?.[parseKey(route.to).source];
+  return route && isDict(entry) && entry.enabled !== false ? route : null;
 }
-
-/**
- * A write that picks another primary channel moves `home` and `lab` to that channel's own pin, and keeps the
- * chat each had as its channel's pin. A route the same write sets, or a primary with no pin, changes nothing.
- * When the lab already uses that pin's name for another chat, the route stays where it was (`heldRoutes` says so).
- */
-export function followPrimary(before: Json, after: Json): Json {
-  const primary = after?.channels?.primary;
-  if (!isConverted(after) || typeof primary !== 'string' || before?.channels?.primary === primary) return after;
-  const { routes } = accessPolicy(after);
-  const next: Record<string, Json> = { ...after.routes };
-  for (const kind of ['home', 'lab']) {
-    const pin = pinOf(routes, kind, primary);
-    const old = Object.hasOwn(routes, kind) ? routes[kind] : undefined;
-    const from = old && parseKey(old.to).source;
-    if (!pin || from === primary || !routeOpen(after, pin) || !isDeepStrictEqual(before?.routes?.[kind], after.routes[kind])) continue;
-    if (from && old) {
-      if (pinTaken(after, pinName(kind, from), old)) continue;
-      next[pinName(kind, from)] = old;
-    }
-    next[kind] = pin;
-  }
-  return isDeepStrictEqual(next, after.routes) ? after : { ...after, routes: next };
-}
-
-/** Whether the lab uses this route name for something other than `chat`. A name only `send` mentions counts. */
-const pinTaken = (config: Json, name: string, chat: Route): boolean =>
-  Object.hasOwn(config.routes, name) ? !isDeepStrictEqual(accessPolicy(config).routes[name], chat)
-    : Object.values(isPlainObject(config.send) ? config.send : {}).some(names => Array.isArray(names) && names.includes(name));
-
-/** `home` and `lab` routes a change of primary channel cannot move, because the name that would keep their chat is taken. */
-export function heldRoutes(config: Json, policy: AccessPolicy): { route: string; to: string; primary: string; taken: string }[] {
-  const primary = config?.channels?.primary;
-  if (policy.state !== 'configured' || typeof primary !== 'string') return [];
-  return ['home', 'lab'].flatMap(route => {
-    const chat = Object.hasOwn(policy.routes, route) ? policy.routes[route] : undefined;
-    const from = chat && parseKey(chat.to).source;
-    const pin = pinOf(policy.routes, route, primary);
-    if (!chat || !from || from === primary || !pin || !routeOpen(config, pin)) return [];
-    const taken = pinName(route, from);
-    return pinTaken(config, taken, chat) ? [{ route, to: chat.to, primary, taken }] : [];
-  });
-}
-
-/** The chats where the agent's admin questions are asked, which are also where they are answered: a location, never a right. */
-export function questionChats(config: Json, policy: AccessPolicy): string[] {
-  return [...new Set([...pinnedChats(config, policy, 'lab'),
-    ...routesFor(policy, 'operator_question').flatMap(name => routeTarget(config, policy, name)?.to ?? [])])];
-}
-
-/** The chats that get the agent's questions, and its home chats: a place, never a right. */
-export const adminChats = (config: Json, policy: AccessPolicy): string[] =>
-  [...questionChats(config, policy), ...pinnedChats(config, policy, 'home')];
-
-/** Is this conversation one where an admin question may be answered: a question chat, a home chat, or a thread of one? */
-export const decidesHere = (config: Json, policy: AccessPolicy, conversation: string): boolean =>
-  adminChats(config, policy).some(chat => coversChat(chat, conversation));
-
-/** `home` or `lab`, and each channel's own pin of it. */
-const pinnedChats = (config: Json, policy: AccessPolicy, kind: 'home' | 'lab'): string[] =>
-  [Object.hasOwn(policy.routes, kind) ? policy.routes[kind] : undefined, ...channelsOf(config).map(([name]) => pinOf(policy.routes, kind, name))]
-    .flatMap(route => route?.to ?? []);
 
 /** The chat the agent's own briefings go to when nothing else owns them. */
 export const homeRoute = (config: Json, policy: AccessPolicy = accessPolicy(config)): Route | null => routeTarget(config, policy, 'home');
 
-/** A channel's own lab chat, when the agent may write there. */
-export function labOf(config: Json, policy: AccessPolicy, channel: string): Route | null {
-  const main = channelChat(policy, 'lab', channel);
-  return main && routeOpen(config, main) ? main : null;
-}
+/** The chats where the agent's admin questions are asked, which are also where they are answered: a location, never a right. */
+export const questionChats = (config: Json, policy: AccessPolicy): string[] => destinationsFor(config, policy, 'operator_question').chats.map(chat => chat.key);
 
-/** A channel's own home or lab chat as saved, whether or not the agent may write there now. */
-export const channelChat = (policy: AccessPolicy, kind: 'home' | 'lab', channel: string): Route | undefined =>
-  Object.hasOwn(policy.routes, kind) && parseKey(policy.routes[kind].to).source === channel ? policy.routes[kind] : pinOf(policy.routes, kind, channel);
+/** Is this conversation the home chat, one that gets the agent's questions, or a thread of one? A place, never a right. */
+export const decidesHere = (config: Json, policy: AccessPolicy, conversation: string): boolean =>
+  [...questionChats(config, policy), ...(policy.routes.home ? [policy.routes.home.to] : [])].some(chat => coversChat(chat, conversation));
 
-/** Why a chat cannot be this channel's home. Only `pinned` gives way to an explicit choice. */
-export type HomeBlock = 'pinned' | 'lab_chat' | 'name_taken' | 'locked' | 'invalid_chat';
+/** Why a chat cannot become the home chat. Only `pinned` gives way to an explicit choice. */
+export type HomeBlock = 'pinned' | 'locked' | 'invalid_chat';
 
-/** Where this channel's home chat is saved: `home` unless another channel's chat holds it, then the channel's own pin. */
-const homeName = (config: Json, policy: AccessPolicy, channel: string): string =>
-  !Object.hasOwn(config.routes ?? {}, 'home') || parseKey(policy.routes.home?.to ?? '').source === channel ? 'home' : pinName('home', channel);
-
-/** Why the first chat seen on a channel does not become its home, or null when it does. */
-export function homeBlock(config: Json, channel: string, id: string): HomeBlock | null {
+/** Why this chat does not become the home chat, or null when it does. `moved` is an explicit new choice, which replaces the one there is. */
+export function homeBlock(config: Json, channel: string, id: string, moved = false): HomeBlock | null {
   const policy = accessPolicy(config);
-  const chat = conversationKey(channel, id);
-  if (channelChat(policy, 'home', channel)) return 'pinned';
-  if (!isChat(chat)) return 'invalid_chat';
-  if (channelChat(policy, 'lab', channel)?.to === chat || privateChat(policy, chat)) return 'lab_chat';
+  if (policy.routes.home && !moved) return 'pinned';
+  if (!isChat(conversationKey(channel, id))) return 'invalid_chat';
   // Routes that cannot be read are never written over.
-  if (policy.state !== 'configured' || (config.routes !== undefined && !isPlainObject(config.routes))
-    || (Object.hasOwn(config.routes ?? {}, 'home') && !policy.routes.home)) return 'locked';
-  const name = homeName(config, policy, channel);
-  return name !== 'home' && pinTaken({ ...config, routes: config.routes ?? {} }, name, { to: chat }) ? 'name_taken' : null;
+  return policy.state !== 'configured' || (config.routes !== undefined && !isPlainObject(config.routes))
+    || (Object.hasOwn(config.routes ?? {}, 'home') && !policy.routes.home) ? 'locked' : null;
 }
 
-/**
- * Saves a channel's home chat in place, and says why when it cannot. The first one saved is the agent's home; a chat on
- * another channel after that is that channel's own pin, used while the home channel is off. `moved` is an explicit new choice.
- */
+/** Saves the home chat in place, and says why when it cannot. */
 export function setHome(config: Json, channel: string, id: string, { moved = false }: { moved?: boolean } = {}): HomeBlock | null {
-  const policy = accessPolicy(config);
-  const old = moved ? channelChat(policy, 'home', channel) : undefined;
-  const name = old && Object.keys(policy.routes).find(key => policy.routes[key] === old);
-  // Judged as if the chat being replaced were not there.
-  const block = homeBlock(old ? withoutRoute(config, name!) : config, channel, id);
-  if (block && !(old && block === 'name_taken')) return block;
-  config.routes = { ...config.routes, [name ?? homeName(config, policy, channel)]: { to: conversationKey(channel, id) } };
-  return null;
+  const block = homeBlock(config, channel, id, moved);
+  if (!block) config.routes = { ...config.routes, home: { to: conversationKey(channel, id) } };
+  return block;
 }
-
-function withoutRoute(config: Json, name: string): Json {
-  const { [name]: _, ...routes } = config.routes;
-  return { ...config, routes };
-}
-
-/** The private chat a conversation is in, if any: one route calling a chat private is enough, whatever other routes say. */
-export const privateChat = (policy: AccessPolicy, conversation: string): string | undefined =>
-  Object.values(policy.routes).find(route => route.private === true && coversChat(route.to, conversation))?.to;
 
 export type Destination = { route: string; key: string };
 
@@ -523,17 +372,9 @@ export function accessProblems(config: Json): { errors: string[]; warnings: stri
   for (const [name, route] of map('routes')) {
     routes.add(name);
     if (!isGroupName(name)) errors.push(`routes.${name}: use lowercase letters, digits, _ and -, starting with a letter; host is built in`);
-    if (!isPlainObject(route) || !isChat(route.to) || Object.keys(route).some(key => key !== 'to' && key !== 'private')
-      || (route.private !== undefined && typeof route.private !== 'boolean')) {
-      errors.push(`routes.${name}: expected {"to": "<channel>:<chat id>", "private": true or false}`);
+    if (!isPlainObject(route) || !isChat(route.to) || Object.keys(route).some(key => key !== 'to')) {
+      errors.push(`routes.${name}: expected {"to": "<channel>:<chat id>"}`);
     } else channelKnown(route.to, `routes.${name}`);
-  }
-  // Shared with every chat and private cannot both hold.
-  const apart = map('routes').map(([, route]) => route).filter(route => isPlainObject(route) && route.private === true && isChat(route.to));
-  for (const [name, entry] of channelsOf(config)) {
-    for (const id of Array.isArray(entry.shared_chats) ? entry.shared_chats : []) {
-      if (apart.some(route => coversChat(route.to, conversationKey(name, String(id))))) errors.push(`channels.${name}.shared_chats: ${JSON.stringify(id)} is a chat a route calls private`);
-    }
   }
   for (const [kind, names] of map('send')) {
     if (!NAME.test(kind)) errors.push(`send.${kind}: invalid name`);

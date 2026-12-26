@@ -5,7 +5,7 @@ import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
 import { MAINTAINER_NEXT, readTaskInventory, readTasks, decodeDecision, pendingDecision, type Task, type Decision } from './tasks';
 import { accessPolicy, destinationsFor, isPerson } from './access';
-import { audienceVisible, closedChats, recallScope } from './channel-auth';
+import { audienceVisible, recallScope } from './channel-auth';
 import { readSettledConfig } from './config-read';
 import { cachedThreadParent } from './channel-chats';
 import { coversChat, parseKey } from './conversation-key';
@@ -93,10 +93,10 @@ export function claimOriginLine(dir: string, key: string, told = true): boolean 
 }
 
 /** The chats an admin question is meant for. */
-export function chosenChats(dir: string): (task: Task, decision: Decision) => string[] {
+export function chosenChats(dir: string): string[] {
   const config = readSettledConfig(dir);
   const { chats } = destinationsFor(config, accessPolicy(config), 'operator_question');
-  return task => chats.map(chat => chat.key).filter(key => !(task.conversation && closedChats(config, dir, key)?.(task.conversation)));
+  return chats.map(chat => chat.key);
 }
 
 /**
@@ -109,8 +109,7 @@ export function askedIn(dir: string, budget = readDeliveryBudget(dir)): (task: T
   return (task, decision) => {
     const entry = budget[`${task.id}:${decision.generation}`];
     if (entry?.asked) return entry.asked;
-    const chats = chosen(task, decision);
-    return entry?.delivered ? chats : chats.filter(key => partOf(dir, key, task.conversation));
+    return entry?.delivered ? chosen : chosen.filter(key => partOf(dir, key, task.conversation));
   };
 }
 
@@ -126,8 +125,8 @@ function partOf(dir: string, chat: string, conversation: string | null): boolean
 export function hostQuestions(dir: string): (task: Task, decision: Decision) => boolean {
   const config = readSettledConfig(dir);
   const { closed } = destinationsFor(config, accessPolicy(config), 'operator_question');
-  const chosen = chosenChats(dir);
-  return (task, decision) => decision.authority === 'admin' && !closed.length && !chosen(task, decision).length;
+  const onHost = !closed.length && !chosenChats(dir).length;
+  return (_task, decision) => decision.authority === 'admin' && onHost;
 }
 
 /** A record whose title is itself the admin question, not the work a person asked for. */
@@ -146,7 +145,7 @@ function adminQuestion(task: Task): Decision | null {
  * Who reads a view: everyone in these chats at once (none: people no chat stands for), the agent's own session and the
  * lab's full page, whoever may recall everything, or someone at the host.
  */
-export type Readers = string[] | 'agent' | 'recall_all' | 'host';
+export type Readers = string[] | 'agent' | 'host';
 
 /** A section's entries as empty lines, so the line numbers of the rest still match the file. */
 const blankSection = (body: string, name: string): string =>
@@ -184,16 +183,10 @@ export function taskView(dir: string, readers: Readers): (task: Task) => Task | 
   const asked = askedIn(dir, budget);
   const onHost = hostQuestions(dir);
   const config = readSettledConfig(dir);
-  const chosen = chosenChats(dir);
-  const scopes: { reader: string | null; scope: Record<string, any> }[] = readers === 'agent' ? []
-    : readers === 'recall_all' ? [{ reader: null, scope: { all: true, closed: closedChats(config, dir) } }]
+  const scopes: { reader: string; scope: Record<string, any> }[] = readers === 'agent' ? []
     : readers.map(reader => ({ reader, scope: recallScope(config, parseKey(reader).source, parseKey(reader).chat, dir) }));
-  // `meant`: where a question no chat has yet is headed, so a reader of everything still never reads a private chat's.
-  const got = (chats: string[], meant: string[] = []) => readers === 'agent' ? chats.length > 0
-    : scopes.length > 0 && scopes.every(({ reader, scope }) => {
-      const from = scope.all && !chats.length ? meant : chats;
-      return (scope.all && !from.length) || from.some(chat => (reader !== null && partOf(dir, chat, reader)) || audienceVisible(scope, chat));
-    });
+  const got = (chats: string[]) => readers === 'agent' ? chats.length > 0
+    : scopes.length > 0 && scopes.every(({ reader, scope }) => scope.all || chats.some(chat => partOf(dir, chat, reader) || audienceVisible(scope, chat)));
   const repairs = destinationsFor(config, accessPolicy(config), 'operator_question').chats.map(chat => chat.key);
   const repairShown = readers === 'agent' || got(repairs);
   return record => {
@@ -202,7 +195,7 @@ export function taskView(dir: string, readers: Readers): (task: Task) => Task | 
     const replaced = past.get(task.id) ?? [];
     if (!decision && !replaced.length) return task;
     const here = decision ? asked(task, decision) : [];
-    const shown = !decision || got(here, chosen(task, decision)) || (readers === 'agent' && pendingDecision(task) !== null && !onHost(task, decision));
+    const shown = !decision || got(here) || (readers === 'agent' && pendingDecision(task) !== null && !onHost(task, decision));
     // The title is the first question the record carried, whatever was asked on it since and wherever.
     const first = replaced.find(entry => entry.titled);
     const titleShown = approved(task) || (first ? got(first.seen_in!) : !decision || !titleAsks(task) || shown);

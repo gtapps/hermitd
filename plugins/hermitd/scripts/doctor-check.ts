@@ -4,7 +4,7 @@ import { composeFiles } from './lib/compose-files';
 import { readTaskInventory } from './lib/tasks';
 import { isLoggingEnabled } from './lib/channel-log';
 import { readAccess } from './channel-access';
-import { accessPolicy, admitted, destinationsFor, heldRoutes, isPerson, may, questionChats, ruleFor, SEND_KINDS } from './lib/access';
+import { accessPolicy, admitted, destinationsFor, isPerson, may, questionChats, ruleFor, SEND_KINDS } from './lib/access';
 import { parseKey } from './lib/conversation-key';
 // Fail-open: a failing check records "fail" in its own entry; the orchestrator
 // never crashes and the process always exits 0.
@@ -2002,13 +2002,11 @@ function checkChatAccess(p: DoctorPaths = PATHS) {
     const policy = accessPolicy(config);
     if (policy.state !== 'configured') return { id, tier, status: 'warn', detail: 'the upgrade has not moved the access settings yet, so only member rights work in chat and the agent\'s own messages stay on the host; finish the upgrade on the host' };
     const warnings: string[] = [];
-    if (policy.locked.size) warnings.push(`only the owner can do this until its rule is fixed: ${[...policy.locked].join(', ')}`);
     for (const kind of new Set([...SEND_KINDS.keys(), ...Object.keys(policy.send)])) {
       // No home chat yet is how every agent starts.
       const closed = destinationsFor(config, policy, kind).closed.filter(name => name !== 'home' || Object.hasOwn(policy.routes, name));
       if (closed.length) warnings.push(`${kind} messages cannot reach ${closed.join(', ')}: the chat's channel is off or missing`);
     }
-    for (const { route, primary, taken } of heldRoutes(config, policy)) warnings.push(`the ${route} chat did not move to ${primary}, because the route name ${taken} is in use`);
     const named = [policy.groups, policy.grants, ...Object.values(policy.chat_grants)].flatMap(map => Object.values(map).flat()).filter(isPerson);
     const shutOut = [...new Set([...named, ...Object.entries(policy.operators).flatMap(([channel, ids]) => ids.map(user => `${channel}:${user}`))])]
       .filter(person => { const { source } = parseKey(person); return config.channels?.[source]?.enabled !== false && !admitted(config, source, person.slice(source.length + 1)); });
@@ -2019,7 +2017,7 @@ function checkChatAccess(p: DoctorPaths = PATHS) {
       if (!channel || channel.enabled === false) continue;
       const place = { source: name, conversation: chat, chatId, parent: { status: 'none' as const } };
       const holds = (item: string) => item === 'members' || item.includes(':') || (item === 'operators' ? policy.operators[name] : policy.groups[item])?.length;
-      if (!ruleFor(config, policy, place, 'decide').lists?.every(list => list.some(holds))) continue;
+      if (!ruleFor(config, policy, place, 'decide').lists.every(list => list.some(holds))) continue;
       let paired: string[] = [];
       try { paired = readAccess(path.join(channelStateDir(p.hermitDir, name, channel), 'access.json')).allowFrom ?? []; } catch { continue; }
       // The same rule `task answer` decides with.

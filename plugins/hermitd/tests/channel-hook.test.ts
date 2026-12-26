@@ -22,22 +22,18 @@ describe('seedHomeChat', () => {
 
   // An agent on the lab's own keys keeps its home chat in `routes`; the first chat saved stays the agent's home.
   const fresh = (extra: object = {}): any => ({ channels: { discord: {}, 'my-app': {} }, chat_commands: { $access: 1 }, ...extra });
-  test('a new agent saves the first chat as home and another channel\'s chat as its own pin', () => {
+  test('a new agent saves the first chat as home, and no chat on another channel after it', () => {
     const config = fresh();
     expect(seedHomeChat(config, 'my-app', 7, true)).toBe(true);
-    expect(seedHomeChat(config, 'discord', '9', true)).toBe(true);
-    expect(seedHomeChat(config, 'discord', '10', true)).toBe(false);
-    expect(config.routes).toEqual({ home: { to: 'my-app:7' }, home_discord: { to: 'discord:9' } });
+    expect(seedHomeChat(config, 'discord', '9', true)).toBe(false);
+    expect(config.routes).toEqual({ home: { to: 'my-app:7' } });
     expect(config.channels).toEqual({ discord: {}, 'my-app': {} });
   });
 
   for (const [name, extra] of [
-    ['the lab chat', { routes: { lab: { to: 'discord:9' } } }],
-    ['a chat a route calls private', { routes: { ops: { to: 'discord:9', private: true } } }],
-    ['a pin name the lab uses for another chat', { routes: { home: { to: 'my-app:7' }, home_discord: { to: 'my-app:8' } } }],
-    ['any chat before the upgrade has run', { chat_commands: { $access: true } }],
-    ['a home the lab wrote that cannot be read', { routes: { home: 'discord' } }],
-  ] as const) test(`a new agent never takes ${name} as home`, () => {
+    ['a home before the upgrade has run', { chat_commands: { $access: true } }],
+    ['a home over one the lab wrote that cannot be read', { routes: { home: 'discord' } }],
+  ] as const) test(`a new agent does not save ${name}`, () => {
     const config = fresh(extra);
     const before = structuredClone(config);
     expect(seedHomeChat(config, 'discord', '9', true)).toBe(false);

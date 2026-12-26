@@ -1942,11 +1942,11 @@ describe('notice relay on a channel without a send path', () => {
     } finally { stub.stop(); wd.cleanup(); }
   });
 
-  test('sensitive detail relays only to a private chat, or one whose messages are not logged', async () => {
+  test('sensitive detail never relays to a logged chat that other chats may search', async () => {
     const stub = startHttpStub();
     const client = { operator_profile: 'non-technical' }, maintainer = { maintainer_channel_id: 'M1' };
-    for (const [top, chat, to] of [[{}, {}, null], [{}, { log_chats: false }, 'C1'], [client, {}, null], [client, maintainer, 'M1'],
-      [client, { ...maintainer, isolate_chats: false }, 'M1'], [client, { ...maintainer, shared_chats: ['M1'] }, null]] as const) {
+    for (const [top, chat, to] of [[{}, {}, 'C1'], [{}, { shared_chats: ['C1'] }, null], [{}, { shared_chats: ['C1'], log_chats: false }, 'C1'], [client, {}, null], [client, maintainer, 'M1'],
+      [client, { ...maintainer, isolate_chats: false }, null], [client, { ...maintainer, shared_chats: ['M1'] }, null]] as const) {
       const wd = setupChannelWorkdir();
       writeConfig(wd.dir, { ...top, channels: { custom: { default_chat_id: 'C1', ...chat } } });
       try {
@@ -2122,7 +2122,7 @@ describe('owned Discord thread delivery', () => {
   });
 
   for (const owner of ['routine', 'watch'] as const) {
-    for (const merged of [false, true]) test.serial(merged ? `${owner} in the private lab thread: nothing moves to its parent` : `${owner}: parent gets client text only`, async () => {
+    for (const merged of [false, true]) test.serial(`${owner}, merged=${merged}: parent gets client text only`, async () => {
       const wd = setupWorkdir();
       const dir = hermit(wd.dir);
       const state = path.join(wd.dir, 'discord');
@@ -2147,16 +2147,15 @@ describe('owned Discord thread delivery', () => {
         const out = await sendOperatorNotice(dir, {
           [owner]: 'weekly', client: 'CLIENT', maintainer: { text: 'TECHNICAL', fallback: 'client', sensitive: true },
         });
-        if (merged) {
-          expect(out).toMatchObject({ client: { ok: false, undelivered_saved: true }, maintainer: { delivered: false, route: 'findings' } });
-          expect(posts.map(p => p.route)).not.toContain('/channels/PARENT/messages');
-          return;
-        }
         expect(out.client).toMatchObject({ ok: true, route: 'parent' });
         expect(posts.filter(p => p.route === '/channels/PARENT/messages').map(p => p.text)).toEqual(['(the original thread is no longer reachable)\nCLIENT']);
-        expect(posts).toHaveLength(3);
+        expect(posts).toHaveLength(merged ? 2 : 3);
         expect(findings(wd)).not.toContain('undelivered-client-notice');
         expect(findings(wd)).not.toContain('could not post');
+        if (merged) {
+          expect(out.maintainer).toMatchObject({ delivered: false, route: 'findings' });
+          expect(posts[0].text).toBe('CLIENT\n\nTECHNICAL');
+        }
         if (owner === 'routine') expect(fs.readFileSync(path.join(dir, 'state/routine-metrics.jsonl'), 'utf8')).toContain('chat-undelivered');
         const rows = channelRows(dir).rows;
         expect(rows.some(r => r.chat_id === 'PARENT' && r.text.includes('CLIENT'))).toBe(true);

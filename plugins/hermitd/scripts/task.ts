@@ -111,7 +111,7 @@ async function askingChatRecords(dir: string, flags: TaskFlags, candidates: (rec
   const user = typeof flags.user === 'string' ? flags.user : null;
   const { reason, who } = may(config, accessPolicy(config), { source, conversation: flags.chat, chatId: chat, user, verified: user, alone: true,
     parent: await parentChat(dir, config, source, chat) }, 'task_chat');
-  if (reason === 'not_granted' || reason === 'locked') throw Object.assign(new Error('not_allowed'), { open_to: who });
+  if (reason === 'not_granted') throw Object.assign(new Error('not_allowed'), { open_to: who });
   if (reason) return [];
   return (await briefVisibility(dir, config, flags.chat, tasksFor(dir, [flags.chat], records.filter(candidates)))).visible;
 }

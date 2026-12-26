@@ -55,3 +55,33 @@ it('recall CLI lazily looks up Discord thread metadata and stays scoped on looku
     expect(requests).toEqual(['/channels/thread', '/channels/missing']);
   } finally { server.stop(true); f.cleanup(); }
 });
+
+it('a chat in unsearchable_chats is found from its own chat, its threads and the host, and from no other chat', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { logMessage } = await import('../scripts/lib/channel-log');
+  const f = taskFixture();
+  try {
+    fs.mkdirSync(path.join(f.dir, 'compiled'));
+    const at = new Date().toISOString();
+    f.put('state/channel-chats.json', { discord: { chats: { it: { type: 0, parent_id: null, fetched_at: at }, fix: { type: 11, parent_id: 'it', fetched_at: at }, staff: { type: 12, parent_id: 'it', fetched_at: at } } } });
+    for (const chat of ['it', 'fix', 'staff', 'open']) {
+      fs.writeFileSync(path.join(f.dir, 'compiled', `${chat}.md`), `---\ntitle: page ${chat}\naudience: discord:${chat}\n---\nUnique ${chat} content\n`);
+      expect(logMessage(f.dir, { source: 'discord', chat_id: chat, direction: 'in', text: `Unique log ${chat}` }).ok).toBe(true);
+    }
+    const lists = (discord: object, rest: object = {}) => f.put('config.json', { channels: { discord: { unsearchable_chats: ['it'], ...discord }, slack: {} }, ...rest });
+    const found = (chat?: string): string[] => [...JSON.stringify(search(f.dir, 'Unique', { ...(chat ? { chat } : {}), limit: 50 })).matchAll(/Unique (?:log )?(?:it|fix|staff|open)\b/g)].map(match => match[0]).sort();
+    const own = (...chats: string[]) => chats.flatMap(chat => [`Unique ${chat}`, `Unique log ${chat}`]).sort();
+    const all = { chat_grants: Object.fromEntries(['slack:C1', 'discord:it', 'discord:fix'].map(chat => [chat, { recall_all: ['members'] }])), chat_commands: { $access: 1 } };
+    // Whatever would show it to another chat, the list wins: that chat searching everything, the channel being open, the chat being shared.
+    lists({}, all);
+    expect(found('slack:C1')).toEqual(own('open'));
+    expect([found('discord:it'), found('discord:fix')]).toEqual([own('it', 'fix', 'staff', 'open'), own('it', 'fix', 'staff', 'open')]);
+    lists({ isolate_chats: false });
+    expect(found('discord:open')).toEqual(own('open'));
+    lists({ shared_chats: ['it'] });
+    expect(found('slack:C1')).toEqual([]);
+    expect(found('discord:fix')).toEqual(own('it', 'fix'));
+    expect(found()).toEqual(own('it', 'fix', 'staff', 'open'));
+  } finally { f.cleanup(); }
+});

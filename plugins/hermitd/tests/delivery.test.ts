@@ -1,5 +1,5 @@
 // Where the agent's own messages go once the lab has routes: each kind to its chats or the host, nothing to a
-// chat that was not chosen, and nothing out of a private chat.
+// chat that was not chosen.
 //
 // Usage: bun run test hermitd -- tests/delivery.test.ts   (from the repo root)
 
@@ -10,7 +10,6 @@ import { runScript } from './helpers/run';
 import { markAsked } from './helpers/tasks';
 import { setupWorkdir } from './helpers/workdir';
 import { accessPolicy, may } from '../scripts/lib/access';
-import { audienceVisible, briefVisibility, recallScope, rowAudience } from '../scripts/lib/channel-auth';
 import { logMessage, rows } from '../scripts/lib/channel-log';
 import { sendOperatorNotice, type OperatorNotice } from '../scripts/lib/channel-send';
 import { deliveryDue, pendingDecisions, recordDecisionAttempts, tasksFor, taskView, waitingOnHost } from '../scripts/lib/decisions';
@@ -43,7 +42,7 @@ afterAll(() => {
   server.stop(true); wd.cleanup();
 });
 
-const routes = { home: { to: 'discord:C1' }, finance: { to: 'discord:C8' }, lab: { to: 'discord:C9', private: true } };
+const routes = { home: { to: 'discord:C1' }, finance: { to: 'discord:C8' }, lab: { to: 'discord:C9' } };
 function lab(extra: any = {}): any {
   const token = path.join(wd.dir, 'discord');
   fs.mkdirSync(token, { recursive: true });
@@ -367,7 +366,7 @@ describe('what a question may show, and where it is answered', () => {
 });
 
 test.serial('a brief that goes to several chats shows what every one of them may see', async () => {
-  const config = lab({ send: { briefing: ['finance', 'home'] }, routes: { ...routes, desk: { to: 'discord:C8', private: true } }, routines: [{ id: 'brief', schedule: '0 8 * * *' }, { id: 'desk', schedule: '0 8 * * *', chat: 'discord:C8' }] });
+  const config = lab({ send: { briefing: ['finance', 'home'] }, routes: { ...routes, desk: { to: 'discord:C8' } }, routines: [{ id: 'brief', schedule: '0 8 * * *' }, { id: 'desk', schedule: '0 8 * * *', chat: 'discord:C8' }] });
   fs.writeFileSync(path.join(dir, 'state/channel-chats.json'), JSON.stringify({ discord: { chats: CHATS } }));
   const [desk, home] = [task('discord:C8'), task('discord:C1')];
   const records = [{ id: desk, audience: 'discord:C8' }, { id: home, audience: 'discord:C1' }];
@@ -399,68 +398,30 @@ describe('spending and upkeep', () => {
   });
 });
 
-describe('a private chat', () => {
-  test.serial('its work never leaves it, and other routes to the same chat do not open it', async () => {
-    lab({ send: { technical: ['finance', 'also'], operator_question: ['finance'] }, routes: { ...routes, also: { to: 'discord:C9' } } });
-    for (const chat of ['discord:C9', 'discord:T9']) {
-      const { sent } = await notice({ client: 'PLAIN', maintainer: { text: 'DETAIL' }, task: task(chat) });
-      expect(sent).toEqual(chat === 'discord:C9' ? [['C9', 'PLAIN\n\nDETAIL']] : [['C9', 'DETAIL'], ['T9', 'PLAIN']]);
-    }
-    expect((await notice({ client: 'PLAIN', maintainer: { text: 'DETAIL' }, task: task('discord:C5') })).sent).toEqual([['C5', 'PLAIN'], ['C8', 'DETAIL'], ['C9', 'DETAIL']]);
-    // Nor does a line written about it elsewhere, such as a helper's note for whoever keeps the agent.
-    expect((await notice({ maintainer: { text: 'DETAIL' }, kind: 'operator_question', origin: 'discord:T9' })).sent).toEqual([]);
-    expect((await notice({ maintainer: { text: 'DETAIL' }, kind: 'operator_question', origin: 'discord:C5' })).sent).toEqual([['C8', 'DETAIL']]);
-    // A private thread that is gone does not hand its text to the open chat around it.
-    lab({ routes: { ...routes, desk: { to: 'discord:T1', private: true } } });
-    refuse.add('T1');
-    expect((await notice({ client: 'PLAIN', task: task('discord:T1') })).sent.filter(([, text]) => text.includes('PLAIN'))).toEqual([['T1', 'PLAIN']]);
-  });
-
-  test.serial('search, briefs and pages elsewhere leave it out, whatever is shared', async () => {
-    const wide = { chat_grants: { 'discord:C5': { recall_all: ['members'] } }, dashboard_detail: 'full', discord: { isolate_chats: false, shared_chats: ['C9'] } };
-    const config = lab(wide);
-    fs.writeFileSync(path.join(dir, 'state/channel-chats.json'), JSON.stringify({ discord: { chats: CHATS } }));
-    for (const [chat_id, text] of [['C9', 'quarry lab'], ['T9', 'quarry lab thread'], ['C5', 'quarry team'], ['UNSEEN', 'quarry unknown']]) logMessage(dir, { source: 'discord', chat_id, direction: 'in', text });
-    const found = (chat?: string) => search(dir, 'quarry', { type: 'channel', ...(chat && { chat }) }).map(hit => hit.text).sort();
-    expect(found()).toEqual(['quarry team']);
-    for (const chat of ['discord:C5', 'discord:C1']) expect(found(chat), chat).toEqual(['quarry team']);
-    expect(found('discord:C9')).toEqual(['quarry lab', 'quarry lab thread', 'quarry team']);
-    expect(rowAudience(config, 'discord', 'C9', dir)).toBe('discord:C9');
-    expect(rowAudience(lab({ ...wide, discord: { shared_chats: ['T9', 'C5'] } }), 'discord', 'T9', dir)).toBe('discord:T9');
-    expect(rowAudience(lab({ ...wide, discord: { shared_chats: ['T9', 'C5'] } }), 'discord', 'C5', dir)).toBe('shared');
-    lab(wide);
-    expect(audienceVisible(recallScope(config, 'discord', 'C5', dir), 'discord:T9')).toBe(false);
-
-    const [inside, outside] = [task('discord:T9'), task('discord:T1')];
-    const records = [{ id: inside, audience: 'discord:T9' }, { id: outside, audience: 'discord:T1' }];
-    expect((await briefVisibility(dir, config, 'discord:C1', records)).visible.map(row => row.id)).toEqual([outside]);
-    expect((await briefVisibility(dir, config, 'discord:C9', records)).visible.map(row => row.id)).toContain(inside);
-    const page = loadDashboardState(dir);
-    expect(page.tasks.map((row: any) => path.basename(row.source_path, '.md'))).toEqual([outside]);
-    expect(page.by_person.flatMap(person => person.promised.map(row => row.id))).toEqual([outside]);
-  });
-
-  test.serial('a chat id with its own colons is private too', () => {
-    const room = 'matrix:!lab:example.org';
-    lab({ routes: { ...routes, desk: { to: room, private: true } }, dashboard_detail: 'full', channels: { matrix: { enabled: true } } });
-    logMessage(dir, { source: 'matrix', chat_id: '!lab:example.org', direction: 'in', text: 'quarry room' });
-    expect(search(dir, 'quarry')).toEqual([]);
-    expect(search(dir, 'quarry', { chat: 'discord:C5' })).toEqual([]);
-    expect(search(dir, 'quarry', { chat: room })).toHaveLength(1);
-  });
-
-  test.serial('the weekly page counts its closed work without naming it', async () => {
+// The lab chat is a chat like any other: what it may be searched for and shown is what the lab grants and shares.
+describe('the lab chat', () => {
+  test.serial('its records are found where the lab lets them be, and nowhere else', async () => {
+    const find = (chat?: string) => search(dir, 'quarry', { type: 'channel', ...(chat && { chat }) }).map(hit => hit.text).sort();
     lab();
     fs.writeFileSync(path.join(dir, 'state/channel-chats.json'), JSON.stringify({ discord: { chats: CHATS } }));
-    for (const [chat, title] of [['discord:C9', 'Lab secret'], ['discord:C5', 'Team work']]) {
-      const id = task(chat, { title });
-      mutateTask(dir, 'close', id, { local: true, by: 'confirmed', actor: 'operator', 'reason-stdin': true }, 'Done');
-    }
-    const r = await runScript('weekly-review.ts', { args: [dir], cwd: wd.dir, env: { AGENT_DIR: dir } });
-    const text = fs.readFileSync(JSON.parse(r.stdout).path, 'utf8');
-    expect(text).toContain('2 tasks closed');
-    expect(text).toContain('Team work');
-    expect(text).not.toContain('Lab secret');
+    for (const [chat_id, text] of [['C9', 'quarry lab'], ['T9', 'quarry lab thread'], ['C5', 'quarry team'], ['UNSEEN', 'quarry unknown']]) logMessage(dir, { source: 'discord', chat_id, direction: 'in', text });
+    const everything = ['quarry lab', 'quarry lab thread', 'quarry team', 'quarry unknown'];
+    expect(find()).toEqual(everything);
+    expect(find('discord:C5')).toEqual(['quarry team']);
+    lab({ discord: { shared_chats: ['C9'] } });
+    expect(find('discord:C5')).toEqual(['quarry lab', 'quarry team']);
+    lab({ chat_grants: { 'discord:C5': { recall_all: ['members'] } } });
+    expect(find('discord:C5')).toEqual(everything);
+  });
+
+  test.serial('its technical detail and work go where the lab sends that kind, like any chat\'s', async () => {
+    lab({ send: { technical: ['finance'] } });
+    expect((await notice({ client: 'PLAIN', maintainer: { text: 'DETAIL' }, task: task('discord:T9') })).sent).toEqual([['C8', 'DETAIL'], ['T9', 'PLAIN']]);
+  });
+
+  test.serial('a channel that admits nobody yet still gets what the lab sends there', async () => {
+    lab({ send: { technical: ['lab'] }, discord: { allowed_users: [] } });
+    expect((await notice({ client: 'PLAIN', maintainer: { text: 'DETAIL' } })).sent).toEqual([['C1', 'PLAIN'], ['C9', 'DETAIL']]);
   });
 
   test.serial('sensitive text is kept out of the log and leaves only its plain part there', async () => {
@@ -476,7 +437,7 @@ describe('a private chat', () => {
 describe('every surface shows a question only where it was asked', () => {
   const STATES = ['waiting', 'answered', 'cancelled', 'closed', 'replaced'] as const;
   const ASKED = { 'the asking chat': 'C5', 'another chat': 'C8', 'the host alone': null } as const;
-  const READERS = { 'the asking chat': 'C5', 'the chat of the question': 'C8', 'an unrelated chat': 'C7', 'a private chat': 'D1', 'no home chat': null } as const;
+  const READERS = { 'the asking chat': 'C5', 'the chat of the question': 'C8', 'an unrelated chat': 'C7', 'one person\'s chat': 'D1', 'no home chat': null } as const;
   const configFor = (asked: string | null, home: string | null, extra = {}) => lab({ ...extra,
     routes: { ...(home && { home: { to: `discord:${home}` } }), ...(asked && { ops: { to: `discord:${asked}` } }) },
     ...(asked && { send: { operator_question: ['ops'] } }) });
@@ -586,7 +547,7 @@ describe('every surface shows a question only where it was asked', () => {
     expect(taskView(dir, ['discord:C5'])(readTasks(dir)[0]!)!.body).not.toMatch(/Waiting again; next/);
   });
 
-  // `recall_all` and sharing a chat do what they say: they include admin questions. Only a private chat stays out.
+  // `recall_all` and sharing a chat do what they say: they include admin questions.
   test.serial('a chat that may recall everything finds everything, admin questions included', async () => {
     const all = { chat_grants: { 'discord:C5': { recall_all: ['members'] } } };
     for (const asked of ['C8', null]) for (const state of STATES) {
@@ -610,17 +571,10 @@ describe('every surface shows a question only where it was asked', () => {
     for (const word of ['SECRETNEXT', 'SECRETLOG']) expect(search(dir, word, { chat: 'discord:C5' })).toHaveLength(1);
   });
 
-  test.serial('a shared chat shares its questions, and a private one never does', async () => {
+  test.serial('a shared chat shares its questions', async () => {
     seed('C8', 'waiting');
     configFor('C8', 'C1', { discord: { shared_chats: ['C8'] } });
     logMessage(dir, { source: 'discord', chat_id: 'C8', direction: 'out', text: 'SECRETQ as it was sent' });
     expect(JSON.stringify(search(dir, 'SECRETQ', { chat: 'discord:C5' }))).toMatch(/SECRETQ first question\?.*SECRETQ as it was sent|SECRETQ as it was sent.*SECRETQ first question\?/);
-    lab({ routes: { ops: { to: 'discord:C8', private: true } }, send: { operator_question: ['ops'] }, chat_grants: { 'discord:C5': { recall_all: ['members'] } }, discord: { shared_chats: ['C8'] } });
-    fs.writeFileSync(path.join(dir, 'state/channel-chats.json'), JSON.stringify({ discord: { chats: CHATS } }));
-    expect(search(dir, 'SECRETQ', { chat: 'discord:C5' })).toEqual([]);
-    fs.rmSync(path.join(dir, 'state/decision-deliveries.json')); // not sent yet
-    expect(search(dir, 'SECRETQ', { chat: 'discord:C5' })).toEqual([]);
-    for (const row of readTasks(dir)) mutateTask(dir, 'cancel', row.id, { local: true, actor: 'operator' }, 'dropped');
-    expect(search(dir, 'SECRETQ', { chat: 'discord:C5' })).toEqual([]);
   });
 });

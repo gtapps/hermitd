@@ -119,11 +119,11 @@ describe('opening a chat-decided proposal', () => {
       } finally { wd.cleanup(); }
     });
 
-    test("of a routine bound to another channel's home chat is asked there", () => {
+    test("of a routine bound to another channel's old home chat is asked in the agent's one home chat", () => {
       const wd = setup();
       try {
         wd.put({ ...routines('discord:777'), channels: { primary: 'telegram', telegram: { enabled: true, default_chat_id: '12345' }, discord: { enabled: true, default_chat_id: '777' } } });
-        expect(verbCreate(wd.hermit, scheduled('home', 'offers'))).toMatchObject({ decided_in: 'discord:777', warnings: ['decided_in_unasked'] });
+        expect(verbCreate(wd.hermit, scheduled('home', 'offers'))).toMatchObject({ decided_in: 'telegram:12345' });
       } finally { wd.cleanup(); }
     });
 

@@ -457,7 +457,7 @@ function recordAsked(dir: string, record: Task): boolean {
     // A public thread belongs to its parent chat, as it does when the answer arrives there.
     const parent = cachedThreadParent(dir, source, chat);
     const here = [record.conversation, ...(parent ? [`${source}:${parent}`] : [])];
-    const asked = chosenChats(dir)(record, decision).filter(to => here.some(key => coversChat(to, key)));
+    const asked = chosenChats(dir).filter(to => here.some(key => coversChat(to, key)));
     if (!asked.length) return false;
     return recordDecisionAttempts(dir, [`${record.id}:${decision.generation}`], resolveHermitNowMs(), true, asked);
   }
@@ -504,7 +504,7 @@ function requireAction(dir: string, chat: string, user: string, senderParent: st
   const config = readSettledConfig(dir);
   const { reason, who } = may(config, accessPolicy(config), claimedSender(dir, chat, user, senderParent), action);
   // Admission is the inbound stage's: a person who only stopped being admitted keeps their record as it is.
-  if (reason === 'not_granted' || reason === 'locked') throw Object.assign(new Error('not_allowed'), { open_to: who });
+  if (reason === 'not_granted') throw Object.assign(new Error('not_allowed'), { open_to: who });
 }
 
 const namesSender = (flags: TaskFlags) => 'chat' in flags || 'user' in flags;

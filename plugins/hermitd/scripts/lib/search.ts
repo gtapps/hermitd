@@ -22,9 +22,11 @@
 import path from 'node:path';
 import { globDirRecursive, readFileWithFrontmatter } from './frontmatter';
 import { searchLog } from './channel-log';
-import { audienceVisible, closedChats, recallScope } from './channel-auth';
-import { lookupChat } from './channel-chats';
+import { audienceVisible, recallScope } from './channel-auth';
+import { cachedParentChat } from './channel-chats';
+import { iterChannelConfigs } from './channel-config';
 import { readConfigOrNull } from './config-read';
+import { baseChat, isKey, parseKey } from './conversation-key';
 import { taskView } from './decisions';
 import { safeForLLM } from './sanitize';
 import { decodeTask, type Task } from './tasks';
@@ -175,6 +177,21 @@ function excerptAround(text: string, terms: string[], maxChars: number): string 
 }
 
 /**
+ * Whether what a chat holds is kept out of a search from the chat `reader`: the lab listed it, or the chat it is a
+ * thread of, in `unsearchable_chats`. Nothing else reads that list. A Discord thread nobody has looked up yet counts as its own chat.
+ */
+function leftOut(hermitDir: string, config: Json, reader: string): (chat: unknown) => boolean {
+  const listed = new Set([...iterChannelConfigs(config ?? {})].flatMap(([name, entry]) => Array.isArray(entry.unsearchable_chats) ? entry.unsearchable_chats.map((id: unknown) => `${name}:${id}`) : []));
+  if (!listed.size) return () => false;
+  const withParents = (key: string): string[] => {
+    const parent = cachedParentChat(hermitDir, parseKey(key).source, parseKey(key).chat);
+    return [key, baseChat(key), ...('key' in parent ? [parent.key] : [])];
+  };
+  for (const own of withParents(reader)) listed.delete(own);
+  return chat => isKey(chat) && withParents(chat).some(key => listed.has(key));
+}
+
+/**
  * Full-text search over sessions/, compiled/, and proposals/ in hermitDir.
  *
  * @param {string} hermitDir - hermit state directory (e.g. .hermit)
@@ -185,7 +202,6 @@ function excerptAround(text: string, terms: string[], maxChars: number): string 
  * @param {number}  [opts.limit] - max results to return (default 10)
  * @param {string}  [opts.chat]  - `<key>:<chat_id>`; scopes compiled/ by `audience`
  *   and skips sessions/ and proposals/ when the resolved scope is non-null
- * @param {Set<string>} [opts.unplaced] - filled with Discord chats left out because no lookup has placed them yet
  * @returns hits in stdout shape (see the header)
  */
 function search(hermitDir: string, query: string, opts?: Json): Json[] {
@@ -200,17 +216,15 @@ function search(hermitDir: string, query: string, opts?: Json): Json[] {
   // Presence, not truthiness: `--chat=` with an empty value is still a request
   // to scope, and must fail closed rather than fall through to an unscoped read.
   let scope: Json | null = null;
+  let hidden: (chat: unknown) => boolean = () => false;
   if (o.chat !== undefined && o.chat !== null) {
     const separator = o.chat.indexOf(':');
     const key = separator < 0 ? o.chat : o.chat.slice(0, separator);
     const chatId = separator < 0 ? '' : o.chat.slice(separator + 1);
-    const config = readConfigOrNull(hermitDir);
     // The result is read by everyone in the chat, so only a chat whose every member may recall all of it searches all.
+    const config = readConfigOrNull(hermitDir);
     scope = recallScope(config, key, chatId, hermitDir);
-  } else {
-    // A private chat's records come back only to a search from that chat (`--chat`), whoever else asks.
-    const closed = closedChats(readConfigOrNull(hermitDir), hermitDir);
-    if (closed) scope = { all: true, closed };
+    hidden = leftOut(hermitDir, config, o.chat);
   }
   const scoped = scope != null && !scope.all;
   const view = taskView(hermitDir, typeof o.chat === 'string' ? [o.chat] : 'agent');
@@ -234,7 +248,7 @@ function search(hermitDir: string, query: string, opts?: Json): Json[] {
       if (!r) continue;
       const fm = r.fm || {};
       let body = r.body || '';
-      if (!audienceVisible(scope, fm.audience)) continue;
+      if (!audienceVisible(scope, fm.audience) || hidden(fm.audience)) continue;
       // A question is found where it was asked, or on the host (`hermitd status`), not in a search from another chat.
       if (dir === taskDir) {
         let record: Task | null = null;
@@ -294,6 +308,7 @@ function search(hermitDir: string, query: string, opts?: Json): Json[] {
   if (!typeFilter || typeFilter === 'channel') {
     const rows = searchLog(hermitDir, terms, { since: o.since, limit: CHANNEL_CANDIDATE_LIMIT, scope });
     for (const row of rows) {
+      if (hidden(`${row.source}:${row.chat_id}`)) continue;
       // searchLog already matched this row via FTS5 (token/phrase/diacritic-fold
       // semantics), so keep it even when our substring countHits can't re-find
       // the term — e.g. query "foo-bar" matching stored "foo bar", or "cafe"
@@ -317,19 +332,8 @@ function search(hermitDir: string, query: string, opts?: Json): Json[] {
     }
   }
 
-  for (const chat of scope?.closed?.unplaced ?? []) o.unplaced?.add(chat);
   results.sort((a, b) => b.score - a.score);
   return results.slice(0, limit).map(r => r.hit);
 }
 
-/** `search`, looking up the Discord chats it had to leave out until each is placed or cannot be. */
-async function searchPlaced(hermitDir: string, query: string, opts?: Json): Promise<Json[]> {
-  const unplaced = new Set<string>();
-  const hits = search(hermitDir, query, { ...opts, unplaced });
-  if (!unplaced.size) return hits;
-  const config = readConfigOrNull(hermitDir);
-  const found = await Promise.all([...unplaced].map(chat => lookupChat(hermitDir, config, chat)));
-  return found.some(Boolean) ? search(hermitDir, query, opts) : hits;
-}
-
-export { search, searchPlaced };
+export { search };

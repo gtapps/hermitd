@@ -372,7 +372,7 @@ const BASE_CONFIG = {
 const runValidate = (overrides: any) => validate({ ...BASE_CONFIG, ...overrides });
 
 describe('channel audience keys validation', () => {
-  for (const [key, value] of [['isolate_chats', 'yes'], ['log_chats', 1], ['shared_chats', 'C1'], ['operators', '1'], ['shared_chats', [1]], ['operators', [1]]]) {
+  for (const [key, value] of [['isolate_chats', 'yes'], ['log_chats', 1], ['shared_chats', 'C1'], ['unsearchable_chats', 'C1'], ['operators', '1'], ['shared_chats', [1]], ['operators', [1]]]) {
     test(`rejects invalid ${key} ${JSON.stringify(value)}`, () => {
       expect(runValidate({ channels: { discord: { [key as string]: value } } }).errors.some(
         (error: string) => error.includes(`channels.discord.${key}:`),
@@ -381,6 +381,7 @@ describe('channel audience keys validation', () => {
   }
   test('valid shapes pass', () => {
     expect(runValidate({ channels: { discord: { isolate_chats: false, log_chats: true, shared_chats: ['C1'], operators: ['1'], allowed_users: ['1'] } } }).errors).toEqual([]);
+    expect(runValidate({ channels: { discord: { shared_chats: ['C1'], unsearchable_chats: ['C1', 'C2'] } } })).toMatchObject({ errors: [], warnings: expect.arrayContaining([expect.stringContaining('C1 is in shared_chats and unsearchable_chats')]) });
   });
   test('operator outside allowed users warns without errors', () => {
     const out = runValidate({ channels: { discord: { operators: ['1'], allowed_users: ['2'] } } });

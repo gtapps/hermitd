@@ -126,12 +126,6 @@ describe('access-setup', () => {
     expect(a.bytes()).toBe(moved);
   });
 
-  test('a chat shared with every chat cannot be made private, whatever the route is called', async () => {
-    const a = agent(base({ channels: { slack: { ...channels.slack, shared_chats: ['C8'] } } }));
-    expect(await a.setup({ routes: { ops: { to: 'slack:C8', private: true } } }, 'preview')).toMatchObject({ status: 'refused', reason: 'invalid_config', errors: [expect.stringContaining('shared_chats')] });
-    expect(await a.setup({ routes: { ops: { to: 'slack:C8' } } }, 'preview')).toHaveProperty('digest');
-  });
-
   test('text in a value never counts as a second name', async () => {
     expect((await agent(base()).setup('{"groups":{"finance":["slack:x\\":",":y"]}}', 'preview')).error ?? '').not.toContain('twice');
   });
@@ -186,11 +180,6 @@ describe('the settings gate reads the proposal', () => {
     expect(gate(both, 'MEM', send(FINANCE, 'preview'))?.decision).toBe('deny');
   });
 
-  test('naming the question chat again asks too, since it ends the hold', () => {
-    const config = base({ send: { operator_question: ['home'] } });
-    expect(gate(config, 'MEM', send({ send: { operator_question: ['home'] } }))?.decision).toBe('deny');
-    expect(gate(config, 'BOSS', send({ send: { operator_question: ['home'] } }))?.decision).toBe('ask');
-  });
 });
 
 test('every preset in the setup guide is a proposal this agent can save', async () => {
@@ -240,7 +229,6 @@ describe('doctor chat-access', () => {
   });
   for (const [name, config, detail] of [
     ['settings the upgrade has not moved', base({ chat_commands: {} }), 'the upgrade has not moved the access settings yet'],
-    ['a rule that cannot be read', base({ grants: { pause: ['gone'] } }), 'pause'],
     ['a chat on a channel that is off', base({ channels: { ...channels, app: { enabled: false } }, routes: { ops: { to: 'app:1' } }, send: { spend: ['ops'] } }), 'spend messages cannot reach ops'],
     ['a named person the channel does not admit', base({ groups: { finance: ['slack:OUT'] } }), 'slack:OUT'],
   ] as const) test(`warns about ${name}`, () => {

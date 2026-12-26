@@ -7,7 +7,7 @@
 
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { ACTIONS, accessPolicy, admitted, commandAction, heldRoutes, isChat, routesFor, routeTarget, ruleFor, SEND_KINDS, type AccessPolicy, type Place } from './lib/access';
+import { ACTIONS, accessPolicy, admitted, commandAction, isChat, routesFor, routeTarget, ruleFor, SEND_KINDS, type Place } from './lib/access';
 import { parentChat } from './lib/channel-chats';
 import { pinStateDirOrExit } from './lib/cc-compat';
 import { failJson, isHelp, printJson, printUsage } from './lib/cli';
@@ -17,14 +17,6 @@ import { parseKey } from './lib/conversation-key';
 import { pinKey, pinState } from './lib/script-pins';
 
 type Json = any;
-
-/** What the config is running on, when it is not simply the lab's own keys. */
-function standing(policy: AccessPolicy) {
-  return {
-    state: policy.state,
-    ...(policy.locked.size ? { locked: [...policy.locked] } : {}),
-  };
-}
 
 async function show(dir: string, key: string): Promise<Json> {
   if (!isChat(key)) throw new Error('invalid_key');
@@ -41,21 +33,21 @@ async function show(dir: string, key: string): Promise<Json> {
   for (const action of actions) {
     const { lists, source: from } = ruleFor(config, policy, place, action);
     // Everyone in every list; a list that opens it to members leaves the narrower ones to say who.
-    const narrow = lists?.filter(list => !list.includes('members')) ?? [];
-    const who = lists === null ? ['host'] : narrow.length === 0 ? ['members'] : narrow.some(list => !list.length) ? ['host']
+    const narrow = lists.filter(list => !list.includes('members'));
+    const who = narrow.length === 0 ? ['members'] : narrow.some(list => !list.length) ? ['host']
       : narrow.length === 1 ? narrow[0] : [narrow.map(list => list.join(' or ')).join(' and ')];
     for (const item of narrow.flat()) {
       if (item === 'operators') policy.operators[source]?.forEach(id => people.add(`${source}:${id}`));
       else for (const person of item.includes(':') ? [item] : policy.groups[item] ?? []) people.add(person);
     }
     const id = `${from} ${JSON.stringify(who)}`;
-    if (!rows.has(id)) rows.set(id, { who, from: lists === null ? 'locked' : from, actions: [] });
+    if (!rows.has(id)) rows.set(id, { who, from, actions: [] });
     rows.get(id)!.actions.push(action);
   }
   const here = [...people].filter(person => parseKey(person).source === source);
   const excluded = here.filter(person => !admitted(config, source, person.slice(source.length + 1)));
   return {
-    conversation: key, ...standing(policy),
+    conversation: key, state: policy.state,
     ...(place.parent.status === 'none' ? {} : { thread_of: 'key' in place.parent ? place.parent.key : 'unknown' }),
     operators: policy.operators[source]?.length ?? 0,
     groups: Object.fromEntries(Object.entries(policy.groups).map(([name, list]) => [name, list.length])),
@@ -68,15 +60,13 @@ async function show(dir: string, key: string): Promise<Json> {
 function routes(dir: string): Json {
   const config = readSettledConfig(dir);
   const policy = accessPolicy(config);
-  const held = heldRoutes(config, policy);
   const kinds = [...new Set([...SEND_KINDS.keys(), ...Object.keys(policy.send)])];
   return {
-    ...standing(policy),
+    state: policy.state,
     sends: Object.fromEntries(kinds.map(kind => [kind, routesFor(policy, kind).map(name => {
       const target = routeTarget(config, policy, name);
-      return { route: name, to: target?.to ?? 'host', ...(target?.private ? { private: true } : {}) };
+      return { route: name, to: target?.to ?? 'host' };
     })])),
-    ...(held.length ? { not_moved_to_primary: held } : {}),
     approval_chat: policy.approval_chat,
     dashboard_detail: policy.dashboard_detail,
   };

@@ -190,7 +190,7 @@ function assembleConfig(existing: Json, exists: boolean): { after: Json; priorEr
         // An explicit replacement must pass validation even if the old value had the same error.
         priorErrors = priorErrors.filter((e) => !e.startsWith(`channels.${name}.passive_chats:`));
       }
-      for (const key of ['isolate_chats', 'shared_chats', 'operators', 'log_chats']) {
+      for (const key of ['isolate_chats', 'shared_chats', 'unsearchable_chats', 'operators', 'log_chats']) {
         if (Object.hasOwn(ans, key)) {
           merged[key] = ans[key];
           priorErrors = priorErrors.filter((e) => !e.startsWith(`channels.${name}.${key}:`));

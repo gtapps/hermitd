@@ -137,7 +137,6 @@ for (const [verb, args, error] of [
   ['group-allow', ['123', '--add', 'a/b'], 'invalid_id'],
   ['group-allow', ['123', '--open', 'extra'], 'invalid_options'],
   ['group-remove', ['missing'], 'chat_not_enrolled'],
-  ['group-remove', ['maintainer'], 'maintainer_chat'],
   ['group-remove', ['123', 'extra'], 'invalid_options'],
   ['unpair', ['a/b'], 'invalid_id'],
   ['unpair', ['..'], 'invalid_id'],
@@ -146,7 +145,6 @@ for (const [verb, args, error] of [
   test(`${verb} refuses ${error} without writes`, async () => {
     const f = peopleFixture();
     const config = JSON.parse(fs.readFileSync(f.configFile, 'utf8'));
-    config.channels.custom.maintainer_channel_id = 'maintainer';
     fs.writeFileSync(f.configFile, JSON.stringify(upgraded(config)));
     const files = [f.file, f.configFile].map(file => fs.readFileSync(file));
     const result = await f.run(verb, [...args]);
@@ -277,7 +275,6 @@ for (const channel of ['discord', 'telegram']) {
 
   for (const [name, existing, expected] of [
     ['an existing home chat', { default_chat_id: '5' }, { to: `${channel}:5` }],
-    ['the home chat empty for a maintainer DM', { maintainer_channel_id: '8' }, undefined],
   ] as const) {
     test(`${channel} pair keeps ${name}`, async () => {
       const f = fixture(channel);
@@ -391,17 +388,6 @@ for (const channel of ['discord', 'telegram']) {
       expect(rows(f.dir)).toEqual([]);
     });
   }
-
-  test(`${channel} refuses maintainer enrolment before writing`, async () => {
-    const f = fixture(channel);
-    const config = JSON.parse(fs.readFileSync(f.configFile, 'utf8'));
-    config.channels[channel].maintainer_channel_id = '123';
-    fs.writeFileSync(f.configFile, JSON.stringify(upgraded(config)));
-    const bytes = fs.readFileSync(f.configFile);
-    expect(JSON.parse((await f.run('group-add', groupArgs)).stdout)).toEqual({ error: 'maintainer_chat' });
-    expect(fs.readFileSync(f.configFile)).toEqual(bytes);
-    expect(rows(f.dir)).toEqual([]);
-  });
 
   test(`${channel} reports partial config persistence and succeeds on rerun`, async () => {
     const f = fixture(channel);

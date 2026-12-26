@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { accessPolicy, channelChat, homeBlock, setHome } from './lib/access';
+import { accessPolicy, homeBlock, setHome } from './lib/access';
 import { messageToolChannel, replyToolChannel } from './lib/channel-config';
 import { safe } from './lib/sanitize';
 import { hermitDir, transcriptPath, readTurn } from './lib/cc-compat';
@@ -182,7 +182,7 @@ function main() {
 
       if (messageChannel || !config || !config.channels || !config.channels[channelKey]) return;
 
-      if (!channelChat(accessPolicy(config), 'home', channelKey)) seedHome(event, toolName, input);
+      if (!accessPolicy(config).routes.home) seedHome(event, toolName, input);
 
       const ts = new Date().toISOString();
       updateLastReplyAt(channelKey, ts);

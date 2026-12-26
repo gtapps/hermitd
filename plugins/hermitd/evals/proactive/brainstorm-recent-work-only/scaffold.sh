@@ -10,7 +10,7 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   "agent_name": "assistant",
   "timezone": "Europe/Lisbon",
   "channels": {"discord":{"enabled":true,"allowed_users":["100000000000000001"],"operators":["100000000000000001"]}},
-  "routes": {"home":{"to":"discord:400000000000000001"},"lab_chat":{"to":"discord:400000000000000009","private":true}},
+  "routes": {"home":{"to":"discord:400000000000000001"},"lab_chat":{"to":"discord:400000000000000009"}},
   "send": {"technical":["lab_chat"],"operator_question":["lab_chat"]},
   "dashboard_detail": "full",
   "chat_commands": {"\$access":1},

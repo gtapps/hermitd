@@ -243,10 +243,8 @@ async function main(): Promise<void> {
 
   if (parsed.route !== undefined) {
     const config = readSettledConfig(stateDir);
-    const policy = accessPolicy(config);
-    // The named route alone: another chat standing in for it would hide that it cannot be reached.
-    const route = routeTarget(config, policy, parsed.route);
-    if (!route || route !== policy.routes[parsed.route]) exitError('no_such_route');
+    const route = routeTarget(config, accessPolicy(config), parsed.route);
+    if (!route) exitError('no_such_route');
     const { source, chat, thread } = parseKey(route.to);
     const result = await sendToChannel(stateDir, text, { config, target: { id: source, chat_id: chat, thread }, recordHealth: false });
     if (result.ok) emit('OK');

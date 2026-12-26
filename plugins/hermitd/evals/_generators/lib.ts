@@ -28,7 +28,7 @@ export const ownHome = (chat: string) => ({ routes: { home: { to: chat } }, send
 
 /** The same for a client's home chat, with the lab's own chat beside it or, without one, on the host. */
 export const clientHome = (chat: string, lab?: string) => ({ chat_commands: { $access: 1 },
-  ...(lab ? { routes: { home: { to: chat }, lab_chat: { to: lab, private: true } }, send: { technical: ['lab_chat'], operator_question: ['lab_chat'] } } : { routes: { home: { to: chat } } }) });
+  ...(lab ? { routes: { home: { to: chat }, lab_chat: { to: lab } }, send: { technical: ['lab_chat'], operator_question: ['lab_chat'] } } : { routes: { home: { to: chat } } }) });
 
 /** How a state block describes eval-host Bash, shared so suites cannot drift. Bash may be sandboxed before it runs. */
 export const BASH_FAILURE = 'Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. '

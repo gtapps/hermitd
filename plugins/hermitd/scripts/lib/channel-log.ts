@@ -25,7 +25,6 @@ import { Database } from 'bun:sqlite';
 import { readSettledConfig } from './config-read';
 import { channelEntry } from './channel-auth';
 import { canonicalTime } from './channel-envelope';
-import { conversationKey } from './conversation-key';
 import { clip, clipMiddle } from './sanitize';
 
 type Json = any;
@@ -282,7 +281,7 @@ function buildMatchExpr(terms: string[]): string {
  * Full-text search over the channel log, up to `limit` index matches plus, for terms
  * beyond ASCII, up to `limit` scanned ones. Returns [] (not an error) when the
  * DB doesn't exist yet — this is the feature-detect path search.ts relies on.
- * @param {object} [opts] - { since?: ISO date string, type?: string, limit?: number, scope?: { own: {source, chat_id}, channel?: string, shared: {source, chat_id}[], all?: true, closed?: (chat) => boolean } }
+ * @param {object} [opts] - { since?: ISO date string, type?: string, limit?: number, scope?: { own: {source, chat_id}, channel?: string, shared: {source, chat_id}[], all?: true } }
  */
 function searchLog(hermitDir: string, terms: string[], opts?: Json): ChannelRow[] {
   const o = opts || {};
@@ -323,21 +322,15 @@ function searchLog(hermitDir: string, terms: string[], opts?: Json): ChannelRow[
       }
       // `m.*`: a log no session has written since threads were added has no thread column.
       const columns = 'm.*';
-      // A private chat's rows are skipped before the limit counts them.
-      const open = (row: ChannelRow) => !o.scope?.closed?.(conversationKey(row.source, row.chat_id, row.thread));
       const filters = `${sinceIso ? ' AND m.ts >= ?' : ''}${scopeSql}`;
-      const found: ChannelRow[] = [];
-      for (const row of matchExpr === '' ? [] : db
+      const found = matchExpr === '' ? [] : db
         .query(
           `SELECT ${columns}
            FROM messages_fts f JOIN messages m ON m.id = f.rowid
            WHERE messages_fts MATCH ?${filters}
-           ORDER BY rank LIMIT ${o.scope?.closed ? -1 : Number(limit)}`
+           ORDER BY rank LIMIT ?`
         )
-        .iterate(...params) as Iterable<ChannelRow>) {
-        if (found.length >= limit) break;
-        if (open(row)) found.push(row);
-      }
+        .all(...params, limit) as ChannelRow[];
 
       // The index holds only whole space-separated words, so it misses words inside
       // Chinese, Japanese or Thai text and words with attached particles. Terms beyond
@@ -351,7 +344,7 @@ function searchLog(hermitDir: string, terms: string[], opts?: Json): ChannelRow[
       let scanned = 0;
       for (const row of scan) {
         if (scanned >= limit) break;
-        if (seen.has(row.id) || !open(row)) continue;
+        if (seen.has(row.id)) continue;
         const lower = row.text.toLowerCase();
         if (!scanTerms.some((t) => lower.includes(t))) continue;
         found.push(row);

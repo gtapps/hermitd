@@ -26,7 +26,7 @@ const config = {
   groups: { support: ['slack:U2', 'slack:LEFT'] },
   grants: { pause: ['operators', 'support'] },
   chat_grants: { 'slack:C7': { pause: ['support'], grants_manage: ['support'], resume: [] } },
-  routes: { lab: { to: 'slack:C9', private: true } }, send: { technical: ['lab'] },
+  routes: { lab: { to: 'slack:C9' } }, send: { technical: ['lab'] },
   chat_commands: { deploy: {}, $access: 1 },
 };
 
@@ -42,7 +42,7 @@ test('show gives each rule with its source, and who a list names but the channel
   const chat = await access(config, 'show', 'slack:C7');
   expect(who(chat, 'pause')).toEqual(['chat', 'support']);
   expect(who(chat, 'resume')).toEqual(['chat', 'host']);
-  expect(who(chat, 'grants_manage')).toEqual(['chat', 'operators and support']);
+  expect(who(chat, 'grants_manage')).toEqual(['chat', 'support']);
 });
 
 test('show lists a command that is off apart from the rules', async () => {
@@ -58,8 +58,8 @@ test('show on an unknown Discord chat leaves no trace of the lookup', async () =
   expect(await access({ channels: { discord: { allowed_users: ['1'] } }, chat_commands: { $access: 1 } }, 'show', 'discord:123')).toMatchObject({ thread_of: 'unknown' });
 });
 
-test('show marks a broken rule and a config the host has not converted', async () => {
-  expect(await access({ ...config, grants: { pause: ['typo'] } }, 'show', 'slack:C1')).toMatchObject({ locked: ['pause'] });
+test('show leaves a rule that cannot be read to the host, and marks a config the host has not converted', async () => {
+  expect(who(await access({ ...config, grants: { pause: ['typo'] } }, 'show', 'slack:C1'), 'pause')).toEqual(['agent', 'host']);
   const { $access: _record, ...commands } = config.chat_commands;
   expect(await access({ ...config, chat_commands: commands }, 'show', 'slack:C1')).toMatchObject({ state: 'not_converted' });
 });
@@ -67,7 +67,7 @@ test('show marks a broken rule and a config the host has not converted', async (
 test('routes gives each kind its chat or the host', async () => {
   const view = await access(config, 'routes');
   expect(view.sends).toEqual({
-    briefing: [{ route: 'home', to: 'host' }], technical: [{ route: 'lab', to: 'slack:C9', private: true }], spend: [{ route: 'host', to: 'host' }],
+    briefing: [{ route: 'home', to: 'host' }], technical: [{ route: 'lab', to: 'slack:C9' }], spend: [{ route: 'host', to: 'host' }],
     operator_question: [{ route: 'host', to: 'host' }], maintenance: [{ route: 'host', to: 'host' }], agent_login: [{ route: 'host', to: 'host' }],
   });
   expect(view).toMatchObject({ approval_chat: null, dashboard_detail: 'summary' });

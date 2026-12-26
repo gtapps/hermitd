@@ -21,7 +21,7 @@ import { writeFileAtomic } from './md-write';
 
 import path from 'node:path';
 import { ownedTarget } from './home-chat';
-import { accessPolicy, destinationsFor, homeRoute, privateChat, type AccessPolicy } from './access';
+import { accessPolicy, destinationsFor, homeRoute, type AccessPolicy } from './access';
 import { logMessage, isLoggingEnabled, NOTICE_SENDER } from './channel-log';
 import { settleConfig, readConfigOrNull, readSettledConfig } from './config-read';
 import { resolveProjectScript, projectRootOf } from './routines/gate';
@@ -30,8 +30,8 @@ import { readChannelToken, channelStateDir } from './channel-token';
 import { channelLikelyDown, recordChannelHealth } from './channel-health';
 import { appendJsonlLine } from './append-jsonl';
 import { readJson } from './cli';
-import { baseChat, conversationKey, isKey, parseKey } from './conversation-key';
-import { closedChats, rowAudience } from './channel-auth';
+import { conversationKey, isKey, parseKey } from './conversation-key';
+import { rowAudience } from './channel-auth';
 import { getEnabledChannels, isDict, pluginScriptPath } from './channel-config';
 import { pluginFileArgv, pluginInstallRoot } from './plugin-install';
 import { logRoutineEvent } from './routines/event';
@@ -357,7 +357,7 @@ export async function sendToChannel(hermitDir: string, text: string, opts: SendO
 
 type OwnedSendResult = SendResult & { route: 'chat' | 'parent' };
 
-/** Only a confirmed rejection of a public thread can move content to its parent, and never out of a private chat. */
+/** Only a confirmed rejection of a public thread can move content to its parent. */
 async function fallbackToParent(
   hermitDir: string, target: { id: string; chat_id: string }, text: string,
   result: SendResult, opts: SendOptions,
@@ -365,8 +365,7 @@ async function fallbackToParent(
   const unchanged: OwnedSendResult = { ...result, route: 'chat' };
   if (result.ok || target.id !== 'discord' || result.partial
     || ![10003, 50083, 160005].includes(result.platform_code ?? 0)
-    || !getEnabledChannels(opts.config).includes(target.id)
-    || privateChat(accessPolicy(opts.config), `discord:${target.chat_id}`)) return unchanged;
+    || !getEnabledChannels(opts.config).includes(target.id)) return unchanged;
   const chat = cachedChat(hermitDir, target.chat_id);
   if (!chat || (chat.type !== 10 && chat.type !== 11) || !chat.parent_id) return unchanged;
   const parent = await lookupChat(hermitDir, opts.config, chat.parent_id);
@@ -417,8 +416,6 @@ export interface OperatorNotice {
   watch?: string;
   /** The task this notice is about; its `conversation`, when set, takes the client leg. */
   task?: string;
-  /** The chat the text comes from, when it is not that chat's own notice: a private one keeps it from every other chat. */
-  origin?: string;
   /** The whole notice stays out of the searchable log, as `maintainer.sensitive` does for that part. */
   sensitive?: boolean;
   /** The caller is a model session that can send the client text through the channel's reply tool. */
@@ -518,9 +515,10 @@ async function noticeOwnedChatUnreachable(
   });
 }
 
-/** Whether people outside a chat could find what the agent says there: its log is on, and no route keeps the chat private. */
-function searchable(config: Json, policy: AccessPolicy, key: string): boolean {
-  return isLoggingEnabled(config, parseKey(key).source) && !privateChat(policy, key);
+/** Whether other chats may search what the agent says in this one: its log is on, and it is shared or its channel is not isolated. */
+function searchable(config: Json, key: string): boolean {
+  const { source, chat } = parseKey(key);
+  return isLoggingEnabled(config, source) && (config.channels[source].isolate_chats === false || rowAudience(config, source, chat) === 'shared');
 }
 
 /** Whether every chat a kind goes to has a channel whose recent sends failed: worth a record, not another attempt. */
@@ -535,10 +533,9 @@ type Stop = { key: string; route: string; owned: boolean; parts: Part[] };
 /**
  * Deliver a notice, owning all destination policy so callers never inspect routing: one config snapshot, each part's
  * chats, one message where both parts share a chat, and Findings for what the host keeps or a chat could not take.
- * `from` is the chat the work belongs to; when that chat is private, no other chat gets any part of it. `landed` collects
- * the chats a part reached. Never throws.
+ * `landed` collects the chats a part reached. Never throws.
  */
-async function deliverOperatorNotice(hermitDir: string, notice: OperatorNotice, taskChat?: string | null, from = taskChat, landed: string[] = []): Promise<OperatorNoticeResult> {
+async function deliverOperatorNotice(hermitDir: string, notice: OperatorNotice, taskChat?: string | null, landed: string[] = []): Promise<OperatorNoticeResult> {
   const config: Json = readSettledConfig(hermitDir);
   const policy = accessPolicy(config);
   const { kind } = notice;
@@ -559,16 +556,13 @@ async function deliverOperatorNotice(hermitDir: string, notice: OperatorNotice, 
         notice.watch)
       : null;
   const owned = taskChat || (owner && conversationKey(owner.id, owner.chat_id)) || null;
-  const origin = from ?? notice.origin ?? owned;
-  if (origin && parseKey(origin).source === 'discord') await lookupChat(hermitDir, config, parseKey(origin).chat, Date.now());
-  const hiddenFrom = (key: string) => !!origin && closedChats(config, hermitDir, key)?.(origin) === true;
 
   const stops: Stop[] = [];
   const host: Record<Part, boolean> = { client: false, maintainer: false };
   const unreachable: Record<Part, string[]> = { client: [], maintainer: [] };
   const place = (part: Part, of: string, skipHome = false) => {
     const to = destinationsFor(config, policy, of);
-    const chats = to.chats.filter(chat => !(skipHome && chat.route === 'home') && !hiddenFrom(chat.key));
+    const chats = to.chats.filter(chat => !(skipHome && chat.route === 'home'));
     host[part] = to.host || chats.length < to.chats.length;
     unreachable[part] = to.closed;
     for (const chat of chats) {
@@ -614,8 +608,8 @@ async function deliverOperatorNotice(hermitDir: string, notice: OperatorNotice, 
     }
     if (result.ok || result.partial) landed.push(key);
     // With no send path the calling model can deliver the text itself. Its reply enters the channel log,
-    // so sensitive text is only handed to a chat nobody elsewhere can search.
-    const relayed: Part | null = notice.relay && result.error === 'no_send_path' && !(secret && (!both || notice.sensitive) && searchable(config, policy, key))
+    // so sensitive text is only handed to a chat other chats cannot search.
+    const relayed: Part | null = notice.relay && result.error === 'no_send_path' && !(secret && (!both || notice.sensitive) && searchable(config, key))
       ? (parts.includes('client') ? 'client' : notice.client === undefined ? 'maintainer' : null) : null;
     if (relayed) {
       const to = { channel: target.id, chat_id: key.slice(key.indexOf(':') + 1) };
@@ -767,7 +761,7 @@ function sendDecisionNotice(hermitDir: string, notice: OperatorNotice, decision:
       sensitive: notice.sensitive || (!admin && text === notice.maintainer?.text && !!notice.maintainer.sensitive),
       maintainer: admin ? { text, sensitive: notice.maintainer?.sensitive } : undefined,
       kind: admin ? 'operator_question' : undefined,
-    }, admin ? null : pending.task.conversation, pending.task.conversation, landed);
+    }, admin ? null : pending.task.conversation, landed);
     if (result.relay) landed.push(...[result.relay, ...result.relay.also ?? []].map(chat => `${chat.channel}:${chat.chat_id}`));
     return { result, landed: admin ? landed.length > 0 : reachedAny(result.client) || !!result.relay, ...(admin && { asked: landed }) };
   });
@@ -805,7 +799,7 @@ async function sendTaskNotice(hermitDir: string, id: string, notice: OperatorNot
   // The plain text of a question with no chat of its own goes with its detail, never out as a briefing.
   const asked = notice.maintainer?.fallback === 'primary' || notice.kind === 'operator_question';
   const toAdmin = !decision && waitsOnAdmin(task) && !!notice.client && (!task.conversation || !notice.maintainer);
-  if (toAdmin) return deliverOperatorNotice(hermitDir, { ...notice, client: undefined, maintainer: { ...notice.maintainer, text: [notice.client, notice.maintainer?.text].filter(Boolean).join('\n\n') }, kind: 'operator_question' }, null, task.conversation);
+  if (toAdmin) return deliverOperatorNotice(hermitDir, { ...notice, client: undefined, maintainer: { ...notice.maintainer, text: [notice.client, notice.maintainer?.text].filter(Boolean).join('\n\n') }, kind: 'operator_question' });
   const deliver = (part: OperatorNotice) => deliverOperatorNotice(hermitDir, { ...part, ...(asked && { kind: 'operator_question' }) }, task.conversation);
   if (!decision || !notice.client || !task.conversation) return deliver(notice);
   // A notice that puts the question to its decider is an ask like any other, delivered once a chat has it or the caller was handed it to send.

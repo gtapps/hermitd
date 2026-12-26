@@ -290,9 +290,6 @@ describe('heartbeat tick', () => {
       const hermit = fixture({ config: { ...BASE_CONFIG, channels } });
       const opened = await task(hermit, open('discord:200', '--asked'));
       expect(opened.asked).toBe(false);
-      // A chat nobody looked up may belong to a private one, so its question is not repeated in the lab chat.
-      expect(await due(hermit, 0.5)).toEqual([]);
-      write(hermit, 'state/channel-chats.json', { discord: { chats: { 200: { type: 0, fetched_at: NOW } } } });
       expect(await due(hermit, 0.5)).toEqual([`${opened.id}:1`]);
     });
   });

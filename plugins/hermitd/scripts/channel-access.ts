@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pinStateDirOrExit } from './lib/cc-compat';
-import { accessPolicy, admitted, channelChat, homeBlock, setHome, standingOf } from './lib/access';
+import { accessPolicy, admitted, homeBlock, setHome, standingOf } from './lib/access';
 import { isThreadChannelType, lookupChat } from './lib/channel-chats';
 import { isDict } from './lib/channel-config';
 import { channelStateDir } from './lib/channel-token';
@@ -12,7 +12,6 @@ import { persistConfig } from './lib/config-write';
 import { writeFileAtomic } from './lib/md-write';
 import { type AccessList, accessScript, channelPluginRoot, runAccessScript } from './lib/plugin-access';
 import { failJson, printJson } from './lib/cli';
-import { conversationKey } from './lib/conversation-key';
 
 export const CODE_RE = /^[A-Za-z0-9]{6}$/;
 // Dot segments cannot name an approval file or a Discord API path.
@@ -147,9 +146,6 @@ function persistGroupConfig(dir: string, mutate: Parameters<typeof persistConfig
   if (result.newErrors.length > 0) throw new Error('invalid_config');
   for (const warning of result.newWarnings) console.error(`Warning: ${warning}`);
 }
-
-const isLabChat = (config: any, channel: string, id: string): boolean =>
-  channelChat(accessPolicy(config), 'lab', channel)?.to === conversationKey(channel, id);
 
 function configuredIds(value: unknown): string[] {
   return isStringArray(value) ? value : [];
@@ -411,7 +407,6 @@ async function main(): Promise<void> {
     const passive = passiveChats.includes(value);
     const shared = sharedChats.includes(value);
     if (verb === 'group-remove') {
-      if (isLabChat(config, channel, value)) throw new Error('maintainer_chat');
       // A repeat after a partial write can finish removing the config references.
       if (!group && !passive && !shared) throw new Error('chat_not_enrolled');
       if (group) {
@@ -476,14 +471,12 @@ async function main(): Promise<void> {
 
   if (!value) throw new Error('invalid_id');
   const { entry, shared, passive, nicknames, ackOff } = options(args);
-  if (isLabChat(config, channel, value)) throw new Error('maintainer_chat');
   if (readAccess(file).dmPolicy === 'disabled') throw new Error('policy_disabled');
   const chatId = value;
   persistGroupConfig(dir, (config) => {
     if (config == null) throw new Error('no_config');
     const channelConfig = config.channels?.[channel];
     if (!channelConfig) throw new Error('no_channel_config');
-    if (isLabChat(config, channel, chatId)) throw new Error('maintainer_chat');
     for (const [key, include] of [['passive_chats', passive], ['shared_chats', shared]] as const) {
       const ids: string[] = channelConfig[key] ?? [];
       channelConfig[key] = include ? [...new Set([...ids, chatId])] : ids.filter(id => id !== chatId);

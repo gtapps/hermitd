@@ -33,7 +33,7 @@ const REMINDER_CHECK = /^(?:\/hermitd:later\s+|(?:<command-message>[^<]*<\/comma
  * launching turn claims are the operator's too. A turn with nothing behind it (terminal, Claude app,
  * headless) is the operator's once a channel is enabled, else shared.
  */
-function wakeAudience(dir: string, config: Json, prompt: string, entry: Json): string {
+function wakeAudience(config: Json, prompt: string, entry: Json): string {
   const opener = prompt.trim();
   const origin = (entry.attachment ?? entry).origin?.kind;
   if (origin ? origin === 'peer' : isPeerFrame(opener)) return 'operator';
@@ -41,7 +41,7 @@ function wakeAudience(dir: string, config: Json, prompt: string, entry: Json): s
   if (!owners) return opener.startsWith('<task-notification') || REMINDER_CHECK.test(opener) || getEnabledChannels(config).length ? 'operator' : 'shared';
   const owned = (entries: Json, id: string): string | null => {
     const chat = ownedTarget(entries, id);
-    return chat && rowAudience(config, chat.id, chat.chat_id, dir);
+    return chat && rowAudience(config, chat.id, chat.chat_id);
   };
   const declared = (id: string) => config.routines.find((r: Json) => r?.id === id)?.audience === 'shared' ? 'shared' : 'operator';
   const found = new Set([
@@ -163,7 +163,7 @@ export function eligibleEntries(dir: string, windowStart: string, runStart: stri
           const ids = [...prompt.matchAll(/\[hermit-routine:([A-Za-z0-9._:-]+)\]/g)].map(m => m[1]);
           const envelope = parseChannelEnvelope(prompt, config);
           // Another session can post text shaped like a chat message, so the recorded sender decides first.
-          const audience = envelope && (entry.attachment ?? entry).origin?.kind !== 'peer' ? rowAudience(config, envelope.sourceKey, envelope.chatId, dir) : wakeAudience(dir, config, prompt, entry);
+          const audience = envelope && (entry.attachment ?? entry).origin?.kind !== 'peer' ? rowAudience(config, envelope.sourceKey, envelope.chatId) : wakeAudience(config, prompt, entry);
           // A background agent's completion notice or handed-back report opens a turn with no envelope; it belongs to the launching turn.
           const notice = /^<task-notification>\s*<task-id>([^<\s]+)<\/task-id>/.exec(prompt)?.[1]
             ?? (entry.attachment ?? entry).origin?.senderTaskId;

@@ -60,8 +60,8 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
   /** What the model reads when the lab closed this to the sender: a question may still be answered, the work is not done. */
   const refusal = async (action: 'work' | 'steer'): Promise<string | null> => {
     // Open to every member until a rule says otherwise, so an ordinary message costs no channel lookup.
-    const { grants, chat_grants, locked } = accessPolicy(ctx.config());
-    if (!locked.size && ![grants, ...Object.values(chat_grants)].some(rules => Object.hasOwn(rules, action))) return null;
+    const { grants, chat_grants } = accessPolicy(ctx.config());
+    if (![grants, ...Object.values(chat_grants)].some(rules => Object.hasOwn(rules, action))) return null;
     const { allowed, reason, who } = await verdictFor(action);
     return allowed || reason === 'not_admitted' ? null : action === 'work'
       ? `[control] New work refused: ${openToWords(who)}. Answer a question they ask, but open no task and start nothing for them; tell them in one line, in their language.`

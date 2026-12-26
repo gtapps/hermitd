@@ -33,7 +33,7 @@ A `note` in a result with neither `reach` nor `plugin_access_script`, or `no_acc
 
 ## When the plugin keeps the list
 
-Someone with the `channel_access` right decides, by asking in a message of their own in the home chat or a chat that gets the agent's questions, even when the change is for another channel. That request is the approval for what it names.
+Someone with the `channel_access` right decides, by asking in a message of their own from any chat, even when the change is for another channel. That request is the approval for what it names.
 
 1. Run `channel-show <channel> '<chat>'` and read what a change covers.
 2. Compare that with the request. The change covers more when `reach` is wider than the request (`connection` when it names only a chat, `connections` when it names a chat or one connection), or, for an addition, when `can_approve` is `true` and the request does not say the person may approve tool use. If it covers more and the requester is an operator (the `[sender check]` line says so, or they typed at the terminal), change nothing yet: say in plain words everything the change covers and ask whether to go ahead. Their yes approves what you described. Otherwise go to step 3, which refuses anyone else.

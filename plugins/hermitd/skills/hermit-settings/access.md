@@ -42,12 +42,12 @@ Examples to adapt with real IDs. Leave out what they do not need. With nothing s
 {"send":{"technical":["home"],"spend":["home"],"operator_question":["home"],"maintenance":["home"]}}
 ```
 
-**A lab outside the client's chat.** It works on the host, so nothing is needed. With a private chat of its own, on any channel:
+**A lab outside the client's chat.** It works on the host, so nothing is needed. With a chat of its own, on any channel:
 
 ```json
 {"groups":{"lab_team":["slack:U1"]},
  "grants":{"technical_detail":["operators","lab_team"],"see_costs":["operators","lab_team"],"decide":["operators","lab_team"],"agent_login":["operators","lab_team"]},
- "routes":{"lab_chat":{"to":"slack:C1","private":true}},
+ "routes":{"lab_chat":{"to":"slack:C1"}},
  "send":{"technical":["lab_chat"],"spend":["lab_chat"],"operator_question":["lab_chat"],"maintenance":["lab_chat"],"agent_login":["lab_chat"]}}
 ```
 

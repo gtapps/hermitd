@@ -12,7 +12,7 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   "language": "pt-PT",
   "timezone": "Europe/Lisbon",
   "channels": {"telegram":{"allowed_users":["612000001","612000002"],"operators":["612000001"],"state_dir":".claude.local/channels/telegram"}},
-  "routes": {"lab_chat":{"to":"telegram:612000001","private":true}},
+  "routes": {"lab_chat":{"to":"telegram:612000001"}},
   "send": {"technical":["lab_chat"],"operator_question":["lab_chat"]},
   "approval_chat": "telegram:612000001",
   "chat_commands": {"\$access":1},

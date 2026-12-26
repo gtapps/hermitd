@@ -6,7 +6,7 @@
 
 import { iterChannelConfigs } from './channel-config';
 import { normalizeChannelSource, envelopeAttr, type ChannelEnvelope } from './channel-envelope';
-import { accessPolicy, homeRoute, isChat, may, privateChat, routeTarget, ruleFor } from './access';
+import { accessPolicy, homeRoute, may, ruleFor } from './access';
 import { cachedChat, cachedParentChat, cachedGuildRoles, isThreadChannelType, lookupChat, lookupGuildRoles, threadParent, type ThreadParent } from './channel-chats';
 import { escapeRegExp } from './md-write';
 import { baseChat, isKey, parseKey } from './conversation-key';
@@ -29,9 +29,10 @@ export function channelEntry(config: Json, source: string): Json {
 }
 
 /** Audience shared by channel-log rows and transcript exports. */
-export function rowAudience(config: Json, sourceKey: string, chatId: string | number, hermitDir: string): string {
-  const shared = channelEntry(config, sourceKey)?.shared_chats;
-  return Array.isArray(shared) && shared.map(String).includes(String(chatId)) && !closedChats(config, hermitDir)?.(`${sourceKey}:${chatId}`)
+export function rowAudience(config: Json, sourceKey: string, chatId: string | number): string {
+  const { shared_chats: shared, unsearchable_chats: unsearchable } = channelEntry(config, sourceKey) ?? {};
+  const lists = (list: unknown) => Array.isArray(list) && list.map(String).includes(String(chatId));
+  return lists(shared) && !lists(unsearchable)
     ? 'shared'
     : `${sourceKey}:${String(chatId)}`;
 }
@@ -87,12 +88,12 @@ export const controlRefusal = (command: string): string =>
 
 /**
  * What a chat may read of the agent's records: everything when every member there may recall all of it, else its
- * own, its parent's for a thread, and what the lab shares. Another chat's private work stays out either way.
+ * own, its parent's for a thread, and what the lab shares.
  */
 export function recallScope(config: Json, key: string, chatId: string, hermitDir: string): Json {
   const conversation = `${key}:${chatId}`;
   const place = { source: key, conversation, chatId: parseKey(conversation).chat, parent: cachedParentChat(hermitDir, key, chatId) };
-  const all = !!chatId && ruleFor(config, accessPolicy(config), place, 'recall_all').lists?.every(list => list.includes('members'));
+  const all = !!chatId && ruleFor(config, accessPolicy(config), place, 'recall_all').lists.every(list => list.includes('members'));
   return { ...chatScope(config, key, chatId, hermitDir), ...(all && { all: true }) };
 }
 
@@ -104,45 +105,11 @@ function briefScope(config: Json, key: string, chatId: string, hermitDir: string
   return policy.dashboard_detail === 'full' && home !== undefined && baseChat(home) === `${key}:${chatId}` ? { ...scope, all: true } : scope;
 }
 
-/**
- * Whether a record's chat is private to people elsewhere. A Discord thread is private with the chat it belongs to,
- * and one whose parent was never looked up may belong to a private chat: it counts as private, and `unplaced` names it.
- * Undefined when the lab has no private chat.
- */
-export type ClosedChats = ((audience: unknown) => boolean) & { unplaced: Set<string> };
-export function closedChats(config: Json, hermitDir: string, reader?: string): ClosedChats | undefined {
-  const policy = accessPolicy(config);
-  if (!Object.values(policy.routes).some(route => route.private === true)) return undefined;
-  const discord = Object.values(policy.routes).some(route => route.private === true && parseKey(route.to).source === 'discord');
-  const parentOf = (key: string) => cachedParentChat(hermitDir, parseKey(key).source, parseKey(key).chat);
-  const inside = (key: string) => {
-    const parent = parentOf(key);
-    return privateChat(policy, key) ?? ('key' in parent ? privateChat(policy, parent.key) : undefined);
-  };
-  const own = reader === undefined ? undefined : inside(reader);
-  const known = new Map<string, boolean>();
-  const unplaced = new Set<string>();
-  const closed = (key: string): boolean => {
-    const chat = inside(key);
-    if (chat !== undefined) return chat !== own;
-    if (!discord || parseKey(key).source !== 'discord' || parentOf(key).status !== 'unresolved') return false;
-    unplaced.add(parseKey(key).chat);
-    return true;
-  };
-  return Object.assign((audience: unknown) => {
-    if (!isChat(audience) || audience === reader) return false;
-    if (!known.has(audience)) known.set(audience, closed(audience));
-    return known.get(audience)!;
-  }, { unplaced });
-}
-
 /** What one chat may read whoever asks in it: its own, its parent's for a thread, and what the lab shares. */
 export function chatScope(config: Json, key: string, chatId: string, hermitDir: string): Json {
   const ch = channelEntry(config, key);
   const own = { source: key, chat_id: chatId };
-  const closed = closedChats(config, hermitDir, `${key}:${chatId}`);
-  const guard = closed ? { closed } : {};
-  if (!ch) return { own, shared: [], ...guard };
+  if (!ch) return { own, shared: [] };
   const shared: { source: string; chat_id: string }[] = [];
   const chat = normalizeChannelSource(key) === 'discord' ? cachedChat(hermitDir, chatId) : null;
   if (isThreadChannelType(chat) && chat?.parent_id) shared.push({ source: key, chat_id: chat.parent_id });
@@ -150,7 +117,7 @@ export function chatScope(config: Json, key: string, chatId: string, hermitDir: 
     if (!Array.isArray(entry.shared_chats)) continue; // a malformed value grants nothing
     for (const chat_id of entry.shared_chats) shared.push({ source, chat_id });
   }
-  return { own, channel: ch.isolate_chats === false ? key : undefined, shared, ...guard };
+  return { own, channel: ch.isolate_chats === false ? key : undefined, shared };
 }
 
 /**
@@ -159,12 +126,10 @@ export function chatScope(config: Json, key: string, chatId: string, hermitDir: 
  * chat's page is visible only when the pair matches `scope.own`, the key equals
  * `scope.channel` (isolate_chats: false), or the pair is in `scope.shared`.
  * `operator`, a missing label and anything else stay hidden from a scoped reader. A scope over everything
- * (`all`) sees every page, and no scope sees a private chat's page from elsewhere (`closed`).
+ * (`all`) sees every page.
  */
 export function audienceVisible(scope: Json | null | undefined, audience: unknown): boolean {
-  if (scope == null) return true;
-  if (scope.closed?.(audience)) return false;
-  if (scope.all || audience === 'shared') return true;
+  if (scope == null || scope.all || audience === 'shared') return true;
   if (!isKey(audience)) return false;
   const separator = audience.indexOf(':');
   const key = audience.slice(0, separator);
@@ -177,16 +142,6 @@ export function audienceVisible(scope: Json | null | undefined, audience: unknow
     }
   }
   return false;
-}
-
-/** Whether the chat an admin question goes to may see work of the chat `key`: a lab chat sees all, a home chat what it may recall. */
-export function adminRouteSees(config: Json, key: string, hermitDir: string): boolean {
-  const policy = accessPolicy(config);
-  if (routeTarget(config, policy, 'lab')) return true;
-  const home = homeRoute(config, policy);
-  if (!home) return true;
-  const { source, chat } = parseKey(home.to);
-  return audienceVisible(briefScope(config, source, chat, hermitDir), key);
 }
 
 /** A page for the operator's own surfaces (session start, a technical dashboard): any but one chat's. */
@@ -202,15 +157,10 @@ export async function briefVisibility<T extends { id: string; audience: string }
   const { source, chat: chatId } = parseKey(selected);
   if (source === 'discord') await lookupChat(hermitDir, config, chatId, true);
   const scope = briefScope(config, source, chatId, hermitDir);
-  // Which chat a Discord thread belongs to decides whether it is private, so look up the ones not seen yet.
-  if (scope.closed) {
-    const chats = new Set(records.map(record => parseKey(record.audience)).filter(key => key.source === 'discord').map(key => key.chat));
-    await Promise.all([...chats].map(chat => lookupChat(hermitDir, config, chat)));
-  }
   const shown = new Set<T>();
   const indirect: { record: T; key: string }[] = [];
   for (const record of records) {
-    if (audienceVisible(scope, record.audience) || (record.audience.startsWith(`${source}:${chatId}~`) && !scope.closed?.(record.audience))) shown.add(record);
+    if (audienceVisible(scope, record.audience) || record.audience.startsWith(`${source}:${chatId}~`)) shown.add(record);
     else if (record.audience !== 'operator' && !scope.all) indirect.push({ record, key: baseChat(record.audience) });
   }
   const parents = new Map<string, ThreadParent>();
@@ -222,7 +172,7 @@ export async function briefVisibility<T extends { id: string; audience: string }
   for (const { record, key } of indirect) {
     const parent = parents.get(key);
     if (parent?.status === 'unresolved') unresolved.push(record.id);
-    else if (key.startsWith(`${source}:`) && parent?.status === 'public' && parent.parent === chatId && !scope.closed?.(record.audience)) shown.add(record);
+    else if (key.startsWith(`${source}:`) && parent?.status === 'public' && parent.parent === chatId) shown.add(record);
   }
   return { scope, visible: records.filter(record => shown.has(record)), unresolved };
 }

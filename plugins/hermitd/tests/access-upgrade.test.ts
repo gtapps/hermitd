@@ -6,7 +6,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { accessPolicy, accessProblems, followPrimary, heldRoutes, may, routesFor, routeTarget, type ParentChat, type Sender } from '../scripts/lib/access';
+import { accessPolicy, accessProblems, may, routesFor, routeTarget, type ParentChat, type Sender } from '../scripts/lib/access';
 import { BACKUP_FILE, convertAccess, REPORT_FILE } from '../scripts/lib/access-migrate';
 import { settleConfig } from '../scripts/lib/config-read';
 import { validate } from '../scripts/validate-config';
@@ -59,7 +59,7 @@ describe('typical setups', () => {
   test('a client home with a lab chat: briefings at home, everything technical in the lab chat', () => {
     const now = upgraded(CLIENT);
     expect(sends(now)).toEqual({ briefing: 'discord:100', technical: 'discord:300', spend: 'discord:300', operator_question: 'discord:300', maintenance: 'discord:100', agent_login: 'host' });
-    expect(now.routes).toEqual({ home: { to: 'discord:100' }, lab: { to: 'discord:300', private: true } });
+    expect(now.routes).toEqual({ home: { to: 'discord:100' }, lab: { to: 'discord:300' } });
     expect(now.approval_chat).toBe('discord:300');
     expect(allowed(now, at('discord:300', 'LAB'), OPERATOR)).toEqual(OPERATOR.split(' ').filter(action => action !== 'see_costs'));
     expect(allowed(now, at('discord:100', 'C1'), OPERATOR)).toEqual([]);
@@ -117,6 +117,8 @@ describe('what each old setting becomes', () => {
     expect(now.chat_grants['discord:400']).toEqual({ 'command:deploy': ['members'] });
     expect(now.chat_commands).toEqual({ clear: {}, model: {}, deploy: { script: 'd.ts' }, status: {}, $access: 1 });
     expect(report(old).not_carried).toContainEqual({ setting: 'chat_commands.status.allow', value: 'nonsense' });
+    // A command whose own name cannot be used no longer runs, so the lab hears it, with or without a list.
+    expect(report({ ...old, chat_commands: { 'two words': { script: 'd.ts' } } }).not_carried).toContainEqual({ setting: 'chat_commands.two words.allow' });
     // A command opened to one Discord channel also works in its public threads, never in a private one.
     const thread = (status: 'public' | 'private') => at('discord:200', 'U9', { status, key: 'discord:400' });
     expect([can(now, thread('public'), 'command:deploy'), can(now, thread('private'), 'command:deploy')]).toEqual([true, false]);
@@ -128,38 +130,35 @@ describe('what each old setting becomes', () => {
   });
 
   test('a lab chat shared with other chats stays shared, and a chat id no route can hold is listed', () => {
+    const number: any = { channels: { discord: { operators: ['U1'], default_chat_id: 100 } } };
+    expect([upgraded(number).routes, upgraded(number).chat_grants]).toEqual([undefined, undefined]);
+    expect(report(number).not_carried).toContainEqual({ setting: 'channels.discord.default_chat_id', value: 100 });
     const old = { channels: { discord: { operators: ['U1'], default_chat_id: 'a b', maintainer_channel_id: '300', shared_chats: ['300'] } } };
     expect(upgraded(old).routes).toEqual({ lab: { to: 'discord:300' } });
     expect(report(old).not_carried[0]).toEqual({ setting: 'channels.discord.default_chat_id', value: 'a b' });
   });
 
-  test('a thread shared out of a private lab chat is no longer shared, and the converted config is valid', () => {
-    const old = { channels: { slack: { operators: ['U1'], maintainer_channel_id: 'C', shared_chats: ['C~123', 'D'] } } };
-    const now = upgraded(old);
-    expect(now.channels.slack.shared_chats).toEqual(['D']);
-    expect(now.routes.lab).toEqual({ to: 'slack:C', private: true });
+  test('chats shared with other chats stay shared, a thread of the lab chat included', () => {
+    const now = upgraded({ channels: { slack: { operators: ['U1'], maintainer_channel_id: 'C', shared_chats: ['C~123', 'D'] } } });
+    expect(now.channels.slack.shared_chats).toEqual(['C~123', 'D']);
     expect(accessProblems(now).errors).toEqual([]);
-    expect(report(old).not_carried[0]).toEqual({ setting: 'channels.slack.shared_chats', value: 'C~123' });
   });
 
-  test('other pins wait under their own names and take over only when the chosen channel is off', () => {
+  test('one home and one lab chat are kept, the primary channel\'s first, and the others are listed', () => {
     const two: any = { channels: { primary: 'telegram', discord: { allowed_users: ['U1'], default_chat_id: '100', maintainer_channel_id: '300' }, telegram: { allowed_users: ['U1'], default_chat_id: 'T1' } } };
-    expect(upgraded(two).routes).toEqual({ home: { to: 'telegram:T1' }, home_discord: { to: 'discord:100' }, lab: { to: 'discord:300', private: true } });
-    const off = upgraded(two);
-    off.channels.telegram.enabled = false;
-    expect(sends(off).briefing).toBe('discord:100');
-    delete off.routes.home_discord;
-    expect(sends(off).briefing).toBe('host');
-  });
-
-  test('channels whose names differ only by case keep their own pins', () => {
-    const channels: any = { slack: { default_chat_id: 'A' }, Team: { default_chat_id: 'B' }, team: { default_chat_id: 'C' } };
-    const { routes } = upgraded({ channels });
-    expect(Object.values<any>(routes).map(route => route.to)).toEqual(['slack:A', 'Team:B', 'team:C']);
-    expect(routes.home_team).toEqual({ to: 'team:C' });
-    const now = { channels: { ...channels, slack: { ...channels.slack, enabled: false } }, routes, chat_commands: { $access: 1 } };
-    expect(sends(now).briefing).toBe('Team:B');
-    expect(sends({ ...now, channels: { ...now.channels, Team: { enabled: false } } }).briefing).toBe('team:C');
+    expect(upgraded(two).routes).toEqual({ home: { to: 'telegram:T1' }, lab: { to: 'discord:300' } });
+    expect(report(two).not_carried).toContainEqual({ setting: 'channels.discord.default_chat_id', value: '100' });
+    // With its channel off, or another one made primary, briefings wait on the host until the lab picks a chat.
+    const now = upgraded(two);
+    now.channels.primary = 'discord';
+    expect(sends(now).briefing).toBe('telegram:T1');
+    now.channels.telegram.enabled = false;
+    expect(sends(now).briefing).toBe('host');
+    // One whose channel is off already is kept for when it is on again. One nobody could write in was never sent to.
+    expect(upgraded({ channels: { discord: { enabled: false, default_chat_id: '100' } } }).routes).toEqual({ home: { to: 'discord:100' } });
+    const shut: any = { channels: { discord: { allowed_users: [], default_chat_id: '100' } } };
+    expect(upgraded(shut).routes).toBeUndefined();
+    expect(report(shut).not_carried).toContainEqual({ setting: 'channels.discord.default_chat_id', value: '100' });
   });
 
   test('a chat or user id is read the way its channel writes it', () => {
@@ -179,39 +178,6 @@ describe('what each old setting becomes', () => {
     expect([run('@ana:example.org'), run(long)]).toEqual([false, true]);
   });
 
-  test('a channel named like another channel\'s hashed pin keeps its own', () => {
-    const channels: any = { primary: 'slack', slack: { default_chat_id: 'A' }, Team: { default_chat_id: 'B' }, 'team-5985039f106d': { default_chat_id: 'C' } };
-    expect(Object.values<any>(upgraded({ channels }).routes).map(route => route.to)).toEqual(['slack:A', 'Team:B', 'team-5985039f106d:C']);
-  });
-
-  test('picking another primary channel moves home and lab to its own chats', () => {
-    const channels: any = { primary: 'slack', slack: { default_chat_id: 'A' }, telegram: { default_chat_id: 'T' } };
-    const before: any = { channels, routes: { home: { to: 'slack:A' }, home_telegram: { to: 'telegram:T' }, lab: { to: 'slack:L', private: true } }, chat_commands: { $access: 1 } };
-    const after = { ...before, channels: { ...channels, primary: 'telegram' } };
-    expect(followPrimary(before, after).routes).toEqual({ home: { to: 'telegram:T' }, home_telegram: { to: 'telegram:T' }, home_slack: { to: 'slack:A' }, lab: before.routes.lab });
-    // Back again: each channel gets its own chat back.
-    expect(sends(followPrimary(followPrimary(before, after), { ...followPrimary(before, after), channels })).briefing).toBe('slack:A');
-    expect(sends(followPrimary(before, after)).briefing).toBe('telegram:T');
-    // A route the lab named for something else is never taken for a pin, and a message sent to a pin by name stays there.
-    const other = { ...after, routes: { ...before.routes, lab_telegram_2: { to: 'telegram:X' } } };
-    expect(followPrimary({ ...before, routes: other.routes }, other).routes.lab).toEqual(before.routes.lab);
-    const named = { ...after, routes: { ...before.routes, home_slack: { to: 'slack:S' } }, send: { spend: ['home_slack'], technical: ['home_telegram'] } };
-    // A name the lab already uses is never overwritten: the home chat stays where it was, and the report says so.
-    const unrelated = { ...after, routes: { ...before.routes, home_slack: { to: 'telegram:X' } } };
-    const mentioned = { ...after, send: { spend: ['home_slack'] } };
-    for (const config of [named, unrelated, mentioned]) {
-      expect(followPrimary({ ...config, channels }, config)).toBe(config);
-      expect(sends(config).briefing).toBe('slack:A');
-      expect(heldRoutes(config, accessPolicy(config))).toEqual([{ route: 'home', to: 'slack:A', primary: 'telegram', taken: 'home_slack' }]);
-    }
-    expect(heldRoutes(followPrimary(before, after), accessPolicy(followPrimary(before, after)))).toEqual([]);
-    // A home the same write picks stands, a primary that is off takes nothing over, and no other write moves a route.
-    const chosen = { ...after, routes: { ...before.routes, home: { to: 'slack:Z' } } };
-    expect(followPrimary(before, chosen)).toBe(chosen);
-    const off = { ...after, channels: { ...after.channels, telegram: { default_chat_id: 'T', enabled: false } } };
-    expect(followPrimary(before, off)).toBe(off);
-    expect(followPrimary(after, { ...after, timezone: 'UTC' }).routes).toEqual(before.routes);
-  });
 });
 
 describe('the two rules', () => {

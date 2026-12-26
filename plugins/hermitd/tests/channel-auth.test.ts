@@ -114,7 +114,7 @@ describe('recallScope', () => {
       expect(recallScope(config, 'discord', 'MAINT', scopeDir)).toMatchObject({ all: true });
       const home = recallScope(config, 'discord', 'C1', scopeDir);
       if (operator_profile === 'technical') expect(home).toMatchObject({ all: true });
-      else expect(home).toEqual({ own, shared: [], closed: expect.any(Function) });
+      else expect(home).toEqual({ own, shared: [] });
     }
     expect(recallScope({ channels: { discord: {} }, routes: { home: { to: 'discord:C1' } }, chat_commands: { $access: 1 } }, 'discord', 'C1', scopeDir)).toEqual({ own, shared: [] });
   });
@@ -253,10 +253,10 @@ describe('rowAudience', () => {
   test('string-coerces shared ids and defaults to the channel audience', async () => {
     const { rowAudience } = await import('../scripts/lib/channel-auth');
     const config = { channels: { telegram: { shared_chats: [42, '43'] } } };
-    expect(rowAudience(config, 'telegram', '42', '/nonexistent')).toBe('shared');
-    expect(rowAudience(config, 'telegram', 43, '/nonexistent')).toBe('shared');
-    expect(rowAudience(config, 'telegram', 44, '/nonexistent')).toBe('telegram:44');
-    expect(rowAudience({}, 'discord', '1', '/nonexistent')).toBe('discord:1');
+    expect(rowAudience(config, 'telegram', '42')).toBe('shared');
+    expect(rowAudience(config, 'telegram', 43)).toBe('shared');
+    expect(rowAudience(config, 'telegram', 44)).toBe('telegram:44');
+    expect(rowAudience({}, 'discord', '1')).toBe('discord:1');
   });
 });
 
@@ -304,9 +304,9 @@ describe('may: the lab\'s own access rules', () => {
     expect(allowed(thread, at('slack', 'U2', 'C7', { conversation: 'slack:C7~9.2' }), 'admit')).toBe(true);
   });
 
-  test('a chat rule cannot hand out the right to change grants', () => {
-    expect(allowed(base, at('slack', 'U2', 'C7'), 'grants_manage')).toBe(false);
-    expect(allowed(base, at('slack', 'U1', 'C7'), 'grants_manage')).toBe(true);
+  test('a chat rule can give any right there, and take it away', () => {
+    expect(allowed(base, at('slack', 'U2', 'C7'), 'grants_manage')).toBe(true);
+    expect(allowed(base, at('slack', 'U2'), 'grants_manage')).toBe(false);
     const closed = structuredClone(base) as any;
     closed.chat_grants['slack:C7'].grants_manage = [];
     expect(allowed(closed, at('slack', 'U1', 'C7'), 'grants_manage')).toBe(false);
@@ -333,10 +333,10 @@ describe('may: the lab\'s own access rules', () => {
 
   test('a list naming an unknown group closes that action alone', () => {
     const broken = { ...base, grants: { ...base.grants, pause: ['operators', 'nobody_here'], stop: 'members' }, chat_grants: { 'slack:C9': { model: ['ghosts'] } } };
-    expect(check(broken, at('slack', 'U1'), 'pause').reason).toBe('locked');
-    expect(check(broken, at('slack', 'U1'), 'stop').reason).toBe('locked');
+    expect(check(broken, at('slack', 'U1'), 'pause')).toMatchObject({ reason: 'not_granted', who: ['host'] });
+    expect(check(broken, at('slack', 'U1'), 'stop')).toMatchObject({ reason: 'not_granted', who: ['host'] });
     expect(allowed(broken, at('slack', 'U1'), 'compact')).toBe(true);
-    expect(check(broken, at('slack', 'U2', 'C9'), 'model').reason).toBe('locked');
+    expect(check(broken, at('slack', 'U2', 'C9'), 'model')).toMatchObject({ reason: 'not_granted', who: ['host'] });
     expect(allowed(broken, at('slack', 'U2'), 'model')).toBe(true);
   });
 
@@ -374,7 +374,7 @@ describe('may: the lab\'s own access rules', () => {
   });
 
   test('a bad route name keeps the whole message on the host', () => {
-    const config: any = { ...base, routes: { lab: { to: 'slack:C9', private: true }, line: { to: 'off:X' } }, send: { technical: ['lab', 'typo'], spend: ['line'], briefing: [], bot_news: ['lab'] } };
+    const config: any = { ...base, routes: { lab: { to: 'slack:C9' }, line: { to: 'off:X' } }, send: { technical: ['lab', 'typo'], spend: ['line'], briefing: [], bot_news: ['lab'] } };
     const policy = accessPolicy(config);
     const to = (kind: string) => routesFor(policy, kind).map(name => routeTarget(config, policy, name)?.to ?? 'host');
     expect([to('technical'), to('spend'), to('briefing'), to('bot_news'), to('unknown_kind')]).toEqual([['host'], ['host'], ['host'], ['slack:C9'], ['host']]);
