@@ -274,11 +274,8 @@ it('compact guest emits no context and keeps its guest marker', async () => {
 });
 
 for (const source of ['startup', 'compact']) {
-  for (const [profile, expected] of [
-    [undefined, 'technical'], ['non-technical', 'non-technical'],
-    [null, 'technical'], ['Non-Technical', 'technical'], ['arbitrary', 'technical'],
-  ] as const) {
-    it(`${source} emits the settled profile for ${profile}`, async () => {
+  for (const profile of [undefined, 'non-technical']) {
+    it(`${source} says nothing of the profile ${profile}`, async () => {
       const wd = setupWorkdir();
       try {
         const env = fixture(wd.dir, {});
@@ -290,11 +287,11 @@ for (const source of ['startup', 'compact']) {
         });
         expect(res.exitCode).toBe(0);
         const lines = res.stdout.split('\n');
-        expect(lines).toContain(`operator_profile: ${expected}`);
+        expect(res.stdout).not.toContain('operator_profile');
         expect(res.stdout).not.toContain('agent_name:');
         if (source === 'compact') {
-          const index = lines.indexOf(`operator_profile: ${expected}`);
-          expect(lines[index - 1]).toStartWith('operator language:');
+          const index = lines.findIndex(line => line.startsWith('operator language:'));
+          expect(index).toBeGreaterThan(-1);
           expect(lines.findIndex(line => line.startsWith('channel format:'))).toBeGreaterThan(index);
           expect(res.stdout.length).toBeLessThanOrEqual(1200);
         }
@@ -320,7 +317,7 @@ for (const source of ['startup', 'compact']) {
           cwd: wd.dir, env: { ...env, EVAL_HERMIT_RESIDENT: '1' }, stdin: JSON.stringify({ source }),
         });
         expect(res.exitCode).toBe(0);
-        if (expected) expect(res.stdout).toContain(`operator_profile: technical\nagent_name: ${expected}\n`);
+        if (expected) expect(res.stdout).toContain(`agent_name: ${expected}\n`);
         else expect(res.stdout).not.toContain('agent_name:');
         if (name.startsWith('sk-ant-')) {
           const scan = readJson(path.join(env.AGENT_DIR, 'state/context-scan.json'));

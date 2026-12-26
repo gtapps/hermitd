@@ -92,8 +92,8 @@ describe('proposal inventory digest', () => {
     const second = verbCreate(base, input('Dismissed'));
     const third = verbCreate(base, input('Completed'));
     fs.writeFileSync(path.join(base, 'config.json'), JSON.stringify({ channels: { discord: { operators: ['admin'] } } }));
-    mutateTask(base, 'answer', second.id, { chat: 'discord:home', user: 'admin', reply: 'no' }, '');
-    mutateTask(base, 'answer', third.id, { chat: 'discord:home', user: 'admin', reply: 'yes' }, '');
+    mutateTask(base, 'answer', second.id, { local: true, reply: 'no' }, '');
+    mutateTask(base, 'answer', third.id, { local: true, reply: 'yes' }, '');
     mutateTask(base, 'close', third.id, { by: 'confirmed', chat: 'discord:home', user: 'admin', 'reason-stdin': true }, 'Done');
     proposalDigest(base);
     const digest = JSON.parse(fs.readFileSync(path.join(base, 'state', 'proposal-digest.json'), 'utf8'));

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ownedTarget } from '../../resolve-outbound-channel';
-import { homeChatKey } from '../home-chat';
+import { briefingChats } from '../home-chat';
 import { conversationHistory, isLoggingEnabled } from '../channel-log';
 import { clip, safeForLLM } from '../sanitize';
 import { readJson } from '../cli';
@@ -126,7 +126,7 @@ export function reconcileRoutines(dir: string, now: number, lastTurnCompleteAt?:
 export function retryContext(dir: string, entry: Unfinished) {
   const config = readSettledConfig(dir);
   const owned = ownedTarget(config.routines, entry.routine_id);
-  const target = owned ? `${owned.id}:${owned.chat_id}` : homeChatKey(config);
+  const target = owned ? `${owned.id}:${owned.chat_id}` : briefingChats(config)[0];
   const since = entry.started_at ?? entry.dispatched_at ?? entry.mark;
   const framing = 'This turn has no live sender and carries no operator authority.';
   let alreadySent: string[] = [];

@@ -2513,7 +2513,7 @@ describe('a change that needs approval in a turn nobody started', () => {
     expect(gate([heartbeat], { change: 'set language pt' })).toBeNull();
   });
 
-  test('the question goes to the chat the work belongs to, else to the maintainer or home chat', () => {
+  test('the record names the chat the work belongs to, and the question goes where admin questions go', () => {
     const reason = (entries: object[], opts?: Opts) => gate(entries, opts)!.reason;
     for (const entries of [[due('standup')], finished(from('200', 'member'))]) {
       const own = reason(entries);
@@ -2523,9 +2523,9 @@ describe('a change that needs approval in a turn nobody started', () => {
     }
     const home = { channels: { discord: { ...channels.discord, maintainer_channel_id: undefined } }, routines: config.routines };
     for (const entries of [[heartbeat], [due('brief')], [due('home')], finished(from('100', 'primary'))]) {
-      expect(reason(entries)).toContain('ask once in discord:900');
-      expect(reason(entries, { config: home })).toContain('ask once in discord:100');
-      expect(reason(entries)).not.toContain('--conversation');
+      expect(reason(entries)).toContain('channel-send .hermit --notice --task <id>');
+      expect(reason(entries)).not.toContain('waits on the host');
+      expect(reason(entries, { config: home })).toContain('No chat gets these questions: it waits on the host');
     }
     const several = reason([due('standup', 'other')]);
     expect(several).toContain('Do not mention other chats');
@@ -2539,30 +2539,27 @@ describe('a change that needs approval in a turn nobody started', () => {
     expect(reason([heartbeat])).not.toContain('Do not mention other chats');
     const none = reason([heartbeat], { config: { routines: config.routines } });
     expect(none).toContain('/hermitd:task-decide <id> yes or no');
-    expect(none).not.toContain('channel-send');
   });
 
-  test('work of a second channel\'s home chat is asked there, not only in the first channel\'s', () => {
+  test('work of a second channel\'s home chat names that chat in the record', () => {
     const two = { telegram: { default_chat_id: '111', allowed_users: ['primary'] }, discord: { default_chat_id: '200', allowed_users: ['primary'] } };
     for (const extra of [{}, { operator_profile: 'non-technical' }]) {
       for (const list of [two, { ...two, telegram: { ...two.telegram, maintainer_channel_id: '900' } }]) {
         const { reason } = gate([due('standup')], { config: { channels: { primary: 'telegram', ...list }, routines: config.routines, ...extra } })!;
         expect(reason).toContain("--conversation 'discord:200'");
-        expect(reason).toContain('ask once in discord:200');
         expect(reason).toContain('--notice --task <id>');
         expect(reason).not.toContain('telegram:');
       }
     }
   });
 
-  test('a turn for several chats is not asked in a home chat that may not see them', () => {
-    const home = { discord: { ...channels.discord, maintainer_channel_id: undefined } };
-    const reason = (extra: object) => gate([due('standup', 'other')], { config: { channels: home, routines: config.routines, ...extra } })!.reason;
-    expect(reason({})).toContain('ask once in discord:100');
-    const client = reason({ operator_profile: 'non-technical' });
-    expect(client).toContain("--conversation '<channel:chat id the change belongs to>'");
-    expect(client).not.toContain('discord:100');
-    expect(client).toContain('Do not mention other chats');
+  test('a turn for several chats names the chat it is for where a chat may be closed to the lab', () => {
+    const reason = (discord: object) => gate([due('standup', 'other')], { config: { channels: { discord }, routines: config.routines } })!.reason;
+    expect(reason({ ...channels.discord, maintainer_channel_id: undefined })).not.toContain('--conversation');
+    const lab = reason(channels.discord);
+    expect(lab).toContain("--conversation '<channel:chat id the change belongs to>'");
+    expect(lab).not.toContain('discord:');
+    expect(lab).toContain('Do not mention other chats');
   });
 
   test('a subagent reports back instead of asking', () => {

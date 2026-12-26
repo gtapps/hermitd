@@ -19,7 +19,7 @@
 // chat). What the text does show is judged strictly: a target the shell would
 // expand at run time is asked, because the hook cannot know what it names.
 
-import { ACCESS_RECORD, accessPolicy, accessRecord, ACTIONS, admitted, commandAction, may, membersOnly, openToWords, type AccessPolicy, type Sender, type Verdict } from './lib/access';
+import { ACCESS_RECORD, accessPolicy, accessRecord, ACTIONS, admitted, commandAction, destinationsFor, may, membersOnly, openToWords, readAccessRecord, type AccessPolicy, type Sender, type Verdict } from './lib/access';
 import { chatCommandEntry, chatCommands, isChatCommandAllow } from './lib/chat-commands';
 import { PROTECTED_FILES, PROTECTED_FOLDERS } from './lib/settings/protected-files';
 import { parseDecideArgs, canonicalDecideCommand } from './lib/task-decide-args';
@@ -33,8 +33,6 @@ import { askPathRegex } from './lib/settings/protected-paths';
 import { runHook } from './lib/hook-input';
 import { isSecretPath } from './lib/config-audit';
 import { approvalConsole, isApprover } from './lib/approvers';
-import { resolve as resolveOutboundChannel, resolveMaintainerTarget } from './resolve-outbound-channel';
-import { adminRouteSees } from './lib/channel-auth';
 import { cachedChat, cachedParentChat, isThreadChannelType } from './lib/channel-chats';
 import { sha256 } from './lib/hash';
 import { conversationKey, coversChat, isKey, parseKey } from './lib/conversation-key';
@@ -1125,12 +1123,13 @@ function unattendedRefusal(payload: Json, reason: string): string {
   const turn = turnConversation(payload);
   // A turn something else joined may be doing that work, which can belong to another chat.
   const several = turn.kind === 'unknown' || (turn.kind === 'channel' && !turn.proven) || currentTurn(transcriptPath(payload)!).prompt.joined;
-  const admin = resolveMaintainerTarget(config?.channels) ?? resolveOutboundChannel(config?.channels);
-  // Only that channel's home or maintainer chat is asked in the admin chat alone: another channel's home is a chat of its own.
-  const atAdmin = (chat: string) => operatorChat(chat) && (!admin || parseKey(chat).source === admin.id) && adminRouteSees(config, chat, dir);
-  // Where the admin chat may not see every chat's work, a turn for several names the chat instead.
-  const own = turn.kind === 'channel' && !several ? (atAdmin(turn.key) ? null : turn.key)
-    : several && admin && !adminRouteSees(config, '', dir) ? '<channel:chat id the change belongs to>' : null;
+  const policy = accessPolicy(config);
+  const { chats } = destinationsFor(config, policy, 'operator_question');
+  // The record names the chat the change came up in, unless that chat is where these questions go. A turn for
+  // several chats must name one where a chat's work may be closed to the chat that gets the question.
+  const mayBeClosed = !!readAccessRecord(config)?.settings_hold || Object.values(policy.routes).some(route => route.private === true);
+  const own = turn.kind === 'channel' && !several ? (chats.some(chat => chat.key === turn.key) ? null : turn.key)
+    : several && mayBeClosed ? '<channel:chat id the change belongs to>' : null;
   let earlier = '';
   try {
     const { readTasks } = require('./lib/tasks') as typeof import('./lib/tasks');
@@ -1146,12 +1145,8 @@ function unattendedRefusal(payload: Json, reason: string): string {
 
   const decision = '{"purpose":"input","authority":"admin","generation":1,"closes_on":["no"],"resume":"<the exact change to make, in words, not as a command>"}';
   const open = `Save one question for an admin: \`.hermit/bin/hermitd-run task open .hermit --title '<the change and why, as a yes or no question>' --done 'Answered, and the change made or dropped' --requester agent${own ? ` --conversation '${own}'` : ''} --waiting-on admin --dedupe-key '${key}' --decision '${decision}'\`. `;
-  const notice = '`.hermit/bin/hermitd-run channel-send .hermit --notice';
-  const send = own
-    ? `Only if it prints "created":true, ask once in ${own} with ${notice} --task <id>\` and {"client":"<the question, and that an admin has to answer>","maintainer":"<the question with the details>","fallback":"primary"} on stdin; an admin may answer there or in the chat admin questions go to. `
-    : admin
-      ? `Only if it prints "created":true, ask once in ${conversationKey(admin.id, admin.chat_id)} with ${notice}\` and {"client":"<the question>","decision":{"task":"<id>","generation":1}} on stdin. `
-      : 'No chat is set up: say in your reply what waits, and that the operator answers by typing /hermitd:task-decide <id> yes or no in a terminal or the Claude app. ';
+  const send = `Only if it prints "created":true, run \`.hermit/bin/hermitd-run channel-send .hermit --notice --task <id>\` once with {"maintainer":"<the question with the details>","fallback":"primary"} on stdin. It asks where admin questions go${own ? ' and tells the chat the change came from only that an answer is awaited' : ''}; put the question in no chat yourself. `
+    + (chats.length ? '' : 'No chat gets these questions: it waits on the host, where the operator types /hermitd:task-decide <id> yes or no in a terminal or the Claude app. ');
   return refused + earlier + open + send + (several ? 'Do not mention other chats or their events. ' : '') + 'Make the change only in the turn where an admin\'s yes is recorded.';
 }
 
@@ -1174,6 +1169,9 @@ const RC_RUN = new RegExp(String.raw`${MANAGEMENT_PREFIX}rc-server(?:\.ts)?\s+(s
 
 /** A run of mod-install or mod-remove and its first argument (a mod name or a subcommand). */
 const MOD_RUN = /\b(?:bun(?:\s+run)?|hermitd-run|hermitd-exec\.sh|hermitd\s+run(?:\s+\S+)?)\s+\S*\bmod-(install|remove)(?:\.ts)?(?:\s+(\S+))?/g;
+
+/** A step of a sign-in that shows its link or takes its code. */
+const MINT_STEP = /\b(?:bun(?:\s+run)?|hermitd-run|hermitd-exec\.sh|hermitd\s+run(?:\s+\S+)?)\s+\S*\bsetup-token-mint(?:\.ts)?\s+(?:start|await-url|submit-code|await-token-and-install|terminal)\b/;
 
 function deny(reason: string): void {
   call.decision ??= { decision: 'deny', reason };
@@ -2091,6 +2089,15 @@ function main(payload: any): void {
             : 'Only the operator can install, pin or remove the agent\'s mods, from the terminal or their own chat. Tell them what you would install and why.');
           return;
         }
+      }
+    }
+    // The agent's own Claude sign-in: a turn from chat never handles the link or the code. `ask` puts the request where the
+    // lab sends it, and the script itself checks who replies.
+    if (/\bsetup-token-mint\b/.test(command) && MINT_STEP.test(literalShellText(command).replace(/['"\\]/g, ''))) {
+      const value = origin();
+      if (value.kind !== 'terminal' || !value.proven) {
+        deny("Only someone at the agent's terminal signs it in step by step. Run setup-token-mint.ts ask instead: it asks where the lab sends sign-in requests and finishes on its own.");
+        return;
       }
     }
     // Quoted heredoc bodies are stdin data: a note that mentions a decision call answers nothing.

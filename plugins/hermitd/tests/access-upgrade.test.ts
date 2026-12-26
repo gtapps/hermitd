@@ -30,7 +30,7 @@ function sender(id: string): Sender {
 const ACTIONS = [...new Set(Object.values(oracle).flatMap(row => (row as Case).allowed.flatMap(group => group.actions.split(' '))))];
 
 const OPERATOR = 'pause stop resume snooze release cancel clear compact model effort advisor doctor mcp context reload-plugins permission-mode '
-  + 'tool_signin_request see_costs status_detail scheduled_detail decide grants_manage channel_access routine_global agent_rules technical_detail';
+  + 'mcp_login see_costs status_detail scheduled_detail decide grants_manage channel_access routine_global agent_rules technical_detail';
 /** Rights the old code read from a public thread's parent; the commands never did. */
 const FROM_PARENT = 'decide grants_manage channel_access routine_global agent_rules technical_detail';
 const without = (list: string, ...drop: string[]) => list.split(' ').filter(action => !drop.includes(action)).join(' ');

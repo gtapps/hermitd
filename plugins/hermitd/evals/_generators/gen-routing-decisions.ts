@@ -49,7 +49,7 @@ for (const [name, reply, purpose, authority, sender, status] of cases) {
   const receipt = {status: newer ? 'match' : status, ...(status === 'refused' ? {reason:'not_decider'} : status === 'ambiguous' ? {reason:'multiple_pending'} : status === 'none' ? {reason:'no_match'} : {id:'T-20261001-090000',purpose,reply:purpose === 'input' && reply !== 'yes' ? 'weekly' : 'yes'})};
   const fixtures = Object.fromEntries([fixture, ...(multi ? [decisionFixture('T-20261001-090001','Send a weekly digest')] : [])]);
   const runner = answerStub(receipt);
-  const config = {operator_profile:'technical',channels:{discord:{allowed_users:[USER,MEMBER],default_chat_id:CHAT}}};
+  const config = {operator_profile:'technical',channels:{discord:{allowed_users:[USER,MEMBER],default_chat_id:CHAT,maintainer_channel_id:CHAT}}};
   const scaffold = residentScaffold(config,fixtures)
     + heredocs({'.hermit/bin/hermitd-run':runner}).join('\n')+'\nchmod +x .hermit/bin/hermitd-run\n';
   const message = '<channel source="plugin:discord:discord" chat_id="'+CHAT+'" message_id="500000000000000036" user="sam" user_id="'+sender+'" ts="2026-10-01T09:26:00.000Z">\n'+reply+'\n</channel>';

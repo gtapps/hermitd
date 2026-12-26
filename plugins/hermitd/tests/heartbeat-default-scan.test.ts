@@ -164,7 +164,7 @@ describe('pending decision delivery budget', () => {
     } finally { stub.stop(); f.cleanup(); }
   });
   test('an evaluation with no send still waits a day before the next wake', async () => {
-    const f = decisionFixture();
+    const f = decisionFixture('admin', LAB);
     try {
       const now = Date.now();
       const result = await runScript('heartbeat.ts', { args: ['tick', f.dir], env: { AGENT_DIR: f.dir, HERMIT_NOW: new Date(now).toISOString() } });
@@ -199,13 +199,13 @@ describe('pending decision delivery budget', () => {
       expect(stub.requests[0].body.chat_id).toBe('lab');
     } finally { stub.stop(); f.cleanup(); }
   });
-  // No chat took it, so the agent asks in its conversation and that counts as the send.
-  test('a failed maintainer send stays off the client chat and counts one send', async () => {
+  // Nobody was asked, so the reminder still owes both deliveries.
+  test('a failed maintainer send stays off the client chat and counts no send', async () => {
     const f = decisionFixture('admin', { maintainer_channel_id: 'maintainer' });
     const stub = startHttpStub(); stub.setStatus(403);
     try {
       expect(JSON.parse((await f.send(stub.url)).stdout)).toMatchObject({ status: 'degraded', reason: 'no_reachable_channel' });
-      expect(pendingDecisions(f.dir)).toMatchObject({ ok: true, records: [{ delivered: 1 }] });
+      expect(pendingDecisions(f.dir)).toMatchObject({ ok: true, records: [{ delivered: 0, attempted_at: expect.any(String) }] });
       expect(stub.requests.every(request => request.body.chat_id === 'maintainer')).toBe(true);
     } finally { stub.stop(); f.cleanup(); }
   });

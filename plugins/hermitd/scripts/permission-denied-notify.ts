@@ -5,9 +5,8 @@ process.stdout.on('error', () => {});
 // classifier (or the permissions system) has already denied a tool call. The
 // payload carries tool_name, tool_input, tool_use_id, and reason (usually the
 // fixed text "Blocked by classifier"). This hook cannot block or retry the call;
-// it records a deduped maintainer-tier diagnostic, routed by tier: the maintainer chat
-// when one is configured, the primary chat on a technical profile without one,
-// and state/watchdog-events.jsonl on a non-technical profile (fail-closed on disclosure)
+// it records a deduped diagnostic for the chats the lab sends technical detail to,
+// kept in state/watchdog-events.jsonl when it picked none
 // or whenever the channel is absent or unreachable.
 //
 // Gating mirrors ask-gate.ts: only the managed unattended session
@@ -25,9 +24,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { hermitDir } from './lib/cc-compat';
 import { readSettledConfig } from './lib/config-read';
-import { channelLikelyDown } from './lib/channel-health';
-import { resolve as resolveOutboundChannel, resolveMaintainerTarget } from './resolve-outbound-channel';
-import { sendOperatorNotice, appendMaintainerFindings } from './lib/channel-send';
+import { kindLikelyDown, sendOperatorNotice, appendMaintainerFindings } from './lib/channel-send';
 import { readAlertState, writeAlertState } from './lib/alert-state';
 import { acquireLock, releaseLock } from './lib/lockfile';
 import { appendDenial } from './lib/denial-log';
@@ -230,23 +227,11 @@ async function main(raw: string): Promise<void> {
   const tail = m.t('deny_tail');
   maintainerText = maintainerText.slice(0, Math.max(0, MESSAGE_MAX_LEN - tail.length)) + tail;
 
-  // The diagnostic is recorded whatever the channel is doing. An absent or dead
-  // channel is a reason not to POST, never a reason to lose the record: with no
-  // client leg left, Findings (state/watchdog-events.jsonl, read by the
-  // maintainer) is the only surface some installs have.
-  const target = resolveMaintainerTarget(config.channels) ?? resolveOutboundChannel(config.channels);
-  if (target && !channelLikelyDown(dir, target.id)) {
-    // 'client', not 'findings': routing follows the general tiered-disclosure
-    // policy instead of making this diagnostic an exception to it. Maintainer
-    // chat when configured; primary chat on a technical profile without one;
-    // Findings on a non-technical profile, which stays fail-closed.
-    await sendOperatorNotice(dir, {
-      maintainer: { text: maintainerText, fallback: 'client', sensitive: 'log' },
-    });
-    // A failed send already recorded it there.
-    return;
-  }
-  appendMaintainerFindings(dir, maintainerText);
+  // The diagnostic is recorded whatever the channel is doing: a send that fails or has no chat keeps it in
+  // Findings (state/watchdog-events.jsonl), and an absent or dead channel is a reason not to POST, never a
+  // reason to lose the record.
+  if (kindLikelyDown(dir, config, 'technical')) appendMaintainerFindings(dir, maintainerText);
+  else await sendOperatorNotice(dir, { maintainer: { text: maintainerText, sensitive: 'log' } });
 }
 
 try {

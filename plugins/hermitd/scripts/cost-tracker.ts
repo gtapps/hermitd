@@ -603,8 +603,9 @@ async function applyBudgetCheck(costIdx: Json, timezone: string, budgetConfig: J
       const message = composeBudgetMessage(newPeriods, result.action, until, timezone, m);
       const clientLine = until ? m.t('budget_client_paused', { boundary: friendlyBoundary(until, timezone) }) : undefined;
       const res = await sendOperatorNotice(HERMIT_DIR, {
+        kind: 'spend',
         client: clientLine,
-        maintainer: { text: message, fallback: 'client' },
+        maintainer: { text: message },
         timeoutMs: BUDGET_PUSH_TIMEOUT_MS,
       });
       // Mark notified only when the alert reached a chat: the figures, or the plain

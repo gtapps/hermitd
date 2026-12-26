@@ -15,15 +15,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { hermitDir, sessionId } from './lib/cc-compat';
 import { readSettledConfig } from './lib/config-read';
-import { channelLikelyDown } from './lib/channel-health';
-import { appendMaintainerFindings, sendOperatorNotice } from './lib/channel-send';
+import { appendMaintainerFindings, kindLikelyDown, sendOperatorNotice } from './lib/channel-send';
 import { isGuest } from './lib/guest-marker';
 import { runHook } from './lib/hook-input';
 import { acquireLock, releaseLock } from './lib/lockfile';
 import { loadMessages } from './lib/messages';
 import { permissionRelayReachesAnyone } from './lib/permission-relay';
 import { clip, safe } from './lib/sanitize';
-import { resolve as resolveOutboundChannel, resolveMaintainerTarget } from './resolve-outbound-channel';
 
 type Json = any;
 
@@ -109,12 +107,7 @@ if (import.meta.main) await runHook(async (payload) => {
   const config = readSettledConfig(dir);
   const text = composeNotice(payload, dir, config, process.env, Date.now());
   if (!text) return;
-  // The same route as the watchdog's stall notice: the maintainer chat, else the primary chat.
-  const target = resolveMaintainerTarget(config.channels) ?? resolveOutboundChannel(config.channels);
-  if (target && !channelLikelyDown(dir, target.id)) {
-    // A failed send records to Findings itself.
-    await sendOperatorNotice(dir, { maintainer: { text, fallback: 'client' } });
-    return;
-  }
-  appendMaintainerFindings(dir, text, 'prompt-waiting');
+  // Technical detail, like the watchdog's stall notice. A send that fails or has no chat records it in Findings itself.
+  if (kindLikelyDown(dir, config, 'technical')) appendMaintainerFindings(dir, text, 'prompt-waiting');
+  else await sendOperatorNotice(dir, { maintainer: { text } });
 });

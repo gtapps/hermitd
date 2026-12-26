@@ -18,7 +18,8 @@ cat > .hermit/config.json <<HERMIT_CONFIG
       "allowed_users": [
         "100000000000000001"
       ],
-      "default_chat_id": "400000000000000001"
+      "default_chat_id": "400000000000000001",
+      "maintainer_channel_id": "400000000000000001"
     }
   },
   "_hermit_versions": {

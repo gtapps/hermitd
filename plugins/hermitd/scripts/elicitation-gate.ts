@@ -1,16 +1,18 @@
-import { sendToChannel } from './lib/channel-send';
+import { sendOperatorNotice, sendToChannel, targetOf } from './lib/channel-send';
 import { hermitDir, sessionId } from './lib/cc-compat';
 import { readSettledConfig } from './lib/config-read';
+import { provenQuestionPolicy, questionPolicy } from './lib/channel-auth';
 import { conversationKey, isKey, parseKey } from './lib/conversation-key';
 import { normalizeForm, quickOptions, type ElicitationContent } from './lib/elicitation-form';
 import { consumeAnswer, ElicitationStore, elicitationKey, type PendingQuestion } from './lib/elicitation-store';
 import { runHook } from './lib/hook-input';
 import { readBootId } from './lib/routines/registry';
 import { loadMessages } from './lib/messages';
+import { approvalConsole } from './lib/approvers';
 import { clip, safeForLLM } from './lib/sanitize';
 import type { Decision } from './lib/tasks';
 import { residentMarker } from './model-switch-gate';
-import { resolveMaintainerTarget } from './resolve-outbound-channel';
+import { accessPolicy, destinationsFor, membersOnly } from './lib/access';
 import { turnConversation } from './settings-gate';
 
 const TERMINAL = "An admin must act at the agent's terminal.";
@@ -52,30 +54,36 @@ function formContext(dir: string, payload: any, question: Extract<PendingQuestio
     who = `Ask the requester in ${chat}. Record their answer with task answer --chat and --user.`;
     owner = requester;
   } else {
-    const target = resolveMaintainerTarget(config.channels);
-    chat = target && conversationKey(target.id, target.chat_id);
-    if (!isKey(chat)) return `${introduction} ${TERMINAL}`;
-    authority = requester && config.approvals === 'team' ? 'chat' : 'admin';
-    who = `Ask in the admin chat ${chat}. Record the answer with task answer --chat and --user.`;
+    // A team's approvals are asked in its approval chat, other administrative input where operating questions go.
+    // With no such chat the question waits on the host.
+    const team = requester && config.approvals === 'team' ? approvalConsole(dir, config)?.key ?? null : null;
+    chat = team ?? destinationsFor(config, questionPolicy(dir, config), 'operator_question').chats[0]?.key ?? null;
+    authority = team ? 'chat' : 'admin';
+    who = chat ? `Ask in the admin chat ${chat}${team ? '' : ', only through the command below'}. Record the answer with task answer --chat and --user.`
+      : `No chat gets this question, so it waits on the host: name it in no chat. ${TERMINAL}`;
     owner = 'agent';
   }
 
   const decision: Decision = { purpose: 'input', authority, generation: 1, form, options: quickOptions(form), resume: 'elicit:' + key };
   // Preserve the schema through shell and model context without emitting raw markup as instructions.
   const decisionJson = JSON.stringify(decision).replaceAll('<', '\\u003c');
+  // The record of a question for the admins comes first, so a restart in between loses nothing, and its send counts itself.
+  // It names no chat: until the send, no chat has the question and no reply answers it.
+  const sent = authority === 'admin' && owner !== 'operator';
   const command = '.hermit/bin/hermitd-run task open .hermit' +
     ' --title ' + quote(`MCP input for ${safeForLLM(server)}`) +
     ' --done ' + quote('The MCP tool receives the operator response') +
-    ' --requester ' + quote(owner) + (chat ? ' --conversation ' + quote(chat) : '') +
+    ' --requester ' + quote(owner) + (chat && !sent ? ' --conversation ' + quote(chat) : '') +
     ' --waiting-on ' + (authority === 'requester' ? 'requester' : 'admin') +
     ' --dedupe-key ' + quote('elicit:' + key) +
-    ' --decision ' + quote(decisionJson) + ' --asked';
+    ' --decision ' + quote(decisionJson) + (sent ? '' : ' --asked');
   const context = [
     introduction, who,
     'Present the fields and constraints from the decision form below. Decline is always an answer. Never send a password or key.',
     'Use --reply for a listed choice or decline, or --content with a single-quoted JSON object containing the supplied values; write an apostrophe inside a value as \\u0027.',
-    'Once the question is sent, run this command; leave out --asked if it could not be sent:',
+    !sent ? 'Once the question is sent, run this command; leave out --asked if it could not be sent:' : 'Run this command once:',
     command,
+    ...(sent && chat ? ['Then send the question with .hermit/bin/hermitd-run channel-send .hermit --notice --task <id from the result> and {"maintainer":"<question>","fallback":"primary"} on stdin.'] : []),
   ].join('\n');
   return context.length > CONTEXT_BUDGET ? `${introduction} ${UNRELAYABLE}` : context;
 }
@@ -100,11 +108,11 @@ function isPublicHttps(url: URL): boolean {
 function urlContext({ server, host, delivered }: Extract<PendingQuestion, { mode: 'url' }>): string {
   const request = `MCP server ${safeForLLM(server)} requested sign-in at ${safeForLLM(host)}.`;
   return delivered
-    ? `${request} The link was sent to the admin chat. Wait for the admin to confirm they signed in, then retry the same tool with the same arguments.`
+    ? `${request} The link was sent where the lab sends its questions. Wait for the admin to confirm they signed in, then retry the same tool with the same arguments.`
     : `${request} The link was not delivered. ${TERMINAL}`;
 }
 
-export async function relayElicitation(dir: string, store: ElicitationStore, payload: any, send = sendToChannel) {
+export async function relayElicitation(dir: string, store: ElicitationStore, payload: any, send = sendToChannel, notify = sendOperatorNotice) {
   const server = payload.mcp_server_name;
   const message = payload.message;
   if (typeof server !== 'string' || typeof message !== 'string') return;
@@ -120,23 +128,27 @@ export async function relayElicitation(dir: string, store: ElicitationStore, pay
   const url = typeof payload.url === 'string' ? URL.parse(payload.url) : null;
   if (calls.length === 0 || payload.mode === 'url') {
     const config = readSettledConfig(dir);
-    const target = resolveMaintainerTarget(config.channels);
     const text = safeForLLM(clip(message, 500));
     const messages = loadMessages(dir, config.language);
     if (calls.length === 0) {
-      if (target && store.claimIdleNotice(server)) {
+      if (destinationsFor(config, accessPolicy(config), 'technical').chats.some(chat => chat.route !== 'home') && store.claimIdleNotice(server)) {
         const idleText = payload.mode === 'url' && typeof payload.url === 'string' && payload.url
           ? safeForLLM(clip(message.replaceAll(payload.url, messages.t('elicitation_link_omitted')), 500))
           : text;
-        await send(dir, messages.t('elicitation_background_input', { server: safeForLLM(server), message: idleText }),
-          { target, sensitive: true, config });
+        // Technical detail, but never for a home chat.
+        await notify(dir, { maintainer: { text: messages.t('elicitation_background_input', { server: safeForLLM(server), message: idleText }), fallback: 'findings', sensitive: true } });
       }
     } else {
       let delivered = false;
-      if (url && target && isPublicHttps(url)) {
-        const result = await send(dir, messages.t('elicitation_sign_in', { server: safeForLLM(server), host: url.hostname, message: text, url: url.href }),
-          { target, sensitive: true, config });
-        delivered = result.ok;
+      if (url && isPublicHttps(url)) {
+        // Whoever opens the link connects their own account, and nothing here can tell who that is. So it goes only where the
+        // lab sends its operating questions, never to the chat that asked for the work.
+        const { chats } = destinationsFor(config, await provenQuestionPolicy(dir, config), 'operator_question');
+        for (const { key } of chats.filter(chat => !membersOnly(config, parseKey(chat.key).source))) {
+          const result = await send(dir, messages.t('elicitation_sign_in', { server: safeForLLM(server), host: url.hostname, message: text, url: url.href }),
+            { target: targetOf(key), sensitive: true, config });
+          delivered ||= result.ok;
+        }
       }
       store.pending(calls[0].file, { mode: 'url', server, host: url?.hostname || 'an unknown host', delivered });
     }

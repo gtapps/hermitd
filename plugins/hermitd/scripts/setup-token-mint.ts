@@ -5,13 +5,13 @@
  *
  *   - terminal: the operator is at a shell (`hermitd-docker setup-token`), so
  *     the URL prints to stdout and the login code is read from stdin.
- *   - relay:    nobody has box access, so the URL goes out over the operator's
- *     channel and the login code is polled back from the channel log. Fully
- *     deterministic — the watchdog spawns it with no model in the loop.
+ *   - relay:    the agent asks in the chats the lab chose (`send.agent_login`) and
+ *     reads the reply and the login code back from the channel log, only from
+ *     someone who may sign it in (`agent_login`). No model in the loop: the
+ *     watchdog spawns it when the login is dead, and `ask` when it is due.
  *
- * The skill (/hermitd:relogin) drives the same machine one step at a
- * time via the stepwise verbs, so the model can relay through its own channel
- * reply without the token ever entering its context.
+ * At a terminal the skill (/hermitd:relogin) drives the same machine one step at
+ * a time via the stepwise verbs. The settings gate keeps those out of chat turns.
  *
  * Security shape: the one-time OAuth URL and the login code cross the channel;
  * the token never does. It goes tmux pane stream -> installToken() -> 0600 file,
@@ -21,7 +21,8 @@
  *
  * Usage: bun scripts/setup-token-mint.ts <verb> [args]
  *   terminal                  attended end-to-end mint (stdin/stdout)
- *   relay                     ack-first channel-relayed mint (watchdog-spawned)
+ *   relay [--renew]           ack-first channel-relayed mint; --renew before it has expired
+ *   ask                       start `relay --renew` in the background, for the skill
  *   start                     begin a mint session
  *   await-url                 print the OAuth URL once it appears
  *   submit-code <code>        paste a login code into the running mint
@@ -49,7 +50,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   AuthMode,
   defaultConfigDir,
@@ -66,12 +67,12 @@ import {
   signInSwitchesAccount,
   tokenModeActive,
 } from './lib/setup-token';
-import { sendToChannel } from './lib/channel-send';
-import { inboundSince } from './lib/channel-log';
+import { sendToChannel, targetOf } from './lib/channel-send';
+import { clearLoginNeeded, loginChats, loginReplies, readLoginNeeded, writeLoginNeeded } from './lib/agent-login';
 import { tmuxSessionAlive } from './lib/tmux';
 import { projectPane } from './lib/project-env';
 import { readSettledConfig } from './lib/config-read';
-import { resolve as resolveOutboundChannel } from './resolve-outbound-channel';
+import { homeRoute } from './lib/access';
 import { LOCKED, loadMessages, friendlyDate } from './lib/messages';
 import { readRuntimeJson } from './lib/runtime';
 import { flagValue, exitError, printJson, snakeToken } from './lib/cli';
@@ -108,25 +109,13 @@ const ACK_TIMEOUT_MS = 24 * 3600_000;
 const CODE_TIMEOUT_MS = 30 * 60_000;
 const POLL_MS = 2_000;
 
-// Resolved once at process start (the relay is a single-shot process, so this IS
-// "pinned at flow start"): the operator's message catalog for all prompts, and the primary
-// reply route the ack/code intake is bound to. A login code pasted in any other
-// chat the bot can see must never be accepted — matching the physical chat_id is
-// the strong pin. Null route = no channel configured (terminal/attended flow), so
-// no filtering.
 const MINT_CONFIG: any = readSettledConfig(HERMIT_DIR);
 const MESSAGES = loadMessages(HERMIT_DIR, MINT_CONFIG.language);
-const REPLY_ROUTE = resolveOutboundChannel(MINT_CONFIG.channels);
 
 // Which credential this run mints. Resolved from config + volume at process start;
 // `terminal`/`relay` accept `--target login|token` to override it for one run, which
 // is how `hermitd-docker login` switches a hermit that is currently on a token.
 let AUTH_TARGET: AuthMode = resolveAuthMode(MINT_CONFIG, defaultConfigDir());
-
-function rowMatchesReplyRoute(r: any): boolean {
-  if (!REPLY_ROUTE) return true;
-  return String(r?.chat_id ?? '') === String(REPLY_ROUTE.chat_id);
-}
 
 // ---------- pane-stream parsing (shapes confirmed live against CC 2.1.216) ----------
 
@@ -211,7 +200,8 @@ export function readMarker(): any | null {
   }
 }
 
-function writeMarker(stage: string, mode: string): void {
+/** `asked`: the chats the request reached, which `ask` waits for. */
+function writeMarker(stage: string, mode: string, asked?: string[]): void {
   try {
     fs.mkdirSync(path.dirname(MARKER_FILE), { recursive: true });
     const existing = readMarker();
@@ -224,6 +214,7 @@ function writeMarker(stage: string, mode: string): void {
           stage,
           started_at: existing?.started_at ?? new Date().toISOString(),
           updated_at: new Date().toISOString(),
+          ...((asked ??= existing?.pid === process.pid ? existing.asked : undefined) && { asked }),
         },
         null,
         2
@@ -298,9 +289,13 @@ export function mintCommand(mode: AuthMode, stagingDir: string): string {
     : 'claude setup-token; sleep 20';
 }
 
+/** Whether this process started a sign-in, so its cleanup never touches one made elsewhere. */
+let minted = false;
+
 /** Start the sign-in in a wide detached pane, streaming to a 0600 capture file. */
 function startMint(mode: string): void {
   cleanupMint();
+  minted = true;
   createCaptureFile();
   if (AUTH_TARGET === 'login') resetLoginStaging();
 
@@ -398,48 +393,73 @@ const terminalIO: OperatorIO = {
   },
 };
 
+/**
+ * The chats this run asked in. Once somebody replies, it is their chat alone: the link goes there and the code comes
+ * from there. A login code pasted anywhere else, or by anyone who may not sign the agent in, is never taken.
+ */
+let askedIn: string[] = [];
+/** An expired login that someone signed in elsewhere, such as on the host, needs no reply any more. */
+let expiredAt: string | null = null;
+const signedInElsewhere = () => expiredAt !== null && readLoginNeeded(HERMIT_DIR)?.since !== expiredAt;
+
+/** `sensitive` keeps the sign-in link out of the searchable channel log. */
+const tell = async (chats: string[], text: string): Promise<string[]> => {
+  const reached: string[] = [];
+  for (const key of chats) if ((await sendToChannel(HERMIT_DIR, text, { target: targetOf(key), sensitive: true })).ok) reached.push(key);
+  return reached;
+};
+
 const channelIO: OperatorIO = {
   async notify(text) {
-    // Auth prompts are sensitive but must reach the SAME chat the ack/code intake
-    // is pinned to (REPLY_ROUTE = the resolved primary chat) — otherwise a
-    // maintainer-tier send would land the sign-in link in the maintainer chat
-    // while replies are only accepted from the primary chat, deadlocking reauth.
-    // `sensitive` keeps the OAuth URL out of the searchable channel log.
-    const r = await sendToChannel(HERMIT_DIR, text, { sensitive: true });
-    return r.ok;
+    const reached = await tell(askedIn, text);
+    if (reached.length) askedIn = reached;
+    return reached.length > 0;
   },
   async awaitAck(sinceIso) {
-    const got = await waitFor(
-      () => (findAck(inboundSince(HERMIT_DIR, sinceIso).filter(rowMatchesReplyRoute)) ? true : null),
+    const chat = await waitFor(
+      () => signedInElsewhere() ? '' : loginReplies(HERMIT_DIR, sinceIso, askedIn).find(row => findAck([row]))?.chat ?? null,
       ACK_TIMEOUT_MS
     );
-    return got === true;
+    if (chat) askedIn = [chat];
+    return !!chat;
   },
   async awaitCode(sinceIso) {
-    return await waitFor(
-      () => findCode(inboundSince(HERMIT_DIR, sinceIso).filter(rowMatchesReplyRoute)),
-      CODE_TIMEOUT_MS
-    );
+    return await waitFor(() => findCode(loginReplies(HERMIT_DIR, sinceIso, askedIn)), CODE_TIMEOUT_MS);
   },
 };
 
+/** The home chat hears once per expiry that the agent is off: no link, no reason, and no claim that anyone was told. */
+async function tellHome(): Promise<void> {
+  const needed = readLoginNeeded(HERMIT_DIR);
+  const home = homeRoute(MINT_CONFIG)?.to;
+  if (!needed || needed.home_told || !home || askedIn.includes(home)) return;
+  if ((await tell([home], MESSAGES.t('agent_offline'))).length) writeLoginNeeded(HERMIT_DIR, { ...needed, home_told: true });
+}
+
 // ---------- the shared flow ----------
 
-async function runMintFlow(io: OperatorIO, mode: string, requireAck: boolean): Promise<number> {
+/** `renew`: the login still works, so nobody is told the agent is off and a failed ask holds nothing back. */
+async function runMintFlow(io: OperatorIO, mode: string, requireAck: boolean, renew = false): Promise<number> {
   const startedAt = new Date().toISOString();
 
   if (requireAck) {
     writeMarker('awaiting-ack', mode);
-    const reached = await io.notify(MESSAGES.t('mint_ack_prompt', { keyword: LOCKED.keyword }));
+    const since = renew ? null : readLoginNeeded(HERMIT_DIR)?.since ?? startedAt;
+    askedIn = loginChats(HERMIT_DIR);
+    if (since) writeLoginNeeded(HERMIT_DIR, { home_told: false, ...readLoginNeeded(HERMIT_DIR), since, waits_on: 'host' });
+    expiredAt = since;
+    const reached = await io.notify(MESSAGES.t(renew ? 'mint_renew_prompt' : 'mint_ack_prompt', { keyword: LOCKED.keyword }));
+    if (reached) writeMarker('awaiting-ack', mode, askedIn);
+    if (since && reached) writeLoginNeeded(HERMIT_DIR, { ...readLoginNeeded(HERMIT_DIR)!, waits_on: 'chat' });
+    if (since) await tellHome();
     // No way to reach the operator means no way to finish: bail now rather than
     // minting a link nobody will see and then waiting on a reply that can't come.
     if (!reached) {
       clearMarker();
-      // The send is the reachability test — a hermit with no channel and one whose
-      // channel is dead both fail here. Stamping it is what keeps the watchdog from
-      // respawning this same doomed relay on its next tick.
-      writeRelayUnreachable();
-      return fail('operator_unreachable');
+      // No chat was chosen, or none could be reached: the login waits on the host. Stamping
+      // it is what keeps the watchdog from respawning this same relay on its next tick.
+      if (!renew) writeRelayUnreachable();
+      return fail(askedIn.length ? 'operator_unreachable' : 'waits_on_host');
     }
     const acked = await io.awaitAck(startedAt);
     if (!acked) {
@@ -490,7 +510,8 @@ async function runMintFlow(io: OperatorIO, mode: string, requireAck: boolean): P
   // in flight" flag that the /relogin preflight and the watchdog both read, and
   // leaving it behind makes the next renewal look already-running.
   if (AUTH_TARGET === 'login') {
-    const { expiresAt } = writePendingCredential();
+    const { expiresAt, accountChanged } = writePendingCredential();
+    clearLoginNeeded(HERMIT_DIR);
     // killMintPane, not cleanupMint: the staged credential and its pointer have to
     // survive until the watchdog commits them inside the restart boundary.
     killMintPane();
@@ -503,12 +524,16 @@ async function runMintFlow(io: OperatorIO, mode: string, requireAck: boolean): P
         ? MESSAGES.t('mint_signed_in', { date: friendlyDate(MESSAGES, expiresAt) })
         : MESSAGES.t('mint_signed_in_undated'),
     );
+    const helpers = accountChanged ? liveHelpers() : [];
+    if (accountChanged) await io.notify(MESSAGES.t('mint_account_changed'));
+    if (helpers.length) await io.notify(MESSAGES.t('mint_helpers_stall', { helpers: helpers.join(', ') }));
     console.log(JSON.stringify({ ok: true, expires_at: expiresAt }));
     return 0;
   }
 
   const record = installToken(HERMIT_DIR, defaultConfigDir(), got);
   writeAuthMode('token');
+  clearLoginNeeded(HERMIT_DIR);
   cleanupMint();
   clearMarker();
 
@@ -634,16 +659,37 @@ async function main(): Promise<void> {
       // the watchdog reads as a relay still in flight.
       let succeeded = false;
       try {
-        code = await runMintFlow(channelIO, 'relay', true);
+        code = await runMintFlow(channelIO, 'relay', true, process.argv.includes('--renew'));
         succeeded = code === 0;
         if (succeeded) requestRestart(HERMIT_DIR, 'reauth');
       } finally {
         // A successful login-mode run deliberately leaves the staged credential and
         // its pointer behind for the watchdog. Only a failure gets the full teardown.
         if (succeeded) killMintPane();
-        else cleanupMint();
+        else if (minted) cleanupMint();
         clearMarker();
       }
+      break;
+    }
+
+    // The skill's way in from anywhere but a terminal: the script asks, reads the reply and finishes on its own.
+    case 'ask': {
+      if (readPendingCredential()) exitError('credential_pending');
+      if (AUTH_TARGET === 'external') exitError('external_credential');
+      if (readMarker()) { printJson({ status: 'in_progress' }); break; }
+      if (!loginChats(HERMIT_DIR).length) { printJson({ status: 'host_only' }); break; }
+      const relay = spawn(process.execPath, [import.meta.path, 'relay', '--renew', '--target', AUTH_TARGET], { detached: true, stdio: 'ignore' });
+      relay.unref();
+      let ended = false;
+      relay.on('exit', () => { ended = true; }).on('error', () => { ended = true; });
+      // The caller tells people the request went out, so it hears that only once a chat has it. The relay ends by itself when none does.
+      let asked: string[] | undefined;
+      while (!asked && !ended) {
+        await Bun.sleep(100);
+        const marker = readMarker();
+        if (marker?.pid === relay.pid) asked = marker.asked;
+      }
+      printJson(asked ? { status: 'asked', chats: asked } : { status: 'not_delivered' });
       break;
     }
 
@@ -686,6 +732,7 @@ async function main(): Promise<void> {
           code = abortMint('no_sign_in_captured');
         } else {
           const { expiresAt, accountChanged } = writePendingCredential();
+          clearLoginNeeded(HERMIT_DIR);
           killMintPane();
           clearMarker();
           console.log(JSON.stringify({
@@ -701,6 +748,7 @@ async function main(): Promise<void> {
       } else {
         const record = installToken(HERMIT_DIR, defaultConfigDir(), token);
         writeAuthMode('token');
+        clearLoginNeeded(HERMIT_DIR);
         cleanupMint();
         clearMarker();
         console.log(JSON.stringify({ ok: true, expires_at: record.expires_at }));
@@ -821,7 +869,7 @@ async function main(): Promise<void> {
 
 if (import.meta.main) {
   main().catch((e) => {
-    cleanupMint();
+    if (minted) cleanupMint();
     exitError(`mint_failed:${e instanceof Error ? e.message : e}`);
   });
 }

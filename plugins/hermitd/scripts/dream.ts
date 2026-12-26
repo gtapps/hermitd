@@ -33,7 +33,7 @@ const REMINDER_CHECK = /^(?:\/hermitd:later\s+|(?:<command-message>[^<]*<\/comma
  * launching turn claims are the operator's too. A turn with nothing behind it (terminal, Claude app,
  * headless) is the operator's once a channel is enabled, else shared.
  */
-function wakeAudience(config: Json, prompt: string, entry: Json): string {
+function wakeAudience(dir: string, config: Json, prompt: string, entry: Json): string {
   const opener = prompt.trim();
   const origin = (entry.attachment ?? entry).origin?.kind;
   if (origin ? origin === 'peer' : isPeerFrame(opener)) return 'operator';
@@ -41,7 +41,7 @@ function wakeAudience(config: Json, prompt: string, entry: Json): string {
   if (!owners) return opener.startsWith('<task-notification') || REMINDER_CHECK.test(opener) || getEnabledChannels(config).length ? 'operator' : 'shared';
   const owned = (entries: Json, id: string): string | null => {
     const chat = ownedTarget(entries, id);
-    return chat && rowAudience(config, chat.id, chat.chat_id);
+    return chat && rowAudience(config, chat.id, chat.chat_id, dir);
   };
   const declared = (id: string) => config.routines.find((r: Json) => r?.id === id)?.audience === 'shared' ? 'shared' : 'operator';
   const found = new Set([
@@ -163,7 +163,7 @@ export function eligibleEntries(dir: string, windowStart: string, runStart: stri
           const ids = [...prompt.matchAll(/\[hermit-routine:([A-Za-z0-9._:-]+)\]/g)].map(m => m[1]);
           const envelope = parseChannelEnvelope(prompt, config);
           // Another session can post text shaped like a chat message, so the recorded sender decides first.
-          const audience = envelope && (entry.attachment ?? entry).origin?.kind !== 'peer' ? rowAudience(config, envelope.sourceKey, envelope.chatId) : wakeAudience(config, prompt, entry);
+          const audience = envelope && (entry.attachment ?? entry).origin?.kind !== 'peer' ? rowAudience(config, envelope.sourceKey, envelope.chatId, dir) : wakeAudience(dir, config, prompt, entry);
           // A background agent's completion notice or handed-back report opens a turn with no envelope; it belongs to the launching turn.
           const notice = /^<task-notification>\s*<task-id>([^<\s]+)<\/task-id>/.exec(prompt)?.[1]
             ?? (entry.attachment ?? entry).origin?.senderTaskId;
@@ -357,7 +357,7 @@ function closeRun(dir: string, value: State, result: Json, abandoned = false): J
   // Changes stay in place either way; a failed check only tells the operator undo is available.
   // Notice delivery owns its own fallback to Findings.
   const messages = () => loadMessages(dir, readSettledConfig(dir).language);
-  if (failures.length) void sendOperatorNotice(dir, { client: messages().t('dream_flagged'), routine: 'hermitd:dream' }).catch(() => {});
+  if (failures.length) void sendOperatorNotice(dir, { client: messages().t('dream_flagged'), kind: 'maintenance', routine: 'hermitd:dream' }).catch(() => {});
   if (complete && !abandoned) value.window_start = exported.window_end;
   // Evidence still waiting after a week means the budget cannot keep up; say so once.
   // Only a run that advanced the window to the end of the evidence has caught up.
@@ -365,9 +365,8 @@ function closeRun(dir: string, value: State, result: Json, abandoned = false): J
   // Only the budget is the operator's to raise, so only its limit earns the notice.
   else if (exported.over_budget && !value.behind_notified_at && Date.parse(value.running!.started_at) - Date.parse(value.window_start) > 7 * 24 * HOUR) {
     value.behind_notified_at = new Date().toISOString();
-    // It names a budget and a config key, so it is maintainer detail: a non-technical install
-    // keeps it in Findings, never in the client chat.
-    void sendOperatorNotice(dir, { maintainer: { text: messages().t('dream_behind'), fallback: 'client' }, routine: 'hermitd:dream' }).catch(() => {});
+    // It names a budget and a config key, so it goes where the lab sends technical detail.
+    void sendOperatorNotice(dir, { maintainer: { text: messages().t('dream_behind') }, routine: 'hermitd:dream' }).catch(() => {});
   }
   const digest = { at: new Date().toISOString(), run_dir: run, status, changes: changes.length, failures, complete,
     est_tokens: exported.est_tokens, total_cost_usd, analyzer_cost_usd, result };

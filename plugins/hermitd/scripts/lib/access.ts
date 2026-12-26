@@ -26,7 +26,7 @@ export const ACTIONS: ReadonlyMap<string, Default> = new Map([
   ...named('status_detail scheduled_detail pause stop resume snooze release cancel clear compact model effort advisor doctor mcp context reload-plugins', 'operators'),
   ...named('routine_global watch_global admit enroll_chat channel_access unpair share_chat chat_instructions chat_behavior', 'operators'),
   ...named('grants_manage routes_manage command_manage script_manage send_script_manage mods_manage decide offer_agent', 'operators'),
-  ...named('tool_signin_request see_costs technical_detail agent_rules learned_skill_manage', 'operators'),
+  ...named('agent_login mcp_login see_costs technical_detail agent_rules learned_skill_manage', 'operators'),
   ...named('permission-mode recall_all', 'nobody'),
 ]);
 
@@ -73,7 +73,7 @@ const isActionName = (name: string): boolean => ACTIONS.has(name)
 
 /** Kinds of message the agent sends on its own, and the route each uses when the lab says nothing. */
 export const SEND_KINDS: ReadonlyMap<string, string[]> = new Map([
-  ['briefing', ['home']], ['technical', ['host']], ['spend', ['host']], ['operator_question', ['host']], ['maintenance', ['host']],
+  ['briefing', ['home']], ['technical', ['host']], ['spend', ['host']], ['operator_question', ['host']], ['maintenance', ['host']], ['agent_login', ['host']],
 ]);
 
 // --- The host's conversion record --------------------------------------------------------------
@@ -304,7 +304,8 @@ export function legacyPolicy(config: Json, facts: LegacyFacts = {}): AccessPolic
   if (clientProfile) grants.see_costs = [];
 
   const send: Record<string, string[]> = {};
-  if (oldLab) Object.assign(send, { technical: ['lab'], spend: ['lab'], operator_question: ['lab'] });
+  // The agent asks for its own Claude login only in the lab's own chat; a home chat never keeps that.
+  if (oldLab) Object.assign(send, { technical: ['lab'], spend: ['lab'], operator_question: ['lab'], agent_login: ['lab'] });
   else if (oldHome) {
     if (!clientProfile) Object.assign(send, { technical: ['home'], spend: ['home'] });
     if (facts.homeDmOwner && operators[oldHome.id]?.includes(facts.homeDmOwner)) send.operator_question = ['home'];

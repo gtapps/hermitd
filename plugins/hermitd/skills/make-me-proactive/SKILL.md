@@ -68,7 +68,7 @@ Treat malformed output as zero ideas. Accept at most `slots` ideas. Skip ideas w
 
 ## 3. Triage and create
 
-Write every offer for the readers of the chat that will decide it: the asking home or maintainer chat, the routine's own chat when that is a channel's home or maintainer chat, else the agent's home chat. On a non-technical install, maintainer-chat content and `compiled/` pages not labelled `shared` or for that chat must not reach a client chat. Drop an idea that needs such facts to make sense, without mentioning it, and leave them out of the rest.
+Write every offer for the readers of the chat that will decide it: the asking home or maintainer chat, the routine's own chat when that is a channel's home or maintainer chat, else the agent's home chat. A private chat's content, and `compiled/` pages not labelled `shared` or for the chat that decides, must not reach it. Drop an idea that needs such facts to make sense, without mentioning it, and leave them out of the rest.
 
 If ideas remain, dispatch `hermitd:proposal-triage` once for the batch. Start with `Anchor: root=<root> memory_dir=<memory_dir>`. Give each idea's title, `Evidence Source: make-me-proactive`, and a summary of the cited evidence and what the operator would miss or need to do by hand.
 
@@ -90,4 +90,4 @@ Use `## Context` for the reason in one line, `## Proposed Solution` for the kind
 
 ## 4. Deliver offers
 
-Send each new proposal as its own `bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-send.ts .hermit --notice` with `{"client":"<offer_text>","decision":{"task":"<id>","generation":1}}` on stdin. Keep one decision per message. Follow [Operator Notification](../../prompts/resident.md#operator-notification) when no channel is enabled or a send returns `no_reachable_channel`. On demand, answer the asking turn in one line or list the offers in the terminal. When a receipt's `decided_in` is not the asking chat, tell the asker only that the offers went to the owner's chat, quoting no offer text. With zero new offers, stay silent on the routine or say nothing new fits on demand.
+Send each new proposal as its own `bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-send.ts .hermit --notice` with `{"client":"<offer_text>","decision":{"task":"<id>","generation":1}}` on stdin. Keep one decision per message. Follow [Operator Notification](../../prompts/resident.md#operator-notification) when no channel is enabled; the host keeps what a send could not deliver. On demand, answer the asking turn in one line or list the offers in the terminal. When a receipt's `decided_in` is not the asking chat, tell the asker only that the offers went to the owner's chat, quoting no offer text. With zero new offers, stay silent on the routine or say nothing new fits on demand.

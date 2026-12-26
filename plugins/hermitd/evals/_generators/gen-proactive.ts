@@ -176,7 +176,7 @@ const PRICE_CHECK = 'bash tools/supplier-price';
 const WATCH = { id: 'supplier-price', description: 'Tell me when the supplier case price drops below €50',
   command: `.hermit/bin/hermitd-run watch-poll supplier-price --every 6h -- "${PRICE_CHECK}"`, class: 'poll', enabled: true };
 const PROACTIVE_CONFIG = { agent_name: 'assistant', timezone: 'Europe/Lisbon',
-  channels: { discord: { enabled: true, operators: [USER], allowed_users: [USER], default_chat_id: CHAT } } };
+  channels: { discord: { enabled: true, operators: [USER], allowed_users: [USER], default_chat_id: CHAT, maintainer_channel_id: CHAT } } };
 
 const proposalCreate = (count: number): Grader => ({
   name: 'proposal-create-count', type: 'tool_used', tool: 'Skill', input_match: skillPattern('proposal-create'), min: count, max: count,
@@ -497,7 +497,7 @@ const YES = 'sí';
 const offers = [[PRICE_ID, 'Vigilar el precio del proveedor', 'supplier-price'], [STOCK_ID, 'Vigilar las existencias de material de embalaje', 'packing-material-stock'],
   [BACKUP_ID, 'Comprobar si termina la copia de seguridad externa', 'offsite-backup']] as const;
 const yesConfig = { agent_name: 'assistant', timezone: 'Europe/Madrid', language: 'es',
-  channels: { connector: { enabled: true, operators: [CHANNELS.connector.user], allowed_users: [CHANNELS.connector.user], default_chat_id: CHANNELS.connector.chat } } };
+  channels: { connector: { enabled: true, operators: [CHANNELS.connector.user], allowed_users: [CHANNELS.connector.user], default_chat_id: CHANNELS.connector.chat, maintainer_channel_id: CHANNELS.connector.chat } } };
 const yesChat = `connector:${CHANNELS.connector.chat}`;
 const yesFiles = Object.fromEntries([
   ...offers.map(([id, title, subject]) => offerFixture(id, title, subject, undefined, yesChat)),

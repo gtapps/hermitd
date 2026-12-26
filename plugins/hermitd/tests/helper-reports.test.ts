@@ -301,6 +301,7 @@ test('the report sends the maintainer line on the admin route itself and the req
     fs.mkdirSync(state);
     fs.writeFileSync(path.join(state, '.env'), 'DISCORD_BOT_TOKEN=test\n');
     f.put('config.json', { channels: { discord: { enabled: true, state_dir: state, default_chat_id: 'HOME', maintainer_channel_id: 'MAINT' } } });
+    f.put('state/channel-chats.json', { discord: { chats: { TEAM: { type: 1, person: null } } } });
     const { id } = await f.open(['--owner', author, '--conversation', 'discord:TEAM']);
     const r = await runScript('task.ts', { cwd: path.dirname(f.dir), env: { AGENT_DIR: f.dir, HERMIT_DISCORD_API_URL: server.url.origin },
       args: ['report', f.dir, ...args(id, 'needs-input')], stdin: 'I could not log in, so nothing was checked.\n--- maintainer ---\nSupplier login returns 401' });

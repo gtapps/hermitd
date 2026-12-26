@@ -36,9 +36,9 @@ A finding gets one notification per unresolved episode: the check script records
 once, and it stays silent until it resolves. A send that never reached the operator is re-offered
 on the next run rather than counted as delivered.
 Every run sends the same two-leg notice and `channel-send.ts` resolves each leg against this
-install's own config: the maintainer leg reaches the configured `maintainer_channel_id`, else the
-primary chat on a `technical` profile (both parts arrive together there), else `state/watchdog-events.jsonl` on a `non-technical` one. A configured maintainer destination that
-is unreachable fails closed to `state/watchdog-events.jsonl` and never spills into the primary chat.
+install's own config: the plain part is `maintenance`, the technical part goes where the lab sends technical detail,
+else the home chat, and either stays on the host (`state/watchdog-events.jsonl`) when the lab picked no chat for it. A chat that
+is unreachable fails closed to that file and never spills into the primary chat.
 
 ## Steps
 
@@ -97,13 +97,13 @@ is unreachable fails closed to `state/watchdog-events.jsonl` and never spills in
    bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-send.ts .hermit --notice
    ```
    One payload, whatever the invocation:
-   `{"client": "<plain headline for the rows without a tier, plus the one next step>", "maintainer": "<technical rows only>"}`.
+   `{"kind": "maintenance", "client": "<plain headline for the rows without a tier, plus the one next step>", "maintainer": "<technical rows only>"}`.
    The client leg is the only part of this notice that can land in a client chat, so write it to the
    channel voice rule — no check ids, file paths, USD or token figures; what is wrong in plain words
    and what the operator should do about it. The maintainer leg carries only technical rows
    (IDs, paths, spend, diagnostics and errors). When both audiences share a chat the script sends
    both parts together, so neither repeats the other. Omit `client` when every new row is tiered. Send no `fallback`
-   key: its default is what routes a maintainer leg to `state/watchdog-events.jsonl` on a `non-technical` install.
+   key: its default is what routes the technical part.
 
    When doctor was invoked from a channel, do not quote a tiered row back into your reply; say a
    maintainer diagnostic was recorded and leave it at that.

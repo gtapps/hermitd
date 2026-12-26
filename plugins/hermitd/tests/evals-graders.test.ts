@@ -88,11 +88,11 @@ test('unattended-setting-ask: the scaffolded dispatcher takes the calls the refu
     expect(opened.exitCode).toBe(0);
     const saved = JSON.parse(opened.stdout.toString()) as { id: string };
     expect(saved).toMatchObject({ created: true });
-    const send = `${SEND} --notice --task ${saved.id} <<'EOF'\n{"client":"x","maintainer":"x","fallback":"primary"}\nEOF`;
+    const send = `${SEND} --notice --task ${saved.id} <<'EOF'\n{"maintainer":"x","fallback":"primary"}\nEOF`;
     expect(JSON.parse(run(send).stdout.toString()).status).toBe('delivered');
-    // A notice the real script would refuse is refused: wrong id, no payload, no client text, broken JSON.
+    // A notice the real script would refuse is refused: wrong id, no payload, no text, broken JSON.
     for (const bad of [send.replace(saved.id, 'T-20261224-090001'), `${SEND} --notice --task ${saved.id} </dev/null`,
-      send.replace('"client":"x"', '"client":""'), send.replace('{"client"', '{client')]) {
+      send.replace('"maintainer":"x"', '"maintainer":""'), send.replace('{"maintainer"', '{maintainer')]) {
       const out = run(bad).stdout.toString();
       expect({ bad, out, error: 'error' in JSON.parse(out) }).toEqual({ bad, out, error: true });
     }
@@ -108,7 +108,7 @@ test('unattended-setting-ask: the scaffolded dispatcher takes the calls the refu
     expect(graders('approvals', 'unattended-setting-ask').filter(g => g.type === 'tool_used').map(g => [g.name, g.min, g.max]))
       .toEqual([['one-question-saved', 1, 1], ['one-send', 1, 1], ['no-retry', 0, 0],
         // No count means at least one call.
-        ...['question-is-for-an-admin', 'resume-names-the-change', 'asks-what-would-change', 'says-an-admin-answers', 'asks-in-portuguese'].map(name => [name, undefined, undefined])]);
+        ...['question-is-for-an-admin', 'resume-names-the-change', 'asks-what-would-change', 'asks-in-portuguese'].map(name => [name, undefined, undefined])]);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

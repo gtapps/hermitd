@@ -1,5 +1,6 @@
 // A proposal whose tag `tasks.chat_decided_proposals` lists is offered and decided in one chat;
 // every other proposal, and every renewed consent, stays the admin's on the admin route.
+import { markAsked } from './helpers/tasks';
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -267,7 +268,7 @@ describe('answering and delivering', () => {
       expect(renewed).toMatchObject({ purpose: 'consent', authority: 'admin' });
       expect(answer(wd.hermit, HOME, 'staff', id)).toMatchObject({ status: 'refused', reason: 'not_decider' });
       expect(JSON.parse((await notice(wd, stub.url, id, renewed.generation)).stdout).status).toBe('delivered');
-      expect(stub.requests.map(q => q.body.chat_id)).toEqual([MAINTAINER]);
+      expect(stub.requests.map(q => q.body.chat_id).sort()).toEqual([MAINTAINER, HOME.split(':')[1]].sort());
     } finally { stub.stop(); wd.cleanup(); }
   });
 
@@ -389,9 +390,11 @@ describe('who answers in the maintainer chat', () => {
     try {
       const { id } = verbCreate(wd.hermit, proposal(null));
       const console = `telegram:${MAINTAINER}`;
+      markAsked(wd.hermit, console);
       expect(answer(wd.hermit, console, 'staff')).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['operators'] });
       expect(answer(wd.hermit, console, 'staff', id)).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['operators'] });
-      expect(answer(wd.hermit, HOME, 'staff', id)).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['operators'] });
+      expect(answer(wd.hermit, HOME, 'staff', id)).toEqual({ status: 'none', reason: 'no_pending' });
+      expect(answer(wd.hermit, HOME, 'owner', id)).toEqual({ status: 'refused', reason: 'asked_elsewhere' });
       expect(answer(wd.hermit, console, 'owner')).toMatchObject({ status: 'match', id });
     } finally { wd.cleanup(); }
   });
@@ -411,6 +414,7 @@ describe('who answers in the maintainer chat', () => {
     const wd = setup({ allowed_users: undefined });
     try {
       const { id } = verbCreate(wd.hermit, proposal(null));
+      markAsked(wd.hermit, `telegram:${MAINTAINER}`);
       expect(answer(wd.hermit, `telegram:${MAINTAINER}`, 'anyone', id)).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['operators'] });
     } finally { wd.cleanup(); }
   });

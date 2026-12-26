@@ -108,6 +108,7 @@ export function capture(ctx: StageContext, envelope: ChannelEnvelope, passive: b
     direction: 'in',
     sender: envelope.userName ?? envelope.userId,
     sender_id: envelope.userId,
+    verified_id: envelope.verifiedUserId,
     message_id: envelope.messageId,
     thread: envelope.thread,
     text: envelope.body,

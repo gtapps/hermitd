@@ -414,7 +414,7 @@ function runCase(name: string, tag: string, desc: string, expected: string, seed
   const config = { agent_name: 'assistant', timezone: 'Europe/Lisbon', escalation, ...(language ? { language } : {}),
     heartbeat: { active_hours: ACTIVE_HOURS, ...seed.heartbeat },
     tasks: { duties_open_records: seed.dutyRecords ?? false, ...(seed.queued ? { queue_nudge_minutes: 60 } : {}) },
-    channels: { discord: { enabled: true, allowed_users: [USER], default_chat_id: CHAT } } };
+    channels: { discord: { enabled: true, allowed_users: [USER], default_chat_id: CHAT, maintainer_channel_id: CHAT } } };
   const files: Record<string, string> = {
     '.hermit/INSTRUCTIONS.md': '# Operator\n\nPrefers short messages.\n',
     '.hermit/HEARTBEAT.md': (seed.checklist ?? heartbeatMd(DISK)) + '\n',

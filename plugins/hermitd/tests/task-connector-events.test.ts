@@ -122,24 +122,26 @@ test.serial('only visible task changes and questions for the connector person ar
     const { id } = mutateTask(f.dir, 'open', undefined,
       { requester: REQUESTER, title: 'Report', done: 'Sent', conversation: CHAT }, '') as { id: string };
     const record = decodeTask(f.text(id));
-    noticeTaskChange(null, record, notify);
+    noticeTaskChange(f.dir, null, record, notify);
     expect(posts).toEqual([]);
 
     process.env.HERMIT_CONNECTOR_SOCKET = '/nonexistent/connector.sock';
-    noticeTaskChange(record, { ...record, body: record.body + 'note' }, notify);
+    noticeTaskChange(f.dir, record, { ...record, body: record.body + 'note' }, notify);
     for (const other of [{ conversation: 'discord:123', requester: 'discord:u1' }, { conversation: 'connector:c-short', requester: 'operator' }]) {
-      noticeTaskChange(null, { ...record, ...other }, notify);
+      noticeTaskChange(f.dir, null, { ...record, ...other }, notify);
     }
     const admin = { ...record, waiting_on: 'admin', decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1 }) };
-    noticeTaskChange(record, admin, notify);
+    noticeTaskChange(f.dir, record, admin, notify);
+    // An admin question asked in no chat of theirs does not reach them as a task either.
+    noticeTaskChange(f.dir, null, { ...admin, requester: 'agent', title: 'Which vault?' }, notify);
     expect(posts).toEqual([]);
 
-    noticeTaskChange(record, { ...record, title: 'Report v2' }, notify);
+    noticeTaskChange(f.dir, record, { ...record, title: 'Report v2' }, notify);
     expect(posts.splice(0)).toMatchObject([{ name: 'task.updated', data: { title: 'Report v2', status: 'working' } }]);
     const requesterTask = { ...record, conversation: null };
     const asked = { ...requesterTask, waiting_on: REQUESTER, stall_status: 'Go ahead?',
       decision: JSON.stringify({ purpose: 'input', authority: 'requester', generation: 2 }) };
-    noticeTaskChange(requesterTask, asked, notify);
+    noticeTaskChange(f.dir, requesterTask, asked, notify);
     expect(posts).toMatchObject([
       { chat_id: `c-${GRANT}`, name: 'task.updated', data: { status: 'input_required' } },
       { chat_id: `c-${GRANT}`, name: 'task.input_required', data: { question: 'Go ahead?', options: ['yes', 'no'] } },

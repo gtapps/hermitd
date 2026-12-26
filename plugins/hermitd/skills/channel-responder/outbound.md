@@ -13,28 +13,31 @@ Use this protocol for proactive notifications (`prompts/resident.md` § Operator
   - `{ "maintainer": "<text>" }` **alone**: only notices with no client-facing consequence
     (spend detail, FYI diagnostics, or explicitly mandated maintainer-only sends).
     Any decision, reply or operator action requires a plain client version.
+  - `"kind"` says what the message is when it is not a briefing with technical detail; the lab decides which chats each kind reaches:
+    `spend` (figures), `maintenance` (upgrades, doctor and checks), `operator_question` (a question for whoever runs the agent), or a kind the lab named.
   - Actionable content with technical detail → `{ "client": "<plain headline + the ask>",
     "maintainer": "<technical detail and figures only>" }`. When both audiences share a chat,
     the script sends both parts together. Neither part repeats the other.
   - add `"sensitive": true` for credential-bearing text (keeps it out of the searchable channel log).
 
   A notice about one open task adds `--task <id>` after `--notice`: the client part goes to that task's own chat, or the home chat when the task has none.
+  A question for whoever runs the agent is `--task <id>` with `{ "maintainer": "<the question>", "fallback": "primary" }`: the script asks where the lab sends those and tells the task's chat only that an answer is awaited. Never put that question in another chat yourself.
 
   Compose each version in the operator's configured `language` and apply §0 Message formatting
   to the completed message bodies before sending.
 
   The script prints `{ "status", "reason"?, "relay"?, "result" }`.
-  - **`delivered`**: every leg landed. Done.
+  - **`delivered`**: every leg landed. Done. With `reason: "host_only"` the lab sends that kind to no chat, so it waits on the host: do not repeat it in any chat.
   - **`relay`**, or a `relay` field beside another status: this channel has no script send
     path. Send the client text, or the maintainer text when you sent only that, verbatim through `relay.channel`'s reply tool to
-    `relay.chat_id`, then handle any other status as below. If that reply fails, treat the
+    `relay.chat_id`, and to each chat in `relay.also`, then handle any other status as below. If that reply fails, treat the
     client leg as `undelivered`; the sender did not save it, so with an open record, pipe the client text into
     `.hermit/bin/hermitd-run task note .hermit <id>`; with none, the text is not kept.
   - **`error`** (`invalid_payload:…`): nothing was sent. Fix and re-run; do not push.
-  - **`undelivered`**, or **`degraded`** when unreachable maintainer detail landed
-    only in state/watchdog-events.jsonl: if `push_notifications === true`, fire
-    `PushNotification(message="<condensed one line, per § Operator Notification push format>", status="proactive")`.
-    The sender persists failed client text to state/watchdog-events.jsonl and reports `undelivered_saved` or `persistence_error` in the client result.
-    On `reason: "no_reachable_channel"`, also respond in conversation with the part no chat took (the push above is the only push). With a channel enabled, this reason means that part found no chat: no home chat, empty `allowed_users`, unreadable config, the notice's own chat on a disabled channel, or a failed maintainer chat whose detail went only to state/watchdog-events.jsonl.
+  - **`undelivered`**, or **`degraded`**: a chat the notice was meant for did not get it. The host keeps the text
+    (state/watchdog-events.jsonl; the client result reports `undelivered_saved` or `persistence_error`), and a pending
+    question stays open and is tried again. Do not repeat the text in this or any other chat: say here only that a
+    message could not be delivered and that the owner can read it on the host. In a terminal conversation you may show it.
+    If `push_notifications === true`, push that same line without the text.
     For an empty `default_chat_id`, tell the operator to send the bot any message so it learns the chat; a pairing code in reply means pairing goes through `/hermitd:channel-setup`.
-- Send a proactive notice through a channel reply tool only when the script returns `relay`, and never advise `/<channel>:access`: home chats are learned from pairing or a message, and the maintainer chat is reached by direct API POST, not `access.json` pairing (it is outbound routing for technical alerts, `docs/security.md` § Tiered disclosure, not reply routing).
+- Send a proactive notice through a channel reply tool only when the script returns `relay`, and never advise `/<channel>:access`: home chats are learned from pairing or a message, and the other chats are reached by direct API POST, not `access.json` pairing.

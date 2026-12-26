@@ -229,7 +229,7 @@ describe('heartbeat tick', () => {
     ({ count: 9, consecutive_clean: 0, suppressed: true, first_seen, last_seen: '2026-07-09', text: `item ${first_seen}`, ...extra });
 
   test('decision_refresh lists only records with an unspent generation budget, capped at five', async () => {
-    const hermit = fixture();
+    const hermit = fixture({ config: { ...BASE_CONFIG, channels: { discord: { default_chat_id: '100', maintainer_channel_id: '900' } } } });
     const ids: string[] = [];
     for (let index = 0; index < 7; index++) ids.push((mutateTask(hermit, 'open', undefined, { requester: 'agent', kind: 'proposal', title: `Proposal ${index}`, done: 'Done' }, '') as { id: string }).id);
     write(hermit, 'state/decision-deliveries.json', { [ids[0] + ':1']: 1 });
@@ -244,7 +244,7 @@ describe('heartbeat tick', () => {
 
   describe('a question already sent with the reply tool', () => {
     const HOUR = 3600000;
-    const channels = { discord: { allowed_users: ['1'], default_chat_id: '100' } };
+    const channels = { discord: { allowed_users: ['1'], default_chat_id: '100', maintainer_channel_id: '900' } };
     const at = (hours: number) => ({ HERMIT_NOW: new Date(NOW_MS + hours * HOUR).toISOString() });
     const task = async (hermit: string, args: string[], hours = 0) => {
       const r = await runScript('task.ts', { args: [args[0], hermit, ...args.slice(1)], cwd: path.dirname(hermit), env: { AGENT_DIR: hermit, ...at(hours) } });
@@ -258,7 +258,7 @@ describe('heartbeat tick', () => {
 
     test('--asked on open waits a day, then comes due once', async () => {
       const hermit = fixture({ config: { ...BASE_CONFIG, channels } });
-      const { id, asked } = await task(hermit, open('discord:100', '--asked'));
+      const { id, asked } = await task(hermit, open('discord:900', '--asked'));
       expect(asked).toBe(true);
       expect(await due(hermit, 0.5)).toEqual([]);
       expect(await due(hermit, 23.9)).toEqual([]);
@@ -270,7 +270,7 @@ describe('heartbeat tick', () => {
 
     test('--asked on block counts the question it saves, and a later question starts its own count', async () => {
       const hermit = fixture({ config: { ...BASE_CONFIG, channels } });
-      const { id } = await task(hermit, ['open', '--title', 'Order', '--done', 'Ordered', '--requester', 'agent', '--conversation', 'discord:100']);
+      const { id } = await task(hermit, ['open', '--title', 'Order', '--done', 'Ordered', '--requester', 'agent', '--conversation', 'discord:900']);
       expect((await task(hermit, block(id, '--asked'))).asked).toBe(true);
       expect(await due(hermit, 0.5)).toEqual([]);
       await task(hermit, block(id), 1);
@@ -279,7 +279,7 @@ describe('heartbeat tick', () => {
 
     test('without the flag the question is due at the next tick', async () => {
       const hermit = fixture({ config: { ...BASE_CONFIG, channels } });
-      const opened = await task(hermit, open('discord:100'));
+      const opened = await task(hermit, open('discord:900'));
       expect(opened).not.toHaveProperty('asked');
       expect(fs.existsSync(path.join(hermit, 'state/decision-deliveries.json'))).toBe(false);
       expect(await due(hermit, 0.5)).toEqual([`${opened.id}:1`]);
@@ -289,6 +289,9 @@ describe('heartbeat tick', () => {
       const hermit = fixture({ config: { ...BASE_CONFIG, channels } });
       const opened = await task(hermit, open('discord:200', '--asked'));
       expect(opened.asked).toBe(false);
+      // A chat nobody looked up may belong to a private one, so its question is not repeated in the lab chat.
+      expect(await due(hermit, 0.5)).toEqual([]);
+      write(hermit, 'state/channel-chats.json', { discord: { chats: { 200: { type: 0, fetched_at: NOW } } } });
       expect(await due(hermit, 0.5)).toEqual([`${opened.id}:1`]);
     });
   });

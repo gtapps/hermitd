@@ -69,7 +69,7 @@ test('routes gives each kind its chat or the host', async () => {
   const view = await access(config, 'routes');
   expect(view.sends).toEqual({
     briefing: [{ route: 'home', to: 'host' }], technical: [{ route: 'lab', to: 'slack:C9', private: true }], spend: [{ route: 'host', to: 'host' }],
-    operator_question: [{ route: 'host', to: 'host' }], maintenance: [{ route: 'host', to: 'host' }],
+    operator_question: [{ route: 'host', to: 'host' }], maintenance: [{ route: 'host', to: 'host' }], agent_login: [{ route: 'host', to: 'host' }],
   });
   expect(view).toMatchObject({ approval_chat: null, dashboard_detail: 'summary' });
 });

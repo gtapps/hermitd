@@ -3,6 +3,7 @@ import { noticeStoredReport, submitHelperReport } from './lib/helper-reports';
 import { parseDecideArgs } from './lib/task-decide-args';
 import { pinStateDirOrExit } from './lib/cc-compat';
 import { briefVisibility, isAllowedSender } from './lib/channel-auth';
+import { tasksFor } from './lib/decisions';
 import { accessPolicy, may } from './lib/access';
 import { classifyChat, needsThread, parentChat, threadParent } from './lib/channel-chats';
 import { isKey, parseKey } from './lib/conversation-key';
@@ -112,7 +113,7 @@ async function askingChatRecords(dir: string, flags: TaskFlags, candidates: (rec
     parent: await parentChat(dir, config, source, chat) }, 'task_chat');
   if (reason === 'not_granted' || reason === 'locked') throw Object.assign(new Error('not_allowed'), { open_to: who });
   if (reason) return [];
-  return (await briefVisibility(dir, config, flags.chat, records.filter(candidates))).visible;
+  return (await briefVisibility(dir, config, flags.chat, tasksFor(dir, [flags.chat], records.filter(candidates)))).visible;
 }
 
 async function main(): Promise<void> {

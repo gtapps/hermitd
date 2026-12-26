@@ -25,7 +25,9 @@ import { searchLog } from './channel-log';
 import { audienceVisible, closedChats, recallScope } from './channel-auth';
 import { lookupChat } from './channel-chats';
 import { readConfigOrNull } from './config-read';
+import { taskView } from './decisions';
 import { safeForLLM } from './sanitize';
+import { decodeTask, type Task } from './tasks';
 
 type Json = any;
 
@@ -211,6 +213,8 @@ function search(hermitDir: string, query: string, opts?: Json): Json[] {
     if (closed) scope = { all: true, closed };
   }
   const scoped = scope != null && !scope.all;
+  const view = taskView(hermitDir, typeof o.chat === 'string' ? [o.chat] : 'agent');
+  const taskDir = path.join(hermitDir, 'tasks');
 
   const dirs = scoped
     ? [path.join(hermitDir, 'compiled'), path.join(hermitDir, 'tasks')]
@@ -229,8 +233,16 @@ function search(hermitDir: string, query: string, opts?: Json): Json[] {
       const r = readFileWithFrontmatter(filePath);
       if (!r) continue;
       const fm = r.fm || {};
-      const body = r.body || '';
+      let body = r.body || '';
       if (!audienceVisible(scope, fm.audience)) continue;
+      // A question is found where it was asked, or on the host (`hermitd status`), not in a search from another chat.
+      if (dir === taskDir) {
+        let record: Task | null = null;
+        try { record = decodeTask(r.content!); } catch { if (fm.decision) continue; }
+        const shown = record && view(record);
+        if (record && !shown) continue;
+        if (shown) { body = shown.body.trimStart(); fm.title = shown.title; fm.summary = shown.summary; }
+      }
 
       // Type filter (applies when the artifact has a type field)
       if (typeFilter && fm.type && fm.type !== typeFilter) continue;
@@ -257,7 +269,7 @@ function search(hermitDir: string, query: string, opts?: Json): Json[] {
       const score = rawScore * recencyBoost(dateStr);
       // body is a suffix of content (frontmatter stripped, then trimStart); the prefix
       // length gives the file-relative line offset so snippet line numbers resolve.
-      const lineOffset = r.content ? r.content.slice(0, r.content.length - body.length).split('\n').length - 1 : 0;
+      const lineOffset = r.content ? r.content.slice(0, r.content.length - (r.body || '').length).split('\n').length - 1 : 0;
       const snippets = extractSnippets(body, terms, lineOffset);
       const relPath = path.relative(hermitDir, filePath);
 

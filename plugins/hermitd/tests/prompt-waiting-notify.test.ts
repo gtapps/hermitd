@@ -156,7 +156,7 @@ describe('prompt-waiting-notify', () => {
       const r = await run(PAYLOAD, wd.dir, stub.url);
       expect(r.exitCode).toBe(0);
       expect(stub.requests).toHaveLength(0);
-      expect(readFindings(wd.dir)).toContain('prompt-waiting');
+      expect(readFindings(wd.dir)).toContain('waiting');
     } finally {
       stub.stop();
       wd.cleanup();

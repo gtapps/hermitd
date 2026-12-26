@@ -4,8 +4,11 @@ import path from 'node:path';
 import { armAnswer, consumeAnswer, ElicitationStore, elicitationKey } from '../scripts/lib/elicitation-store';
 import { freshDirFactory } from './helpers/workdir';
 import { runScript } from './helpers/run';
+import { markAsked } from './helpers/tasks';
+import { mutateTask } from '../scripts/lib/tasks';
 import { relayElicitation } from '../scripts/elicitation-gate';
-import type { SendOptions } from '../scripts/lib/channel-send';
+import { freshAccessRecord } from '../scripts/lib/access';
+import type { OperatorNotice, SendOptions } from '../scripts/lib/channel-send';
 import { QUEUE_PROTOCOL } from '../scripts/model-switch-gate';
 
 const { freshDir, cleanup } = freshDirFactory('hermit-elicitation-');
@@ -61,8 +64,11 @@ function hookFixture(approvals = 'personal') {
   fs.writeFileSync(path.join(state, '.boot-id'), 'boot');
   fs.writeFileSync(path.join(state, 'runtime.json'), JSON.stringify({ cc_session_id: 'session' }));
   fs.writeFileSync(path.join(state, 'harness-mod-loaded.json'), JSON.stringify({ session_id: 'session', queue: QUEUE_PROTOCOL }));
+  const channel = path.join(cwd, 'channel');
+  fs.mkdirSync(channel);
+  fs.writeFileSync(path.join(channel, 'access.json'), JSON.stringify({ allowFrom: ['admin'] }));
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({
-    approvals, channels: { discord: { default_chat_id: 'home', maintainer_channel_id: 'maintainer', allowed_users: ['admin', 'sender'] } },
+    approvals, channels: { discord: { state_dir: channel, default_chat_id: 'home', maintainer_channel_id: 'maintainer', allowed_users: ['admin', 'sender'] } },
   }));
   function origin(kind: string, content: string) {
     fs.writeFileSync(transcript, JSON.stringify({ type: 'user', origin: { kind }, message: { content } }) + '\n');
@@ -77,7 +83,9 @@ function hookFixture(approvals = 'personal') {
     expect(result.stderr).toBe('');
     return result.stdout ? JSON.parse(result.stdout).hookSpecificOutput : undefined;
   };
-  return { cwd, dir, run, origin };
+  // The lab chat is the admin's own direct chat.
+  const own = () => fs.writeFileSync(path.join(state, 'channel-chats.json'), JSON.stringify({ discord: { chats: { maintainer: { type: 1, person: 'admin' } } } }));
+  return { cwd, dir, run, origin, own };
 }
 
 test('gate is silent outside the marked managed resident for every event', async () => {
@@ -188,7 +196,7 @@ test('post and failure hooks relay through the personal or team decision destina
 });
 
 test('terminal, wake and unsupported forms give the appropriate answer path', async () => {
-  const { run, origin } = hookFixture();
+  const { run, origin, cwd, dir } = hookFixture();
   origin('human', 'run the job');
   await run('PreToolUse', toolPayload);
   await run('Elicitation', formPayload);
@@ -197,7 +205,16 @@ test('terminal, wake and unsupported forms give the appropriate answer path', as
   await run('PreToolUse', toolPayload);
   await run('Elicitation', formPayload);
   const wake = (await run('PostToolUse', toolPayload)).additionalContext;
-  expect(wake).toContain('--conversation \'discord:maintainer\'');
+  expect(wake).toContain('Ask in the admin chat discord:maintainer');
+  // Opened before it is sent: a plain yes in that chat answers nothing until the question is there.
+  const command = wake.split('\n').find((line: string) => line.startsWith('.hermit/bin/hermitd-run task open'));
+  const saved = Bun.spawnSync(['bash', '-c', command.replace('.hermit/bin/hermitd-run task', `'${process.execPath}' '${path.join(import.meta.dir, '../scripts/task.ts')}'`)],
+    { cwd, env: { ...process.env, AGENT_DIR: dir } });
+  const { id } = JSON.parse(saved.stdout.toString());
+  const yes = () => mutateTask(dir, 'answer', undefined, { chat: 'discord:maintainer', user: 'admin', reply: 'yes' }, '');
+  expect(yes()).toEqual({ status: 'none', reason: 'no_pending' });
+  markAsked(dir, 'discord:maintainer', [id]);
+  expect(yes()).toMatchObject({ status: 'match', id });
   expect(wake).toContain('"authority":"admin"');
   await run('PreToolUse', toolPayload);
   await run('Elicitation', { ...formPayload, requested_schema: { type: 'array' } });
@@ -218,8 +235,9 @@ test('a form too large for hook context sends the admin to the terminal', async 
   expect(context.length).toBeLessThan(1000);
 });
 
-test('sign-in sends the link only to the explicit sensitive maintainer target and never in hook context', async () => {
-  const { dir, run } = hookFixture();
+test('sign-in sends the link only to the lab chat that is one admin\'s own, and never in hook context', async () => {
+  const { dir, run, own } = hookFixture();
+  own();
   const url = 'https://auth.example.com/sign-in?flow=confidential';
   const requests: { dir: string; text: string; options: SendOptions | undefined }[] = [];
   const send = async (dir: string, text: string, options?: SendOptions) => {
@@ -239,13 +257,14 @@ test('sign-in sends the link only to the explicit sensitive maintainer target an
   for (const text of ['test.server', 'auth.example.com', 'Sign into the service', url, 'Reply here once you have signed in']) expect(sent).toContain(text);
   const context = (await run('PostToolUseFailure', toolPayload)).additionalContext;
   expect(context).toContain('auth.example.com');
-  expect(context).toContain('sent to the admin chat');
+  expect(context).toContain('sent where the lab sends its questions');
   expect(context).not.toContain('confidential');
   expect(context).not.toContain(url);
 });
 
 test('private and non-HTTPS links, missing target and failed sends use the terminal path', async () => {
-  const { dir, run } = hookFixture();
+  const { dir, run, own } = hookFixture();
+  own();
   let attempts = 0;
   const send = async () => { attempts++; return { ok: false }; };
   const publicUrl = 'https://auth.example.com/sign-in';
@@ -268,17 +287,46 @@ test('private and non-HTTPS links, missing target and failed sends use the termi
   expect(attempts).toBe(1);
 });
 
+test('a sign-in link goes where the lab sends its questions, else it stays on the host', async () => {
+  const url = 'https://auth.example.com/sign-in?flow=confidential';
+  const routes = { home: { to: 'discord:group' }, it_chat: { to: 'telegram:-900' }, lab: { to: 'discord:lab' } };
+  // The work was asked for by a member in discord:group.
+  const attempt = async (extra: object, channel: object = {}) => {
+    const { dir, run } = hookFixture();
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ channels: { discord: { operators: ['admin'], members: ['sender'], ...channel }, telegram: { members: ['9'] } },
+      routes, chat_commands: { $access: freshAccessRecord() }, ...extra }));
+    const sent: string[] = [];
+    await run('PreToolUse', toolPayload);
+    await relayElicitation(dir, new ElicitationStore(dir, 'boot'), { ...formPayload, mode: 'url', url }, async (_dir: string, text: string, options: SendOptions = {}) => {
+      expect(text).toContain(url);
+      expect(options.sensitive).toBe(true);
+      sent.push(`${options.target!.id}:${options.target!.chat_id}`);
+      return { ok: true };
+    });
+    const { additionalContext } = await run('PostToolUse', toolPayload);
+    expect(additionalContext).not.toContain(url);
+    expect(additionalContext).toContain(sent.length ? 'was sent' : 'was not delivered');
+    return sent;
+  };
+  expect(await attempt({})).toEqual([]);
+  expect(await attempt({ send: { operator_question: ['it_chat'] } })).toEqual(['telegram:-900']);
+  expect(await attempt({ send: { operator_question: ['home'] } })).toEqual(['discord:group']);
+  expect(await attempt({ send: { technical: ['lab'] } })).toEqual([]);
+  expect(await attempt({ send: { operator_question: ['home'] } }, { members_only: true })).toEqual([]);
+});
+
 test('background elicitation sends one sensitive maintainer notice per server per boot', async () => {
   const { dir } = hookFixture();
   const sent: string[] = [];
-  const send = async (_dir: string, text: string, options?: SendOptions) => {
-    expect(options).toMatchObject({ target: { id: 'discord', chat_id: 'maintainer' }, sensitive: true });
-    sent.push(text);
-    return { ok: true };
+  const notify = async (_dir: string, notice: OperatorNotice) => {
+    expect(notice).toMatchObject({ maintainer: { fallback: 'findings', sensitive: true } });
+    expect(notice.client).toBeUndefined();
+    sent.push(notice.maintainer!.text);
+    return {};
   };
   const relay = (boot: string, server: string) => relayElicitation(dir, new ElicitationStore(dir, boot), {
     ...formPayload, mcp_server_name: server,
-  }, send);
+  }, undefined, notify);
   expect(await relay('boot', 'first')).toEqual({ hookSpecificOutput: cancel });
   await relay('boot', 'first');
   await relay('boot', 'second');
@@ -286,7 +334,11 @@ test('background elicitation sends one sensitive maintainer notice per server pe
   expect(sent).toHaveLength(3);
   expect(sent.map(text => text.match(/server (\w+)/)?.[1])).toEqual(['first', 'second', 'first']);
   expect(sent.every(text => text.includes(formPayload.message))).toBe(true);
-  fs.writeFileSync(path.join(dir, 'config.json'), '{}');
-  await relay('new-boot', 'third');
-  expect(sent).toHaveLength(3);
+  // With no technical chat, or one the lab turned off, it goes to no chat.
+  for (const config of [{}, { channels: { discord: { default_chat_id: 'home' } } },
+    { routes: { home: { to: 'discord:home' }, lab: { to: 'discord:maintainer' } }, send: { technical: [] }, channels: { discord: {} }, chat_commands: { $access: freshAccessRecord() } }]) {
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config));
+    await relay('new-boot', 'third');
+    expect(sent).toHaveLength(3);
+  }
 });

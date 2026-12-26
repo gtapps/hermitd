@@ -41,10 +41,10 @@ test('a cancelled proposal latches its dedupe key but a completed proposal allow
     f.put('config.json', { channels: { discord: { operators: ['admin'] } } });
     const args = ['--kind', 'proposal', '--dedupe-key', 'proposal:example'];
     const first = await f.open(args);
-    expect(await f.ok('answer', [first.id, '--chat', 'discord:home', '--user', 'admin', '--reply', 'no'])).toMatchObject({ status: 'match' });
+    expect(await f.ok('answer', [first.id, '--local', '--reply', 'no'])).toMatchObject({ status: 'match' });
     expect(await f.open(args)).toMatchObject({ id: first.id, created: false });
     const second = await f.open(['--kind', 'proposal', '--dedupe-key', 'proposal:completed']);
-    expect(await f.ok('answer', [second.id, '--chat', 'discord:home', '--user', 'admin', '--reply', 'yes'])).toMatchObject({ status: 'match' });
+    expect(await f.ok('answer', [second.id, '--local', '--reply', 'yes'])).toMatchObject({ status: 'match' });
     await f.ok('close', [second.id, '--by', 'confirmed', '--chat', 'discord:home', '--user', 'admin', '--reason-stdin'], 'Completed');
     expect(await f.open(['--kind', 'proposal', '--dedupe-key', 'proposal:completed'])).toMatchObject({ created: true });
   } finally { f.cleanup(); }

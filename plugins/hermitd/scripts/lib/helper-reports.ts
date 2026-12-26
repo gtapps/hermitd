@@ -321,7 +321,7 @@ export async function submitHelperReport(dir: string, id: string | undefined, fl
     let maintainerDelivered: boolean | undefined;
     if (maintainer) {
       try {
-        const sent = await sendOperatorNotice(dir, { maintainer: { text: `${recorded.handle} · ${clip(safeForLLM(recorded.title), 60)}: ${maintainer}`, fallback: 'client' } });
+        const sent = await sendOperatorNotice(dir, { maintainer: { text: `${recorded.handle} · ${clip(safeForLLM(recorded.title), 60)}: ${maintainer}` }, kind: 'operator_question', ...(recorded.conversation && { origin: recorded.conversation }) });
         maintainerDelivered = sent.maintainer?.delivered === true;
       } catch { maintainerDelivered = false; }
     }

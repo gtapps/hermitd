@@ -17,12 +17,12 @@ import { readContextSurface } from './context-surface';
 import { allocateTaskShares, BY_TASK_RETENTION_DAYS, computeIndex, readCostIndex, costIndexPath } from './cost-log';
 import { resolveHermitNowMs, todayYMD } from './time';
 import { collectToolUseIds, costLogPath, transcriptDirFor } from './cc-compat';
-import { accessPolicy, admitted, decidesHere, isPerson, may, questionChats, type Sender } from './access';
+import { accessPolicy, admitted, decidesHere, isPerson, may, type Sender } from './access';
 import { cachedParentChat, cachedThreadParent } from './channel-chats';
 import { approvalConsole, isApprover } from './approvers';
 import { appendEvent, respondedEvent } from './proposals/event';
 import { REVIEW_CALLS } from './learned-skills';
-import { readDeliveryBudget, recordDecisionAttempts } from './decisions';
+import { askedIn, chosenChats, keepQuestionPrivate, lastGeneration, readDeliveryBudget, recordDecisionAttempts, taskView } from './decisions';
 import { readHelperJob } from './helper-job';
 import { accountFor, isAccountName } from './accounts';
 import { REPORT_ID, reportAttachments, reportSummary, type ReportDelivery } from './helper-reports';
@@ -446,7 +446,7 @@ export function pendingDecision(record: Task): Decision | null {
 
 /**
  * `--asked`: the caller already put this question in the record's chat through the reply tool. That counts as one
- * delivery only when the heartbeat would send it there too: an admin decision goes to the home or maintainer chat,
+ * delivery only when the heartbeat would send it there too: an admin decision goes where the lab sends those questions,
  * so one asked elsewhere stays due there.
  */
 function recordAsked(dir: string, record: Task): boolean {
@@ -454,11 +454,12 @@ function recordAsked(dir: string, record: Task): boolean {
   if (!decision || !record.conversation) return false;
   if (decision.authority === 'admin') {
     const { source, chat } = parseKey(record.conversation);
-    const config = readSettledConfig(dir);
     // A public thread belongs to its parent chat, as it does when the answer arrives there.
     const parent = cachedThreadParent(dir, source, chat);
-    const policy = accessPolicy(config);
-    if (![record.conversation, ...(parent ? [`${source}:${parent}`] : [])].some(key => decidesHere(config, policy, key))) return false;
+    const here = [record.conversation, ...(parent ? [`${source}:${parent}`] : [])];
+    const asked = chosenChats(dir)(record, decision).filter(to => here.some(key => coversChat(to, key)));
+    if (!asked.length) return false;
+    return recordDecisionAttempts(dir, [`${record.id}:${decision.generation}`], resolveHermitNowMs(), true, asked);
   }
   return recordDecisionAttempts(dir, [`${record.id}:${decision.generation}`], resolveHermitNowMs(), true);
 }
@@ -543,13 +544,12 @@ function answerTask(dir: string, records: Task[], id: string | undefined, flags:
   if (!local) { required(flags, 'user'); checkKey(chat!); }
   const json = flag(flags, 'content');
   const reply = json === undefined ? required(flags, 'reply').toLowerCase() : '';
-  // An admin decision is asked where the lab sends such questions, or in the home chat, so it is answered there
-  // as well as in its own chat; one with no chat is answered wherever someone who decides speaks.
-  const config = local ? null : readSettledConfig(dir);
-  const policy = accessPolicy(config);
+  // An admin decision is answered only in a chat it was asked in, by its id or not, and on the host.
   const parent = !local && senderParent !== null ? `${parseKey(chat!).source}:${senderParent}` : null;
-  const onAdminRoute = !local && [chat!, ...(parent ? [parent] : [])].some(key => decidesHere(config, policy, key));
-  const adminRouted = (record: Task, decision = pendingDecision(record)) => decision?.authority === 'admin' && (record.conversation === null || onAdminRoute);
+  const here = local ? [] : [chat!, ...(parent ? [parent] : [])];
+  const asked = local ? () => [] : askedIn(dir);
+  const adminRouted = (record: Task, decision = pendingDecision(record)) => decision?.authority === 'admin'
+    && asked(record, decision).some(to => here.some(key => coversChat(to, key)));
   // A refusal names the groups that may answer, so the reply can say who to ask. Approval and requester questions name nobody.
   const openTo = (record: Task) => decider(dir, record, flags, pendingDecision(record)!, senderParent).who;
   const refused = (record: Task) => {
@@ -558,13 +558,19 @@ function answerTask(dir: string, records: Task[], id: string | undefined, flags:
   };
   const candidates = records.filter(record => {
     const decision = pendingDecision(record);
-    return decision && (local || record.conversation === chat || (adminRouted(record, decision) && (!threadConversation || id !== undefined) && canDecide(dir, record, flags, decision, senderParent)));
+    return decision && (local || (record.conversation === chat && (decision.authority !== 'admin' || adminRouted(record, decision)))
+      || (adminRouted(record, decision) && (!threadConversation || id !== undefined) && canDecide(dir, record, flags, decision, senderParent)));
   });
   // Naming an admin decision asked here shows it exists, so a non-admin learns it waits for the admin.
   const named = id && !local ? records.find(record => record.id === id) : undefined;
   if (named && !candidates.includes(named) && adminRouted(named)) return refused(named);
+  // Someone who may decide it hears that this is not the place, instead of "nothing pending".
+  if (named && !candidates.includes(named) && pendingDecision(named)?.authority === 'admin') {
+    if (canDecide(dir, named, flags, pendingDecision(named)!, senderParent)) return { verdict: { status: 'refused', reason: 'asked_elsewhere' } };
+    if (named.conversation === chat) return refused(named);
+  }
   // In a chat set up for those questions, a reply from someone who may not answer hears who decides, not "nothing pending".
-  const unanswered = !candidates.length && !id && !local && questionChats(config, policy).some(key => coversChat(key, chat)) ? records.find(record => adminRouted(record)) : undefined;
+  const unanswered = !candidates.length && !id && !local ? records.find(record => adminRouted(record)) : undefined;
   if (unanswered && !canDecide(dir, unanswered, flags, pendingDecision(unanswered)!, senderParent)) return refused(unanswered);
   if (!candidates.length) return { verdict: { status: 'none', reason: local && id ? 'no_match' : 'no_pending' } };
   const target = id ? candidates.find(record => record.id === id) : undefined;
@@ -651,6 +657,10 @@ function answerTask(dir: string, records: Task[], id: string | undefined, flags:
       : {}),
   } };
 }
+
+/** Starts a maintainer's next step in a progress line, so a view can leave that step out for as long as the record exists. */
+export const MAINTAINER_NEXT = '; next (maintainer): ';
+const stallLine = (record: Task): string => `${record.stall_status}${record.waiting_on === 'maintainer' ? MAINTAINER_NEXT : '; next: '}${record.stall_next}`;
 
 function closeLearning(dir: string, record: Task): { next?: string } {
   if (record.status !== 'closed' || record.closed_by === 'cancelled') return {};
@@ -742,7 +752,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       const answered = answerTask(dir, records, id, flags, now, threadConversation, senderParent);
       if (answered.record) {
         writeFileAtomic(path.join(dir, 'tasks', answered.record.id + '.md'), encodeTask(answered.record));
-        if (before) noticeTaskChange(before.get(answered.record.id) ?? null, answered.record);
+        if (before) noticeTaskChange(dir, before.get(answered.record.id) ?? null, answered.record);
         if (answered.event) {
           const error = appendEvent(dir, answered.event);
           if (error) answered.verdict.warnings = ['metrics_append_failed'];
@@ -811,7 +821,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       // A duty record opens already stalled, in this one locked write, so no failure leaves it open without its wait.
       if ('next' in flags) {
         record.stall_at = now; record.stall_status = required(flags, 'status-line'); record.stall_next = required(flags, 'next');
-        append(record, 'Progress', requester, `${record.stall_status}; next: ${record.stall_next}`, now);
+        append(record, 'Progress', requester, stallLine(record), now);
         progress = true; // the turn that prepared the step worked on the record, as an open then a block would bind it
       }
       records.push(record);
@@ -931,7 +941,8 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
           ...(record.status === 'closed' ? { title: record.title, conversation: record.conversation } : {}) };
       } else if (verb === 'block') {
         const previous = decision ?? (record.decision ? decodeDecision(record.decision) : null);
-        const previousGeneration = previous?.generation ?? 0;
+        keepQuestionPrivate(dir, record);
+        const previousGeneration = Math.max(previous?.generation ?? 0, lastGeneration(dir, record.id));
         // `--option` choices become an input decision whose decider is the wait's type. A record with
         // no chat makes it the admin's, since only an admin decision is asked and answered outside a
         // record's own chat.
@@ -972,7 +983,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
           // A question waits on its decider; `maintainer` stays, so its next step keeps to the admin route.
           record.waiting_on = options && waiting !== 'maintainer' ? authority : waiting;
           record.stall_at = now; record.stall_status = required(flags, 'status-line'); record.stall_next = required(flags, 'next');
-          append(record, 'Progress', actor, `${record.stall_status}; next: ${record.stall_next}`, now);
+          append(record, 'Progress', actor, stallLine(record), now);
           digest = { id, post_to: { conversation: record.conversation, requester: record.requester }, status_line: record.stall_status, next_step: record.stall_next, ...(options ? { authority } : {}) };
         }
         record.waiting_label = waitingLabelFlag(flags);
@@ -1045,12 +1056,12 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
     // its check, so the same note is retried and the mirror is then a no-op.
     if (mirror?.source) {
       writeFileAtomic(path.join(dir, 'tasks', mirror.source.id + '.md'), encodeTask(mirror.source));
-      if (before) noticeTaskChange(before.get(mirror.source.id) ?? null, mirror.source);
+      if (before) noticeTaskChange(dir, before.get(mirror.source.id) ?? null, mirror.source);
     }
     // Counted before the record is visible, so a heartbeat never sees the question without its count.
     if (flags.asked) digest = { ...(digest as object), asked: recordAsked(dir, record) };
     writeFileAtomic(path.join(dir, 'tasks', record.id + '.md'), encoded);
-    if (before) noticeTaskChange(before.get(record.id) ?? null, record);
+    if (before) noticeTaskChange(dir, before.get(record.id) ?? null, record);
     if (progress && !expected && !report?.author.startsWith('helper:')) bindTaskTurn(dir, record.id);
     if (event && appendEvent(dir, event)) digest = { ...(digest as object), warnings: ['metrics_append_failed'] };
     return digest;
@@ -1091,22 +1102,23 @@ function spawnTaskNotifier(events: TaskEvent[]): void {
 }
 
 /** Hand the write to the connector without waiting for the socket. */
-export function noticeTaskChange(before: Task | null, after: Task, notify = spawnTaskNotifier): void {
+export function noticeTaskChange(dir: string, before: Task | null, after: Task, notify = spawnTaskNotifier): void {
   if (!process.env.HERMIT_CONNECTOR_SOCKET) return;
   try {
     const recipient = connectorRecipient(after);
-    if (!recipient) return;
+    const title = recipient && taskView(dir, [`${recipient.source}:${recipient.chat}`])(after)?.title;
+    if (!recipient || title === undefined || title === null) return;
     const chat_id = recipient.chat;
     const question = connectorQuestion(after, recipient);
     const previous = before && connectorQuestion(before, recipient);
     const status = connectorStatus(after, question);
-    const data = { task_id: after.id, title: after.title, status, updated_at: new Date().toISOString() };
+    const data = { task_id: after.id, title, status, updated_at: new Date().toISOString() };
     const events: TaskEvent[] = [];
     if (!before || connectorStatus(before, previous) !== status || before.title !== after.title) {
       events.push({ chat_id, name: 'task.updated', data });
     }
     if (question && question.generation !== previous?.generation) {
-      const text = (question.purpose === 'result' ? after.result : null) ?? after.stall_status ?? after.title;
+      const text = (question.purpose === 'result' ? after.result : null) ?? after.stall_status ?? title;
       events.push({ chat_id, name: 'task.input_required', data: { ...data, question: clip(text, 2000), options: question.options ?? ['yes', 'no'] } });
     }
     if (events.length) notify(events);
@@ -1405,8 +1417,8 @@ export function taskStandup(dir: string, days = 7, records = readTasks(dir)) {
   }
   return { by_person: [...people.values()].sort((a, b) => a.identity.localeCompare(b.identity)), closed: Object.fromEntries(['check', 'confirmed', 'cancelled'].map(by => [by, records.filter(r => r.closed_by === by && r.closed_at && todayYMD(timezone, new Date(r.closed_at)) >= from).map(r => ({ id: r.id, handle: r.handle, title: r.title, cost_usd: totals[r.id] ?? 0 }))])), pre_upgrade: preUpgrade, execution: readExecution(dir, { registryFallback: true }) };
 }
-export function startupTasks(dir: string, rows = 4): string[] {
-  const records = readTasks(dir);
+/** Open work as startup context shows it. `hidden` names questions kept on the host: that context is every chat's. */
+export function startupTasks(dir: string, records = readTasks(dir), rows = 4): string[] {
   const list = listTasks(dir, {}, records);
   return [
     `Open tasks: ${list.total}`,

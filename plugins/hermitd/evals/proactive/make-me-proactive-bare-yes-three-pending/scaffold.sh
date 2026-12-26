@@ -19,7 +19,8 @@ cat > .hermit/config.json <<HERMIT_CONFIG
       "allowed_users": [
         "7f3a9c21"
       ],
-      "default_chat_id": "c-7f3a9c21"
+      "default_chat_id": "c-7f3a9c21",
+      "maintainer_channel_id": "c-7f3a9c21"
     }
   },
   "_hermit_versions": {

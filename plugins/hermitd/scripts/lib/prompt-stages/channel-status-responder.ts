@@ -16,7 +16,7 @@ export { STATUS_COMMANDS } from './command-names';
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { accessPolicy, decidesHere, may } from '../access';
+import { accessPolicy, may } from '../access';
 import { channelBotIdentity } from '../channel-auth';
 import { resolveSlashCommand } from '../channel-slash-address';
 import { isPaused, pauseReasonLabel } from '../pause';
@@ -28,7 +28,9 @@ import { loadMessages, type Messages } from '../messages';
 import { readTasks, currentWork, latestWaitIsStall, waitingParty, type Task } from '../tasks';
 import { baseChat, conversationKey } from '../conversation-key';
 import { homeChatKey } from '../home-chat';
-import { decodeDecision } from '../tasks';
+import { tasksFor } from '../decisions';
+import { relativeAge } from '../relative-age';
+import { decodeDecision, pendingDecision } from '../tasks';
 import { clip } from '../sanitize';
 import type { StageContext, StageResult } from './types';
 
@@ -59,20 +61,6 @@ function readRecords(dir: string): Task[] {
   } catch {
     return [];
   }
-}
-
-// Only worth a line when something is actually pending — an empty queue
-// shouldn't crowd out the "all quiet" fallback in composeStatusReply.
-const AGE_UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
-  ['year', 365 * 86400], ['month', 30 * 86400], ['week', 7 * 86400], ['day', 86400],
-  ['hour', 3600], ['minute', 60], ['second', 1],
-];
-
-// How long ago `start` was, as locale relative time ("3 hours ago").
-function relativeAge(start: number, m: Messages): string {
-  const seconds = Math.max(0, (Date.now() - start) / 1000);
-  const [unit, size] = AGE_UNITS.find(([, duration]) => seconds >= duration) ?? AGE_UNITS[AGE_UNITS.length - 1];
-  return new Intl.RelativeTimeFormat(m.locale, { numeric: 'always' }).format(-Math.floor(seconds / size), unit);
 }
 
 // Open records whose wait is on this sender (or on the admin or maintainer for the
@@ -171,14 +159,16 @@ export function composeStatusReply(dir: string, config: Json, opts: {
   senderKey?: string | null;
   chatKey?: string;
   primary?: boolean;
-  /** The chat is the home or maintainer chat, where admin decisions of every chat are asked. */
-  adminRoute?: boolean;
 } = {}): string {
   const timezone = resolveTimezone(config);
   const m = loadMessages(dir, config?.language);
   const records = readRecords(dir);
-  const scoped = records.filter(task => task.conversation === opts.chatKey || (opts.primary && (task.conversation === null || opts.adminRoute) && task.decision && decodeDecision(task.decision).authority === 'admin'));
-  const current = currentWork(opts.redact ? records : records.filter(task => task.conversation === opts.chatKey));
+  const shown = tasksFor(dir, opts.chatKey === undefined ? [] : [opts.chatKey], records);
+  // A question asked elsewhere is no wait anyone can end here.
+  const asks = new Set(records.filter(task => task.decision !== null).map(task => task.id));
+  const scoped = shown.filter(task => (task.decision !== null || !asks.has(task.id))
+    && (task.conversation === opts.chatKey || (opts.primary && pendingDecision(task)?.authority === 'admin')));
+  const current = currentWork(opts.redact ? records : shown.filter(task => task.conversation === opts.chatKey));
   const lines: string[] = [];
 
   const pause = pauseLine(dir, timezone, m);
@@ -291,7 +281,6 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
     senderKey: envelope.userId === null ? null : `${envelope.sourceKey}:${envelope.userId}`,
     chatKey,
     primary: allowed('decide'),
-    adminRoute: decidesHere(config, policy, conversationKey(envelope.sourceKey, envelope.chatId)),
   });
   // Reply to the chat the request arrived on — not the globally-resolved
   // outbound channel — so a status asked in a group or a non-primary channel is

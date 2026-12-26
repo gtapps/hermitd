@@ -201,7 +201,7 @@ async function runNotice(hermitDir: string, routine?: string, watch?: string, ta
   if (relay && result.client?.error === 'no_send_path') delete result.client;
   const legs = [result.client, result.maintainer].filter((r): r is SendResult => !!r);
   // Every leg, including both legs of a merged send, must have landed. `some` would report success
-  // for a half-delivered notice — e.g. a typo'd route chat degrading
+  // for a half-delivered notice, such as a typo'd route chat degrading
   // the maintainer leg to Findings while the client leg goes out — and the
   // caller's documented "delivered ⇒ done" branch would drop that content silently.
   // Accepted-but-not-delivered can only be the maintainer leg's Findings fallback.

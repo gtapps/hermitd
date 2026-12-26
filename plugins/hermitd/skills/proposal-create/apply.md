@@ -18,7 +18,7 @@ A missing source artifact for a draft is `stale-paths`; search compiled archives
 
 ## Apply within the consented scope
 
-Follow a named sibling skill in the proposal body, such as `/hermitd-example:apply-update`, after confirming it is installed. Resume an answered `input` decision through its `decision.resume` procedure and recorded answer. Unsettled choices return an input decision with options, authority and resume procedure. Never guess an answer or use an interactive question from a worker.
+Follow a named sibling skill in the proposal body, such as `/hermitd-example:apply-update`, after confirming it is installed. Resume an answered `input` decision through its `decision.resume` procedure and recorded answer. Unsettled choices return an input decision with options, authority and resume procedure. Never guess an answer or use an interactive question from a worker. Before a step outside the agent that cannot be undone, note it on the record; after a cut-off run, a noted step with no recorded result goes back as an admin question, never a second try.
 
 Configuration changes use `settings-edit.ts` and its native gate. Resolve array targets such as `monitors[]` by stable id before editing; do not trust a stored index. Routine JSON uses the idempotent `proposal.ts routine` upsert; bound to the asking chat, it carries `creator`, the asking sender's `<sourceKey>:<user_id>`. Never bypass a native permission prompt or the settings gate, widen permissions, or edit generated launch settings to make an apply succeed.
 

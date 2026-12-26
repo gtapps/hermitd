@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setupWorkdir } from './workdir';
 import { runScript, PLUGIN_ROOT } from './run';
-import { mutateTask } from '../../scripts/lib/tasks';
+import { mutateTask, pendingDecision, readTasks } from '../../scripts/lib/tasks';
+import { recordDecisionAttempts } from '../../scripts/lib/decisions';
 import { parseTaskFlags } from '../../scripts/task';
 
 /**
@@ -13,6 +14,12 @@ import { parseTaskFlags } from '../../scripts/task';
  */
 export function seedTask(dir: string, verb: string, id: string | undefined, args: string[] = [], input = ''): any {
   return mutateTask(dir, verb, id, parseTaskFlags(verb, [...args]), input);
+}
+
+/** Record that these admin questions were asked in a chat, as a send there does. */
+export function markAsked(dir: string, chat: string, ids = readTasks(dir).filter(task => pendingDecision(task)?.authority === 'admin').map(task => task.id)): void {
+  const keys = readTasks(dir).filter(task => ids.includes(task.id)).map(task => `${task.id}:${pendingDecision(task)!.generation}`);
+  expect(recordDecisionAttempts(dir, keys, Date.now(), true, [chat])).toBe(true);
 }
 
 /** `task.ts open` against an arbitrary hermit dir, filling the flags a record always needs. */

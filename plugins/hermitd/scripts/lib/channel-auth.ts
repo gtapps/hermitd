@@ -6,8 +6,8 @@
 
 import { iterChannelConfigs } from './channel-config';
 import { normalizeChannelSource, envelopeAttr, type ChannelEnvelope } from './channel-envelope';
-import { accessPolicy, homeRoute, privateChat, routeTarget, ruleFor } from './access';
-import { cachedChat, cachedParentChat, cachedGuildRoles, isThreadChannelType, lookupChat, lookupGuildRoles, threadParent, type ThreadParent } from './channel-chats';
+import { accessPolicy, homeRoute, isChat, may, privateChat, readAccessRecord, routeTarget, ruleFor, type AccessPolicy } from './access';
+import { cachedChat, directPerson, cachedParentChat, cachedGuildRoles, isThreadChannelType, lookupChat, lookupGuildRoles, threadParent, type ThreadParent } from './channel-chats';
 import { escapeRegExp } from './md-write';
 import { baseChat, isKey, parseKey } from './conversation-key';
 
@@ -29,9 +29,9 @@ export function channelEntry(config: Json, source: string): Json {
 }
 
 /** Audience shared by channel-log rows and transcript exports. */
-export function rowAudience(config: Json, sourceKey: string, chatId: string | number): string {
+export function rowAudience(config: Json, sourceKey: string, chatId: string | number, hermitDir: string): string {
   const shared = channelEntry(config, sourceKey)?.shared_chats;
-  return Array.isArray(shared) && shared.map(String).includes(String(chatId)) && !privateChat(accessPolicy(config), `${sourceKey}:${chatId}`)
+  return Array.isArray(shared) && shared.map(String).includes(String(chatId)) && !closedChats(config, hermitDir)?.(`${sourceKey}:${chatId}`)
     ? 'shared'
     : `${sourceKey}:${String(chatId)}`;
 }
@@ -174,7 +174,7 @@ export function closedChats(config: Json, hermitDir: string, reader?: string): C
     return true;
   };
   return Object.assign((audience: unknown) => {
-    if (!isKey(audience) || audience === reader) return false;
+    if (!isChat(audience) || audience === reader) return false;
     if (!known.has(audience)) known.set(audience, closed(audience));
     return known.get(audience)!;
   }, { unplaced });
@@ -344,4 +344,22 @@ export async function isSelfMentioned(hermitDir: string, config: Json, sourceKey
   const guild = (await lookupChat(hermitDir, config, chatId, performance.timeOrigin))?.guild_id;
   const roles = guild ? (await lookupGuildRoles(hermitDir, config, guild))?.role_ids : undefined;
   return mentions.some(match => roles?.includes(match[1]) === true);
+}
+
+/**
+ * The policy for where admin questions go. An installation the host has not converted keeps them in its home chat only
+ * when that chat is proven to be a named operator's own, so the proof has to come from the channel each time.
+ */
+export function questionPolicy(hermitDir: string, config: Json): AccessPolicy {
+  const home = readAccessRecord(config) === undefined ? homeRoute(config) : null;
+  if (!home) return accessPolicy(config);
+  const { source, chat } = parseKey(home.to);
+  return accessPolicy(config, { homeDmOwner: directPerson(hermitDir, source, chat) });
+}
+
+/** `questionPolicy` for a sender that can wait for the channel to answer. */
+export async function provenQuestionPolicy(hermitDir: string, config: Json): Promise<AccessPolicy> {
+  const home = readAccessRecord(config) === undefined ? homeRoute(config) : null;
+  if (home && parseKey(home.to).source === 'discord') await lookupChat(hermitDir, config, parseKey(home.to).chat, Date.now());
+  return questionPolicy(hermitDir, config);
 }

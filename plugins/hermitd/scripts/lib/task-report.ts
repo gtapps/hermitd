@@ -71,8 +71,7 @@ export function readTaskCostTotals(dir: string, records: Pick<Task, 'id' | 'open
   return totals;
 }
 
-export function readTaskReports(dir: string): TaskReport[] {
-  const records = readTasks(dir);
+export function readTaskReports(dir: string, records = readTasks(dir)): TaskReport[] {
   const totals = readTaskCostTotals(dir, records);
   return records.map(record => taskReport(dir, record, totals[record.id]?.cost));
 }

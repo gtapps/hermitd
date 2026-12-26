@@ -1,6 +1,7 @@
 // bun test for scripts/lib/dashboard.ts — dashboard renderer.
 // Usage: bun run test hermitd -- tests/dashboard.test.ts   (from the repo root)
 
+import { markAsked } from './helpers/tasks';
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -134,6 +135,8 @@ describe('escapeHtml', () => {
 
 // ---------- loadDashboardState ----------
 
+const LAB_CHAT = { discord: { enabled: true, default_chat_id: 'HOME', maintainer_channel_id: 'LAB' } };
+
 describe('loadDashboardState', () => {
   test('degrades to placeholders when all state files are missing', withHermitDir((hermitDir) => {
     const state = loadDashboardState(hermitDir);
@@ -193,6 +196,7 @@ describe('loadDashboardState', () => {
   }));
 
   test('waiting is read from task records without relying on the old index', withHermitDir(hermitDir => {
+    writeJson(hermitDir, 'config.json', { channels: LAB_CHAT });
     const { id } = mutateTask(hermitDir, 'open', undefined, { requester: 'agent', kind: 'proposal', title: 'Review configuration', done: 'Verified' }, '') as { id: string };
     writeStaleIndex(hermitDir, [{ id: 'PROP-999-old', file: 'old.md', title: 'Obsolete' }]);
     const state = loadDashboardState(hermitDir);
@@ -466,6 +470,7 @@ describe('renderDashboard', () => {
   }));
 
   test('renders pending decisions as waiting on you', withHermitDir(hermitDir => {
+    writeJson(hermitDir, 'config.json', { channels: LAB_CHAT });
     mutateTask(hermitDir, 'open', undefined, { requester: 'agent', kind: 'proposal', title: 'Review configuration', done: 'Verified' }, '');
     const { html } = renderDashboard(loadDashboardState(hermitDir));
     expect(html).toContain('Waiting on you');
@@ -480,6 +485,7 @@ describe('renderDashboard', () => {
   ].join('\n');
 
   test('a proposal expands to its Context, Problem and Proposed Solution sections only', withHermitDir(hermitDir => {
+    writeJson(hermitDir, 'config.json', { channels: LAB_CHAT });
     mutateTask(hermitDir, 'open', undefined, { requester: 'agent', kind: 'proposal', title: 'Show detail', done: 'Verified', 'body-stdin': true }, PROPOSAL_BODY);
     const { html } = renderDashboard(loadDashboardState(hermitDir));
     expect(html).toContain('<details class="proposal"><summary><p class="rail-title">From the agent: Show detail. Waiting on you.</p></summary>');
@@ -503,10 +509,14 @@ describe('renderDashboard', () => {
   });
 
   test('a non-technical install hides spend, alert text and proposal detail', withHermitDir(hermitDir => {
-    fs.writeFileSync(path.join(hermitDir, 'config.json'), JSON.stringify({ operator_profile: 'non-technical' }));
+    writeJson(hermitDir, 'config.json', { operator_profile: 'non-technical', channels: LAB_CHAT });
     writeTodayCost(hermitDir, 1.23, 4567);
     writeJson(hermitDir, 'state/alert-state.json', { alerts: { 'watchdog:x': { text: 'Watchdog restarted the process', timestamp: '2026-07-05T08:00:00Z' } } });
     mutateTask(hermitDir, 'open', undefined, { requester: 'agent', kind: 'proposal', title: 'Show detail', done: 'Verified', 'body-stdin': true }, PROPOSAL_BODY);
+    // The page is for the home chat, which was not asked: the proposal is not named there.
+    expect(loadDashboardState(hermitDir).waiting).toEqual([]);
+    writeJson(hermitDir, 'config.json', { operator_profile: 'non-technical', channels: { discord: { ...LAB_CHAT.discord, maintainer_channel_id: 'HOME' } } });
+    markAsked(hermitDir, 'discord:HOME');
     const state = loadDashboardState(hermitDir);
     expect(state.waiting[0].details_html).toBe('');
     const { html } = renderDashboard(state);
@@ -563,8 +573,9 @@ describe('renderDashboard', () => {
       expect(state.open_tasks).toBe(6);
       return waiting;
     };
-    expect(titles('non-technical')).toEqual(['Admin offer', 'Home question', 'Public thread question']);
-    expect(titles('technical')).toHaveLength(6);
+    expect(titles('non-technical')).toEqual(['Home question', 'Public thread question']);
+    // The admin offer no chat gets waits on the host, off every page.
+    expect(titles('technical')).toHaveLength(5);
   }));
 
   test('a technical install keeps spend and alert text', withHermitDir(hermitDir => {
@@ -576,6 +587,7 @@ describe('renderDashboard', () => {
   }));
 
   test('the default page leaves out the by-person card', withHermitDir(hermitDir => {
+    writeJson(hermitDir, 'config.json', { channels: LAB_CHAT });
     mutateTask(hermitDir, 'open', undefined, { requester: 'agent', kind: 'proposal', title: 'Review configuration', done: 'Verified' }, '');
     const { html } = renderDashboard(loadDashboardState(hermitDir));
     expect(html).not.toContain('By person');

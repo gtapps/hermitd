@@ -9,8 +9,8 @@ const maintained = { discord: { maintainer_channel_id: '900' } };
 
 for (const [label, config, reachable, expected] of [
   ['technical keeps the default', { operator_profile: 'technical', channels: maintained }, true, null],
-  ['non-technical with a maintainer chat, app unreachable', { operator_profile: 'non-technical', channels: maintained }, false, 'provider (maintainer chat discord:900)'],
-  ['non-technical with a maintainer chat, app reachable', { operator_profile: 'non-technical', channels: maintained }, true, 'provider (maintainer chat discord:900)'],
+  ['non-technical with a maintainer chat, app unreachable', { operator_profile: 'non-technical', channels: maintained }, false, 'provider.'],
+  ['non-technical with a maintainer chat, app reachable', { operator_profile: 'non-technical', channels: maintained }, true, 'provider.'],
   ['a disabled maintainer channel does not count', { operator_profile: 'non-technical', channels: { discord: { enabled: false, maintainer_channel_id: '900' } } }, false, null],
   ['non-technical, no maintainer chat, app reachable', { operator_profile: 'non-technical', channels: {} }, true, 'claude_app'],
   ['non-technical with no channel at all', { operator_profile: 'non-technical' }, true, 'claude_app'],
@@ -42,7 +42,7 @@ test('startup context carries the act surface line on a reachable non-technical 
     write({ operator_profile: 'non-technical', auth_mode: 'login', channels: {} });
     const full = await run('startup');
     expect(full.exitCode).toBe(0);
-    expect(full.stdout).toContain('---Operator Preferences---\noperator_profile: non-technical\nact_surface: claude_app. ');
+    expect(full.stdout).toContain('---Operator Preferences---\nact_surface: claude_app. ');
     expect((await run('compact')).stdout).toContain('act_surface: claude_app. ');
 
     write({ operator_profile: 'technical', auth_mode: 'login' });

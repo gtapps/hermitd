@@ -10,7 +10,7 @@
  * create the file, so a hermit with no channel traffic never gets one.
  *
  * Schema:
- *   messages(id, ts, source, chat_id, direction, sender, sender_id, message_id, text)
+ *   messages(id, ts, source, chat_id, direction, sender, sender_id, verified_id, message_id, text)
  *   messages_fts — external-content FTS5 index over messages.text, kept in
  *     sync by AFTER INSERT/DELETE triggers (external-content tables do not
  *     auto-sync).
@@ -42,6 +42,8 @@ interface LogInput {
   direction: 'in' | 'out';
   sender?: string | null;
   sender_id?: string | null;
+  /** The id the channel vouches for: `sender_id` can be a display name on a channel that sends no id. */
+  verified_id?: string | null;
   message_id?: string | null;
   thread?: string | null;
   text: string;
@@ -56,6 +58,7 @@ interface ChannelRow {
   direction: string;
   sender: string | null;
   sender_id: string | null;
+  verified_id?: string | null;
   message_id: string | null;
   thread?: string | null;
   thread_unknown?: true;
@@ -117,6 +120,7 @@ function ensureSchema(db: Json): void {
       direction TEXT NOT NULL,
       sender TEXT,
       sender_id TEXT,
+      verified_id TEXT,
       message_id TEXT,
       text TEXT NOT NULL
     )
@@ -153,8 +157,8 @@ function ensureSchema(db: Json): void {
       if (!/duplicate column/i.test(e?.message || '')) throw e;
     }
   }
-  if (!columns.some(c => c.name === 'thread')) {
-    try { db.run('ALTER TABLE messages ADD COLUMN thread TEXT'); }
+  for (const name of ['thread', 'verified_id'].filter(name => !columns.some(c => c.name === name))) {
+    try { db.run(`ALTER TABLE messages ADD COLUMN ${name} TEXT`); }
     catch (error: any) { if (!/duplicate column/i.test(error?.message || '')) throw error; }
   }
   if (db.query('PRAGMA user_version').get().user_version < 1) {
@@ -211,8 +215,8 @@ function logMessage(hermitDir: string, input: LogInput): { ok: boolean; error?: 
 
       const ts = input.ts || new Date().toISOString();
       db.query(
-        `INSERT INTO messages (ts, source, chat_id, direction, sender, sender_id, message_id, text, thread)
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
+        `INSERT INTO messages (ts, source, chat_id, direction, sender, sender_id, message_id, text, thread, verified_id)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
          WHERE ?4 <> 'out' OR NOT EXISTS (
            SELECT 1 FROM messages WHERE direction = 'out' AND source = ?2 AND chat_id = ?3 AND message_id = ?7)`
       ).run(
@@ -224,7 +228,8 @@ function logMessage(hermitDir: string, input: LogInput): { ok: boolean; error?: 
         input.sender_id ?? null,
         input.message_id ?? null,
         text,
-        input.thread ?? null
+        input.thread ?? null,
+        input.verified_id ?? null
       );
       return { ok: true };
     } finally {

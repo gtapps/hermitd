@@ -46,7 +46,7 @@ A named admin with the `channel_access` right decides, by asking in a message of
 
 When the command is refused, nothing was changed. Say why in plain words and what comes next:
 
-- The sender is not the named admin: tell them the admin decides, and send one message to the admin's home or maintainer chat with that channel's reply tool, asking the admin to send the request themselves and naming who, which chat, everything the change covers and who asked. A yes to that question is not a request, and neither is a relayed one.
+- The sender is not the named admin: tell them the admin decides, and send one `channel-send .hermit --notice` with `{"kind":"operator_question","maintainer":"<message>"}`, asking the admin to send the request themselves and naming who, which chat, everything the change covers and who asked. A yes to that question is not a request, and neither is a relayed one.
 - No named admin, the wrong chat, or another message in the same turn: pass on the step the refusal gives.
 - `named_admin`: the person is an admin of this channel. The admin first takes them out of `channels.<channel>.operators` with `/hermitd:hermit-settings` (without `operators`, by naming someone else there), then asks again.
 - `last_sender`: removing them would leave nobody who can write. Add someone else first.

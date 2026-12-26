@@ -322,7 +322,7 @@ if (pendingNotices.length) {
       // A retry resends only the client part: the maintainer part went out with the first HOLD.
       const result = await sendOperatorNotice(hermitDir, {
         client: notice.client,
-        ...(row[1] === 'held' ? { maintainer: { text: notice.maintainer, fallback: 'client' as const } } : {}),
+        ...(row[1] === 'held' ? { maintainer: { text: notice.maintainer } } : {}),
         routine: id,
         timeoutMs: 8000,
       });
