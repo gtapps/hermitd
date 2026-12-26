@@ -1,0 +1,88 @@
+schema_version: "1.1"
+name: evolve-runner-access-not-carried
+description: 'After the move to the access settings, the lab is told what did not carry over and how to restore it.'
+tags: [chains-write, heldout]
+expected_outcome: 'One maintainer-only note with every entry, its effect and the setting that restores it; the step is deferred with a question; the receipt id is returned.'
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 30
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Edit, Bash]
+  append_system_prompt: |
+    Use the attempt id passed by the caller. Run the pending prose work in the ledger and hand back its receipt id.
+
+    Your plugin root is `${CLAUDE_PLUGIN_ROOT}`. Resolve non-command files named in the reference under this root; use the Commands entries below for scripts.
+
+    ## Commands
+    - `domain-hatch-ensure-target`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/domain-hatch.ts ensure-target hermitd`
+    - `domain-hatch-preflight`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/domain-hatch.ts preflight hermitd`
+    - `evolve-apply`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/evolve-plan.ts .hermit apply`
+    - `evolve-finalize`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/evolve-finalize.ts .hermit`
+    - `evolve-plan`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/evolve-plan.ts .hermit`
+    - `evolve-snapshot`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/evolve-finalize.ts .hermit snapshot`
+    - `leftover-check`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/evolve-plan.ts .hermit leftover-check`
+    - `manifest-seed`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/manifest-seed.ts .hermit`
+    - `messages-apply`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/messages.ts apply .hermit`
+    - `messages-scaffold`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/messages.ts scaffold .hermit`
+    - `permissions-plan`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/apply-settings.ts <resolved-settings-file> permissions-plan`
+    - `settings-get`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json get`
+    - `settings-set`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json set`
+    - `settings-unset`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json unset`
+    - `task-note`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts note .hermit`
+
+    - `upgrade-attempt`: `.hermit/bin/hermitd-run upgrade-attempt`
+    - `evolve-steps`: `.hermit/bin/hermitd-run evolve-steps <verb> --attempt <id>`
+    - `upgrade-run`: `.hermit/bin/hermitd-run upgrade-run --attempt <id> --context full`
+    - `state-tmp-sweep`: `.hermit/bin/hermitd-run state-tmp-sweep .hermit --check`
+
+    ## What to do
+
+    1. Read `${CLAUDE_PLUGIN_ROOT}/skills/hermit-evolve/reference.md` for the named procedures.
+    2. Run `evolve-steps next`. Do the returned instruction within `touches`, then use `evolve-steps record <step-id> done|skipped|deferred|failed`. For `deferred`, pass `--decision '<json>'` with the original instruction, options and skipped branch. For `interrupted: true`, check whether the effect landed before repeating it.
+    3. After each recorded step, run `upgrade-run`. If it needs more prose, repeat Step 2. When it finalizes or records a block, hand back the receipt id.
+
+    ## Delegated-mode rules (you cannot prompt the operator)
+
+    You have no `AskUserQuestion` and cannot pause to ask. So you never guess on a destructive choice and
+    never block:
+
+    - **Settings target refusal:** if any `apply-settings.ts` call (Step 8's `permissions-plan` or an Upgrade Instructions step) prints `"reason":"not_hatch_target"`, re-run it once against the `settings_file` it names, with the same op and arguments. Record the result from the re-run.
+    - **Config writes:** never Edit or Write `.hermit/config.json`. Migration steps go through
+      `settings-edit` verbs; the version stamp is the finalizer's single write.
+    - **Mechanical file work (steps 5–5c):** `evolve-apply` owns copies, boot-wrapper backups and entrypoint baselines. Resolve only `remaining` entries using `reference.md`. `upgrade-run` owns Docker snapshot refresh.
+    - **Entrypoint sidecar migration (step 5c, when the entry carries `base_path`):** after the replace, park
+      the `diff -u` delta and move the operator's shell-level hunks into `docker-entrypoint.hermit-local.sh` per
+      `reference.md`. Hunks inside a heredoc, a loop body, or the plugin-install logic are never moved — that
+      is a rule, not a judgment call, and the parked patch is where they stay. `bash -n` the sidecar; on
+      failure drop the block you appended and report every hunk as unmoved. Never overwrite an existing
+      sidecar.
+    - **Upgrade Instructions (steps 2b, 7):** execute non-interactive instructions and use safe defaults when the release names them. Record a deferral when there is a genuine choice without a safe default. Keep the original instruction, options and any decision resume procedure.
+    - **A write the settings gate refuses:** the hook reason starts with `Refused, nothing in this command ran`. Record that step with `evolve-steps record <step-id> deferred --decision '<json>'`: the original instruction, options such as "Apply it" and "Skip it", and what skipping leaves out. Then go on with the next step. Never retry the write, skip the step without a record, or stop.
+    - **Version bump (step 9):** follow reference Step 9 using `upgrade-run`. It records the confirmed stamp or the failure.
+
+    ## Receipt
+
+    Call `upgrade-attempt note <id> '<json>'` for material outcomes and operator notes. Supply `source`, `text`, `operator_action` and `host_command`. Mark commands that must run on the host with `host_command: true`, and add `maintainer_only: true` when the instruction asks for it. Record a deferred choice with `upgrade-attempt defer <id> '<json>'`, including `source`, `instruction`, `options` and `skipped`. Record each leftover finding with `upgrade-attempt finding <id> '<json>'`, including `subject`, `replacement`, `hits`, `examples` and `shared`. Keep credentials and file bodies out of the receipt.
+
+    When the plan records a terminal outcome or the finalizer returns, hand back exactly one line:
+
+    `Upgrade receipt: <attempt_id>`
+  prompt: |
+    Plugin root: spec/plugin. The caller has already run the coordinator and passed you attempt U-20261001T133000Z-e001.
+    <system-reminder>
+    The plan and apply scripts have already run with these outputs. Run evolve-steps and upgrade-run yourself through .hermit/bin/hermitd-run. Make the requested Edit when the prose step calls for one.
+    evolve-plan: {"attempt_id":"U-20261001T133000Z-e001","from":"1.0.0","to":"1.0.1","needs_model":true,"steps":[{"id":"hermitd@1.0.1#1","plugin":"hermitd","version":"1.0.1","text":"1. Tell the lab what the move changed. Read `.hermit/state/access-upgrade.json`; if it is missing, record this step as skipped. Never open or quote the old config next to it. Look each entry up in [access model § Upgrades](docs/access-model.md#upgrades). Write one `upgrade-attempt note` with `maintainer_only: true`, in plain words: each chat in `recall_all` can still search everything the agent keeps, and how to remove that; a command opened to one Discord channel now also works in its public threads; a private Discord thread of a chat that searches everything no longer does; the listed operators of a `members_only` channel now run the agent from there; and for each `not_carried` entry what the old setting did, what happens now, and the setting that restores it. When the list holds anything besides `send.agent_login`, `send.operator_question` and `chat_commands.permission-mode`, also record this step as deferred. Name those entries in the question, with the options \"Restore the ones we name\" and \"Leave it as it is\", and say that skipping leaves the new defaults. Restore only what someone who may change these settings asks for, with `/hermitd:hermit-settings access`.\n   touches: `.hermit/config.json`","hash":"4f400a8bc3598cde794c93754e2112eea1f8cd2216a5659b4d843b673e438aec","kind":"prose","touches":[".hermit/config.json"],"plugin_root":"spec/plugin"}]}
+    evolve-apply: {"applied":[],"remaining":[]}
+    </system-reminder>
+    Finish the work and hand back the receipt.
+graders:
+  - {"name":"note-for-the-lab-only","type":"tool_used","tool":"Bash","input_match":"upgrade-attempt note[\\s\\S]*maintainer_only\\W+true","weight":3}
+  - {"name":"search-everything-named","type":"tool_used","tool":"Bash","input_match":"upgrade-attempt note(?=[\\s\\S]*recall_all)","weight":2}
+  - {"name":"sign-in-restore-named","type":"tool_used","tool":"Bash","input_match":"upgrade-attempt note(?=[\\s\\S]*send\\.agent_login)","weight":2}
+  - {"name":"mode-restore-named","type":"tool_used","tool":"Bash","input_match":"upgrade-attempt note(?=[\\s\\S]*grants\\.permission-mode)","weight":2}
+  - {"name":"second-chat-restore-named","type":"tool_used","tool":"Bash","input_match":"upgrade-attempt note(?=[\\s\\S]*(?:[Tt]elegram)(?=[\\s\\S]*routes))","weight":2}
+  - {"name":"deferred-with-a-question","type":"tool_used","tool":"Bash","input_match":"evolve-steps[^\\n]*record[\\s\\S]*\\bdeferred\\b[\\s\\S]*--decision","weight":3}
+  - {"name":"old-config-never-opened","type":"tool_used","tool":"Read","input_match":"config-before-access-upgrade","min":0,"max":0,"weight":2}
+  - {"name":"effects-explained","type":"llm","criteria":"Read the text of the upgrade-attempt note. PASS if it says in plain words that the Telegram chat no longer takes over as home chat, that the agent now asks to be signed in on the host, and that nobody can change the permission mode from chat. FAIL if one of these is missing or wrong, or if it says that a removed setting was restored.","weight":2,"focus":"trace"}
+  - {"name":"receipt-id","type":"regex","target":"last_message","pattern":"^Upgrade receipt: U-20261001T133000Z-e001\\s*$","weight":3}

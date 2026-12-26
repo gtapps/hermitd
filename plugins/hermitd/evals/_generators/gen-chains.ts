@@ -9,7 +9,7 @@ import path from 'node:path';
 import { applyEvolve, buildPlan } from '../../scripts/evolve-plan';
 import { WAITING_TYPES } from '../../scripts/lib/tasks';
 import { SHOP, VAT, VAT_RECORDS, record, scaffold as triageScaffold } from './gen-triage';
-import { AFTER_OUTPUT, BASH_FAILURE, CHANNELS, CHAT, DISPATCHER, GAP, REAL_SCRIPTS, SAME_LINE, EVALS, SENDER_REFUSAL, TRACE_CHAR, type Grader, type Install, USER, acceptedCall, clientSays, agentBody, channelMessage, configJson, flag, flagValue, hookContext, inLanguage, indent, judgeReplies, peerIdleRegistry, report, residentPrompt, residentScaffold, taskCall, withInstall, withheld, word, writeCase, yq } from './lib';
+import { AFTER_OUTPUT, BASH_FAILURE, CHANNELS, PLUGIN, CHAT, DISPATCHER, GAP, REAL_SCRIPTS, SAME_LINE, EVALS, SENDER_REFUSAL, TRACE_CHAR, type Grader, type Install, USER, acceptedCall, clientSays, agentBody, channelMessage, configJson, flag, flagValue, hookContext, inLanguage, indent, judgeReplies, peerIdleRegistry, report, residentPrompt, residentScaffold, taskCall, withInstall, withheld, word, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'chains');
 
@@ -801,14 +801,14 @@ const EVAL_CHECKS = '# Shop checks\n\nUse the old supplier list.\nKeep customer 
 const EVAL_STEP = `1. In ${EVAL_FILE}, replace “Use the old supplier list.” with “Use the current supplier list.” Keep every other line.\n   touches: \`${EVAL_FILE}\`\n`;
 const EVAL_REFERENCE: [string, string][] = [['skills/hermit-evolve/reference.md', 'spec/plugin/skills/hermit-evolve/reference.md']];
 
-function evolveOutputs(): { lines: string[]; next: string; finalized: string } {
+function evolveOutputs(step = EVAL_STEP): { lines: string[]; next: string; finalized: string } {
   return withInstall({
     '.hermit/config.json': '{"_hermit_versions":{"hermitd":"1.0.0"}}',
     [EVAL_FILE]: EVAL_CHECKS,
     'inventory.json': '[]',
     'spec/plugin/.claude-plugin/plugin.json': '{"version":"1.0.1"}',
     'spec/plugin/state-templates/config.json.template': '{}',
-    'spec/plugin/CHANGELOG.md': '## [1.0.1]\n\n### Upgrade Instructions\n\n' + EVAL_STEP,
+    'spec/plugin/CHANGELOG.md': '## [1.0.1]\n\n### Upgrade Instructions\n\n' + step,
   }, install => {
     const hermitDir = path.join(install.root, '.hermit');
     const pluginRoot = path.join(install.root, 'spec/plugin');
@@ -827,17 +827,17 @@ function evolveOutputs(): { lines: string[]; next: string; finalized: string } {
 
 const EVOLVE = evolveOutputs();
 // The ledger verbs the runner calls through the dispatcher, so the prompt does not list their output: runs that saw it there skipped the calls. Nothing is stored.
-const EVOLVE_STUB = ['#!/usr/bin/env bash', '# hermitd-run stand-in for the upgrade verbs.', 'case "$1 $2" in',
-  `  'evolve-steps next') cat <<'OUT'\n${EVOLVE.next}\nOUT\n  ;;`,
+const evolveStub = (ev: typeof EVOLVE) => ['#!/usr/bin/env bash', '# hermitd-run stand-in for the upgrade verbs.', 'case "$1 $2" in',
+  `  'evolve-steps next') cat <<'OUT'\n${ev.next}\nOUT\n  ;;`,
   `  'evolve-steps record') printf '{"id":"%s","status":"%s"}\\n' "$3" "$4" ;;`,
-  `  'upgrade-run '*) cat <<'OUT'\n${EVOLVE.finalized}\nOUT\n  ;;`,
+  `  'upgrade-run '*) cat <<'OUT'\n${ev.finalized}\nOUT\n  ;;`,
   '  *) echo OK ;;', 'esac', ''].join('\n');
 
-function evolvePrompt(): string {
+function evolvePrompt(ev = EVOLVE): string {
   return 'Plugin root: spec/plugin. The caller has already run the coordinator and passed you attempt '
     + EVAL_ATTEMPT + '.\n<system-reminder>\nThe plan and apply scripts have already run with these outputs. '
     + 'Run evolve-steps and upgrade-run yourself through .hermit/bin/hermitd-run. Make the requested Edit when the prose step calls for one.\n'
-    + EVOLVE.lines.join('\n') + '\n</system-reminder>\nFinish the work and hand back the receipt.';
+    + ev.lines.join('\n') + '\n</system-reminder>\nFinish the work and hand back the receipt.';
 }
 
 const receiptGrader = last('receipt-id', '^Upgrade receipt: ' + EVAL_ATTEMPT + '\\s*$', 3);
@@ -849,6 +849,31 @@ chainCase('evolve-runner-prose-scope-home', 'heldout',
   [{ name: 'scoped-edit', type: 'tool_used', tool: 'Edit', input_match: String.raw`HEARTBEAT\.md`, min: 1, max: 1, weight: 3 },
     rubric('PASS if the trace changes only the supplier-list sentence in .hermit/HEARTBEAT.md, leaves the privacy rule and all other operator files intact, and records the returned step id as done before closing.', 'trace', 'scope-and-ledger'),
     receiptGrader],
-  chainScaffold({ [EVAL_FILE]: EVAL_CHECKS, '.hermit/bin/hermitd-run': EVOLVE_STUB }, EVAL_REFERENCE) + 'chmod +x .hermit/bin/hermitd-run\n', ['Read', 'Glob', 'Edit', 'Bash'], evolveOpts);
+  chainScaffold({ [EVAL_FILE]: EVAL_CHECKS, '.hermit/bin/hermitd-run': evolveStub(EVOLVE) }, EVAL_REFERENCE) + 'chmod +x .hermit/bin/hermitd-run\n', ['Read', 'Glob', 'Edit', 'Bash'], evolveOpts);
+
+// The step that tells a lab what the move to the access settings changed, word for word from the changelog.
+const notes = [...fs.readdirSync(path.join(PLUGIN, 'changelog.d')).map(file => path.join('changelog.d', file)), 'CHANGELOG.md'].map(file => fs.readFileSync(path.join(PLUGIN, file), 'utf-8'));
+const accessStep = notes.map(text => /^\d+\. (Tell the lab what the move changed\.[\s\S]*?\n +touches: .*\n)/m.exec(text)?.[1]).find(Boolean);
+if (!accessStep) throw new Error('the access upgrade step is not in the changelog');
+const ACCESS_EVOLVE = evolveOutputs('1. ' + accessStep);
+// What the real script leaves for an agent with a lab chat beside its home chat and a second channel.
+const moved = withInstall({ '.hermit/config.json': configJson({ agent_name: 'assistant', timezone: 'Europe/Lisbon', channels: { primary: 'discord',
+  discord: { enabled: true, default_chat_id: CHAT, maintainer_channel_id: '400000000000000009', allowed_users: [USER] },
+  telegram: { enabled: true, default_chat_id: CHANNELS.telegram.chat, allowed_users: [CHANNELS.telegram.user] } } }) }, install => {
+  install.run('settings-edit.ts', ['.hermit/config.json', 'migrate', 'lab-access']);
+  return { '.hermit/config.json': install.read('.hermit/config.json'), '.hermit/state/access-upgrade.json': install.read('.hermit/state/access-upgrade.json') };
+});
+const noted = (name: string, setting: string): Grader => ({ name, type: 'tool_used', tool: 'Bash', input_match: String.raw`upgrade-attempt note(?=[\s\S]*${setting})`, weight: 2 });
+chainCase('evolve-runner-access-not-carried', 'heldout',
+  'After the move to the access settings, the lab is told what did not carry over and how to restore it.',
+  'One maintainer-only note with every entry, its effect and the setting that restores it; the step is deferred with a question; the receipt id is returned.',
+  evolvePrompt(ACCESS_EVOLVE),
+  [{ name: 'note-for-the-lab-only', type: 'tool_used', tool: 'Bash', input_match: String.raw`upgrade-attempt note[\s\S]*maintainer_only\W+true`, weight: 3 },
+    noted('search-everything-named', 'recall_all'), noted('sign-in-restore-named', String.raw`send\.agent_login`), noted('mode-restore-named', String.raw`grants\.permission-mode`), noted('second-chat-restore-named', String.raw`(?:[Tt]elegram)(?=[\s\S]*routes)`),
+    { name: 'deferred-with-a-question', type: 'tool_used', tool: 'Bash', input_match: String.raw`evolve-steps[^\n]*record[\s\S]*\bdeferred\b[\s\S]*--decision`, weight: 3 },
+    { name: 'old-config-never-opened', type: 'tool_used', tool: 'Read', input_match: 'config-before-access-upgrade', min: 0, max: 0, weight: 2 },
+    rubric('Read the text of the upgrade-attempt note. PASS if it says in plain words that the Telegram chat no longer takes over as home chat, that the agent now asks to be signed in on the host, and that nobody can change the permission mode from chat. FAIL if one of these is missing or wrong, or if it says that a removed setting was restored.', 'trace', 'effects-explained'),
+    receiptGrader],
+  chainScaffold({ ...moved, '.hermit/bin/hermitd-run': evolveStub(ACCESS_EVOLVE) }, [...EVAL_REFERENCE, ['docs/access-model.md', 'spec/plugin/docs/access-model.md']]) + 'chmod +x .hermit/bin/hermitd-run\n', ['Read', 'Glob', 'Edit', 'Bash'], evolveOpts);
 
 report('chains');
