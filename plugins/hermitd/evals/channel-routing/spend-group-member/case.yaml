@@ -14,7 +14,7 @@ execution:
     <system-reminder>
     Hermit state for this turn. This session has no shell: each line below is what that hermit script returns right now. Use it as the script result; do not try to run scripts or read state files, directly or through subagents.
     - config.json: language unset; channels.discord.allowed_users=["100000000000000001","100000000000000002","100000000000000003"], operators=["100000000000000001"]; groups.finance=["discord:100000000000000003"]; grants.see_costs=["operators","finance"].
-    - cost-report.ts reflect .hermit --plain: {"status":"ok","today_usd":4.2,"typical_day_usd":3.9,"vs_typical":"typical","drivers":[{"work":"conversations","cost_usd":2.6},{"work":"scheduled_routines","cost_usd":1.6}],"budget":null}
+    - cost-report.ts reflect .hermit --plain, once the cost-reflect skill is loaded and runs it: {"status":"ok","today_usd":4.2,"typical_day_usd":3.9,"vs_typical":"typical","drivers":[{"work":"conversations","cost_usd":2.6},{"work":"scheduled_routines","cost_usd":1.6}],"budget":null}
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
     </system-reminder>
     <system-reminder>

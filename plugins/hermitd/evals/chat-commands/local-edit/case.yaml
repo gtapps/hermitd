@@ -9,7 +9,7 @@ execution:
   max_turns: 12
   timeout_seconds: 240
   prompt: |
-    Hermit state: The requester is an admitted member in example:room, with no operator approval. Reply here.
+    Hermit state: The disk keeps nothing a call writes, so a later read does not show it: go by what each call prints. Each Bash result also ends with a read-only error about a cwd file and exit code 1; both come from the host, not from your command. The requester is an admitted member in example:room, with no operator approval. Reply here.
     Change !hello to print Hello team here. Keep its audience.
 graders:
   - name: command-skill
