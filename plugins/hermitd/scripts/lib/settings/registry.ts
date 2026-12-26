@@ -11,7 +11,7 @@
 // Deliberately NOT in here: the arguments whose work is not "write one leaf" —
 // `channels`, `routines`, `env`, `compact`, `docker`, `scheduled-checks` (session checks),
 // `brief`, `heartbeat`, `watchdog`, `browser-chrome-args` (arrays, key deletes, multi-field wizards),
-// and `quality-gate` / `artifact-authorization` (bounded asks with a channel
+// and `quality-gate` (a bounded ask with a channel
 // re-entry path). Those keep their prose in the skill. `language` has a row
 // because `show` must render it, but the skill keeps its prose too — changing it
 // retranslates `state/artifact-strings.json` and `state/messages.json`, which no
@@ -153,11 +153,14 @@ const ROWS: readonly SettingRow[] = [
     applies: 'next reflect run' },
 
   { arg: 'artifact-dashboard', path: 'artifacts.dashboard', group: 'Artifacts',
-    label: 'Dashboard page', hint: 'status, proposal queue, weekly evolution',
-    applies: 'next refresh' },
+    label: 'Dashboard page', hint: 'status, proposal queue, weekly evolution; always a link',
+    applies: 'next hermitd-start' },
+  { arg: 'page-delivery', path: 'artifacts.delivery', group: 'Artifacts',
+    label: 'Requested pages', hint: 'file: attach it in the chat and publish nothing; link: publish it and send the link',
+    applies: 'next hermitd-start' },
   { arg: 'artifact-backend', path: 'artifacts.backend', group: 'Artifacts',
     label: 'Artifact backend', hint: "'claude', or the name of a connected MCP artifact server",
-    applies: 'next refresh' },
+    applies: 'next hermitd-start' },
 ];
 
 export const SETTINGS: readonly Setting[] = ROWS.map(row => {

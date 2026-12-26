@@ -18,10 +18,6 @@
  *                            Prints the applied plan with other_file only when that file changed.
  *                            Operator-authored entries are structurally untouchable — removal
  *                            is filtered by the sealed registries, never by shape or heuristic.
- *   artifact-allow           Merge just ["Artifact"] into permissions.allow and print OK — kept
- *                            as its own op (not folded into `permissions-sync`) so declining the
- *                            Artifact publish-authorization ask never touches hook permissions.
- *   artifact-revoke          Remove exactly "Artifact" from permissions.allow; absent is a no-op.
  *   voice-render             Render config.json's `voice` block into what Claude Code
  *                            reads: the `outputStyle` key here, plus (style "custom")
  *                            .claude/output-styles/hermit-voice.md from voice.prose,
@@ -307,6 +303,8 @@ const HERMIT_OBSOLETE = [
   'Bash(.hermit/bin/hermitd-run rc-server stop)',
   'Bash(.hermit/bin/hermitd-run rc-server status)',
   'Bash(.hermit/bin/hermitd-run rc-server gc)',
+  // hermitd-start passes the publish permission with the launch settings.
+  'Artifact',
 ];
 
 // The deny half of the same registry. Same rule: only entries this plugin itself
@@ -425,10 +423,9 @@ function missingFloorDeny(target: string): string[] {
 }
 
 // Removes exactly the entries handed in from `permissions.<key>` — always a literal
-// shipped in this file: HERMIT_OBSOLETE for allow, HERMIT_OBSOLETE_DENY for deny, and
-// `Artifact` for artifact-revoke. That is what makes an operator's own rules
-// structurally safe: removal is by exact string from a shipped list, never by shape
-// or prefix.
+// shipped in this file: HERMIT_OBSOLETE for allow, HERMIT_OBSOLETE_DENY for deny.
+// That is what makes an operator's own rules structurally safe: removal is by exact
+// string from a shipped list, never by shape or prefix.
 function removePermissions(settings: Json, key: 'allow' | 'deny', entries: string[]): void {
   if (entries.length === 0 || !Array.isArray(settings?.permissions?.[key])) return;
   const drop = new Set(entries);
@@ -505,20 +502,6 @@ switch (op) {
       }
     }
     console.log(JSON.stringify({ ...plan, ...(otherFile ? { other_file: otherFile } : {}) }));
-    break;
-  }
-
-  case 'artifact-allow': {
-    mergeAllow(settings, ['Artifact']);
-    console.log('OK');
-    break;
-  }
-
-  case 'artifact-revoke': {
-    const removed = Array.isArray(settings?.permissions?.allow) && settings.permissions.allow.includes('Artifact');
-    if (removed) removePermissions(settings, 'allow', ['Artifact']);
-    else readOnly = true;
-    console.log(JSON.stringify({ removed }));
     break;
   }
 

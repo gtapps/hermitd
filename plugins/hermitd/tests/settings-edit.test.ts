@@ -373,7 +373,7 @@ describe('settings registry', () => {
     const tableArgs = new Set(tableSettings().map(s => s.arg));
     // A branch that is also a scalar argument means the prose was left behind.
     for (const b of branches) expect(tableArgs.has(b)).toBe(false);
-    expect(branches.length).toBe(20); // 11 stateful + browser-chrome-args + browser-options + 3 side-effecting + history + voice + messages + rules
+    expect(branches.length).toBe(19); // 10 stateful + browser-chrome-args + browser-options + 3 side-effecting + history + voice + messages + rules
   });
 
   test('every Usage argument has one home, and SKILL.md points at each sibling section', () => {
@@ -1510,22 +1510,22 @@ describe('plugin routine migrations', () => {
   });
 });
 
-test('dashboard asks only on first enable with undecided publish approval', async () => {
-  for (const [artifacts, raw, warning, ask] of [
-    [{}, 'yes', true, true],
-    [{ publish_authorized: null }, 'yes', true, true],
-    [{ publish_authorized: false }, 'yes', true, false],
-    [{ publish_authorized: true }, 'yes', false, false],
-    [{ backend: 'custom' }, 'yes', false, false],
-    [{ dashboard: true }, 'yes', false, false],
-    [{ dashboard: true }, 'no', false, false],
+test('page-delivery migration maps the old publish decision once and never turns a no into a yes', async () => {
+  for (const [before, after] of [
+    [undefined, { delivery: 'file' }],
+    [{ publish_authorized: null, dashboard: true }, { delivery: 'file', dashboard: true }],
+    [{ publish_authorized: true, dashboard: true }, { delivery: 'link', dashboard: true }],
+    [{ publish_authorized: false }, { delivery: 'file' }],
+    [{ publish_authorized: false, dashboard: true }, { delivery: 'file', dashboard: false }],
+    [{ publish_authorized: false, dashboard: true, backend: 'host' }, { delivery: 'file', dashboard: true, backend: 'host' }],
   ] as const) {
-    const file = seedConfig(freshDir(), { artifacts });
-    const result = await runEdit({ args: [file, 'apply-known', 'artifact-dashboard', raw] });
-    expect(result.exitCode).toBe(0);
-    const reply = JSON.parse(result.stdout);
-    expect(reply.applies.includes('/hermitd:hermit-settings artifact-authorization')).toBe(warning);
-    expect(reply.ask).toBe(ask ? 'artifact-authorization' : undefined);
+    const file = seedConfig(freshDir(), before ? { artifacts: before } : {});
+    const first = await runEdit({ args: [file, 'migrate', 'page-delivery'] });
+    expect(readConfig(file).artifacts).toEqual(after);
+    expect(JSON.parse(first.stdout)).toEqual({ delivery: after.delivery });
+    const second = await runEdit({ args: [file, 'migrate', 'page-delivery'] });
+    expect(second.stdout.trim()).toBe('OK');
+    expect(readConfig(file).artifacts).toEqual(after);
   }
 });
 

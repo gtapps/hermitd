@@ -147,3 +147,23 @@ test('operator instructions reload with the same bounded guard at startup, clear
     expect(fs.readFileSync(path.join(f.dir, 'state/context-scan.json'), 'utf8')).toContain('INSTRUCTIONS.md');
   } finally { f.cleanup(); }
 });
+
+test('page delivery states the current rule at startup and after compaction', async () => {
+  const f = taskFixture();
+  try {
+    const lines = async (artifacts: object) => {
+      f.put('config.json', { artifacts });
+      return Promise.all(['startup', 'compact'].map(async source => (await runScript('startup-context.ts', {
+        cwd: path.dirname(f.dir),
+        env: { AGENT_DIR: f.dir, HERMIT_RESIDENT: '1', HERMIT_MANAGED: '', CLAUDE_CONFIG_DIR: path.join(f.dir, 'registry') },
+        stdin: JSON.stringify({ source, session_id: 'resident' }),
+      })).stdout.split('\n').find(line => line.startsWith('page delivery:')) ?? ''));
+    };
+    for (const line of await lines({})) expect(line).toContain('page delivery: file. Attach');
+    for (const line of await lines({ delivery: 'link' })) expect(line).toContain('only for the account holder');
+    for (const line of await lines({ delivery: 'link', backend: 'my-host' })) {
+      expect(line).toContain('with the my-host MCP server');
+      expect(line).not.toContain('account holder');
+    }
+  } finally { f.cleanup(); }
+});

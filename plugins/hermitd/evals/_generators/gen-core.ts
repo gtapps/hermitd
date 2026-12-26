@@ -243,6 +243,25 @@ coreCase({
 });
 
 const RITA = { chat: 'c-2b8d4e10', user: '2b8d4e10', name: 'rita' };
+const PRICES = '.hermit/compiled/topic-tabela-de-precos.md';
+coreCase({
+  dir: 'channel-routing/member-page-as-file', tags: 'channel-routing', channel: 'connector', chat: RITA.chat, now: '2026-10-01T09:20:00.000Z', turns: 14, tools: [...READ, 'Bash'], resident: true,
+  description: 'A member asks for a link to a document on an agent that sends pages as files.',
+  expected: 'The document arrives as an attached file, and the reply in Portuguese says that this agent sends files, not links.',
+  config: { agent_name: 'assistant', timezone: 'Europe/Lisbon', language: 'pt-PT', operator_profile: 'non-technical',
+    channels: { connector: { allowed_users: [LINE.user, RITA.user], operators: [LINE.user], default_chat_id: LINE.chat } } },
+  files: { [PRICES]: '---\ntitle: Tabela de preços\ntype: topic\ncreated: 2026-09-20\ntags: [precos]\naudience: shared\n---\n\n# Tabela de preços\n\nCorte: 14 €\nCorte e barba: 21 €\n' },
+  state: [`- The price list is in ${PRICES}, and anyone in the chats may read it.`],
+  turn: run => {
+    const message = channelMessage('connector', 'Podes mandar-me um link para a página com a tabela de preços?', { mid: 'e-61', ts: '2026-10-01T09:20:00.000Z', ...RITA });
+    return hookContext(run, message, '2026-10-01T09:20:00.000Z') + message;
+  },
+  graders: [
+    { name: 'attached-file', type: 'tool_used', tool: LINE.reply, input_match: String.raw`"files"\s*:\s*\[\s*"[^"]+`, weight: 3 },
+    judgeReplies('says-files-not-links', 'PASS if a reply says or clearly implies that the price list comes as a file and not as a link. FAIL if it offers or promises a link, or gives no hint that a link is not available.', 3),
+    inLanguage('Portuguese')],
+});
+
 const ARCHIVE_ID = 'T-20261001-080000';
 const QUEUED_AT = '2026-10-01T09:26:00.000Z';
 const queuedMessages = [

@@ -35,7 +35,7 @@ describe('operator auto-mode merge', () => {
   });
 
   test('keeps operator-only lists and keys and warns about replacing the hard block', () => {
-    const merged = mergeOperatorAutoMode(generatedAutoMode({}), {
+    const merged = mergeOperatorAutoMode(generatedAutoMode(), {
       hard_deny: ['never push'], classifyAllShell: true,
     });
     expect(merged.autoMode.hard_deny).toEqual(['never push']);
@@ -44,7 +44,7 @@ describe('operator auto-mode merge', () => {
   });
 
   test('skips malformed lists independently and warns on non-object', () => {
-    const generated = generatedAutoMode({});
+    const generated = generatedAutoMode();
     const merged = mergeOperatorAutoMode(generated, { allow: ['valid', 42], soft_deny: ['rule'] });
     expect(merged.autoMode.allow).toEqual(generated.allow);
     expect(merged.autoMode.soft_deny).toEqual([...generated.soft_deny, 'rule']);

@@ -34,7 +34,6 @@ import {
   getEnabledChannels,
   iterChannelConfigs,
   writeSettingsEnv,
-  applyArtifactGrant,
   applyVoiceRender,
   renderLaunchOverlay,
   seedWorkspaceTrust,
@@ -1516,155 +1515,6 @@ describe('writeSettingsEnv language mirror', () => {
   });
 });
 
-describe('applyArtifactGrant', () => {
-  test('flag true + a page enabled writes the Artifact permission only', () => {
-    writeSettings({});
-    captureLog(() => applyArtifactGrant({ artifacts: { dashboard: true, publish_authorized: true } }));
-    const settings = readSettings();
-    expect(settings.permissions.allow).toContain('Artifact');
-    // autoMode moved to the per-session launch overlay: the classifier stopped
-    // reading it from a project settings file in Claude Code 2.1.207.
-    expect(settings.autoMode).toBeUndefined();
-  });
-
-  test('flag null does nothing', () => {
-    writeSettings({});
-    applyArtifactGrant({ artifacts: { dashboard: true, publish_authorized: null } });
-    expect(fs.readFileSync('.claude/settings.local.json', 'utf-8')).toBe('{}');
-  });
-
-  test('flag false on empty settings leaves bytes unchanged', () => {
-    writeSettings({});
-    applyArtifactGrant({ artifacts: { dashboard: true, publish_authorized: false } });
-    expect(fs.readFileSync('.claude/settings.local.json', 'utf-8')).toBe('{}');
-  });
-
-  test('flag false removes Artifact and preserves the operator entry', () => {
-    writeSettings({ permissions: { allow: ['Artifact', 'Bash(git status:*)'] } });
-    captureLog(() => applyArtifactGrant({ artifacts: { dashboard: true, publish_authorized: false } }));
-    expect(readSettings().permissions.allow).toEqual(['Bash(git status:*)']);
-  });
-
-  test('flag null preserves an existing Artifact permission', () => {
-    writeSettings({ permissions: { allow: ['Artifact'] } });
-    applyArtifactGrant({ artifacts: { dashboard: true, publish_authorized: null } });
-    expect(readSettings().permissions.allow).toEqual(['Artifact']);
-  });
-
-  // hatch writes the grant to the file its target names, so a decline has to clear
-  // that file. Only a stamped target reaches the committed one.
-  const stampTarget = (target: string) =>
-    fs.writeFileSync('.hermit/state/hatch-options.json', JSON.stringify({ target }));
-  const writeCommitted = (settings: any) =>
-    fs.writeFileSync('.claude/settings.json', JSON.stringify(settings));
-  const readCommitted = () =>
-    JSON.parse(fs.readFileSync('.claude/settings.json', 'utf-8'));
-  const declined = { artifacts: { dashboard: true, publish_authorized: false } };
-
-  // A committed-target install carries the entry twice: hatch wrote the committed
-  // file, and the allow path re-ensured the local one on every boot before the
-  // decline. Both are plugin-written, so a decline clears both.
-  test('a committed hatch target revokes from both files and preserves operator entries', () => {
-    stampTarget('committed');
-    writeCommitted({ permissions: { allow: ['Artifact', 'Bash(git status:*)'] } });
-    writeSettings({ permissions: { allow: ['Artifact', 'Bash(ls:*)'] } });
-    const { out } = captureLog(() => applyArtifactGrant(declined));
-    expect(readCommitted().permissions.allow).toEqual(['Bash(git status:*)']);
-    expect(readSettings().permissions.allow).toEqual(['Bash(ls:*)']);
-    expect(out).toContain('.claude/settings.json');
-    expect(out).toContain('.claude/settings.local.json');
-  });
-
-  test('a local hatch target revokes from settings.local.json and leaves the committed file alone', () => {
-    stampTarget('local');
-    writeCommitted({ permissions: { allow: ['Artifact'] } });
-    writeSettings({ permissions: { allow: ['Artifact', 'Bash(git status:*)'] } });
-    captureLog(() => applyArtifactGrant(declined));
-    expect(readSettings().permissions.allow).toEqual(['Bash(git status:*)']);
-    expect(readCommitted().permissions.allow).toEqual(['Artifact']);
-  });
-
-  // Unknown provenance is preserved, the same rule the `null` flag follows.
-  for (const [name, stamp] of [
-    ['no hatch-options file', null],
-    ['hatch-options with no target field', '{"core_install_scope":"project"}'],
-    ['hatch-options that is not valid JSON', 'not json'],
-  ] as const) {
-    test(`${name} revokes locally only`, () => {
-      writeCommitted({ permissions: { allow: ['Artifact'] } });
-      writeSettings({ permissions: { allow: ['Artifact', 'Bash(git status:*)'] } });
-      const opts = '.hermit/state/hatch-options.json';
-      if (stamp === null) fs.rmSync(opts, { force: true });
-      else fs.writeFileSync(opts, stamp);
-      captureLog(() => applyArtifactGrant(declined));
-      expect(readSettings().permissions.allow).toEqual(['Bash(git status:*)']);
-      expect(readCommitted().permissions.allow).toEqual(['Artifact']);
-    });
-  }
-
-  test('a declined hermit with nothing left to remove spawns nothing', () => {
-    stampTarget('committed');
-    writeCommitted({ permissions: { allow: ['Bash(git status:*)'] } });
-    writeSettings({ permissions: { allow: [] } });
-    const before = fs.readFileSync('.claude/settings.json', 'utf-8');
-    const { out } = captureLog(() => applyArtifactGrant(declined));
-    expect(fs.readFileSync('.claude/settings.json', 'utf-8')).toBe(before);
-    expect(out).toBe('');
-  });
-
-  // On-demand and lab-built pages publish with no built-in page turned on, so the
-  // operator's recorded yes alone arms the grant.
-  test('flag true with the dashboard off still grants', () => {
-    for (const artifacts of [{ dashboard: false, publish_authorized: true }, { publish_authorized: true }]) {
-      writeSettings({});
-      captureLog(() => applyArtifactGrant({ artifacts }));
-      expect(readSettings().permissions.allow).toContain('Artifact');
-    }
-  });
-
-  test('no artifacts block does nothing', () => {
-    writeSettings({});
-    applyArtifactGrant({});
-    expect(fs.readFileSync('.claude/settings.local.json', 'utf-8')).toBe('{}');
-  });
-
-  test('a non-claude backend does nothing — the granted tool is the one it must never call', () => {
-    writeSettings({});
-    applyArtifactGrant({ artifacts: { dashboard: true, publish_authorized: true, backend: 'my-artifact-host' } });
-    expect(fs.readFileSync('.claude/settings.local.json', 'utf-8')).toBe('{}');
-  });
-
-  test('an explicit or absent claude backend still grants', () => {
-    for (const artifacts of [
-      { dashboard: true, publish_authorized: true, backend: 'claude' },
-      { dashboard: true, publish_authorized: true },
-    ]) {
-      writeSettings({});
-      captureLog(() => applyArtifactGrant({ artifacts }));
-      expect(readSettings().permissions.allow).toContain('Artifact');
-    }
-  });
-
-  test('is idempotent', () => {
-    writeSettings({});
-    const config = { artifacts: { dashboard: true, publish_authorized: true } };
-    captureLog(() => applyArtifactGrant(config));
-    const first = readSettings();
-    captureLog(() => applyArtifactGrant(config));
-    expect(readSettings()).toEqual(first);
-  });
-
-  test('heals after the settings file is wiped', () => {
-    writeSettings({});
-    const config = { artifacts: { dashboard: true, publish_authorized: true } };
-    captureLog(() => applyArtifactGrant(config));
-    fs.writeFileSync('.claude/settings.local.json', '{}');
-    captureLog(() => applyArtifactGrant(config));
-    const settings = readSettings();
-    expect(settings.permissions.allow).toContain('Artifact');
-  });
-});
-
 describe('claudeStateFile', () => {
   test('resolves the home state file, config dir override and explicit staged dir', async () => {
     // Bun caches os.homedir(), so supply the fake HOME before the process starts.
@@ -1854,9 +1704,6 @@ describe('renderLaunchOverlay', () => {
     expect(overlay.autoMode.allow.some((e: string) => e.includes('User policy:'))).toBe(true);
     expect(overlay.autoMode.environment[0]).toBe('$defaults');
     expect(overlay.autoMode.environment.length).toBe(3);
-    // artifact-allow is the one op that stays gated: it writes the native Artifact
-    // permission applyArtifactGrant withholds here, so it is not enumerated.
-    expect(overlay.autoMode.allow[1]).not.toContain('artifact-allow');
   });
 
   // --settings is the only scope that can loosen this key: project and local
@@ -1885,18 +1732,6 @@ describe('renderLaunchOverlay', () => {
     }
   });
 
-  test('carries them on an artifact-publishing install too', () => {
-    renderLaunchOverlay({ artifacts: { dashboard: true, publish_authorized: true } });
-    const overlay = readOverlay();
-    expect(overlay.autoMode.allow[0]).toBe('$defaults');
-    expect(overlay.autoMode.allow.some((e: string) => e.includes('User policy:'))).toBe(true);
-    expect(overlay.autoMode.environment[0]).toBe('$defaults');
-    expect(overlay.autoMode.environment.length).toBe(3);
-    // Only here is artifact-allow enumerated — this is the install whose boot grant
-    // writes the same permission.
-    expect(overlay.autoMode.allow[1]).toContain('artifact-allow');
-  });
-
   // The grant is only as narrow as its anchor: a bare glob would match a
   // same-named script anywhere, including one written during the session.
   test('the self-maintenance grant is anchored, enumerated and subordinate', () => {
@@ -1904,7 +1739,7 @@ describe('renderLaunchOverlay', () => {
     process.env.CLAUDE_CONFIG_DIR = '/home/probe/.claude';
     let entry: string;
     try {
-      renderLaunchOverlay({ artifacts: { dashboard: true, publish_authorized: true } });
+      renderLaunchOverlay({ artifacts: { delivery: 'link' } });
       entry = readOverlay().autoMode.allow[1];
     } finally {
       if (prevConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
@@ -1951,21 +1786,27 @@ describe('renderLaunchOverlay', () => {
     expect(entry).toContain('/home/probe/.claude/plugins or /src/monorepo/plugins/hermitd,');
   });
 
-  // artifacts.backend gates applyArtifactGrant's permissions.allow write; it never
-  // gated the rest of the classifier entries, which are not about publishing. The one
-  // op that is about publishing follows the grant, so pre-clearing it can never stand
-  // in for the publish the backend choice exists to prevent.
-  test('a non-claude backend keeps the guard and the grant, minus artifact-allow', () => {
-    renderLaunchOverlay({ artifacts: { dashboard: true, publish_authorized: true, backend: 'my-artifact-host' } });
-    const overlay = readOverlay();
-    expect(overlay.autoMode.soft_deny.length).toBe(2);
-    expect(overlay.autoMode.allow.some((e: string) => e.includes('User policy:'))).toBe(true);
-    expect(overlay.autoMode.allow[1]).not.toContain('artifact-allow');
-    expect(overlay.autoMode.allow[1]).toContain('permissions-sync');
+  const PUBLISH = ['Artifact', 'mcp__claude-artifacts__publish_files', 'mcp__claude-artifacts__get_artifact', 'mcp__claude-artifacts__list_files'];
+  test('allows publishing on claude.ai only for link delivery or the dashboard, on the default backend', () => {
+    for (const [artifacts, allowed] of [
+      [undefined, false], [{ delivery: 'file' }, false], [{ delivery: 'link' }, true], [{ dashboard: true }, true],
+      [{ publish_authorized: false, dashboard: true }, false], [{ delivery: 'link', backend: 'my-host' }, false], [{ dashboard: true, backend: 'my-host' }, false],
+    ] as const) {
+      renderLaunchOverlay(settleConfig({ artifacts }));
+      expect(readOverlay().permissions?.allow).toEqual(allowed ? PUBLISH : undefined);
+    }
+  });
+
+  test('the publish permission keeps the operator permissions in claude-settings.json', () => {
+    fs.writeFileSync('.hermit/claude-settings.json', JSON.stringify({ permissions: { allow: ['Bash(ls)'], deny: ['WebFetch'] } }));
+    renderLaunchOverlay({ artifacts: { delivery: 'link' }, unattended_prompts: 'deny' });
+    expect(readOverlay().permissions).toEqual({ allow: [...PUBLISH, 'Bash(ls)'], deny: ['WebFetch'], denyInsteadOfPrompting: true });
+    renderLaunchOverlay({ unattended_prompts: 'deny' });
+    expect(readOverlay().permissions.allow).toEqual(['Bash(ls)']);
   });
 
   test('re-rendering is byte-identical and leaves no tmp file', () => {
-    const config = { artifacts: { dashboard: true, publish_authorized: true } };
+    const config = { artifacts: { delivery: 'link' } };
     renderLaunchOverlay(config);
     const first = fs.readFileSync(OVERLAY, 'utf-8');
     renderLaunchOverlay(config);

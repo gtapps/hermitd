@@ -148,6 +148,16 @@ const migrations: Record<string, Migration> = {
       report.note = 'The proposals page is no longer updated; delete it from claude.ai (or your artifact backend) if you no longer want it.';
     },
   },
+  'page-delivery': noArgs(config => {
+    const artifacts = config.artifacts && typeof config.artifacts === 'object' ? config.artifacts : (config.artifacts = {});
+    const authorized = artifacts.publish_authorized;
+    delete artifacts.publish_authorized;
+    if (artifacts.delivery !== undefined) return;
+    artifacts.delivery = authorized === true ? 'link' : 'file';
+    // Turning the dashboard on now grants the publish permission this operator declined.
+    if (authorized === false && artifacts.dashboard === true && !foreignArtifactBackend(config)) artifacts.dashboard = false;
+    return { delivery: artifacts.delivery };
+  }),
   'browser-default-on': {
     run: (config, ctx) => {
       if (Object.hasOwn(config, 'browser')) return;
@@ -535,7 +545,6 @@ export function showData(raw: Json, configPath: string): Json {
 // name* the operator typed, so neither the path nor the value can be invented.
 
 export interface ApplyResult {
-  ask?: 'artifact-authorization';
   ok: boolean;
   /** Refusal token, and the human-readable detail behind it. */
   reason?: 'unknown_setting' | 'invalid_value';
@@ -619,11 +628,6 @@ export function applyKnown(config: Json, arg: string, raw: string): ApplyResult 
   if (enabling && setting.path === 'chrome') {
     result.applies += ". Warning: Claude in Chrome uses the operator's signed-in browser.";
   }
-  if (enabling && setting.path === 'artifacts.dashboard' && !foreignArtifactBackend(config)) {
-    const authorized = config.artifacts.publish_authorized;
-    if (authorized !== true) result.applies += '. The first publish asks for approval unless pre-approved through /hermitd:hermit-settings artifact-authorization.';
-    if (authorized == null) result.ask = 'artifact-authorization';
-  }
   return result;
 }
 
@@ -674,7 +678,7 @@ export function applyEdit(config: Json, op: string, args: string[], hermitDir: s
       if (!arg || value === undefined) throw new Error('usage');
       const result = applyKnown(config, arg, value);
       if (!result.ok) return { stop: { status: 'refused', reason: result.reason, detail: result.detail } };
-      return { write: true, reply: { path: result.path, value: result.value, previous: result.previous, applies: result.applies, ask: result.ask } };
+      return { write: true, reply: { path: result.path, value: result.value, previous: result.previous, applies: result.applies } };
     }
 
     case 'channel-register': {

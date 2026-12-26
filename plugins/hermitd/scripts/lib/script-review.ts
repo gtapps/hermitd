@@ -88,8 +88,8 @@ function modReviewPrompt(key: string, tag: string, approved: string | null): str
 }
 
 /** The auto-mode policy the agent itself runs under, with the operator's own entries. */
-function renderSettings(hermitDir: string, config: Json): string {
-  let autoMode: Json = generatedAutoMode(config);
+function renderSettings(hermitDir: string): string {
+  let autoMode: Json = generatedAutoMode();
   // The seeded deny rules live in the project's .claude settings, which `--restricted` drops.
   const deny = [...readSeedPatterns(PLUGIN_ROOT).deny];
   const override = readJson(path.join(hermitDir, 'claude-settings.json'));
@@ -136,7 +136,7 @@ export function reviewScript(
       '-p', reviewPrompt(key, kind, tag, opts.approved ?? null),
       '--restricted', '--tools', 'Read,Bash', '--strict-mcp-config', '--no-session-persistence',
       '--permission-mode', 'auto', '--permission-prompts', 'none',
-      '--settings', renderSettings(hermitDir, config),
+      '--settings', renderSettings(hermitDir),
       // A mod is read file by file before its one save.
       '--max-turns', String(kind === 'mod' ? 4 + (readScript(hermitDir, key)?.match(/^=== /gm)?.length ?? 0) : 4), '--output-format', 'json',
     ];

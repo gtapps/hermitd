@@ -160,7 +160,7 @@ export const TABLE: Record<string, Spec> = {
   }),
   artifacts: shape({
     dashboard: bool(false),
-    publish_authorized: bool(null),
+    delivery: str('file', { enum: ['file', 'link'] }),
     backend: str('claude'),
   }),
   channel_recovery: shape({ enabled: bool(true), max_age: str('6h', { pattern: 'duration' }) }),
@@ -309,13 +309,22 @@ export function agentNameFromConfig(config: Json): string {
 /** The configured artifact backend when it is NOT the default claude.ai path,
  *  else null. Unset, non-string, whitespace-only and the literal `"claude"` all
  *  mean the default. Lives here, not with a caller, because two independent
- *  paths decide on it — hermitd-start's boot-time Artifact grant and the
- *  PreToolUse publish guard — and a drift between them would either pre-approve
+ *  paths decide on it (the launch settings' publish permission and the
+ *  PreToolUse publish guard), and a drift between them would either pre-approve
  *  or fail to block exactly the publish the backend exists to prevent. */
 export function foreignArtifactBackend(config: Json): string | null {
   const raw = config?.artifacts?.backend;
   const backend = typeof raw === 'string' ? raw.trim() : '';
   return backend === '' || backend === 'claude' ? null : backend;
+}
+
+/** Whether this agent may create or change pages on claude.ai: for a requested
+ *  page (`delivery: link`) or its dashboard, and only on the default backend. */
+export function publishesToClaude(config: Json): boolean {
+  const { delivery, dashboard, publish_authorized } = config?.artifacts ?? {};
+  // The first start after the upgrade comes before the migration reads a declined publish.
+  if (publish_authorized === false) return false;
+  return (delivery === 'link' || dashboard === true) && foreignArtifactBackend(config) === null;
 }
 
 /** Never throws: unreadable or malformed config settles to full defaults. */

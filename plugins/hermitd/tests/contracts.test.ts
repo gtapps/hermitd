@@ -894,7 +894,7 @@ describe('budget validation', () => {
 
 describe('artifacts validation', () => {
   test('a fully valid artifacts block produces no errors', () => {
-    const out = runValidate({ artifacts: { dashboard: true, publish_authorized: null, backend: 'claude' } });
+    const out = runValidate({ artifacts: { dashboard: true, delivery: 'link', backend: 'claude' } });
     expect(out.errors).toEqual([]);
   });
 
@@ -918,16 +918,9 @@ describe('artifacts validation', () => {
     expect(out.errors.some((e: string) => e.includes('artifacts.proposals'))).toBe(false);
   });
 
-  test('artifacts.publish_authorized accepts true, false, and null', () => {
-    for (const value of [true, false, null]) {
-      const out = runValidate({ artifacts: { publish_authorized: value } });
-      expect(out.errors.filter((e: string) => e.includes('publish_authorized'))).toEqual([]);
-    }
-  });
-
-  test('non-boolean, non-null artifacts.publish_authorized is an error', () => {
-    const out = runValidate({ artifacts: { publish_authorized: 'yes' } });
-    expect(out.errors.some((e: string) => e.includes('artifacts.publish_authorized: expected boolean'))).toBe(true);
+  test('artifacts.delivery accepts only file and link', () => {
+    for (const value of ['file', 'link']) expect(runValidate({ artifacts: { delivery: value } }).errors).toEqual([]);
+    expect(runValidate({ artifacts: { delivery: 'page' } }).errors.some((e: string) => e.includes('artifacts.delivery'))).toBe(true);
   });
 
   test('artifacts.backend accepts the default and an MCP server name', () => {
@@ -1319,9 +1312,8 @@ describe('bootstrap skills', () => {
 // ============================================================
 // hermit-settings channel reachability
 //
-// The skill defines channel branches (Step 0, the quality-gate and
-// artifact-authorization `--answer` re-entries channel-responder invokes via
-// the Skill tool). disable-model-invocation made all of them unreachable.
+// The skill defines channel branches (Step 0, the quality-gate
+// `--answer` re-entry channel-responder invokes via the Skill tool). disable-model-invocation made all of them unreachable.
 // Execution-adjacent writes are held by scripts/settings-gate.ts instead, so
 // the flag must not come back.
 // ============================================================

@@ -121,7 +121,7 @@ The settings gate asks on recognized direct writes into the configured channel s
 
 The shipped `SEALED_SETTINGS_OPS` list owns the enumerated classifier exception, rendered into a per-session overlay at each boot. An absent op has no exception from this list. Removing an overlay entry by hand does not persist across restart: boot renders it again from the installed list. The exact constraints remain in [the sealed exception](security.md#auto-mode-classifier).
 
-Boot separately owns local settings keys and terminal-only operations, including voice rendering and artifact revocation. These run outside a session; a chat decision records config rather than executing the revoke. Unset behavior depends on the key: language clears its local mirror, voice leaves the operator's pick alone, and artifact authorization leaves an existing grant alone. Removing a generated local value is not a durable opt-out when configured boot ownership still applies.
+Boot separately owns local settings keys and terminal-only operations, including voice rendering. These run outside a session. Unset behavior depends on the key: language clears its local mirror, and voice leaves the operator's pick alone. Removing a generated local value is not a durable opt-out when configured boot ownership still applies.
 
 ## Preferences
 
@@ -137,8 +137,8 @@ Installed plugin code owns shipped permission registries; hermit config and nati
 
 ## Revocation
 
-An explicit `artifacts.publish_authorized: false` removes exactly `Artifact` from `permissions.allow` at the next boot, preserving all other entries and keys. It clears every settings file the plugin wrote the grant to: the local one, which the boot grant re-ensures, and the committed one when `state/hatch-options.json` stamps the hatch target `committed`. An install carrying no usable stamp is cleared locally only, because an unstamped entry's provenance is unknown. An absent entry is a no-op, and costs no subprocess. A `null` decision leaves an existing entry alone. Disabling pages or switching backend alone does not revoke an existing grant; `true` re-ensures it only when the backend is the default Claude backend.
+The permission to publish on claude.ai lives in the launch settings, which `hermitd-start` builds at each start. It is there only while `artifacts.delivery` is `link` or the dashboard is on, with the default backend. After a change, the running session keeps the permission until the next start, but the publish guard refuses the calls at once.
 
-Removal takes effect through the next boot, not immediately in the current session. It removes this standing permission, not previously published pages, banked URLs, account sharing, or permissions in other scopes. The declined decision survives restart and continues to enforce removal. See [artifact authorization](config-reference.md#artifacts) and [security limitations](security.md#known-limitations).
+This does not remove pages already published or change how they are shared. See [artifacts](config-reference.md#artifacts) and [security limitations](security.md#known-limitations).
 
 Avoid shared hosts: a local user can reach Chrome’s debugging port or forge the loopback login header. Xvnc runs without `-auth`. The Linux phone test is the manual pre-merge gate; macOS hosts and WSL2 remain unverified by a live run.

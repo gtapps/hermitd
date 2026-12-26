@@ -140,7 +140,7 @@
         ]
       },
       {
-        "matcher": "Artifact",
+        "matcher": "Artifact|ArtifactData|ArtifactComments",
         "hooks": [
           {
             "type": "command",

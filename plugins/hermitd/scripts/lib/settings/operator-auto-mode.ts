@@ -1,25 +1,16 @@
 import path from 'node:path';
 import { isDict } from '../channel-config';
-import { foreignArtifactBackend } from '../config-read';
 import { sha256 } from '../hash';
 import { defaultConfigDir } from '../setup-token';
-import { automodeAllowEntry, AUTOMODE_ENV_ENTRIES, AUTOMODE_MOD_INSTALL_ALLOW_ENTRY, AUTOMODE_SCRIPT_SAVE_ALLOW_ENTRY, AUTOMODE_SOFT_DENY_ENTRY, AUTOMODE_WATCH_ALLOW_ENTRY, SEALED_SETTINGS_OPS } from './automode-entries';
+import { automodeAllowEntry, AUTOMODE_ENV_ENTRIES, AUTOMODE_MOD_INSTALL_ALLOW_ENTRY, AUTOMODE_SCRIPT_SAVE_ALLOW_ENTRY, AUTOMODE_SOFT_DENY_ENTRY, AUTOMODE_WATCH_ALLOW_ENTRY } from './automode-entries';
 
 const PLUGIN_ROOT = path.resolve(import.meta.dirname, '../../..');
 export const LISTS = ['environment', 'allow', 'soft_deny', 'hard_deny'] as const;
 
-export function artifactGrantApplies(config: any): boolean {
-  const artifacts = isDict(config.artifacts) ? config.artifacts : {};
-  return artifacts.publish_authorized === true && foreignArtifactBackend(config) === null;
-}
-
-export function generatedAutoMode(config: any): Record<string, string[]> {
-  const ops = artifactGrantApplies(config)
-    ? SEALED_SETTINGS_OPS
-    : SEALED_SETTINGS_OPS.filter((op) => op !== 'artifact-allow');
+export function generatedAutoMode(): Record<string, string[]> {
   return {
     soft_deny: ['$defaults', AUTOMODE_SOFT_DENY_ENTRY],
-    allow: ['$defaults', automodeAllowEntry(path.join(defaultConfigDir(), 'plugins'), PLUGIN_ROOT, ops), AUTOMODE_WATCH_ALLOW_ENTRY, AUTOMODE_SCRIPT_SAVE_ALLOW_ENTRY, AUTOMODE_MOD_INSTALL_ALLOW_ENTRY],
+    allow: ['$defaults', automodeAllowEntry(path.join(defaultConfigDir(), 'plugins'), PLUGIN_ROOT), AUTOMODE_WATCH_ALLOW_ENTRY, AUTOMODE_SCRIPT_SAVE_ALLOW_ENTRY, AUTOMODE_MOD_INSTALL_ALLOW_ENTRY],
     environment: ['$defaults', ...AUTOMODE_ENV_ENTRIES],
   };
 }

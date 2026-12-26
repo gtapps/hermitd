@@ -16,25 +16,10 @@ interactive TUI session (`hermitd-start`'s surface); absent under `claude -p`.
 Main owns publishing, the same as `prompts/resident.md` § Operator Notification; step 3
 hands one piece, a republish this session has not made yet, to a runner subagent.
 
-Unattended (non-interactive/channel) sessions cannot answer the first-publish
-permission ask — a headless "ask" is an effective deny — and on a `permission_mode:
-auto` hermit, a session can't even self-grant that permission, since the auto-mode
-classifier blocks a self-widened `permissions.allow` unless the operator's own live
-message asked for it (`docs/security.md` § Auto-mode Classifier). The
-`config.artifacts.publish_authorized` flag (`/hermit-settings artifact-authorization`,
-tri-state: `null`/`true`/`false`) records the decision: attended, the operator sets it
-through that setting; unattended, `hermit-evolve` defers to the channel
-and the reply sets only the flag, nothing else. Two paths follow from it: **authorize**
-(`true`) — `permissions.allow: ["Artifact"]` plus a matching `autoMode.allow` exception
-are applied by `hermitd-start`'s boot-time grant (a plain OS process, outside any
-session and outside the classifier), re-ensured every boot so a hand-wiped entry
-heals itself; or **decline** (`false` / `setup-time banking`): the attended
-session publishes the first version of each enabled stable page inline,
-recording its URL in `state/artifacts.json` so every later refresh is a prompt-free
-same-URL republish, and the same boot-time executor removes `Artifact` from the
-`permissions.allow` of every settings file this install wrote it to at the next boot
-(a `null` flag leaves an existing entry alone). With the flag `null`/`false` and no banked URL, unattended
-publishes silently no-op (step 5 below) — a deliberate choice, not a bug.
+`config.artifacts.delivery` (`/hermit-settings page-delivery`) decides how a page someone asks for
+reaches them: `file` (default) attaches it in the chat, `link` publishes it. `hermitd-start` grants
+the publish permission only while `delivery` is `link` or the dashboard is on, see
+[publish permission](config-reference.md#artifacts).
 
 ## Shared refresh procedure
 
@@ -108,15 +93,10 @@ unchanged (render, then the hash and backend gate). Steps 3 and 5 change:
   instead.
 
 Registering the server, minting its token, and granting its tool permissions are the
-operator's own manual setup; core neither performs nor verifies them. A native
-`Artifact` publish on this backend is denied by the plugin's `PreToolUse` hook
-(`scripts/artifact-backend-guard.ts`), which names the backend in its reason so the
-model publishes with the server's own MCP tools instead. The tool and its design
-skills stay available. `hermitd-start`'s boot-time grant still covers only the native
-`Artifact` tool and is skipped on a non-`claude` backend, so that tool is never newly
-pre-approved; a hermit that ran on the default backend before the switch keeps the
-`Artifact` entry its earlier boots wrote. Drop it by hand from
-`.claude/settings.local.json` (`permissions.allow`) if you want that pre-approval gone.
+operator's own manual setup; core neither performs nor verifies them. The plugin's
+`PreToolUse` hook (`scripts/artifact-backend-guard.ts`) refuses Claude Code's calls that create or
+change a claude.ai page on this backend and names the backend in its reason, so the model publishes
+with the server's own MCP tools instead. Reading claude.ai pages and the design skills stay available.
 
 ## Dashboard
 
@@ -246,23 +226,21 @@ Deliberately declined:
 
 ## On-demand document publish
 
-Any compiled doc or proposal can be published as a one-off page on operator request
-("open <compiled doc | proposal task id> as a page") — **no config gate; operator-initiated by
-definition.** The missing gate is on *whether* to publish, not on *where*:
-`config.artifacts.backend` still applies here exactly as in § Shared refresh procedure —
-resolve it first, and take § Non-claude backend deviations when it is anything other than
-`"claude"`. Publishes that `.md` file directly, no HTML render step (on the default
-backend, `file_path` is the `.md` file and `<title>` is its own top heading). The URL is recorded
+Any compiled doc or proposal can be requested as a page ("open <compiled doc | proposal task id> as
+a page"). With `config.artifacts.delivery` at `file`, attach it and stop: nothing below applies.
+With `link`, resolve `config.artifacts.backend` first, exactly as in § Shared refresh procedure, and
+take § Non-claude backend deviations when it is anything other than `"claude"`. Write the document
+as an HTML page and publish that file; its `<title>` is the document's own top heading. The URL is recorded
 under `documents.<basename>` in `state/artifacts.json`, same entry shape as the other
 types including its `backend` field, so a repeated request for the same document
 redeploys to the same URL instead of minting a new one — under the same gate discipline
 as step 2: a backend mismatch is a first publish on the new host (no `url`);
-otherwise skip the publish call when the file's content hash is unchanged from the last
+otherwise skip the publish call when the source file's content hash is unchanged from the last
 recorded one, and redeploy to the recorded `url` per step 3, runner hand-off included
 (the local file is authoritative). No automatic per-document publishing; the
 dashboard's compiled-docs index is the discovery surface for what's available to ask
-for. A custom weekly skill that wants a page publishes a copy of the week's
-`compiled/review-weekly-<week>.md` under a fixed name to keep one link. Its frontmatter, including cost fields,
+for. A custom weekly skill that wants a page publishes the week's
+`compiled/review-weekly-<week>.md`, written as HTML, under a fixed name to keep one link. Its frontmatter, including cost fields,
 is published with it unless the skill publishes a stripped copy. The review names tasks
 and pages from every chat, so a page for a client is written from the `client` lists that
 `weekly-review.ts` prints, never copied from the review.
