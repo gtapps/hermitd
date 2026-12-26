@@ -109,13 +109,18 @@ describe('artifact-backend-guard', () => {
     }
   }));
 
-  test('file delivery tells the agent to attach the file', withDir(async (dir) => {
-    for (const artifacts of [{}, { backend: 'my-host' }]) {
+  test('the refusal sends a requested page where delivery says', withDir(async (dir) => {
+    for (const [artifacts, expected] of [
+      [{}, 'attached to the reply as a file'],
+      [{ backend: 'my-host' }, 'attached to the reply as a file, not published'],
+      [{ backend: 'my-host', dashboard: true }, 'attached to the reply as a file, not published'],
+      [{ backend: 'my-host', delivery: 'link' }, 'published there too'],
+    ] as const) {
       writeConfig(dir, { artifacts });
       const r = await run({ tool_name: 'Artifact', tool_input: { file_path: '/tmp/page.html' } }, dir, '1');
       expect(r.exitCode).toBe(2);
-      expect(r.stderr).toContain('Attach /tmp/page.html');
-      expect(r.stderr).not.toContain('mcp__');
+      expect(r.stderr).toContain(expected);
+      expect(r.stderr).toContain('/tmp/page.html');
     }
   }));
 });

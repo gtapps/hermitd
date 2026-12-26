@@ -38,17 +38,15 @@ function main(payload: any): void {
   const config = readSettledConfig(hermitDir());
   if (publishesToClaude(config)) return;
   const backend = foreignArtifactBackend(config);
-  const { delivery, dashboard } = config.artifacts;
-  const attach = launchedAsResident() && (backend === null || (delivery === 'file' && !dashboard));
-  if (backend === null && !attach) return;
+  if (backend === null && !launchedAsResident()) return;
 
-  const filePath = typeof input.file_path === 'string' ? input.file_path : '';
-  process.stderr.write(attach
-    ? 'This agent\'s artifacts.delivery is "file": it reads claude.ai pages but does not create or change them. '
-      + `Do not retry. Attach ${filePath || 'the file'} to the reply instead.\n`
-    : `This hermit's artifacts.backend is "${backend}". Do not retry ${toolName}. `
-      + `Publish with that server's own MCP tools (mcp__${backend}__*) following its instructions.`
-      + `${filePath ? ` ${filePath} is the content to publish.` : ''}\n`);
+  const filePath = typeof input.file_path === 'string' ? ` The content is in ${input.file_path}.` : '';
+  const requested = config.artifacts.delivery === 'link' ? 'published there too' : 'attached to the reply as a file, not published';
+  process.stderr.write((backend === null
+    ? 'This agent reads claude.ai pages but does not create or change them. A page someone asked for is attached to the reply as a file.'
+    : `This agent publishes nothing on claude.ai: its artifacts.backend is "${backend}". `
+      + `Its dashboard goes through that server's own MCP tools (mcp__${backend}__*). A page someone asked for is ${requested}.`)
+    + ` Do not retry ${toolName}.${filePath}\n`);
   process.exit(2);
 }
 
