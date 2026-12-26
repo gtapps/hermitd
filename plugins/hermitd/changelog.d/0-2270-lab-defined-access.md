@@ -33,6 +33,7 @@
 - When the settings gate itself failed, the call went through. It is now blocked. The owner's terminal is not affected.
 - Commands a skill runs while it loads were not checked by the settings gate.
 - A chat command that waited its turn ran even if the person had lost the right to it by then.
+- An upgrade step waiting for an answer could be put on the receipt twice, so the lab could get the same question twice.
 
 ### Upgrade Instructions
 
