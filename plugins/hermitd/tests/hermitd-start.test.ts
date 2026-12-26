@@ -1790,7 +1790,7 @@ describe('renderLaunchOverlay', () => {
   test('allows publishing on claude.ai only for link delivery or the dashboard, on the default backend', () => {
     for (const [artifacts, allowed] of [
       [undefined, false], [{ delivery: 'file' }, false], [{ delivery: 'link' }, true], [{ dashboard: true }, true],
-      [{ delivery: 'link', backend: 'my-host' }, false], [{ dashboard: true, backend: 'my-host' }, false],
+      [{ publish_authorized: false, dashboard: true }, false], [{ delivery: 'link', backend: 'my-host' }, false], [{ dashboard: true, backend: 'my-host' }, false],
     ] as const) {
       renderLaunchOverlay(settleConfig({ artifacts }));
       expect(readOverlay().permissions?.allow).toEqual(allowed ? PUBLISH : undefined);

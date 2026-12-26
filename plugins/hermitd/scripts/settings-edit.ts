@@ -154,15 +154,9 @@ const migrations: Record<string, Migration> = {
     delete artifacts.publish_authorized;
     if (artifacts.delivery !== undefined) return;
     artifacts.delivery = authorized === true ? 'link' : 'file';
-    const notes = [authorized === true
-      ? 'A page someone asks for is still published and sent as a link, because publishing was approved. To get a file in the chat instead, ask the agent to send pages as files.'
-      : 'A page someone asks for now arrives as a file in the chat, and nothing is published. This includes pages a routine publishes on claude.ai: they stop updating. To get links instead, ask the agent to send pages as links.'];
     // Turning the dashboard on now grants the publish permission this operator declined.
-    if (authorized === false && artifacts.dashboard === true && !foreignArtifactBackend(config)) {
-      artifacts.dashboard = false;
-      notes.push('The dashboard is now off, because publishing was declined and the dashboard is published on claude.ai. To allow it, ask the agent to turn the dashboard on.');
-    }
-    return { delivery: artifacts.delivery, note: notes.join(' ') };
+    if (authorized === false && artifacts.dashboard === true && !foreignArtifactBackend(config)) artifacts.dashboard = false;
+    return { delivery: artifacts.delivery };
   }),
   'browser-default-on': {
     run: (config, ctx) => {

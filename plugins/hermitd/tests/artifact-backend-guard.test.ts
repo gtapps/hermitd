@@ -97,6 +97,7 @@ describe('artifact-backend-guard', () => {
       [{ delivery: 'file' }, '', false], // a person's own session in the folder
       [{ delivery: 'link' }, '1', false],
       [{ delivery: 'file', dashboard: true }, '1', false],
+      [{ publish_authorized: false, dashboard: true }, '1', true], // declined, not migrated yet
     ] as const) {
       writeConfig(dir, { artifacts });
       const codes = async (calls: readonly (readonly [string, string | undefined])[]) => new Set((await Promise.all(
@@ -109,9 +110,12 @@ describe('artifact-backend-guard', () => {
   }));
 
   test('file delivery tells the agent to attach the file', withDir(async (dir) => {
-    writeConfig(dir, {});
-    const r = await run({ tool_name: 'Artifact', tool_input: { file_path: '/tmp/page.html' } }, dir, '1');
-    expect(r.exitCode).toBe(2);
-    expect(r.stderr).toContain('Attach /tmp/page.html');
+    for (const artifacts of [{}, { backend: 'my-host' }]) {
+      writeConfig(dir, { artifacts });
+      const r = await run({ tool_name: 'Artifact', tool_input: { file_path: '/tmp/page.html' } }, dir, '1');
+      expect(r.exitCode).toBe(2);
+      expect(r.stderr).toContain('Attach /tmp/page.html');
+      expect(r.stderr).not.toContain('mcp__');
+    }
   }));
 });

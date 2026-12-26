@@ -1511,20 +1511,18 @@ describe('plugin routine migrations', () => {
 });
 
 test('page-delivery migration maps the old publish decision once and never turns a no into a yes', async () => {
-  for (const [before, after, dashboardNote] of [
-    [undefined, { delivery: 'file' }, false],
-    [{ publish_authorized: null, dashboard: true }, { delivery: 'file', dashboard: true }, false],
-    [{ publish_authorized: true, dashboard: true }, { delivery: 'link', dashboard: true }, false],
-    [{ publish_authorized: false }, { delivery: 'file' }, false],
-    [{ publish_authorized: false, dashboard: true }, { delivery: 'file', dashboard: false }, true],
-    [{ publish_authorized: false, dashboard: true, backend: 'host' }, { delivery: 'file', dashboard: true, backend: 'host' }, false],
+  for (const [before, after] of [
+    [undefined, { delivery: 'file' }],
+    [{ publish_authorized: null, dashboard: true }, { delivery: 'file', dashboard: true }],
+    [{ publish_authorized: true, dashboard: true }, { delivery: 'link', dashboard: true }],
+    [{ publish_authorized: false }, { delivery: 'file' }],
+    [{ publish_authorized: false, dashboard: true }, { delivery: 'file', dashboard: false }],
+    [{ publish_authorized: false, dashboard: true, backend: 'host' }, { delivery: 'file', dashboard: true, backend: 'host' }],
   ] as const) {
     const file = seedConfig(freshDir(), before ? { artifacts: before } : {});
     const first = await runEdit({ args: [file, 'migrate', 'page-delivery'] });
-    const reply = JSON.parse(first.stdout);
     expect(readConfig(file).artifacts).toEqual(after);
-    expect(reply.delivery).toBe(after.delivery);
-    expect(reply.note.includes('dashboard is now off')).toBe(dashboardNote);
+    expect(JSON.parse(first.stdout)).toEqual({ delivery: after.delivery });
     const second = await runEdit({ args: [file, 'migrate', 'page-delivery'] });
     expect(second.stdout.trim()).toBe('OK');
     expect(readConfig(file).artifacts).toEqual(after);

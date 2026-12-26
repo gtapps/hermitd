@@ -38,10 +38,12 @@ function main(payload: any): void {
   const config = readSettledConfig(hermitDir());
   if (publishesToClaude(config)) return;
   const backend = foreignArtifactBackend(config);
-  if (backend === null && !launchedAsResident()) return;
+  const { delivery, dashboard } = config.artifacts;
+  const attach = launchedAsResident() && (backend === null || (delivery === 'file' && !dashboard));
+  if (backend === null && !attach) return;
 
   const filePath = typeof input.file_path === 'string' ? input.file_path : '';
-  process.stderr.write(backend === null
+  process.stderr.write(attach
     ? 'This agent\'s artifacts.delivery is "file": it reads claude.ai pages but does not create or change them. '
       + `Do not retry. Attach ${filePath || 'the file'} to the reply instead.\n`
     : `This hermit's artifacts.backend is "${backend}". Do not retry ${toolName}. `

@@ -13,10 +13,14 @@
 
 ### Upgrade Instructions
 
-1. [script] Replace `artifacts.publish_authorized` with `artifacts.delivery`: approved publishing becomes `link`, anything else becomes `file`. Where publishing was declined, a dashboard on claude.ai is turned off. Pass the receipt's note to the operator.
+1. [script] Replace `artifacts.publish_authorized` with `artifacts.delivery`: approved publishing becomes `link`, anything else becomes `file`. Where publishing was declined, a dashboard on claude.ai is turned off.
    run: settings-edit .hermit/config.json migrate page-delivery
    verify: settings-edit .hermit/config.json migrate page-delivery
 
-2. Tell the operator that the change takes full effect once the agent restarts.
+2. Read `artifacts` in `.hermit/config.json` and tell the operator how a page someone asks for now arrives:
+   - `delivery` is `file`: as a file in the chat, with nothing published. Pages a routine published on claude.ai stop updating. To get links, they ask the agent to send pages as links.
+   - `delivery` is `link`: still as a link, because publishing was approved. To get files, they ask the agent to send pages as files.
+   - `dashboard` is `false`: also say that the dashboard is off, that this upgrade turns it off where publishing was declined, and that they can ask the agent to turn it on, which allows publishing it.
+   The change takes full effect once the agent restarts.
 
 **Leftover check:** `/hermitd:hermit-settings artifact-authorization` is removed; its replacement is `/hermitd:hermit-settings page-delivery`.

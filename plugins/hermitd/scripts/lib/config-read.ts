@@ -321,7 +321,9 @@ export function foreignArtifactBackend(config: Json): string | null {
 /** Whether this agent may create or change pages on claude.ai: for a requested
  *  page (`delivery: link`) or its dashboard, and only on the default backend. */
 export function publishesToClaude(config: Json): boolean {
-  const { delivery, dashboard } = config?.artifacts ?? {};
+  const { delivery, dashboard, publish_authorized } = config?.artifacts ?? {};
+  // The first start after the upgrade comes before the migration reads a declined publish.
+  if (publish_authorized === false) return false;
   return (delivery === 'link' || dashboard === true) && foreignArtifactBackend(config) === null;
 }
 
