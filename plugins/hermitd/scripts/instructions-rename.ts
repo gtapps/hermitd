@@ -9,6 +9,8 @@ import { mutateTask } from './lib/tasks';
 
 const OLD = '.hermit/OPERATOR.md';
 const NEW = '.hermit/INSTRUCTIONS.md';
+// Not a longer name, such as a backup the operator keeps as OPERATOR.md.bak.
+const NAMED = /\.hermit\/OPERATOR\.md(?![\w.-])/g;
 // The permission rules, and the ones already offered to the operator.
 const RULES = ['.claude/settings.json', '.claude/settings.local.json', '.hermit/state/ask-offered.json'];
 
@@ -31,7 +33,8 @@ try {
     // A linked settings file stays a link.
     const file = fs.realpathSync(at(name));
     const text = fs.readFileSync(file, 'utf8');
-    if (text.includes(OLD)) writeFileAtomic(file, text.replaceAll(OLD, NEW), fs.statSync(file).mode & 0o777, { enforceMode: true });
+    const next = text.replace(NAMED, NEW);
+    if (next !== text) writeFileAtomic(file, next, fs.statSync(file).mode & 0o777, { enforceMode: true });
   }
   fs.renameSync(at(OLD), at(NEW));
   emitJson({ status: 'done', renamed: true });

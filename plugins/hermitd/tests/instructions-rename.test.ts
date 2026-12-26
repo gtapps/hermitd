@@ -93,6 +93,14 @@ test('an agent without the old file has nothing to do', withDir(async cwd => {
   expect(p.has(NEW)).toBe(false);
 }));
 
+test('a longer name, such as a backup, is not changed', withDir(async cwd => {
+  const p = project(cwd);
+  const env = { ARCHIVE: `${OLD}.bak`, FILE: OLD };
+  p.put(LOCAL, JSON.stringify({ env }));
+  await p.upgrade();
+  expect(JSON.parse(p.read(LOCAL))).toEqual({ env: { ...env, FILE: NEW } });
+}));
+
 test('undoing the upgrade keeps the file and offers the saved copy', withDir(async cwd => {
   const p = project(cwd);
   await p.upgrade();
