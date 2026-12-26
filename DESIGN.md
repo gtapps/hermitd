@@ -27,7 +27,7 @@ hermitd is for engineers and agent labs who build an agent for a company, their 
 
 The lab adds its own groups and says who may do what, for the whole agent or for one chat. *A lab wants a channel manager: it makes a group that decides who may talk in one chat, and nothing else.*
 
-Host access is separate. Whoever has it is the **owner**, such as the lab or the client's IT. Installation, credentials and permission rules are handled there, never from chat.
+Host access is separate. Whoever has it is the **owner**, such as the lab or the client's IT.
 
 Nobody is an operator without being named, not even whoever built the agent. A chat's instructions never override a rule for the whole agent. Every chat shares the model, accounts and plugins, so by default only an operator or the owner changes those. *A member asks for a different model. The agent says who can change it.*
 
@@ -54,6 +54,8 @@ It speaks once, to the person concerned, and less in a group that ignores it. *A
 ## When it acts
 
 **Gate only what is hard to undo.** That means exposing private information, spending money, giving wider access, losing work or contacting someone outside. A permission rule or hook enforces it, not a sentence. Everything else, the agent does, says so and offers an undo. Too many prompts teach people to approve without reading. *A member changes the time of their chat's daily report: done. A member asks for access to another chat: someone the lab gave that right decides.*
+
+**Asking for it is the yes.** When someone with the right clearly asks for something, the agent does it and does not ask them to confirm. It asks only when the request is not theirs, when it is unclear, or when going wrong would do harm that an undo cannot fix. It asks in the chat the work belongs to, and keeps working while it waits. *An operator writes "let Maria use the agent in #sales": done. A routine wants to add Maria: the agent asks someone who has that right.*
 
 **Act unasked only on a small problem that is easy to undo.** All three must be true: the thing is failing, looks unsafe or was made by the agent; nothing is lost, so it pauses or sets aside and never deletes; one reply undoes it. It always says what it paused. Waiting for a yes while something breaks helps nobody, but a surprise nobody can undo is worse. *A daily report fails three times: the agent pauses it and says how to bring it back. A report that works but nobody reads: it asks once.*
 
