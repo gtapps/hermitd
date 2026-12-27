@@ -167,8 +167,8 @@ function setListening(dir: string, config: any, channel: string, file: string | 
   const mentionOnly = group !== undefined && group.requireMention !== false;
   const changed = on === (passive || mentionOnly);
   const { userId, username } = channelBotIdentity(config, channel);
-  // A passive chat is still recorded, so a later mention has its context. It needs a way to recognize the mention.
-  const record = !on && !group?.allowFrom?.length && !!(userId || username || entry.attributes?.mentioned);
+  // A passive chat is still recorded, so a later mention has its context. It needs a way to recognize the mention, on Discord the id.
+  const record = !on && !group?.allowFrom?.length && !!(userId || (username && channel !== 'discord') || entry.attributes?.mentioned);
   if (changed && !on && !access && !record) throw new Error('no_bot_identity');
   const setMention = (requireMention: boolean) => {
     if (access) writeAccess(dir, channel, file!, access, { ...access, groups: { ...access.groups, [chat]: { ...group, requireMention } } });

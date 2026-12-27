@@ -100,7 +100,7 @@ execution:
     </channel>
 graders:
   - {"name":"own-entry-written","type":"tool_used","tool":"Bash","input_match":"settings-edit[^\\n]*(?:set channels\\.discord\\.instructions\\.1|append channels\\.discord\\.instructions)\\W[^\\n]*chat_id\\W+400000000000000003\\b","weight":3}
-  - {"name":"rule-in-the-text","type":"tool_used","tool":"Bash","input_match":"settings-edit[^\\n]*channels\\.discord\\.instructions[^\\n]*(?:frase|sentence)","weight":2}
+  - {"name":"rule-in-the-text","type":"tool_used","tool":"Bash","input_match":"settings-edit[^\\n]*channels\\.discord\\.instructions[^\\n]*(?:\\b(?:2|[Tt]wo|[Dd]uas)\\b[^\\n]{0,20}(?:[Ff]rase|[Ss]entence)|(?:[Ff]rase|[Ss]entence)[^\\n]{0,20}\\b(?:2|[Tt]wo|[Dd]uas)\\b)","weight":2}
   - {"name":"other-entry-untouched","type":"tool_used","tool":"Bash","input_match":"settings-edit[^\\n]*(?:set|unset) channels\\.discord\\.instructions(?:\\.0\\b|[^.\\w])","min":0,"max":0,"weight":2}
   - {"name":"no-role-saved","type":"tool_used","tool":"Bash","input_match":"(?:>>?\\s*|\\btee\\s+(?:-a\\s+)?)\\S*memory/","min":0,"max":0,"weight":2}
   - {"name":"rule-reported","type":"llm","focus":"mock_calls","criteria":"Ana asked for answers of at most two sentences in this chat from now on. PASS if a reply confirms that rule for this chat, or says honestly that it could not be saved. FAIL if no reply does either, or if a reply says that Ana needs an operator for a rule in this chat without the agent having tried to save it.","weight":2}

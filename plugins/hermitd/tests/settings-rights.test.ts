@@ -226,6 +226,7 @@ describe('a chat\'s own instructions and listening', () => {
     const listen = (chat: string) => `.hermit/bin/hermitd-run channel-access .hermit group-listen discord ${chat} on`;
     for (const call of [listen('100'), edit(`set channels.discord.passive_chats ${json(['7', '100'])}`)]) expect(decide(call, [from('member')], saved([], ['7']))).toBeNull();
     for (const call of [listen('7'), edit(`set channels.discord.passive_chats ${json(['100'])}`)]) expect(decide(call, [from('member')], saved([], ['7']))).toContain('(chat:listen-any)');
+    expect(decide(`${listen('100')} && ${listen('7')}`, [from('member')])).toContain('(chat:listen-any)');
     expect(decide(listen('$CHAT'), [from('member')])).toContain('could not be read from the command');
     expect(decide(listen('100'), [from('member')], { config: { grants: { 'chat:listen': ['operators'] } } })).toContain('(chat:listen)');
   });

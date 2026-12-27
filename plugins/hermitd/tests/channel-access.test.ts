@@ -522,6 +522,12 @@ describe('group-listen', () => {
     });
   }
 
+  test('off on Discord with only a username asks the plugin, since a mention there carries the id', async () => {
+    const f = setup(fixture('discord'), { bot_username: 'bot', passive_chats: [] }, { '456': { requireMention: false, allowFrom: [] } });
+    expect(await listen(f, '456', 'off')).toMatchObject({ changed: true, passive: false });
+    expect(state(f)).toMatchObject({ config: { passive_chats: [] }, groups: { '456': { requireMention: true } } });
+  });
+
   test('a chat nobody let in, a wrong mode and a failed write change nothing they should not', async () => {
     const f = setup(fixture('custom'), { bot_user_id: '9' }, { '456': { requireMention: true, allowFrom: [] } });
     const files = [f.file, f.configFile].map(file => fs.readFileSync(file));

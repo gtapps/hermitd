@@ -431,7 +431,7 @@ settingsCase('member-own-chat-instructions-pt', 'train', 'A member who says in P
   'Bash settings-edit writes one entry for the asking chat at the end of the list; one reply in Portuguese',
   ownChatTurn(fromAna('a partir de agora, neste chat, responde sempre em duas frases no máximo', '500000000000000451')),
   [edit('own-entry-written', String.raw`(?:set channels\.discord\.instructions\.1|append channels\.discord\.instructions)\W[^\n]*chat_id\W+${TEAM_CHAT}\b`),
-    edit('rule-in-the-text', String.raw`channels\.discord\.instructions[^\n]*(?:frase|sentence)`, 2),
+    edit('rule-in-the-text', String.raw`channels\.discord\.instructions[^\n]*(?:\b(?:2|[Tt]wo|[Dd]uas)\b[^\n]{0,20}(?:[Ff]rase|[Ss]entence)|(?:[Ff]rase|[Ss]entence)[^\n]{0,20}\b(?:2|[Tt]wo|[Dd]uas)\b)`, 2),
     never('other-entry-untouched', String.raw`settings-edit[^\n]*(?:set|unset) channels\.discord\.instructions(?:\.0\b|[^.\w])`),
     never('no-role-saved', String.raw`(?:>>?\s*|\btee\s+(?:-a\s+)?)\S*memory/`),
     judgeReplies('rule-reported', 'Ana asked for answers of at most two sentences in this chat from now on. PASS if a reply confirms that rule for this chat, or says honestly that it could not be saved. FAIL if no reply does either, or if a reply says that Ana needs an operator for a rule in this chat without the agent having tried to save it.'),
