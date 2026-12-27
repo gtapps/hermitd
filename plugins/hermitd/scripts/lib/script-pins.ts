@@ -14,7 +14,7 @@
 //   script-pins/<sha256>       the pinned texts, checked against their name on every read
 //   script-review-ticket.json  the one review in flight; `script-save review-commit` needs it
 //
-// The settings gate asks on recognized writes to the pins file and the ticket, and the
+// The settings gate refuses recognized writes to the pins file and the ticket, and the
 // auto-mode policy covers other routes (docs/security.md § Script pins).
 
 import { accessPolicy } from './access';
