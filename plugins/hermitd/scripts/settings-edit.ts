@@ -925,6 +925,7 @@ if (import.meta.main) {
       let warnings: string[];
       let after: Json;
       const listsBefore: Record<string, string | undefined> = {};
+      let watchesBefore: Json[] = [];
       try {
         const toLabAccess = op === 'migrate' && rest[0] === 'lab-access';
         if (toLabAccess) await prepareAccessUpgrade(stateDir);
@@ -939,6 +940,7 @@ if (import.meta.main) {
             const priorErrors = validate(config).errors;
             // applyEdit changes the config in place, so keep the sender lists from before it.
             for (const [name, entry] of Object.entries<Json>(config.channels ?? {})) listsBefore[name] = JSON.stringify(entry?.allowed_users);
+            watchesBefore = structuredClone(Array.isArray(config.monitors) ? config.monitors : []);
             outcome = applyEdit(config, op, rest, stateDir);
             if ('stop' in outcome || !outcome.write) return null;
             after = config;
@@ -976,6 +978,12 @@ if (import.meta.main) {
           const unmanaged = pluginAccessNote(stateDir, name, entry);
           if (unmanaged) emitJson({ status: 'saved', ...unmanaged, ...(warnings.length ? { warnings } : {}) });
         }
+      }
+      if (/^monitors(?:\.|$)/.test(rest[0] ?? '')) {
+        // Loaded here only, as above.
+        const { reviewSavedWatches } = await import('./lib/watch-save');
+        const held = await reviewSavedWatches(stateDir, after, watchesBefore);
+        if (held.length) emitJson({ status: 'watch_held', held, ...(warnings.length ? { warnings } : {}) });
       }
       done(warnings);
     }

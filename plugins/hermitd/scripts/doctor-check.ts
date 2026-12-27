@@ -43,7 +43,9 @@ import { CUSTOM_CHECK_PREFIX, runCustomChecks } from './lib/doctor-custom-checks
 import { doctorAlertsPath, readAlertState, mutateOwnedAlerts, DOCTOR_PREFIX } from './lib/alert-state';
 import { readDenials } from './lib/denial-log';
 import { readRoutineHistory } from './lib/routines/history';
-import { configuredScripts, pinState, readPins } from './lib/script-pins';
+import { configuredScripts, pinState, readPins, watchEntries } from './lib/script-pins';
+import { watchHold } from './lib/script-review';
+import { watchKey } from './lib/watch-text';
 import { readMarketplace } from './lib/mod-bundle';
 import { keysBeforeCore } from './mod-install';
 import { promptTokensOf, compactibleTokens, isOwnTurn } from './lib/context-signal';
@@ -1557,27 +1559,28 @@ function checkRoutineMonitor(p: DoctorPaths = PATHS) {
  * routine-monitor: that one returns early in fallback mode and whenever no session
  * is active, and a gate can be failing in exactly those states.
  */
-/** Gate, send and command scripts and agent mods whose files are not the reviewed text (lib/script-pins.ts). */
+/** Gate, send and command scripts, watches and agent mods whose texts are not the reviewed text (lib/script-pins.ts). */
 function checkScriptPins(p: DoctorPaths = PATHS) {
   try {
     const read = readConfigOrCovered('script-pins', p);
     if ('covered' in read) return read.covered;
     const scripts = configuredScripts(read.config, p.hermitDir);
+    const watches = new Map(watchEntries(read.config).filter(w => w.enabled === true).map(w => [watchKey(w.id), watchHold(p.hermitDir, w.id, w.command)?.state ?? 'pinned']));
     const root = path.dirname(path.resolve(p.hermitDir));
     const market = readMarketplace(root);
     const early = market ? keysBeforeCore(root, market.name) : [];
-    if (scripts.size === 0 && !early.length) return { id: 'script-pins', status: 'ok', detail: 'script-pins: no gate, send, command or check scripts and no agent mods' };
+    if (scripts.size === 0 && !early.length) return { id: 'script-pins', status: 'ok', detail: 'script-pins: no gate, send, command or check scripts, no watches and no agent mods' };
     const pins = readPins(p.hermitDir);
     const off: string[] = [];
     for (const [key, kind] of scripts) {
-      const { state } = pinState(p.hermitDir, key, pins);
+      const state = kind === 'watch' ? watches.get(key) ?? 'pinned' : pinState(p.hermitDir, key, pins).state;
       if (state === 'pinned' || state === 'missing' || (state === 'unpinned' && kind === 'send')) continue;
       off.push(`${key} (${state})`);
     }
-    const counts = ['gate', 'send', 'command', 'check', 'skill', 'mod'].map(kind => `${[...scripts.values()].filter(k => k === kind).length} ${kind}`).join(', ');
+    const counts = ['gate', 'send', 'command', 'check', 'skill', 'watch', 'mod'].map(kind => `${[...scripts.values()].filter(k => k === kind).length} ${kind}`).join(', ');
     if (!off.length && !early.length) return { id: 'script-pins', status: 'ok', detail: `script-pins: ${counts}; all match their reviewed text` };
     const parts: string[] = [];
-    if (off.length) parts.push(`${off.join(', ')} not the reviewed text. A changed gate holds its routine, a changed send script sends with the approved text, a changed command script is checked before it runs, a changed mod stays off, until a review approves it; a changed doctor check is skipped until it is restored or approved. Restore with \`hermitd-run script-save restore <path>\` or approve with \`hermitd-run script-save approve <path>\`.`);
+    if (off.length) parts.push(`${off.join(', ')} not the reviewed text. A changed gate holds its routine, a changed send script sends with the approved text, a changed command script is checked before it runs, a changed mod stays off and a changed watch does not run, until a review approves it; a changed doctor check is skipped until it is restored or approved. Restore anything but a watch with \`hermitd-run script-save restore <path>\` or approve with \`hermitd-run script-save approve <path>\`.`);
     if (early.length) parts.push(`${early.join(', ')} load before hermitd, so the core mod cannot check them. Run \`hermitd-run mod-install pin-existing\` to install them after hermitd.`);
     return { id: 'script-pins', status: 'warn', detail: `script-pins: ${parts.join(' ')}` };
   } catch (e: any) {

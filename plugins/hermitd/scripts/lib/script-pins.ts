@@ -1,8 +1,8 @@
 // Script pins: the reviewed text of every script the agent runs unattended from config.
 //
 // A routine gate (`routines[].precheck`), a channel `send_script`, a script chat command
-// (`chat_commands.<name>.script`), a doctor check (`doctor.checks[].script`) and an agent mod (`.claude/mods/<name>`, pinned as its whole
-// folder, lib/mod-bundle.ts) run with no model and no permission check in the loop, so the
+// (`chat_commands.<name>.script`), a doctor check (`doctor.checks[].script`), a watch (`monitors[]`, its command with the
+// script it starts, lib/watch-text.ts) and an agent mod (`.claude/mods/<name>`, pinned as its whole folder, lib/mod-bundle.ts) run with no model and no permission check in the loop, so the
 // only review their text gets is when it is saved. A pin records the hash of the text that was reviewed: through the classifier
 // when `script-save` carried it in a Bash call, through a headless review when the file
 // changed by any other route (lib/script-review.ts), or by `script-save approve`
@@ -10,11 +10,11 @@
 // until the new text is reviewed; a send script falls back to its approved text.
 //
 // State, all under `.hermit/state/`:
-//   script-pins.json           { "<project-relative path>": PinEntry }
-//   script-pins/<sha256>       the pinned texts, checked against their name on every read
-//   script-review-ticket.json  the one review in flight; `script-save review-commit` needs it
+//   script-pins.json              { "<project-relative path>" | "watch:<id>": PinEntry }
+//   script-pins/<sha256>          the pinned texts, checked against their name on every read
+//   script-review-tickets/<key>   one review in flight per item; `script-save review-commit` needs it
 //
-// The settings gate refuses recognized writes to the pins file and the ticket, and the
+// The settings gate refuses recognized writes to the pins file and the tickets, and the
 // auto-mode policy covers other routes (docs/security.md § Script pins).
 
 import { accessPolicy } from './access';
@@ -28,11 +28,13 @@ import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
 import { listedMods, modKey, modNameOf, parseBundle, readModBundle, writeModFolder } from './mod-bundle';
 import { resolveGate } from './routines/gate';
+import { readConfigOrNull } from './config-read';
+import { isWatchKey, watchKey, watchText } from './watch-text';
 
 type Json = any;
 
-export type PinKind = 'gate' | 'send' | 'mod' | 'command' | 'check' | 'skill';
-const PIN_KINDS = new Set<PinKind>(['gate', 'send', 'mod', 'command', 'check', 'skill']);
+export type PinKind = 'gate' | 'send' | 'mod' | 'command' | 'check' | 'skill' | 'watch';
+const PIN_KINDS = new Set<PinKind>(['gate', 'send', 'mod', 'command', 'check', 'skill', 'watch']);
 
 export type PinEntry = {
   /** The approved text's hash; empty while no text was ever approved. */
@@ -59,7 +61,7 @@ const BLOCKED_KEEP = 10;
 const stateDir = (hermitDir: string) => path.join(hermitDir, 'state');
 const pinsFile = (hermitDir: string) => path.join(stateDir(hermitDir), 'script-pins.json');
 const textDir = (hermitDir: string) => path.join(stateDir(hermitDir), 'script-pins');
-const ticketFile = (hermitDir: string) => path.join(stateDir(hermitDir), 'script-review-ticket.json');
+const ticketFile = (hermitDir: string, key: string) => path.join(stateDir(hermitDir), 'script-review-tickets', `${hashText(key).slice(0, 16)}.json`);
 
 export const hashText = (text: string | Buffer): string => sha256(text);
 
@@ -123,14 +125,27 @@ export function pinKey(hermitDir: string, configured: string): string | null {
 
 const pinAbs = (hermitDir: string, key: string) => path.join(realRoot(hermitDir), key);
 
-/** A script's text; an agent mod's (`.claude/mods/<name>`) is its folder as a bundle (lib/mod-bundle.ts). */
+/** A script's text; a watch's is its command as config has it, with the script it starts; an agent mod's (`.claude/mods/<name>`) is its folder as a bundle (lib/mod-bundle.ts). */
 export function readScript(hermitDir: string, key: string): string | null {
   if (modNameOf(key)) return readModBundle(pinAbs(hermitDir, key));
+  if (isWatchKey(key)) {
+    const watch = watchOf(readConfigOrNull(hermitDir), key);
+    return watch ? watchText(hermitDir, watch.command) : null;
+  }
   try { return fs.readFileSync(pinAbs(hermitDir, key), 'utf8'); } catch { return null; }
 }
 
-export function pinState(hermitDir: string, key: string, pins: Pins = readPins(hermitDir)): { state: PinState; hash: string | null; entry: PinEntry | null } {
-  const text = readScript(hermitDir, key);
+/** The watches config names well enough to run. */
+export const watchEntries = (config: Json): { id: string; command: string; enabled?: boolean }[] =>
+  (Array.isArray(config?.monitors) ? config.monitors : []).filter((entry: Json) => typeof entry?.id === 'string' && typeof entry.command === 'string');
+
+/** The watch a key names. Of two with one id, the monitor runs the last that is on. */
+export function watchOf(config: Json, key: string): { id: string; command: string } | undefined {
+  const named = watchEntries(config).filter(entry => watchKey(entry.id) === key);
+  return named.findLast(entry => entry.enabled === true) ?? named.at(-1);
+}
+
+export function pinState(hermitDir: string, key: string, pins: Pins = readPins(hermitDir), text = readScript(hermitDir, key)): { state: PinState; hash: string | null; entry: PinEntry | null } {
   const entry = pins[key] ?? null;
   if (text === null) return { state: 'missing', hash: null, entry };
   const hash = hashText(text);
@@ -216,13 +231,20 @@ export function recordBlocked(hermitDir: string, key: string, kind: PinKind, has
 /** A text that got no verdict is reviewed again at most this often. */
 export const REVIEW_RETRY_MS = 60 * 60 * 1000;
 
-/** Record a review of `hash` starting now; false while the last one of that text started under an hour ago. */
-export function takeReview(hermitDir: string, key: string, kind: PinKind, hash: string, now: Date): boolean {
+/** Whether the last review of `hash` started under an hour ago. */
+export const reviewedLately = (entry: PinEntry | null, hash: string | null, now: Date): boolean =>
+  entry?.retry?.hash === hash && now.getTime() - Date.parse(entry!.retry!.at) < REVIEW_RETRY_MS;
+
+/**
+ * Record a review of `hash` starting now and open its ticket, which lasts `ticketMs` (0 opens none). False while the
+ * last one of that text started under an hour ago, and while any review of this item is running.
+ */
+export function takeReview(hermitDir: string, key: string, kind: PinKind, hash: string, now: Date, ticketMs: number): boolean {
   return updatePins(hermitDir, pins => {
     const entry = pins[key] ??= placeholder(kind);
-    const last = entry.retry?.hash === hash ? Date.parse(entry.retry.at) : NaN;
-    if (now.getTime() - last < REVIEW_RETRY_MS) return false;
+    if (reviewedLately(entry, hash, now) || readTicket(hermitDir, key)) return false;
     entry.retry = { hash, at: now.toISOString() };
+    if (ticketMs) writeTicket(hermitDir, { path: key, hash, kind, expires_at: new Date(now.getTime() + ticketMs).toISOString() });
     return true;
   });
 }
@@ -246,6 +268,7 @@ export function writeScript(hermitDir: string, key: string, text: string): void 
  * that matches goes back to the pin before it, which becomes the pin.
  */
 export function restorePin(hermitDir: string, key: string): { status: 'restored'; to: 'approved' | 'previous' } | { status: 'refused'; reason: string } {
+  if (isWatchKey(key)) return { status: 'refused', reason: 'watch_has_no_restore' };
   const { state, entry } = pinState(hermitDir, key);
   if (!entry) return { status: 'refused', reason: 'not_pinned' };
   if (state !== 'pinned') {
@@ -269,26 +292,27 @@ export function restorePin(hermitDir: string, key: string): { status: 'restored'
   return { status: 'restored', to: 'previous' };
 }
 
-/** The review in flight. `failed` names why `review-commit` rejected the run's save. */
+/** A review in flight. `failed` names why `review-commit` rejected the run's save. */
 export type ReviewTicket = { path: string; hash: string; kind: PinKind; expires_at: string; failed?: string };
 
 export function writeTicket(hermitDir: string, ticket: ReviewTicket): void {
-  fs.mkdirSync(stateDir(hermitDir), { recursive: true });
-  writeFileAtomic(ticketFile(hermitDir), JSON.stringify(ticket) + '\n', 0o600);
+  const file = ticketFile(hermitDir, ticket.path);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  writeFileAtomic(file, JSON.stringify(ticket) + '\n', 0o600);
 }
 
-export function readTicket(hermitDir: string, now = new Date()): ReviewTicket | null {
+export function readTicket(hermitDir: string, key: string, now = new Date()): ReviewTicket | null {
   try {
-    const t: Json = JSON.parse(fs.readFileSync(ticketFile(hermitDir), 'utf8'));
-    if (typeof t?.path !== 'string' || typeof t?.hash !== 'string' || !PIN_KINDS.has(t.kind)) return null;
+    const t: Json = JSON.parse(fs.readFileSync(ticketFile(hermitDir, key), 'utf8'));
+    if (t?.path !== key || typeof t?.hash !== 'string' || !PIN_KINDS.has(t.kind)) return null;
     return Date.parse(t.expires_at) > now.getTime() ? t : null;
   } catch {
     return null;
   }
 }
 
-export function clearTicket(hermitDir: string): void {
-  try { fs.rmSync(ticketFile(hermitDir)); } catch { /* already gone */ }
+export function clearTicket(hermitDir: string, key: string): void {
+  try { fs.rmSync(ticketFile(hermitDir, key)); } catch { /* already gone */ }
 }
 
 /** The `doctor.checks` entries that name a script; config validation reports the rest. */
@@ -297,7 +321,7 @@ export function doctorChecks(config: Json): Json[] {
   return Array.isArray(checks) ? checks.filter(c => typeof c?.script === 'string' && c.script.trim()) : [];
 }
 
-/** Every configured gate, send, command, doctor check and lab skill script and every listed agent mod, by pin key. */
+/** Every configured gate, send, command, doctor check and lab skill script, every watch and every listed agent mod, by pin key. */
 export function configuredScripts(config: Json, hermitDir: string): Map<string, PinKind> {
   const out = new Map<string, PinKind>();
   const projectRoot = path.dirname(path.resolve(hermitDir));
@@ -325,6 +349,7 @@ export function configuredScripts(config: Json, hermitDir: string): Map<string, 
     const key = pinKey(hermitDir, script);
     if (key && !out.has(key)) out.set(key, 'skill');
   }
+  for (const watch of watchEntries(config)) out.set(watchKey(watch.id), 'watch');
   for (const name of listedMods(projectRoot)) if (!out.has(modKey(name))) out.set(modKey(name), 'mod');
   return out;
 }
@@ -339,16 +364,18 @@ export function adoptConfiguredScripts(hermitDir: string, config: () => Json): s
   return pinConfiguredScripts(hermitDir, config()).pinned;
 }
 
-/** Pin every configured script on disk that has no approved text yet (`script-save pin-existing`). */
-export function pinConfiguredScripts(hermitDir: string, config: Json): { pinned: string[]; missing: string[] } {
+/** Pin every configured script on disk that has no approved text yet (`script-save pin-existing`), or `only` one kind. */
+export function pinConfiguredScripts(hermitDir: string, config: Json, only?: PinKind): { pinned: string[]; missing: string[] } {
   const pinned: string[] = [];
   const missing: string[] = [];
   // Creates the store even when nothing is pinned, so adoption runs once.
   updatePins(hermitDir, () => undefined);
   for (const [key, kind] of configuredScripts(config, hermitDir)) {
+    if (only && kind !== only) continue;
     const { state, entry } = pinState(hermitDir, key);
     if (state === 'missing') { missing.push(key); continue; }
-    if (entry?.hash) continue;
+    // A watch a review has looked at keeps what the review said.
+    if (entry?.hash || (entry && kind === 'watch')) continue;
     commitPin(hermitDir, key, readScript(hermitDir, key)!, kind);
     pinned.push(key);
   }

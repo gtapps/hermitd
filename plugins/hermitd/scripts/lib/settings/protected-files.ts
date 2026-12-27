@@ -2,13 +2,13 @@
 export const PROTECTED_FILES = [
   'config.json', 'claude-settings.json', 'resident-prompt.md', 'helper-prompt.md',
   'state/helper-system-prompt.md', 'state/helper-settings.json', 'state/resident-system-prompt.md', 'state/elicitation-armed.json',
-  // Script pins (lib/script-pins.ts): which gate and send script text was reviewed.
-  'state/script-pins.json', 'state/script-review-ticket.json',
+  // Script pins (lib/script-pins.ts): which script and watch text was reviewed.
+  'state/script-pins.json', 'state/watch-pins-adopted.json',
   'state/evolve-config-snapshot.json',
 ];
 
-/** Folders under .hermit whose every file is guarded the same way: what an upgrade restores from. */
-export const PROTECTED_FOLDERS = ['state/upgrade/'];
+/** Folders under .hermit whose every file is guarded the same way: what an upgrade restores from, and the reviews in flight. */
+export const PROTECTED_FOLDERS = ['state/upgrade/', 'state/script-review-tickets/'];
 
 /** The right a hand edit of each file takes. A protected file or folder with none is written only by the agent's own commands. */
 export const FILE_RIGHTS: Readonly<Record<string, string>> = {

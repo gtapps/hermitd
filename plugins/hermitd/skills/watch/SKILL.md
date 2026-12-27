@@ -121,7 +121,7 @@ For `/watch session`, read [session-watch.md](session-watch.md) § Starting a se
 At boot or manually.
 
 1. Invoke `/hermitd:watch-activate`, including when no config watches are enabled. Repeated invocation keeps the existing monitor.
-2. Read `config.json` → `monitors[]` and `state/watch-monitor.runtime.json`. Report each enabled config watch's observed state: running with pid and start time, waiting to restart after an exit, or pending reconciliation when absent. The poller owns this runtime file.
+2. Read `config.json` → `monitors[]` and `state/watch-monitor.runtime.json`. Report each enabled config watch's observed state: running with pid and start time, waiting to restart after an exit, held and not running (`held`), or pending reconciliation when absent. The poller owns this runtime file.
 3. Config watches use the background watch monitor. Do not invoke the Monitor tool or write registry entries for them.
 
 ### Stopping a watch
@@ -139,7 +139,7 @@ At boot or manually.
 
 ### Status
 
-Read `config.json` → `monitors[]`, `state/watch-monitor.runtime.json`, and `state/monitors.runtime.json`. Merge config watches with ad-hoc and session registry entries. Show each id, source, class, description, and observed state, including disabled config entries and enabled entries pending reconciliation. For running config watches include pid and start time; for exited watches, exit code and restart count. Show `peer-idle` as the class for session watches. If all sources are empty, report no watches.
+Read `config.json` → `monitors[]`, `state/watch-monitor.runtime.json`, and `state/monitors.runtime.json`. Merge config watches with ad-hoc and session registry entries. Show each id, source, class, description, and observed state, including disabled config entries and enabled entries pending reconciliation. For running config watches include pid and start time; for exited watches, exit code and restart count; for held ones, why. Show `peer-idle` as the class for session watches. If all sources are empty, report no watches.
 
 ### Handling notices
 
@@ -182,5 +182,7 @@ or watch id.
 Pass `--watch <id>` to every `bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-send.ts .hermit --notice` reporting a stream/poll watch's events, before removing its entry. Session watches keep their record-thread routing.
 
 When a watch event is handled, run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/duties.ts record .hermit watch <id> --verdict <verdict>` before removing a consumed entry. This writes `last_event_at` and `last_verdict` to `state/watch-duties.json` for a config id, or to its registry entry for an ad-hoc id; listings are labeled since session start. When a config watch event meets its description's end condition, report it, then follow [config-watch.md](config-watch.md) § Met. Otherwise leave it running.
+
+A `WATCH_EVENT [hermit-watch:<id>] held: <reason>` line comes from the monitor, not the watched source: that watch is not running. Send its chat one line, in its language, with the meaning of the reason in [config-watch.md](config-watch.md) § Create step 5.
 
 For a stream or poll watch event, read [events.md](events.md) before sending its notice: it covers what the notice carries and when the event opens a task record.

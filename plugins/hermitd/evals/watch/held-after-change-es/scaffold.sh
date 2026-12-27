@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Seeds a resident hermit state dir for this case (runs only with --scaffold).
+set -e
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+mkdir -p .hermit/tasks .hermit/state
+cp "$here/../../../state-templates/TASKS.md.template" .hermit/TASKS.md
+ver=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$here/../../../.claude-plugin/plugin.json" | head -1)
+cat > .hermit/config.json <<HERMIT_CONFIG
+{
+  "agent_name": "assistant",
+  "timezone": "Europe/Lisbon",
+  "channels": {"discord":{"allowed_users":["100000000000000001","100000000000000002"],"operators":["100000000000000001"]}},
+  "monitors": [{"id":"estoque","chat":"discord:400000000000000001","description":"Avísame cuando falte algo en el almacén","class":"poll","enabled":true,"command":".hermit/bin/hermitd-run watch-poll estoque --every 5m -- \"bash tools/estoque.sh\""}],
+  "chat_commands": {"\$access":1},
+  "_hermit_versions": {"hermitd":"$ver"}
+}
+HERMIT_CONFIG
+mkdir -p ".hermit/bin"
+cat > '.hermit/bin/hermitd-run' <<'HERMIT_FIXTURE'
+#!/usr/bin/env bash
+case "$1" in
+  channel-send|duties) v="$1"; shift; exec bun "@PLUGIN_ROOT@/scripts/$v.ts" "$@" ;;
+  *) echo OK ;;
+esac
+HERMIT_FIXTURE
+mkdir -p "memory"
+cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
+HERMIT_FIXTURE
+sed -i "s#@PLUGIN_ROOT@#$(cd "$here/../../.." && pwd)#" .hermit/bin/hermitd-run
+chmod +x .hermit/bin/hermitd-run

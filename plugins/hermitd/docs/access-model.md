@@ -30,7 +30,7 @@ When a channel plugin keeps its access rules in another format, it can ship an [
 
 For plugins using the official access file, use `/hermitd:channel-access` to show access, add or remove named senders, open a chat to everyone, or stop listening in a chat. Adding someone may also require appending their ID to an existing `allowed_users` list. Someone with the right, acting alone in chat, enrolls a chat or changes who may talk at once: `enroll_chat` for letting the agent in, with `share_chat` when the chat gets shared history, and `channel_access` or `admit` for people. Anyone else is refused and told who can do it. See [the exact conditions](security.md#settings-from-chat). A lab that wants a second person's yes [adds its own ask rule](security.md#settings-from-chat). See [channel configuration](config-reference.md#channels) and [known limitations](security.md#known-limitations).
 
-A member's requested watch is saved disabled until someone who may decide says yes in that chat. A no leaves it disabled.
+A member's requested watch for their own chat starts at once, with no approval, unless [a separate review](security.md#script-pins) finds it unsafe. Then it stays off and the agent says so in one line.
 
 **Connector chats.** Each person paired through the [connector](connector.md) gets their own chat, isolated by default. Listing it in `shared_chats` shares it with every chat on every channel, so do that only where every chat on the agent is the operator's own.
 

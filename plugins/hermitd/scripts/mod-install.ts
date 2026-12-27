@@ -252,7 +252,7 @@ async function reviewCommit(dir: string, argv: string[]): Promise<void> {
   const name = argv[0];
   if (typeof name !== 'string' || !MOD_NAME.test(name)) return exitError('invalid_name');
   const key = modKey(name);
-  const ticket = readTicket(dir);
+  const ticket = readTicket(dir, key);
   if (!ticket || ticket.path !== key) return exitError('no_review_open');
   const reject = (reason: string) => { writeTicket(dir, { ...ticket, failed: reason }); return exitError(reason); };
   const parsed = parseBundle(await readStdinIfFlagged(argv, '--bundle-stdin'), name);
@@ -263,7 +263,7 @@ async function reviewCommit(dir: string, argv: string[]): Promise<void> {
   if (disk === null || canonicalBundle(parsed.files) !== disk) return reject('content_mismatch');
   // The folder's own files are pinned, not the heredoc's, so the pin matches what loads.
   commitPin(dir, key, disk, 'mod');
-  clearTicket(dir);
+  clearTicket(dir, key);
   return printJson({ status: 'saved', path: key, reload: queueReload(dir) });
 }
 

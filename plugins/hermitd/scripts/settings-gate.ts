@@ -37,6 +37,7 @@ import { BYPASS_KEY } from './lib/bypass-acceptance';
 import { accessScript } from './lib/plugin-access';
 import { isContainer } from './lib/container';
 import { hostRefusal, standingWorkRights } from './lib/host-commands';
+import { isWatchKey } from './lib/watch-text';
 import { PROJECT_ENV_FILES } from './lib/project-env';
 import { clip, safeForLLM } from './lib/sanitize';
 
@@ -629,8 +630,8 @@ function watchEntryText(tail: string, token: string): string | null {
 }
 
 /**
- * The right a watch write takes: `watch` for one watch of the asking chat, added off, stopped or removed, else
- * `watch_global`. `plain` says it is a literal, isolated settings-edit call on a watch this turn may reach, the only
+ * The right a watch write takes: `watch` for one watch of the asking chat, added, turned on, stopped or removed, else
+ * `watch_global`. A turn nobody wrote adds one switched off and turns none on with it. `plain` says it is a literal, isolated settings-edit call on a watch this turn may reach, the only
  * kind a turn nobody wrote may make.
  */
 function watchWrite(command: string, verb: string, dotted: string, token: string, origin: RoutineOrigin): { right: string; plain: boolean } {
@@ -644,6 +645,7 @@ function watchWrite(command: string, verb: string, dotted: string, token: string
   const monitors: Json[] = config.monitors ?? [];
   const inChat = (chat: unknown) => origin.kind === 'channel' && ownsChat(chat, origin.key);
   const owning = (entry: Json) => entry.chat == null || inChat(entry.chat);
+  const asked = origin.kind === 'channel' && !!origin.sender && !origin.wake;
 
   if (verb === 'append' && dotted === 'monitors') {
     const text = watchEntryText(tail, token);
@@ -653,7 +655,7 @@ function watchWrite(command: string, verb: string, dotted: string, token: string
     if (!watchShape(entry) || typeof entry.description !== 'string'
       || (entry.chat !== undefined && typeof entry.chat !== 'string')
       || monitors.some(item => item?.id === entry.id)) return wider;
-    if (entry.enabled === false && inChat(entry.chat)) return own;
+    if (inChat(entry.chat) && (entry.enabled === false || (entry.enabled === true && asked))) return own;
     return { right: 'watch_global', plain: entry.enabled === true && owning(entry) };
   }
   const indexed = /^monitors\.(0|[1-9]\d*)(?:\.enabled)?$/.exec(dotted);
@@ -665,11 +667,19 @@ function watchWrite(command: string, verb: string, dotted: string, token: string
   if (verb === 'unset' && dotted === `monitors.${indexed[1]}`) return { right, plain: tail === `unset ${dotted}` };
   if (verb !== 'set' || dotted !== `monitors.${indexed[1]}.enabled`) return wider;
   if (tail === `set ${dotted} false`) return { right, plain: true };
-  return { right: 'watch_global', plain: tail === `set ${dotted} true` && watchShape(entry) };
+  const plain = tail === `set ${dotted} true` && watchShape(entry);
+  return { right: plain && asked && inChat(entry.chat) ? 'watch' : 'watch_global', plain };
+}
+
+/** One settings-edit call without what is chained around it: its runner before `at`, and its heredoc after `end`. */
+function callAlone(command: string, at: number, end: number): string {
+  const runner = /(?:\.hermit\/bin\/hermitd-run |bun \S+\/scripts\/)$/.exec(command.slice(0, at))?.[0] ?? '';
+  const heredoc = /--value-stdin$/.test(command.slice(at, end)) ? STDIN_HEREDOC.exec(command.slice(end))?.[0].trimEnd() ?? '' : '';
+  return command.slice(at - runner.length, end) + heredoc;
 }
 
 /** What a watch write takes, or null when a chat's own fire, watch or handed-back work may make it. */
-function watchChange(command: string, verb: string, dotted: string, token: string, origin: RoutineOrigin): Change | null {
+function watchChange(command: string, verb: string, dotted: string, token: string, origin: RoutineOrigin, alone: string): Change | null {
   const { right, plain } = watchWrite(command, verb, dotted, token, origin);
   if (plain && origin.kind === 'channel' && origin.proven && (origin.wake || !origin.sender)) {
     const stops = verb === 'unset' || stripQuotes(token) === 'false';
@@ -677,7 +687,10 @@ function watchChange(command: string, verb: string, dotted: string, token: strin
     if (right === 'watch' ? !origin.sender || originMay(origin, 'watch') || originMay(origin, 'watch_global')
       : (stops || !origin.watched) && originMay(origin, 'watch_global')) return null;
   }
-  return { what: dotted, rights: [right === 'watch' ? 'watch|watch_global' : right] };
+  if (right === 'watch') return { what: dotted, rights: ['watch|watch_global'] };
+  const chained = origin.kind === 'channel' && !!origin.sender && !origin.wake && originMay(origin, 'watch')
+    && watchWrite(alone, verb, dotted, token, origin).right === 'watch';
+  return { what: dotted, rights: [right], ...chained && { instead: ONE_CALL } };
 }
 
 function stripQuotes(value: string): string {
@@ -1234,6 +1247,7 @@ export function protectedMutation(command: string, cwd: string, origin: () => Ro
     };
     let right: string | null = 'script_manage';
     if (sub === 'review-commit') right = null;
+    else if (sub === 'approve' && isWatchKey(target)) right = 'watch_global';
     else if (sub === 'gate') {
       const routines = currentRoutines();
       const index = routines.findIndex(r => r?.id === target);
@@ -1341,7 +1355,7 @@ export function protectedMutation(command: string, cwd: string, origin: () => Ro
     if (/^monitors(?:\.|$)/.test(dotted)) {
       const problem = creatorProblem(origin(), 'monitors', dotted, value);
       if (problem) call.refusal ??= problem;
-      const change = watchChange(command, verb, dotted, token, origin());
+      const change = watchChange(command, verb, dotted, token, origin(), callAlone(command, m.index, m.index + m[0].length));
       if (change) changes.push(change);
       addStanding('watch', verb, dotted, value, alone && writes === 1);
     } else if (right && !NAMES_HOLDERS.test(dotted)) changes.push({ what: dotted, rights: [right] });

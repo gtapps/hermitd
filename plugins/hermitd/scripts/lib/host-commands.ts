@@ -11,6 +11,7 @@ import { cachedParentChat } from './channel-chats';
 import { isPlainObject } from './config-read';
 import { parseKey } from './conversation-key';
 import { access, hermitDir, isInjected, unattendedSession, verdictOf, type RoutineOrigin } from './turn-origin';
+import { innerCommand } from './watch-text';
 
 type Json = any;
 
@@ -64,7 +65,7 @@ export function hostRefusal(command: string, payload: Json, origin: () => Routin
 }
 
 /** The command a saved watch runs, past the poller that starts it. */
-const watched = (command: unknown): string => typeof command === 'string' ? command.replace(/^\S*hermitd-run\s+watch-poll\s[^\n]*?\s--\s/, '') : '';
+const watched = (command: unknown): string => typeof command === 'string' ? innerCommand(command) : '';
 
 function entriesIn(value: string): Json[] | null {
   try {

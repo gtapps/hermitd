@@ -421,8 +421,8 @@ describe('settings gate on script-save', () => {
     expect(unknown(dir, `echo '{}' > .hermit/state/script-pins.json`)).toMatchObject({ decision: 'deny' });
     expect(unknown(dir, 'rm .hermit/state/script-pins.json')).toMatchObject({ decision: 'deny' });
     expect(unknown(dir, 'mv .hermit/state/script-pins.json /tmp/x')).toMatchObject({ decision: 'deny' });
-    expect(unknown(dir, 'rm -f .hermit/state/script-review-ticket.json')).toMatchObject({ decision: 'deny' });
-    expect(decideSettingsGate({ tool_name: 'Write', tool_input: { file_path: hermit(dir, 'state', 'script-review-ticket.json') }, cwd: dir }, { dir: hermit(dir) }))
+    expect(unknown(dir, 'rm -f .hermit/state/script-review-tickets/abc.json')).toMatchObject({ decision: 'deny' });
+    expect(decideSettingsGate({ tool_name: 'Write', tool_input: { file_path: hermit(dir, 'state', 'script-review-tickets', 'abc.json') }, cwd: dir }, { dir: hermit(dir) }))
       .toMatchObject({ decision: 'deny' });
   }));
 });

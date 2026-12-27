@@ -225,11 +225,13 @@ function composeScheduledReply(dir: string, config: Json, chatKey: string, trust
   const pending = new Set(readRecords(dir).filter(task => task.status === 'open' && task.waiting_on && task.decision &&
     (task.conversation === chatKey || task.conversation === null)).map(task => task.dedupe_key));
   const rows: string[] = [];
+  // One whose text waits for a review, or was refused, does not run.
+  const held = new Set(readJson(path.join(dir, 'state', 'watch-monitor.runtime.json'))?.watches?.filter?.((row: Json) => row?.held).map((row: Json) => row.id));
   // Saved watches first, so a home chat's built-in routines cannot push them past the cap.
   for (const watch of watches.slice(0, 10)) {
     const command = String(watch.command ?? '');
     const poll = /(?:^|\s)watch-poll\s+\S+(?:\s+--every\s+(\S+))?(?:\s+--timeout\s+\S+)?\s+--\s+([\s\S]*)$/.exec(command);
-    const state = m.t(watch.enabled !== false ? 'scheduled_on'
+    const state = m.t(watch.enabled !== false && !held.has(watch.id) ? 'scheduled_on'
       : pending.has(`watch-enable:${watch.id}`) ? 'scheduled_pending' : 'scheduled_off');
     const description = String(watch.description ?? '');
     rows.push(poll

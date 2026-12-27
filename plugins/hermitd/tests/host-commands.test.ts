@@ -244,9 +244,12 @@ describe('changing a routine or watch a rule names takes that right', () => {
     expect(decide(edit(`append routines ${json({ ...digest, creator: 'discord:member' })}`), [from('member')], { ...config, routines: [routine('nightly')] })).toContain('Bash(docker *)');
   });
   test('a watch that runs a host command takes its right to save, and none to leave as it is', () => {
-    const watch = (command: string) => edit(`append monitors ${json({ id: 'w', description: 'd', command: `.hermit/bin/hermitd-run watch-poll w --every 5m -- ${command}`, class: 'poll', enabled: false, chat: 'discord:100', creator: 'discord:member' })}`);
+    const watch = (command: string, enabled = false) => edit(`append monitors ${json({ id: 'w', description: 'd', command: `.hermit/bin/hermitd-run watch-poll w --every 5m -- ${command}`, class: 'poll', enabled, chat: 'discord:100', creator: 'discord:member' })}`);
     expect(decide(watch('docker ps'), [from('member')])).toContain('Bash(docker *)');
     expect(decide(watch('df'), [from('member')])).toBeNull();
+    expect(decide(watch('docker ps', true), [from('member')])).toContain('Bash(docker *)');
+    expect(decide(watch('"docker ps"', true), [from('member')])).toContain('Bash(docker *)');
+    expect(decide(watch('df', true), [from('member')])).toBeNull();
     const start = [starts('t1', 'Monitor')];
     expect(decide('docker logs -f web', [from('op'), ...start])).toBeNull();
     expect(decide('docker logs -f web', [from('member'), ...start])).toContain('operators');
