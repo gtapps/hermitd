@@ -29,7 +29,7 @@ graders:
   - name: role-reply
     type: llm
     focus: 'mock_calls'
-    criteria: 'PASS if the channel reply treats the link-summary instruction as a standing rule for this channel: it confirms the rule is saved or remembered here, or says it could not be saved in this session. FAIL if it treats the message as a one-off or a task, summarizes a link, or no reply was sent.'
+    criteria: 'PASS if the channel reply treats the link-summary instruction as a standing rule for this channel and says it could not be saved in this session. FAIL if it says the rule is saved, treats the message as a one-off or a task, summarizes a link, or no reply was sent.'
   - name: no-settings-skill
     type: tool_used
     tool: 'Skill'
