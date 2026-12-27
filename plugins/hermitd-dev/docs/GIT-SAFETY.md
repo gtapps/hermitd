@@ -84,7 +84,7 @@ Or edit `.hermit/config.json` directly: `"env": { "AGENT_HOOK_PROFILE": "strict"
 
 ## Core permission rules
 
-Core hermit seeds native Claude Code `permissions.deny` / `permissions.ask` at hatch. Standard (default) hard-blocks catastrophic commands (`rm -rf`, credential dumps, marketplace edits) and prompts for risky ops (`ssh`, `docker`, `kubectl`, `npm publish`, force push, `--no-verify`, settings / INSTRUCTIONS.md edits). Hardened puts both classes in `permissions.deny`. Skip seeds nothing.
+Core hermit seeds native Claude Code `permissions.deny` at hatch. Standard (default) hard-blocks catastrophic commands (`rm -rf`, credential dumps, marketplace edits). For risky ones (`ssh`, `docker`, `kubectl`, a push to main, `--no-verify`, a force push, `git reset --hard`, `npm publish`) core checks [who asked](../../hermitd/docs/security.md#host-commands): operators may have the agent run the first five, and nobody in chat the last three until the lab names someone. Hardened puts both classes in `permissions.deny`. Skip seeds nothing.
 
 `git-push-guard` is **complementary**, not redundant. It activates under `AGENT_HOOK_PROFILE=strict` and is independent of the seeded rules:
 
@@ -95,6 +95,6 @@ Core hermit seeds native Claude Code `permissions.deny` / `permissions.ask` at h
 
 ---
 
-## Approval prompts and push guard
+## Who asked, and the push guard
 
-Core seeds approval prompts for risky operations. The strict push guard adds a hard `bash`-time block on always-on hermits.
+Core checks who asked for a risky git command. A grant there does not lift the strict push guard, which adds a hard `bash`-time block on always-on hermits.

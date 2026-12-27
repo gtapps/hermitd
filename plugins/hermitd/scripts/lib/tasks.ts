@@ -17,7 +17,7 @@ import { readContextSurface } from './context-surface';
 import { allocateTaskShares, BY_TASK_RETENTION_DAYS, computeIndex, readCostIndex, costIndexPath } from './cost-log';
 import { resolveHermitNowMs, todayYMD } from './time';
 import { collectToolUseIds, costLogPath, transcriptDirFor } from './cc-compat';
-import { accessPolicy, ACTIONS, admitted, decidesHere, isPerson, may, mayChange, type Sender } from './access';
+import { accessPolicy, admitted, decidesHere, isActionName, isPerson, may, mayChange, type Sender } from './access';
 import { cachedParentChat, cachedThreadParent } from './channel-chats';
 import { approvalConsole, isApprover } from './approvers';
 import { appendEvent, respondedEvent } from './proposals/event';
@@ -164,7 +164,7 @@ function validClosesOn(decision: Record<string, unknown>): boolean {
 
 /** Only a question put to a chat or to whoever decides may name the rights it takes. */
 const validRights = ({ rights, authority }: Record<string, unknown>): boolean => Array.isArray(rights) && (rights.length === 1 || rights.length === 2)
-  && rights.every(right => ACTIONS.has(right)) && (authority === 'admin' || authority === 'chat');
+  && rights.every(right => typeof right === 'string' && isActionName(right)) && (authority === 'admin' || authority === 'chat');
 
 export function decodeDecision(value: string): Decision {
   const decision = JSON.parse(value);

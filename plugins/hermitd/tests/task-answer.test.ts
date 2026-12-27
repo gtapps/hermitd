@@ -241,6 +241,10 @@ test('a question that names rights is answered by someone who holds each of them
     expect(f.answer(both)).toMatchObject({ status: 'match', id: both });
     // A record from before the field keeps its decider.
     expect(f.answer(ask(undefined), 'yes', 'requester')).toMatchObject({ status: 'match' });
+    // A host command is a right too, a lab's own included.
+    const command = ask(['Bash(docker *)', 'Bash(terraform *)']);
+    expect(f.answer(command, 'yes', 'member')).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['operators'] });
+    expect(f.answer(command)).toMatchObject({ status: 'match', id: command });
     // A right nobody in chat holds leaves the answer to the host.
     const closed = ask(['agent_rules']);
     expect(f.answer(closed)).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['host'] });
@@ -251,7 +255,7 @@ test('a question that names rights is answered by someone who holds each of them
 test('a question names one or two known rights, and only where a chat or the deciders answer it', () => {
   const f = fixture(); try {
     const ask = (rights: unknown, authority = 'admin') => () => f.openRecord({ purpose: 'input', authority, rights, generation: 1 }, { kind: false, requester: 'discord:requester' });
-    for (const rights of [[], 'settings_manage', ['anything'], ['settings_manage', 'routes_manage', 'grants_manage']]) expect(ask(rights)).toThrow('invalid_decision');
+    for (const rights of [[], 'settings_manage', ['anything'], ['Bash()'], ['settings_manage', 'routes_manage', 'grants_manage']]) expect(ask(rights)).toThrow('invalid_decision');
     expect(ask(['settings_manage'], 'requester')).toThrow('invalid_decision');
   } finally { f.cleanup(); }
 });

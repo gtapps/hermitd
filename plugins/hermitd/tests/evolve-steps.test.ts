@@ -1,3 +1,4 @@
+import { ACCESS_MARK, HOST_COMMANDS } from '../scripts/lib/access';
 import { finalize } from '../scripts/evolve-finalize';
 import { acquireLock, releaseLock } from '../scripts/lib/lockfile';
 import { snapshotOperatorFiles } from '../scripts/lib/upgrade-scope';
@@ -74,6 +75,18 @@ test('the lab-access migration runs unattended', withDir(async cwd => {
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ channels: { telegram: { allowed_users: ['7'], default_chat_id: '7' } } }));
   expect(await runScriptStep(dir, id, { ...step, id: 'hermitd@1.4.69#1', run, verify: run })).toEqual({ status: 'done' });
   expect(JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')).routes).toEqual({ home: { to: 'telegram:7' } });
+  expect(scriptDisposition(cwd, { ...step, run: `${run} extra`, verify: run })).toBe('prose');
+}));
+
+test('the host-commands migration runs unattended, and its check changes nothing', withDir(async cwd => {
+  const { dir, id, step } = fixture(cwd);
+  const run = 'settings-edit .hermit/config.json migrate host-commands';
+  const file = path.join(cwd, '.claude/settings.local.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ permissions: { ask: HOST_COMMANDS.map(([rule]) => rule).filter(rule => rule !== 'Bash(docker *)') } }));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ chat_commands: { [ACCESS_MARK]: 1 } }));
+  expect(await runScriptStep(dir, id, { ...step, id: 'hermitd@1.4.70#1', run, verify: run })).toEqual({ status: 'done' });
+  expect(JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')).grants).toEqual({ 'Bash(docker *)': ['members'] });
   expect(scriptDisposition(cwd, { ...step, run: `${run} extra`, verify: run })).toBe('prose');
 }));
 

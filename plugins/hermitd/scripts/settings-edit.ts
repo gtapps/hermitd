@@ -37,6 +37,8 @@ import { accessSetup } from './lib/access-setup';
 import { directPerson } from './lib/channel-chats';
 import { validate, ROUTINE_ID_RE } from './validate-config';
 import { foreignArtifactBackend, specAt, settleConfig, isWrittenPath, dropDefaults, isPlainObject, acceptsNull, TABLE, REQUIRED_KEYS, type Spec } from './lib/config-read';
+import { isDeepStrictEqual } from 'node:util';
+import { HOST_COMMANDS, isConverted } from './lib/access';
 import { flagValue, flagEq, emit, emitJson, exitError, failJson, readJson, isHelp, printUsage } from './lib/cli';
 import { safeForLLM } from './lib/sanitize';
 import { resolveGate, projectRootOf } from './lib/routines/gate';
@@ -74,6 +76,8 @@ const NULL_MEANS_OFF = ['backup.push', 'context_hygiene.compact.enabled', 'conte
 // No accepted value reads the same as null here, so the operator picks one. The last two are read by
 // skills: null opens a record for a watch but not for a heartbeat finding, and matches no notify level.
 const NULL_HAS_NO_EQUAL = ['backup.schedule', 'tasks.queue_nudge_minutes', 'browser.engine', 'knowledge.compiled_budget_chars', 'tasks.duties_open_records', 'skills.notify'];
+
+const HOST_COMMANDS_RECORD = 'state/host-commands-upgrade.json';
 
 const migrations: Record<string, Migration> = {
   'doctor-modes': noArgs(config => {
@@ -262,6 +266,35 @@ const migrations: Record<string, Migration> = {
   'lab-access': {
     run: (config, ctx) => { convertAccess(config, (source, chat) => directPerson(ctx.hermitDir, source, chat)); },
   },
+  // Who asks decides host commands now, not a prompt. One the lab had left without a rule stays open to everyone, once:
+  // a second run would find the rules the upgrade itself took back, and open those too.
+  'host-commands': {
+    run: (config, ctx) => {
+      if (!isConverted(config)) throw new Error('access_not_converted');
+      const done = readJson(path.join(ctx.hermitDir, HOST_COMMANDS_RECORD));
+      if (done) return { opened: Array.isArray(done.opened) ? done.opened : [] };
+      const project = projectRootOf(ctx.hermitDir);
+      const ruled = new Set<string>();
+      const unread: string[] = [];
+      for (const file of ['.claude/settings.json', '.claude/settings.local.json', '.hermit/claude-settings.json']) {
+        const full = path.join(project, file);
+        if (!fs.existsSync(full)) continue;
+        const settings = readJson(full);
+        if (!isPlainObject(settings)) unread.push(file);
+        const { ask, deny } = settings?.permissions ?? {};
+        for (const list of [ask, deny]) if (Array.isArray(list)) for (const rule of list) ruled.add(rule);
+      }
+      // A file nobody can read may hold the rules, so nothing opens. A run cut off before its record finds its own grants.
+      const opened = unread.length ? [] : HOST_COMMANDS.map(([rule]) => rule)
+        .filter(rule => !ruled.has(rule) && isDeepStrictEqual(config.grants?.[rule] ?? ['members'], ['members']));
+      if (opened.length) config.grants = { ...config.grants, ...Object.fromEntries(opened.map(rule => [rule, ['members']])) };
+      return { opened, ...(unread.length ? { unread } : {}) };
+    },
+    afterPersist: (hermitDir, report) => {
+      const file = path.join(hermitDir, HOST_COMMANDS_RECORD);
+      if (!fs.existsSync(file)) writeFileAtomic(file, JSON.stringify(report, null, 2) + '\n');
+    },
+  },
   // Drop only the shipped defaults, in one write so the update asks once; an operator-set value stays.
   'drop-default-env': noArgs(config => {
     const hit = SHIPPED_ENV_DEFAULTS.filter(([key, value]) => config.env?.[key] === value);
@@ -368,7 +401,9 @@ function pathKeys(dotted: string): string[] {
   const prefix = 'remote_environments.';
   // Environment names may contain dots and are literal keys in this map.
   if (dotted.startsWith(prefix)) return ['remote_environments', dotted.slice(prefix.length)];
-  return dotted.split('.');
+  // A host command's rule is one key, whatever it holds: `grants.Bash(./deploy.sh *)`.
+  const [, before, rule, after] = /^([^(]+)\.(Bash\(.*\))(?:\.(.+))?$/.exec(dotted) ?? [];
+  return rule ? [...before.split('.'), rule, ...after?.split('.') ?? []] : dotted.split('.');
 }
 
 export function getPath(obj: Json, dotted?: string): Json {

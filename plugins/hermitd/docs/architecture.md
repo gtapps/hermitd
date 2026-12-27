@@ -231,6 +231,7 @@ Task mutations and imports share `state/tasks.lock`. Every writer of `state/deci
 | `state/background-subagents.json` | lib/turn-state.ts, from the Stop and StopFailure payloads' `background_tasks` (kept across clear and compaction, removed at a new process) | lib/tasks.ts execution boundary (`worker-running` only for an open record whose worker is listed) |
 | `state/stop-failure.json`      | stop-failure-stamp.ts (writer), stop-pipeline.ts (deleter — cleared on the next healthy, non-guest Stop) | hermitd-watchdog.ts (upstream API failure tier, preferred over the transcript scan while the stamp is the newer of the two) |
 | `state/ask-offered.json` | apply-settings.ts (folder-shared install history, after settings writes or migration stamp) | deny standard/ask-only (only previously unoffered ask entries are added) |
+| `state/host-commands-upgrade.json` | settings-edit.ts `migrate host-commands`, once | the same step when it runs again (opens nothing more), and the upgrade note |
 | `state/session-start.json`     | startup-context.ts only (resident SessionStart; source and time) | core mod (confirms a queued `/clear` or `/compact`) |
 | `state/harness-inflight/` | Harness queue bridge | The bridge tracks leg progress and recovery. The model switch gate reads the current leg and the operator activity hook checks for agent-issued commands. |
 | `state/harness-mod-loaded.json` | Resident bridge `loaded` verb | Queue and command hooks check the session ID and queue protocol. The permission gate reads the resident’s recorded `approvals` mode. |

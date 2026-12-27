@@ -45,6 +45,15 @@ test('show gives each rule with its source, and who a list names but the channel
   expect(who(chat, 'grants_manage')).toEqual(['chat', 'support']);
 });
 
+test('show lists host commands with the rest, a lab\'s own and one that names a routine included', async () => {
+  const view = await access({ ...config, grants: { 'Bash(docker *)': ['operators', 'routine:nightly'], 'Bash(terraform *)': ['support'] } }, 'show', 'slack:C1');
+  expect(who(view, 'Bash(docker *)')).toEqual(['agent', 'operators', 'routine:nightly']);
+  expect(who(view, 'Bash(terraform *)')).toEqual(['agent', 'support']);
+  expect(who(view, 'Bash(ssh *)')).toEqual(['default', 'operators']);
+  expect(who(view, 'Bash(npm publish*)')).toEqual(['default', 'host']);
+  expect(view.not_admitted).toEqual(['slack:LEFT']);
+});
+
 test('show lists a command that is off apart from the rules', async () => {
   const view = await access({ ...config, chat_commands: { ...config.chat_commands, pause: { enabled: false }, deploy: { enabled: false } } }, 'show', 'slack:C1');
   expect(view.commands_off).toEqual(['deploy', 'pause']);

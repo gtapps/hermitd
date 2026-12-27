@@ -5,6 +5,7 @@
 // A config the upgrade has not converted yet lacks the mark `isConverted` reads. Until it does, members keep
 // their defaults, everything else is the host's, and nothing the config says about access is used.
 
+import { isBashRule } from './bash-rules';
 import { isPlainObject } from './config-read';
 import { isDict, iterChannelConfigs } from './channel-config';
 import { baseChat, conversationKey, coversChat, isKey, parseKey } from './conversation-key';
@@ -17,6 +18,13 @@ type Default = 'members' | 'operators' | 'nobody';
 
 const named = (names: string, def: Default) => names.split(' ').map(name => [name, def] as const);
 
+/** Host commands checked by who asked, each named by its Claude Code permission rule. A lab adds its own in `grants`. */
+export const HOST_COMMANDS: [string, Default][] = [
+  ...['docker *', 'kubectl *', 'ssh *', 'git push origin main*', '*--no-verify*'].map((rule): [string, Default] => [`Bash(${rule})`, 'operators']),
+  // An undo cannot reliably bring back what these lose.
+  ...['git push --force*', 'git reset --hard*', 'npm publish*'].map((rule): [string, Default] => [`Bash(${rule})`, 'nobody']),
+];
+
 /** Every core action and who may do it when the lab says nothing. `checkup` is `doctor`. */
 export const ACTIONS: ReadonlyMap<string, Default> = new Map([
   ...named('help mute unmute restart status scheduled work steer task_own task_chat routine watch offer_chat chat_memory', 'members'),
@@ -25,6 +33,7 @@ export const ACTIONS: ReadonlyMap<string, Default> = new Map([
   ...named('grants_manage routes_manage command_manage script_manage send_script_manage mods_manage decide offer_agent', 'operators'),
   ...named('agent_login mcp_login see_costs technical_detail settings_manage learned_skill_manage', 'operators'),
   ...named('permission-mode agent_rules credentials_manage isolation_manage recall_all', 'nobody'),
+  ...HOST_COMMANDS,
 ]);
 
 /** Actions closed to everyone in chat until the lab names someone. Whoever gives one must hold it too. `recall_all` only opens a chat's search, so it is the lab's choice alone. */
@@ -63,7 +72,11 @@ export const isChat = (value: unknown): value is string => typeof value === 'str
 const SCRIPT_PATH = /^(?!\/)(?!.*(?:^|\/)\.{1,2}(?:\/|$))[^\s\\"'`$;&|<>*?]+$/;
 export const isActionName = (name: string): boolean => ACTIONS.has(name)
   || (name.startsWith('command:') && COMMAND_NAME.test(name.slice(8)) && !BUILT_IN_COMMANDS.has(name.slice(8)))
-  || (name.startsWith('skill:') && NAME.test(name.slice(6)));
+  || (name.startsWith('skill:') && NAME.test(name.slice(6)))
+  || isBashRule(name);
+
+/** A routine or watch a host command's rule names, so its own runs may use that command. */
+export const isNamedWork = (item: string): boolean => /^(?:routine|watch):[^\s<>]+$/.test(item);
 
 /** Kinds of message the agent sends on its own, and the route each uses when the lab says nothing. */
 export const SEND_KINDS: ReadonlyMap<string, string[]> = new Map([
@@ -228,14 +241,18 @@ export function standingOf(config: Json, policy: AccessPolicy, actor: Pick<Sende
 
 const defaultList = (action: string, local: boolean): string[] | undefined => {
   if (action.startsWith('command:') || action.startsWith('skill:')) return ['operators'];
-  const def = local && LOCAL_COMMANDS.has(action) ? 'members' : ACTIONS.get(action);
+  const def = local && LOCAL_COMMANDS.has(action) ? 'members' : ACTIONS.get(action) ?? (isBashRule(action) ? 'operators' : undefined);
   return def === undefined ? undefined : def === 'nobody' ? [] : [def];
 };
+
+/** Every host command rule in force: the defaults and those the lab wrote, for the agent or for one chat. */
+export const hostRules = (policy: AccessPolicy): string[] => [...new Set([...HOST_COMMANDS.map(([rule]) => rule),
+  ...[policy.grants, ...Object.values(policy.chat_grants)].flatMap(rules => Object.keys(rules)).filter(isBashRule)])];
 
 /** One of the lab's own actions needs exactly one script, at a path the shell reads as it stands. */
 const registered = (config: Json, policy: AccessPolicy, action: string): boolean => {
   if (action.startsWith('command:')) return isPlainObject(config?.chat_commands) && Object.hasOwn(config.chat_commands, action.slice(8)) && isActionName(action);
-  if (!action.startsWith('skill:')) return ACTIONS.has(action);
+  if (!action.startsWith('skill:')) return ACTIONS.has(action) || isBashRule(action);
   const scripts = Object.keys(policy.skill_actions).filter(script => policy.skill_actions[script] === action.slice(6));
   return isActionName(action) && scripts.length === 1 && SCRIPT_PATH.test(scripts[0]);
 };
@@ -262,7 +279,7 @@ export function may(config: Json, policy: AccessPolicy, actor: Actor, action: st
   if (failed) {
     // A group with nobody in it, or a channel with no operators, opens nothing.
     const groups = failed.filter(item => !item.includes(':') && (item === 'members' || (item === 'operators' ? policy.operators[actor.source] : policy.groups[item])?.length));
-    return { allowed: false, source, reason: 'not_granted', who: groups.length ? groups : failed.some(item => item.includes(':')) ? ['named_people'] : ['host'] };
+    return { allowed: false, source, reason: 'not_granted', who: groups.length ? groups : failed.some(item => item.includes(':') && !isNamedWork(item)) ? ['named_people'] : ['host'] };
   }
   return actor.alone ? { allowed: true, source, who: [] } : { allowed: false, source, reason: 'not_alone', who: [] };
 }
@@ -410,6 +427,12 @@ export function accessProblems(config: Json): { errors: string[]; warnings: stri
       }
       for (const item of list) {
         if (item === 'members' || item === 'operators') continue;
+        if (isBashRule(action) && isNamedWork(item)) {
+          const [, kind, id] = /^(\w+):(.*)$/.exec(item)!;
+          const saved = kind === 'routine' ? config.routines : config.monitors;
+          if (!(Array.isArray(saved) && saved.some((entry: Json) => entry?.id === id))) warnings.push(`${at}.${action}: no ${kind} named "${id}"`);
+          continue;
+        }
         if (isPerson(item)) channelKnown(item, `${at}.${action}`);
         else if (typeof item !== 'string' || !groups.has(item)) errors.push(`${at}.${action}: ${JSON.stringify(item)} is not members, operators, a group or a "<channel>:<user id>"`);
       }

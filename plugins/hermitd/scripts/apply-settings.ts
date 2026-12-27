@@ -48,7 +48,8 @@
  *                            `--if-seeded` skips like `ask-only` where setup seeded nothing.
  *   ask-add <rule>...        The same for permissions.ask, printing {"added":[...]}.
  *   ask-retire               Remove from permissions.ask the rules in the template's `hardened`
- *                            array, which this plugin once seeded there, and print
+ *                            array, which this plugin once seeded there: settings-gate.ts checks
+ *                            who asks for those instead. Prints
  *                            {"removed":[...]}. A rule written any other way stays.
  *   channel-env <CH> <dir>   Set env.<CH>_STATE_DIR and strip any stale env.*_BOT_TOKEN
  *
@@ -605,7 +606,7 @@ switch (op) {
     }
 
     mergeDeny(settings, denyEntries);
-    printJson({ added: mergeAsk(settings, unoffered) });
+    printJson({ added: unoffered.length ? mergeAsk(settings, unoffered) : [] });
     stamp();
     break;
   }

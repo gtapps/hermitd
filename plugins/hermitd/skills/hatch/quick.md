@@ -37,7 +37,7 @@ Record `deployment` (one of `docker` / `tmux` / `interactive`), `channel` (one o
 
 **Derived values from this turn (used in shared Steps 5 and 9):**
 - `permission_mode`: `auto` (same default for both Docker and non-Docker deployments). Generally available to all users across subscription plans and API usage; supported models and provider configuration can vary. If Claude reports it unavailable for the current selection, choose a supported model or run `/hermit-settings permissions` to select another mode.
-- Deny pattern profile: Standard (`deny standard`). Applied at Step 9 silently.
+- Deny pattern profile: Standard (`deny standard`). Applied at Step 9 silently, without the host command question: force pushes, `git reset --hard` and `npm publish` stay on the host.
 
 ## Quick Turn 3. Mission
 

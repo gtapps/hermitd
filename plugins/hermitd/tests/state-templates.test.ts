@@ -9,7 +9,8 @@ describe('static file checks', () => {
     const d = readJson(path.join(PLUGIN_ROOT, 'state-templates', 'deny-patterns.json'));
     expect(Object.keys(d).sort()).toEqual(['ask', 'deny', 'hardened']);
     expect(Array.isArray(d.deny)).toBe(true);
-    expect(Array.isArray(d.ask)).toBe(true);
+    // hermitd opens no permission prompt of its own: who may do these is checked in chat.
+    expect(d.ask).toEqual([]);
     // The INSTRUCTIONS.md redirect pair is deny, never ask: unlike the settings redirect
     // twins (hook-only, retired with the hook), these were always native profile-
     // independent denies, and there is no sanctioned shell-redirect path into the

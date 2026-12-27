@@ -31,7 +31,7 @@ hermitd start
 
 ## What you get
 
-**Git safety.** Core's approval prompts cover risky git operations. On always-on hermits, `git-push-guard` adds hard `bash`-time blocking at strict profile.
+**Git safety.** Core checks who asked for risky git operations. On always-on hermits, `git-push-guard` adds hard `bash`-time blocking at strict profile.
 
 **Engineering discipline skills.** Two autonomous skills for recurring dev situations: `diagnosing-bugs` builds a tight, red-capable feedback loop before hypothesising (complements `/code-review`'s static reading — it doesn't run repros); `resolving-merge-conflicts` resolves in-progress git conflicts autonomously in 5 steps — never `--abort`, always runs project checks after.
 

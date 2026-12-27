@@ -93,6 +93,7 @@ The lab names its own groups, says what each may do, and picks where messages go
 - `chat_grants` holds the same map for one conversation key. Its list replaces the agent-wide one there. `grants_manage`, `routes_manage`, `channel_access` and `unpair` given in one chat still reach every chat.
 - `recall_all` (default nobody) lets a chat search everything the agent keeps: every chat, the lab's own included. It applies when every member of the chat has it, as in `"chat_grants": { "slack:C7": { "recall_all": ["members"] } }`. It includes the questions the agent asks its admins, so do not give it to a chat that should not see those.
 - A custom command's action is `command:<name>`, and a lab skill's is `skill:<name>`.
+- A [host command](security.md#host-commands)'s action is its Claude Code rule, such as `Bash(docker *)` or one of the lab's own. Its list may also name a routine or a watch: `routine:<id>`, `watch:<id>`.
 - `routes` names destinations as `{"to": "<channel>:<chat id>"}`. `home` is where briefings go. Channel setup asks for it. Without an answer it is saved once, from the paired DM when setup pairs, otherwise from the first chat the agent replies to, and no later message moves it. `host` is built in and means the machine the agent runs on. Every other name is the lab's own, `lab` included: an upgrade uses that one for the old maintainer chat. When a route's channel is off, its messages wait on the host. Making another channel primary moves no route, so change `routes.home` too.
 - `send` maps a kind of message to route names or `host`. An empty list means `host`. The built-in kinds are `briefing` (default `home`), `technical`, `spend`, `operator_question`, `maintenance` and `agent_login` (all default `host`).
 - To find a chat or user id: in Discord turn on Developer Mode, then right-click the chat or person and copy the id. In Telegram forward a message from it to `@userinfobot`. For another channel, see its plugin's guide.
@@ -121,8 +122,9 @@ What each action covers, and who may do it when the lab says nothing. The owner 
 | | People and chats: `admit` (let someone in who the channel already admits), `channel_access` (who the channel admits), `unpair`, `enroll_chat`, `share_chat`, `chat_instructions`, `chat_behavior` |
 | | Settings: `settings_manage` ([the agent's own settings and instructions](security.md#settings-from-chat)), `grants_manage` (rights, groups, operators), `routes_manage` (chats and what they get), `command_manage`, `script_manage`, `send_script_manage`, `mods_manage` |
 | | Sign-in: `agent_login` (the agent's own Claude login), `mcp_login` (its tools) |
+| | Host commands: `Bash(docker *)`, `Bash(kubectl *)`, `Bash(ssh *)`, `Bash(git push origin main*)`, `Bash(*--no-verify*)`, and any `Bash(...)` rule the lab adds |
 | nobody | `recall_all` |
-| nobody, closed | `agent_rules` (permission rules and approvals), `permission-mode`, `credentials_manage` (accounts, environment, channel credentials), `isolation_manage` (container isolation). `grants_manage` alone does not give these: whoever gives one must hold it too, or do it on the host. Taking one away takes only `grants_manage`. |
+| nobody, closed | `agent_rules` (permission rules and approvals), `permission-mode`, `credentials_manage` (accounts, environment, channel credentials), `isolation_manage` (container isolation), and the host commands `Bash(git push --force*)`, `Bash(git reset --hard*)`, `Bash(npm publish*)`. `grants_manage` alone does not give these: whoever gives one must hold it too, or do it on the host. Taking one away takes only `grants_manage`. |
 
 Someone who holds a right can use it from any chat where they hold it. A right does not skip the checks that come with an action: Claude Code's classifier, any ask or deny rule of the lab's and the approval rules still apply.
 
@@ -336,7 +338,7 @@ A refusal before a prompt sends no approval DM. A prompt that still opens on any
 
 With `approvals: "team"`, only an admin at the host terminal saves or deletes a browser login using `hermitd run browser-agent save-login` or `hermitd run browser-agent delete-login`.
 
-To stop a step asking, delete its entry from native `permissions.ask`; an approver can ask for this in the approval chat. It then stops asking for everyone, while classifier review still applies. Offered entries are remembered in `.hermit/state/ask-offered.json` and deletions survive hatch, Docker setup and later upgrades. An install upgrading from before 1.4.24 gets removed entries re-added once by older migrations before the record is stamped.
+To stop a step asking, delete its entry from native `permissions.ask`; an approver can ask for this in the approval chat. It then stops asking for everyone, while classifier review still applies.
 
 ## `ask_gate`
 

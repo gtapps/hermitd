@@ -60,19 +60,19 @@ Smaller limits are in [Known limitations](#known-limitations), [Docker limitatio
 
 ## Seeded permission rules
 
-Native Claude Code `permissions.deny` / `permissions.ask` entries, seeded once at hatch (or `/docker-setup`) from `state-templates/deny-patterns.json`. Claude Code's engine owns runtime (deny > ask > allow). After the seed, the operator owns the settings file: evolve adds only ask entries not previously offered, tracked in `.hermit/state/ask-offered.json`, so removed entries stay removed in project settings; Docker images still enforce the never-allowed class through the managed deny floor described below; upgrades from before 1.4.24 re-add removed entries once before stamping the record, and evolve never removes anything; nothing re-applies or reconciles on boot.
+Native Claude Code `permissions.deny` entries, seeded once at hatch (or `/docker-setup`) from `state-templates/deny-patterns.json`. Claude Code's engine owns runtime (deny > ask > allow). After the seed, the operator owns the settings file. Docker images still enforce the never-allowed class through the managed deny floor described below; nothing re-applies or reconciles on boot. hermitd seeds no `permissions.ask` rule; one the lab adds is its own and stays.
 
 Hatch Step 9 offers three tiers:
 
 | Tier | What it writes |
 | --- | --- |
-| **Standard** (default) | `deny` into `permissions.deny`, `ask` into `permissions.ask` |
-| **Hardened** | all three arrays (`deny`, `ask`, `hardened`) into `permissions.deny` (everything hard-blocked: client-facing / prompt-averse) |
+| **Standard** (default) | `deny` into `permissions.deny`. [Host commands](#host-commands) are checked by who asked |
+| **Hardened** | `deny` and `hardened` into `permissions.deny` (everything hard-blocked: client-facing / prompt-averse) |
 | **Skip** | nothing seeded. Add later by editing the settings file, or run `bun <plugin-root>/scripts/apply-settings.ts <file> deny standard` from a terminal, where `<plugin-root>` is the installed hermitd plugin folder |
 
-`permission_mode: dontAsk` turns ask entries into denies (Claude Code auto-denies anything that would have prompted). `allowManagedPermissionRulesOnly` (org-managed settings) restricts which permission rules a project file may add; a managed policy that forbids project-local rules will ignore this seed. Under `bypassPermissions` Claude Code [still enforces ask entries](https://code.claude.com/docs/en/permission-modes#actions-no-mode-auto-approves): a matching call waits for approval, so an unattended agent can stall on it.
+`allowManagedPermissionRulesOnly` (org-managed settings) restricts which permission rules a project file may add; a managed policy that forbids project-local rules will ignore this seed. For an ask rule the lab adds itself, `permission_mode: dontAsk` turns the prompt into a refusal, and `bypassPermissions` [still enforces it](https://code.claude.com/docs/en/permission-modes#actions-no-mode-auto-approves): a matching call waits for approval, so an unattended agent can stall on it.
 
-If nobody will be there to approve, run `bun <plugin-root>/scripts/apply-settings.ts <file> deny hardened` from a terminal to block those commands. Or set [`unattended_prompts`](config-reference.md) to `deny`, which turns any prompt that is left into a refusal.
+To block host commands for everyone, run `bun <plugin-root>/scripts/apply-settings.ts <file> deny hardened` from a terminal. When nobody will be there to answer a prompt, set [`unattended_prompts`](config-reference.md) to `deny`, which turns any prompt that is left into a refusal.
 
 Two classes (canonical source: `state-templates/deny-patterns.json`):
 
@@ -169,26 +169,24 @@ These, like the `env`/`printenv`/`cat .env*` entries, are transcript hygiene aga
 
 Upgrading does not leave the old globs behind: `permissions-sync`, which `hermitd update` runs whenever it moves the core plugin, retires the three exact strings from `permissions.deny` in the settings file the hermit itself wrote them to, and on stamped installs from the other settings file too. Removal is filtered by a sealed registry (`HERMIT_OBSOLETE_DENY`), never by shape, so an operator's own deny rules are structurally untouchable. Each removal is named in the `hermitd update` output; re-add it by hand if it was a deliberate choice.
 
-### Recoverable (`permissions.ask`)
+### <a id="host-commands"></a>Host commands, checked by who asked
 
-Standard seeds these as approval prompts. Hardened writes them into `permissions.deny` instead, together with the `hardened` list: the agent's own settings, notice texts, prompts and checklist, and the trust of a repository. Under Standard those have no prompt, because the [settings gate](#settings-from-chat) checks who asks. A native ask on a channel-primary session relays to chat: Yes runs once, No is denied, a later call re-prompts.
+Some commands reach other machines or lose work that is hard to bring back. hermitd opens no permission prompt for them. The settings gate checks who asked, and the rule's name in `grants` is Claude Code's own rule format:
 
-```json
-{
-  "permissions": {
-    "ask": [
-      "Bash(ssh *)",
-      "Bash(docker *)",
-      "Bash(kubectl *)",
-      "Bash(npm publish*)",
-      "Bash(git push origin main*)",
-      "Bash(git push --force*)",
-      "Bash(git reset --hard*)",
-      "Bash(*--no-verify*)"
-    ]
-  }
-}
-```
+| Command | Who may have the agent run it by default |
+|---|---|
+| `Bash(docker *)`, `Bash(kubectl *)`, `Bash(ssh *)`, `Bash(git push origin main*)`, `Bash(*--no-verify*)` | operators |
+| `Bash(git push --force*)`, `Bash(git reset --hard*)`, `Bash(npm publish*)` | nobody in chat, until the lab names someone on the host |
+
+- **Someone who may asks for it:** it runs, with no second question. Auto mode still reviews the command, and any rule the lab wrote still applies.
+- **Anyone else asks:** it is refused at once and the agent says who can ask for it.
+- **At the terminal, in the Claude app, or in a session opened by hand:** nothing is checked, unless the turn came from chat. That person has the host already.
+
+A lab adds its own the same way: `"grants": { "Bash(terraform *)": ["operators", "platform"] }`. A command the lab lists only for one chat stays with operators everywhere else. A command that matches two rules needs both. The one force push rule also covers `-f` and a `--force` written later in the command. The rule is matched on the command's text, inside `$(...)`, after `sudo` and across `&&` too. A command hidden in a script, in `bash -c` or in heredoc text is not matched and stays with auto mode.
+
+**Work nobody asked for in that turn.** A subagent, and work that reports back later, keep the right of the person who started them. A routine or a saved watch may use a host command when its rule names it: `"Bash(docker *)": ["operators", "routine:nightly-cleanup"]`, or `watch:<id>`. Changing that routine or watch then takes the same right; stopping or removing it does not. Without that, the agent [saves one question](#turns-nobody-started), and the yes can be for once or from now on. A saved watch's own command is checked when the watch is saved, not each time it runs. A helper session puts the command in its report, and the agent runs it when someone who may asks. A rule open to `members` is open to all of these.
+
+Hardened writes these eight rules into `permissions.deny` instead, together with the agent's own settings, notice texts, prompts and checklist, and the trust of a repository. There nobody's request runs them.
 
 For an untrusted helper repository, `trust-workspace apply` trusts the
 repository and approves its `.mcp.json` servers; its hooks, permission rules and
@@ -201,7 +199,7 @@ remove `projects["<key>"]` from Claude Code's `.claude.json` state file and run
 
 **The guards on these files are policy guards, not a filesystem boundary.** Under Standard the settings gate checks who asks for an edit of the agent's own files; Hardened refuses the edits outright. A script writing through `fs` is covered by neither and stays classifier-watched. One deliberate exception: the redirect globs in the deny list above stay hard denies in every tier. There is no sanctioned shell-redirect path into those files, so nothing legitimate is lost by refusing outright. Every path glob needs its leading `*` so an absolute `file_path` matches.
 
-Existing installs that hatched Hardened (or the older hardened extras) keep those five git/npm/`--no-verify` strings in `permissions.deny` until the operator edits `permissions.deny` by hand. `deny standard` is purely additive and never removes an existing deny, so no seeding path (hatch, docker-setup, evolve) can demote a Hardened install. Deny outranks ask, so that is stricter than the new default, never wider without consent.
+Existing installs that hatched Hardened (or the older hardened extras) keep those five git/npm/`--no-verify` strings in `permissions.deny` until the operator edits `permissions.deny` by hand. `deny standard` is purely additive and never removes an existing deny, so no seeding path (hatch, docker-setup, evolve) can demote a Hardened install. Deny outranks every grant, so that is stricter than the default.
 
 ### When a chat approval is enough
 
@@ -210,7 +208,7 @@ Approving a result and gating a tool are two different things, and one action ne
 - **Approve a result.** The agent shows what it is about to do, such as the final text of a post, and someone allowed to approve says yes in chat. One clear yes to a named action and target covers that action, and auto mode checks the rest. Put the approved content and target in the command itself, because auto mode [does not see the agent's own messages](https://www.anthropic.com/engineering/claude-code-auto-mode). When the answer may come later, keep the question on a task so the sender is checked.
 - **Ask before every use of a tool.** A `permissions.ask` rule opens the native prompt each time, whatever was agreed in chat, and an `autoMode.allow` rule cannot lift it. The operator chooses this. The agent adds such a rule only when the operator asks for one, never on its own to be safe.
 
-The eight `ask` rules above stay as they are, and for those steps the native prompt is the approval, so the agent does not ask for a separate yes first. A yes in chat covers one action and never grants a permission.
+For a [host command](#host-commands), the request of someone who may ask for it is the approval, so the agent does not ask again. A yes in chat covers one action and never grants a permission.
 
 **While the agent is busy.** Auto mode blocks a request sent while the agent is working on something else more often than the same request sent to an idle agent. The agent names the blocked action and asks; a yes to that question is enough, and it tries that exact action once more. For a routine step, a saved approval rule prevents the block from the agent's next restart.
 
@@ -295,7 +293,7 @@ Subagents, helpers and background sessions, including those opened from the app,
 
 The chat in [`approval_chat`](config-reference.md#access-and-delivery) is the admin console: chat refusals produce one pending question there; unattended refusals produce one technical notice and no task. Set it to an admin's DM or a private admins channel that the agent listens in (enroll groups with the channel plugin and address the agent under its mention rule). Everyone there can read requests. Only a DM-paired approver can answer the question, through the same approver check the prompt gate uses; anyone else's reply records nothing and leaves it open. An approver's own message in another chat on that channel can also raise the prompt in their DM. The answer still grants nothing: the native prompt is the gate. A failed delivery is reported to the asking chat, without falling back to another chat. An admin can always use the terminal or Claude app. Channels without a pairing list and permission relay cannot approve from chat.
 
-Delete a step's entry from `permissions.ask` to stop it asking for everyone; an approver can ask for the edit in the approval chat. Classifier review still judges the call. The offered-entry record preserves deletions across hatch, Docker setup and upgrades; upgrades from before 1.4.24 re-add removed entries once before stamping it. See [`approvals`](config-reference.md#approvals).
+Delete a step's entry from `permissions.ask` to stop it asking for everyone; an approver can ask for the edit in the approval chat. Classifier review still judges the call. See [`approvals`](config-reference.md#approvals).
 
 Each configured chat command answers only the people the lab [granted it to](config-reference.md#chat_commands), operators by default; other admitted senders receive a refusal.
 
@@ -330,7 +328,7 @@ Claude Code's `--permission-mode auto` (the hermit's default) routes tool calls 
   | What | Right | Who has it by default |
   | --- | --- | --- |
   | `groups`, `grants`, `chat_grants`, `skill_actions`, `channels.<name>.operators`, a whole channel entry | `grants_manage` | operators |
-  | Any of those when it gives someone one of the four closed rights below | `grants_manage`, and that same right | nobody |
+  | Any of those when it gives someone one of the closed rights below, or a closed [host command](#host-commands) | `grants_manage`, and that same right | nobody |
   | `routes`, `send`, `approval_chat`, `dashboard_detail`, `channels.primary` | `routes_manage` | operators |
   | `chat_commands` | `command_manage` | operators |
   | `channels.<name>.send_script` | `send_script_manage` | operators |

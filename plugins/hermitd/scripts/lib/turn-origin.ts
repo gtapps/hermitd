@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { accessPolicy, admitted, may, type AccessPolicy, type Sender, type Verdict } from './access';
 import { approvalConsole, isApprover } from './approvers';
-import { hermitDir as resolveHermitDir, readTurn, readWideTurn, transcriptPath, dispatchIndex, dispatchTool, isTurnBoundary, turnPromptText } from './cc-compat';
+import { agentId, hermitDir as resolveHermitDir, readTurn, readWideTurn, transcriptPath, dispatchIndex, dispatchTool, isTurnBoundary, turnPromptText } from './cc-compat';
 import { cachedParentChat } from './channel-chats';
 import { parseChannelEnvelope, type ChannelEnvelope } from './channel-envelope';
 import { readConfigOrNull } from './config-read';
@@ -33,7 +33,7 @@ export function currentTurn(tPath: string): ReturnType<typeof readTurn> {
 export const isInjected = (payload: Json): boolean => payload?.hook_event_name === 'PreSkillShellCommand';
 
 /** `joined` says someone or something else wrote into the turn; `forged` that the channel did not deliver the message that opened it. */
-export type RoutineOrigin = { kind: 'terminal'; proven: boolean; joined?: boolean }
+export type RoutineOrigin = { kind: 'terminal'; proven: boolean; joined?: boolean; by?: string[] }
   | { kind: 'unknown' }
   | { kind: 'channel'; key: string; proven: boolean; joined?: boolean; forged?: boolean;
     /** Who asked and where, for an access decision; none on a wake bound to a chat. What they may do is read from the config each time. */
@@ -41,7 +41,9 @@ export type RoutineOrigin = { kind: 'terminal'; proven: boolean; joined?: boolea
     /** Read from a wake (a fire, a watch event, a hand-back), not from a message a sender wrote in this turn. */
     wake?: true;
     /** Opened by a Monitor the agent armed, or by work such a turn handed off. */
-    watched?: true };
+    watched?: true;
+    /** Whose standing work this is, for a rule that names it: `routine:<id>`, `watch:<id>`, or `host` for work the owner started. Absent once anything joined. */
+    by?: string[] };
 
 type TurnPrompt = ReturnType<typeof readTurn>['prompt'];
 const UNLINKED: RoutineOrigin = { kind: 'terminal', proven: false };
@@ -84,18 +86,20 @@ function wakeOrigin(owners: { routines: string[]; watches: string[] }, config: J
   ]);
   if (chats.size > 1 || chats.has(undefined)) return { kind: 'unknown' };
   const [key] = chats;
-  if (key === null) return UNLINKED;
-  return isKey(key) ? { kind: 'channel', key, proven: !joined, wake: true } : { kind: 'unknown' };
+  const by = joined ? {} : { by: [...owners.routines.map(id => `routine:${id}`), ...owners.watches.map(id => `watch:${id}`)] };
+  if (key === null) return { ...UNLINKED, ...by };
+  return isKey(key) ? { kind: 'channel', key, proven: !joined, wake: true, ...by } : { kind: 'unknown' };
 }
 
 /** An earlier turn's origin as read from a later one: not the typed turn itself, and a prompt that joined unproves a chat. */
 function handedBack(origin: RoutineOrigin, joined: boolean): RoutineOrigin {
-  if (origin.kind === 'terminal') return UNLINKED;
-  return origin.kind === 'channel' ? { ...origin, proven: origin.proven && !joined, wake: true } : origin;
+  if (origin.kind === 'unknown') return origin;
+  const by = joined ? undefined : origin.kind === 'terminal' && origin.proven ? ['host'] : origin.by;
+  return origin.kind === 'terminal' ? { kind: 'terminal', proven: false, by } : { ...origin, proven: origin.proven && !joined, wake: true, by };
 }
 
 /** The always-on agent's own session, or a background one. Any other was opened by hand, which takes access to the host. */
-const unattendedSession = (): boolean => process.env.HERMIT_MANAGED === '1' || !!process.env.CLAUDE_JOB_DIR;
+export const unattendedSession = (): boolean => process.env.HERMIT_MANAGED === '1' || !!process.env.CLAUDE_JOB_DIR;
 
 /**
  * Text a person typed in an app that leaves the stamp off, as those built on the SDK do. Counts only in a session
@@ -190,6 +194,41 @@ function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: numbe
   return origin && handedBack(origin, prompt.joined);
 }
 
+/** Tools whose call waits for the subagent it starts. */
+const WAITS_FOR_AGENT = /^(?:Agent|Task|Skill|Workflow)$/;
+
+/**
+ * The turn a subagent works for, or null when nothing shows it. Its calls carry the main session's transcript, whose
+ * newest turn can be someone else's by then. The newest launch or restart of it counts; a message queued for one still
+ * at work does not hand it over.
+ */
+function launchTurn(lines: string[], id: string): TurnPrompt | null {
+  for (let j = lines.length - 1; j >= 0; j--) {
+    if (!lines[j].includes(id)) continue;
+    let entry: Json;
+    try { entry = JSON.parse(lines[j]); } catch { continue; }
+    const result = entry.type === 'user' ? entry.toolUseResult : undefined;
+    if ((result?.isAsync && result.agentId === id) || result?.resumedAgentId === id) return turnPromptText(lines, j);
+  }
+  return null;
+}
+
+/** Does a call of this turn still wait for its subagent? That one has no launch on record. */
+function waitsForAgent(lines: string[], prompt: TurnPrompt): boolean {
+  const waiting = new Set<string>();
+  for (const line of lines.slice(prompt.index + 1)) {
+    if (!line.includes('"tool_')) continue;
+    let entry: Json;
+    try { entry = JSON.parse(line); } catch { continue; }
+    if (!Array.isArray(entry.message?.content)) continue;
+    for (const block of entry.message.content) {
+      if (entry.type === 'assistant' && block?.type === 'tool_use' && WAITS_FOR_AGENT.test(block.name)) waiting.add(block.id);
+      if (entry.type === 'user' && block?.type === 'tool_result') waiting.delete(block.tool_use_id);
+    }
+  }
+  return waiting.size > 0;
+}
+
 /**
  * A terminal requires a readable turn boundary without a channel envelope; all unproven origins ask.
  * `proven` says the reading holds for the whole turn: a person typed a terminal turn, or a chat
@@ -203,8 +242,18 @@ export function turnConversation(payload: Json): RoutineOrigin {
   try {
     const tPath = transcriptPath(payload);
     if (!tPath) return { kind: 'unknown' };
-    const { lines, prompt } = currentTurn(tPath);
+    let { lines, prompt } = currentTurn(tPath);
     if (!prompt.boundaryFound) return { kind: 'unknown' };
+    const agent = agentId(payload);
+    if (agent != null) {
+      let own = launchTurn(lines, agent);
+      if (!own?.boundaryFound) {
+        ({ lines, prompt } = readWideTurn(tPath));
+        own = launchTurn(lines, agent) ?? (waitsForAgent(lines, prompt) ? prompt : null);
+      }
+      if (!own?.boundaryFound) return { kind: 'unknown' };
+      prompt = own;
+    }
     const config = readConfigOrNull(hermitDir());
     // A dispatch older than the tail is looked for once more at the cap, as readTurn does for a boundary.
     const origin = originAt(lines, prompt, config, DISPATCH_HOPS);

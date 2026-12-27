@@ -73,7 +73,7 @@ export function automodeAllowEntry(pluginsDir: string, pluginRoot: string): stri
     'Workflow prompt. The path, op and shape match is the whole test — the classifier need not ' +
     'verify what the script writes. The permission and deny sets are sealed inside the script, ' +
     'except that deny-add adds caller-supplied deny rules and ask-add caller-supplied ask rules, which only narrow, and ' +
-    'ask-retire removes only the ask rules this plugin itself once added for its own files. ' +
+    'ask-retire removes only the ask rules this plugin itself once added. ' +
     "channel-env's state-directory argument is a caller-supplied " +
     'value: a literal absolute path inside the project, containing no "..". ' +
     'NOT COVERED, and still Self-Modification: any other script, op or target file; .mcp.json; ' +
