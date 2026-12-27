@@ -13,6 +13,8 @@ const PATTERNS = JSON.parse(
 const DENY = PATTERNS.deny;
 const ASK = PATTERNS.ask;
 const HARDENED = PATTERNS.hardened;
+/** As few of today's rules as any release seeded. */
+const OLDEST = DENY.slice(0, 12);
 const LEGACY_HARD_BLOCKS = [
   'Bash(npm publish*)',
   'Bash(git push --force*)',
@@ -78,14 +80,14 @@ describe('apply-settings.ts deny', () => {
   test('deny ask-only seeds asks on a previously-seeded file and leaves deny untouched', async () => {
     const dir = freshDir();
     const file = seedSettings(dir, {
-      permissions: { deny: [DENY[0], 'Bash(operator-own*)'] },
+      permissions: { deny: [...OLDEST, 'Bash(operator-own*)'] },
     });
     const before = fs.readFileSync(file, 'utf8');
     const r = await runScript('apply-settings.ts', { args: [file, 'deny', 'ask-only'] });
     expect(r.exitCode).toBe(0);
     expect(JSON.parse(r.stdout)).toEqual({ added: ASK });
     const settings = readSettings(file);
-    expect(settings.permissions.deny).toEqual([DENY[0], 'Bash(operator-own*)']);
+    expect(settings.permissions.deny).toEqual([...OLDEST, 'Bash(operator-own*)']);
     for (const pattern of ASK) expect(settings.permissions.ask).toContain(pattern);
     expect(before).not.toBe(fs.readFileSync(file, 'utf8'));
     expect(JSON.stringify(settings)).not.toContain('Write(');
@@ -111,11 +113,11 @@ describe('apply-settings.ts deny', () => {
   test('deny deny-only adds the missing deny rules to a seeded Standard install', async () => {
     const dir = freshDir();
     const file = seedSettings(dir, {
-      permissions: { deny: [DENY[0], 'Bash(operator-own*)'], ask: [...UPDATE_SPELLINGS] },
+      permissions: { deny: [...OLDEST, 'Bash(operator-own*)'], ask: [...UPDATE_SPELLINGS] },
     });
     const r = await runScript('apply-settings.ts', { args: [file, 'deny', 'deny-only'] });
     expect(r.exitCode).toBe(0);
-    expect(JSON.parse(r.stdout)).toEqual({ added: DENY.slice(1) });
+    expect(JSON.parse(r.stdout)).toEqual({ added: DENY.slice(12) });
     const settings = readSettings(file);
     for (const pattern of [...DENY, 'Bash(operator-own*)']) expect(settings.permissions.deny).toContain(pattern);
     expect(settings.permissions.ask).toEqual(UPDATE_SPELLINGS);
@@ -242,6 +244,48 @@ test('Hardened refuses every spelling of message rewording, leaving maintenance 
 });
 
 
+// Every rule-adding step of the shipped changelog, oldest first, then the one that takes hermitd's own ask rules back.
+describe('an upgrade across every release that added rules', () => {
+  const log = fs.readFileSync(path.join(PLUGIN_ROOT, 'CHANGELOG.md'), 'utf8');
+  const steps = [...log.matchAll(/apply-settings\.ts <(?:resolved-)?settings[-_]file> (deny (?:deny-only|ask-only|ask-stamp))`/g)].map(([, op]) => op.split(' ')).reverse();
+  const upgrade = async (permissions: object) => {
+    const dir = freshDir();
+    fs.mkdirSync(path.join(dir, '.hermit/state'), { recursive: true });
+    const file = seedSettings(dir, { permissions });
+    const before = fs.readFileSync(file, 'utf8');
+    const gitClean = ['deny-add', '--if-seeded', 'Bash(git clean *)', 'Bash(git * clean -*)'];
+    const results: any[] = [];
+    for (const op of [...steps, gitClean, ['ask-retire']]) {
+      const { stdout, exitCode } = await runScript('apply-settings.ts', { args: [file, ...op] });
+      expect(exitCode).toBe(0);
+      results.push(stdout.trim() === 'OK' ? 'OK' : JSON.parse(stdout));
+    }
+    return { file, before, results };
+  };
+
+  test('no step seeds on the strength of one rule', () => {
+    expect(steps.some(op => op[1] === 'deny-only')).toBe(true);
+    expect(steps.length).toBeGreaterThan(8);
+    expect(log).not.toMatch(/<resolved-settings-file> deny standard`/);
+    expect(log).not.toMatch(/contain `"Bash\(rm -rf \*\)"`/);
+  });
+
+  test('where setup was skipped, the lab\'s own rules in our words stay and nothing is added', async () => {
+    const own = { deny: ['Bash(rm -rf *)', 'Bash(git clean *)', 'Bash(lab-wipe *)'], ask: ['Edit(*.hermit/INSTRUCTIONS.md)', 'Bash(ssh *)'] };
+    const { file, before, results } = await upgrade(own);
+    for (const result of results) expect(result).toEqual({ status: 'skipped', reason: 'not_seeded' });
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
+  });
+
+  test('a Standard install still gets every rule, and gives back only the ones for hermitd\'s own files', async () => {
+    const { file, results } = await upgrade({ deny: [...OLDEST, 'Bash(lab-wipe *)'], ask: [...HARDENED, 'Bash(lab-deploy *)'] });
+    expect(results.at(-1)).toEqual({ removed: HARDENED });
+    const { deny, ask } = readSettings(file).permissions;
+    expect([...deny].sort()).toEqual([...DENY, 'Bash(lab-wipe *)'].sort());
+    expect([...ask].sort()).toEqual([...ASK, 'Bash(lab-deploy *)'].sort());
+  });
+});
+
 describe('offered ask history', () => {
   function install(settings: any = {}) {
     const dir = freshDir();
@@ -251,7 +295,7 @@ describe('offered ask history', () => {
   }
   for (const profile of ['standard', 'ask-only']) {
     test(`${profile} offers once, preserves deletions and adds newly offered entries`, async () => {
-      const { file, record } = install({ permissions: { deny: [DENY[0]] } });
+      const { file, record } = install({ permissions: { deny: OLDEST } });
       const run = () => runScript('apply-settings.ts', { args: [file, 'deny', profile] });
       expect((await run()).exitCode).toBe(0);
       expect(JSON.parse(fs.readFileSync(record, 'utf8'))).toEqual(ASK);
@@ -267,7 +311,7 @@ describe('offered ask history', () => {
     });
   }
   test('ask-stamp preserves settings bytes and stamps absent ask entries', async () => {
-    const { file, record } = install({ permissions: { deny: [DENY[0]], ask: ['operator'] } });
+    const { file, record } = install({ permissions: { deny: OLDEST, ask: ['operator'] } });
     const before = fs.readFileSync(file, 'utf8');
     const result = await runScript('apply-settings.ts', { args: [file, 'deny', 'ask-stamp'] });
     expect(result.exitCode).toBe(0);

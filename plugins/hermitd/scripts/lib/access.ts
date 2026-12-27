@@ -270,14 +270,19 @@ export function may(config: Json, policy: AccessPolicy, actor: Actor, action: st
 /** Rights over one chat's own setting. Held for one chat only, they change no setting: nothing shows which chat a write reaches. */
 export const ONE_CHAT_RIGHTS: ReadonlySet<string> = new Set(['chat_instructions', 'chat_behavior', 'share_chat']);
 
-/** `may`, for a change of settings: a right over one chat's own setting has to be held for the whole agent. `wide` as in `heldOn`. */
-export function mayChange(config: Json, policy: AccessPolicy, actor: Sender, action: string, wide = false): Verdict {
+/** Is one of `chats` neither this chat nor the one it is a thread of? */
+const reachesPast = ({ conversation, parent }: Pick<Place, 'conversation' | 'parent'>, chats: string[]): boolean =>
+  chats.some(chat => !coversChat(chat, conversation) && !('key' in parent && coversChat(chat, parent.key)));
+
+/** `may`, for a change of settings: a right over one chat's own setting has to be held for the whole agent, and so has any right when a chat the change `reaches` is not this one. */
+export function mayChange(config: Json, policy: AccessPolicy, actor: Sender, action: string, reaches: string[] = []): Verdict {
   const here = may(config, policy, actor, action);
-  return here.allowed && (wide || ONE_CHAT_RIGHTS.has(action)) ? may(config, { ...policy, chat_grants: {} }, actor, action) : here;
+  return here.allowed && (reachesPast(actor, reaches) || ONE_CHAT_RIGHTS.has(action)) ? may(config, { ...policy, chat_grants: {} }, actor, action) : here;
 }
 
-/** Does one person on this chat's channel hold every one of `actions` there, to change a setting? `wide` is for a change in another chat, which a right held only here does not cover. */
-export function heldOn(config: Json, policy: AccessPolicy, place: Place, actions: string[], wide = false): boolean {
+/** Does one person on this chat's channel hold every one of `actions` there, to change a setting? `reaches` as in `mayChange`. */
+export function heldOn(config: Json, policy: AccessPolicy, place: Place, actions: string[], reaches: string[] = []): boolean {
+  const wide = reachesPast(place, reaches);
   const agentWide = { ...policy, chat_grants: {} };
   const lists = actions.flatMap(action => [...ruleFor(config, policy, place, action).lists,
     ...(wide || ONE_CHAT_RIGHTS.has(action) ? ruleFor(config, agentWide, place, action).lists : [])]);

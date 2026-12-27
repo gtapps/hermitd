@@ -707,14 +707,13 @@ function unattendedRefusal(payload: Json, what: string, changes: Change[], turn:
     const { source, chat: chatId } = parseKey(chat);
     return { source, conversation: chat, chatId, parent: cachedParentChat(dir, source, chatId) };
   };
-  // Does the change reach past one of the chats that would answer? Then a right held only there is not enough.
-  const reachesPast = (answering: string[]) => answering.some(chat => changes.some(change => change.chat && !ownsChat(change.chat, chat)));
+  // The chats the change is about: a right held in one chat only covers that chat.
+  const reaches = [...new Set(changes.flatMap(change => change.chat ?? []))];
   // The record names the chat the change came up in, unless that chat is where these questions go.
   const own = turn.kind === 'channel' && !several && !chats.some(chat => chat.key === turn.key) ? turn.key : null;
   // The question itself goes there only when the lab chose no other place and someone there can say yes.
-  const inChat = own !== null && !Object.hasOwn(policy.send, 'operator_question') && heldOn(config, policy, place(own), rights, reachesPast([own]));
-  const wide = reachesPast(inChat ? [own] : chats.map(chat => chat.key));
-  const answered = inChat || chats.some(chat => heldOn(config, policy, place(chat.key), rights, wide));
+  const inChat = own !== null && !Object.hasOwn(policy.send, 'operator_question') && heldOn(config, policy, place(own), rights, reaches);
+  const answered = inChat || chats.some(chat => heldOn(config, policy, place(chat.key), rights, reaches));
   let earlier = '';
   try {
     const { readTasks } = require('./lib/tasks') as typeof import('./lib/tasks');
@@ -728,7 +727,7 @@ function unattendedRefusal(payload: Json, what: string, changes: Change[], turn:
     else if (declined) earlier = `Someone who may decide it already said no to ${name}. For that same change, stop here and do not ask again. Otherwise: `;
   } catch { /* an unreadable record costs only this hint; opening the question reports it */ }
 
-  const decision = JSON.stringify({ purpose: 'input', authority: inChat ? 'chat' : 'admin', rights, ...(wide && { agent_wide: true }), generation: 1, closes_on: ['no'], resume: '<the exact change to make, in words, not as a command>' });
+  const decision = JSON.stringify({ purpose: 'input', authority: inChat ? 'chat' : 'admin', rights, ...(reaches.length && { reaches }), generation: 1, closes_on: ['no'], resume: '<the exact change to make, in words, not as a command>' });
   const open = `Save one question for someone who may decide it: \`.hermit/bin/hermitd-run task open .hermit --title '<the change and why, as a yes or no question>' --done 'Answered, and the change made or dropped' --requester agent${own ? ` --conversation '${own}'` : ''} --waiting-on admin --dedupe-key '${key}' --decision '${decision}'\`. `;
   const notice = 'Only if it prints "created":true, run `.hermit/bin/hermitd-run channel-send .hermit --notice --task <id>` once with ';
   const send = inChat ? `${notice}{"client":"<the question with the details, in the language of that chat>"} on stdin. It asks in that chat, where someone holds this right; put the question in no other chat. `

@@ -37,14 +37,15 @@
  *                            `hardened` merges both arrays, and the template's `hardened` one,
  *                            into permissions.deny and prints OK.
  *                            `ask-only` merges ask (printing {"added":[...]}) when the target
- *                            already carries ≥1 seeded deny entry; otherwise prints
+ *                            carries setup's deny rules (`setupSeeded`); otherwise prints
  *                            {"status":"skipped","reason":"not_seeded"} and writes nothing.
  *                            Offered ask entries are remembered in state/ask-offered.json;
  *                            deleted entries stay deleted. `ask-stamp` records the current
  *                            seed on seeded installs without rewriting settings, printing OK.
- *   deny-add <rule>...       Append each exact string to permissions.deny if absent. Creates the
+ *   deny-add [--if-seeded] <rule>...  Append each exact string to permissions.deny if absent. Creates the
  *                            file and section if missing. Rewrites nothing when every rule is
  *                            already present. Prints {"added": true|false} (true if any was added).
+ *                            `--if-seeded` skips like `ask-only` where setup seeded nothing.
  *   ask-add <rule>...        The same for permissions.ask, printing {"added":[...]}.
  *   ask-retire               Remove from permissions.ask the rules in the template's `hardened`
  *                            array, which this plugin once seeded there, and print
@@ -72,7 +73,7 @@ import { channelStateDirKey } from './lib/channel-config';
 import { VOICE_FILE_REL, outputStyleFor } from './lib/voice';
 import { writeFileAtomic } from './lib/md-write';
 import { SEALED_SETTINGS_OPS, TERMINAL_ONLY_SETTINGS_OPS } from './lib/settings/automode-entries';
-import { readSeedPatterns } from './lib/settings/seed-patterns';
+import { readSeedPatterns, setupSeeded } from './lib/settings/seed-patterns';
 import { emitJson, exitError, printJson } from './lib/cli';
 import { readTargetState, settingsFile } from './lib/domain-hatch/target';
 import { isContainer, managedFloorApplies } from './lib/container';
@@ -574,11 +575,7 @@ switch (op) {
     };
 
     if (profile === 'ask-only' || profile === 'ask-stamp' || profile === 'deny-only') {
-      const existingDeny = new Set<string>(
-        Array.isArray(settings?.permissions?.deny) ? settings.permissions.deny : [],
-      );
-      const seeded = denyEntries.some((e) => existingDeny.has(e));
-      if (!seeded) {
+      if (!setupSeeded(settings, denyEntries)) {
         printJson({ status: 'skipped', reason: 'not_seeded' });
         readOnly = true;
         break;
@@ -614,8 +611,14 @@ switch (op) {
   }
 
   case 'deny-add': {
-    const rules = rest.filter((r) => r);
+    const ifSeeded = rest[0] === '--if-seeded';
+    const rules = rest.slice(ifSeeded ? 1 : 0).filter((r) => r);
     if (rules.length === 0) exitError();
+    if (ifSeeded && !setupSeeded(settings, readSeedPatterns(PLUGIN_ROOT).deny)) {
+      printJson({ status: 'skipped', reason: 'not_seeded' });
+      readOnly = true;
+      break;
+    }
     const added = mergePermissionKey(settings, 'deny', rules);
     if (added.length === 0) readOnly = true;
     console.log(JSON.stringify({ added: added.length > 0 }));
@@ -633,10 +636,8 @@ switch (op) {
 
   case 'ask-retire': {
     const { deny: denyEntries, hardened } = readSeedPatterns(PLUGIN_ROOT);
-    // Where setup seeded nothing, a rule with the same text is the lab's own. Every release seeded at least 12 of today's
-    // deny rules, and a lab does not write 10 of them in the same words by itself.
-    const deny = settings?.permissions?.deny;
-    if (!Array.isArray(deny) || denyEntries.filter(entry => deny.includes(entry)).length < 10) {
+    // Where setup seeded nothing, a rule with the same text is the lab's own.
+    if (!setupSeeded(settings, denyEntries)) {
       printJson({ status: 'skipped', reason: 'not_seeded' });
       readOnly = true;
       break;

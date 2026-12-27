@@ -147,8 +147,8 @@ export type Decision = {
   closes_on?: string[];
   /** The rights the answer takes, one or two: whoever answers holds each. */
   rights?: string[];
-  /** The change reaches another chat, so a right held only in the chat that answers does not cover it. */
-  agent_wide?: true;
+  /** The chats the change is about. A right held in one chat only answers for that chat. */
+  reaches?: string[];
 };
 
 /**
@@ -176,8 +176,8 @@ export function decodeDecision(value: string): Decision {
     || (decision.form !== undefined && normalizeForm(decision.form) === 'unsupported')
     || (decision.closes_on !== undefined && !validClosesOn(decision))
     || (decision.rights !== undefined && !validRights(decision))
-    || (decision.agent_wide !== undefined && (decision.agent_wide !== true || !decision.rights))
-    || Object.keys(decision).some(key => !['purpose', 'authority', 'options', 'generation', 'resume', 'form', 'closes_on', 'rights', 'agent_wide'].includes(key))) throw new Error('invalid_decision');
+    || (decision.reaches !== undefined && (!decision.rights || !Array.isArray(decision.reaches) || decision.reaches.some((x: unknown) => typeof x !== 'string' || !x)))
+    || Object.keys(decision).some(key => !['purpose', 'authority', 'options', 'generation', 'resume', 'form', 'closes_on', 'rights', 'reaches'].includes(key))) throw new Error('invalid_decision');
   return decision;
 }
 
@@ -502,7 +502,7 @@ function decider(dir: string, record: Task, flags: TaskFlags, decision: Decision
   // A change of settings is decided by who may make it, whoever else decides for the agent.
   if (decision.rights) {
     if (decision.authority === 'chat' && record.conversation !== chat) return no;
-    const held = decision.rights.map(right => mayChange(config, policy, sender, right, decision.agent_wide));
+    const held = decision.rights.map(right => mayChange(config, policy, sender, right, decision.reaches));
     return held.find(verdict => !verdict.allowed) ?? held[0];
   }
   // Whoever decides for the whole agent also answers a question put to one chat or person.
