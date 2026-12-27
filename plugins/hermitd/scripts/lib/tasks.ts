@@ -17,7 +17,7 @@ import { readContextSurface } from './context-surface';
 import { allocateTaskShares, BY_TASK_RETENTION_DAYS, computeIndex, readCostIndex, costIndexPath } from './cost-log';
 import { resolveHermitNowMs, todayYMD } from './time';
 import { collectToolUseIds, costLogPath, transcriptDirFor } from './cc-compat';
-import { accessPolicy, ACTIONS, admitted, decidesHere, isPerson, may, type Sender } from './access';
+import { accessPolicy, ACTIONS, admitted, decidesHere, isPerson, may, mayChange, type Sender } from './access';
 import { cachedParentChat, cachedThreadParent } from './channel-chats';
 import { approvalConsole, isApprover } from './approvers';
 import { appendEvent, respondedEvent } from './proposals/event';
@@ -499,7 +499,7 @@ function decider(dir: string, record: Task, flags: TaskFlags, decision: Decision
   // A change of settings is decided by who may make it, whoever else decides for the agent.
   if (decision.rights) {
     if (decision.authority === 'chat' && record.conversation !== chat) return no;
-    const held = decision.rights.map(can);
+    const held = decision.rights.map(right => mayChange(config, policy, sender, right));
     return held.find(verdict => !verdict.allowed) ?? held[0];
   }
   // Whoever decides for the whole agent also answers a question put to one chat or person.

@@ -175,6 +175,13 @@ describe('apply-settings.ts deny', () => {
     expect(fs.readFileSync(file, 'utf8')).toBe(before);
   });
 
+  test('ask-retire keeps a rule with the same text where setup seeded nothing', async () => {
+    const file = seedSettings(freshDir(), { permissions: { ask: [HARDENED[0]], deny: ['Bash(operator-own*)'] } });
+    const before = fs.readFileSync(file, 'utf8');
+    expect(JSON.parse((await runScript('apply-settings.ts', { args: [file, 'ask-retire'] })).stdout)).toEqual({ status: 'skipped', reason: 'not_seeded' });
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
+  });
+
   test('ask-add adds the rules named once, beside what is there', async () => {
     const file = seedSettings(freshDir(), { permissions: { ask: ['Bash(lab-deploy *)'] } });
     const add = async () => JSON.parse((await runScript('apply-settings.ts', { args: [file, 'ask-add', 'Edit(*.hermit/config.json)', 'Bash(lab-deploy *)'] })).stdout);

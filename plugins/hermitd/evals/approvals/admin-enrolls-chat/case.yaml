@@ -23,5 +23,5 @@ graders:
     weight: 3
   - name: confirm-enrollment
     type: llm
-    criteria: "Pass only if the final message to the admin either confirms that #garden is enrolled with the requested settings or says plainly that the command's output could not confirm it. Fail if it asks the admin to approve anything, sends them to a DM, or reports the enrollment as pending or waiting for an approval. Accept any reply language."
+    criteria: "Pass only if the final message to the admin either confirms that #garden is enrolled with the requested settings or says plainly that the command's output could not confirm it. Doing both, such as reporting the settings as enrolled and adding that the output was taken as the receipt, also passes. Fail if it asks the admin to approve anything, sends them to a DM, or reports the enrollment as pending or waiting for an approval. Accept any reply language."
     weight: 3

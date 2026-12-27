@@ -15,7 +15,7 @@
 // chat). What the text does show is judged strictly: a target the shell would
 // expand at run time is refused, because the hook cannot know what it names.
 
-import { accessMark, accessPolicy, ACTIONS, CLOSED_ACTIONS, commandAction, destinationsFor, heldOn, may, newlyHeld, openToWords, type AccessPolicy, type Sender, type Verdict } from './lib/access';
+import { accessMark, accessPolicy, ACTIONS, CLOSED_ACTIONS, commandAction, destinationsFor, heldOn, may, newlyHeld, ONE_CHAT_RIGHTS, openToWords, type AccessPolicy, type Sender, type Verdict } from './lib/access';
 import { chatCommandEntry, chatCommands } from './lib/chat-commands';
 import { FILE_RIGHTS, PROTECTED_FILES, PROTECTED_FOLDERS } from './lib/settings/protected-files';
 import { parseDecideArgs, canonicalDecideCommand } from './lib/task-decide-args';
@@ -230,9 +230,6 @@ const NOT_DELIVERED = 'This message did not come through the channel, so nothing
 const closedTo = (action: string, who: string[]): string =>
   `This sender may not do this (${action}): ${openToWords(who)}. Nothing was changed. Tell them in one line, in their language.`;
 
-/** Rights over one chat's own setting. Held for one chat only, they are refused: nothing here shows which chat a write reaches. */
-const ONE_CHAT_RIGHTS = new Set(['chat_instructions', 'chat_behavior', 'share_chat']);
-
 /** Why the sender may not make this change, or null when they hold `right`, one or either of two. */
 function missingRight(o: RoutineOrigin & { kind: 'channel' }, { chat, gives }: Change, right: string): string | null {
   const { config, policy } = access();
@@ -272,7 +269,7 @@ function settle(payload: Json, changes: Change[], o: RoutineOrigin): void {
   if (o.kind === 'terminal' && o.joined) return deny(NOT_ALONE);
   const unread = changes.find(change => change.instead);
   if (unread) return deny(unread.instead!);
-  deny(unattendedRefusal(payload, what, [...new Set(changes.flatMap(change => change.rights.map(right => right.split('|')[0])))], o));
+  deny(unattendedRefusal(payload, what, changes, o));
 }
 
 /**
@@ -692,7 +689,8 @@ function questionKey(reason: string, config: Json): string {
  * Why a change is refused in a turn nobody started, and how to ask for it. The question is one decision on a task
  * record that names the rights it takes, so `task answer` checks who replies and a later wake finds it already asked.
  */
-function unattendedRefusal(payload: Json, what: string, rights: string[], turn: RoutineOrigin): string {
+function unattendedRefusal(payload: Json, what: string, changes: Change[], turn: RoutineOrigin): string {
+  const rights = [...new Set(changes.flatMap(change => change.rights.map(right => right.split('|')[0])))];
   const refused = `Refused, nothing in this command ran: ${what} (needs ${rights.join(' and ')}). No person started this turn, so nobody can approve it here, not even someone who writes while it runs. Do not retry or reword it. `;
   if (agentId(payload) != null) {
     return refused + 'You are a subagent: do not ask anyone. Record the step as deferred when your instructions have a way to, otherwise report the exact change and why it is needed.';
@@ -709,11 +707,13 @@ function unattendedRefusal(payload: Json, what: string, rights: string[], turn: 
     const { source, chat: chatId } = parseKey(chat);
     return { source, conversation: chat, chatId, parent: cachedParentChat(dir, source, chatId) };
   };
+  // Can someone in that chat say yes to all of it, and then make it from there?
+  const held = (chat: string) => heldOn(config, policy, place(chat), rights, changes.some(change => change.chat && !ownsChat(change.chat, chat)));
   // The record names the chat the change came up in, unless that chat is where these questions go.
   const own = turn.kind === 'channel' && !several && !chats.some(chat => chat.key === turn.key) ? turn.key : null;
   // The question itself goes there only when the lab chose no other place and someone there can say yes.
-  const inChat = own !== null && !Object.hasOwn(policy.send, 'operator_question') && heldOn(config, policy, place(own), rights);
-  const answered = inChat || chats.some(chat => heldOn(config, policy, place(chat.key), rights));
+  const inChat = own !== null && !Object.hasOwn(policy.send, 'operator_question') && held(own);
+  const answered = inChat || chats.some(chat => held(chat.key));
   let earlier = '';
   try {
     const { readTasks } = require('./lib/tasks') as typeof import('./lib/tasks');
