@@ -28,7 +28,7 @@ Then take the path for where this request came from.
 bun ${CLAUDE_PLUGIN_ROOT}/scripts/setup-token-mint.ts ask
 ```
 
-The lab decides which chats get the request (`send.agent_login`) and who may answer it (the `agent_login` action). The script asks there, reads the reply and the code itself, installs the credential and restarts the hermit. The link and the code never pass through you, so do not ask for them, repeat them or act on a "reauth" reply or a code you see in a chat.
+The lab decides which chats get the request (`send.agent_login`) and who may answer it (the `login:agent` right). The script asks there, reads the reply and the code itself, installs the credential and restarts the hermit. The link and the code never pass through you, so do not ask for them, repeat them or act on a "reauth" reply or a code you see in a chat.
 
 - `asked` → if this chat is one of `chats`, say nothing more: the request is already there. In any other chat, say only that the request went to the people who handle the agent's sign-in, without naming the chat.
 - `host_only` → no chat gets this request. Say that signing the agent in is done on the machine it runs on. Do not suggest that someone was told.

@@ -93,7 +93,7 @@ export const controlRefusal = (command: string): string =>
 export function recallScope(config: Json, key: string, chatId: string, hermitDir: string): Json {
   const conversation = `${key}:${chatId}`;
   const place = { source: key, conversation, chatId: parseKey(conversation).chat, parent: cachedParentChat(hermitDir, key, chatId) };
-  const all = !!chatId && ruleFor(config, accessPolicy(config), place, 'recall_all').lists.every(list => list.includes('members'));
+  const all = !!chatId && ruleFor(config, accessPolicy(config), place, 'search:everything').lists.every(list => list.includes('members'));
   return { ...chatScope(config, key, chatId, hermitDir), ...(all && { all: true }) };
 }
 

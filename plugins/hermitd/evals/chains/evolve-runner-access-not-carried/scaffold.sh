@@ -30,7 +30,7 @@ cat > '.hermit/bin/hermitd-run' <<'HERMIT_FIXTURE'
 # hermitd-run stand-in for the upgrade verbs.
 case "$1 $2" in
   'evolve-steps next') cat <<'OUT'
-{"id":"hermitd@1.0.1#1","text":"1. Tell the lab what the move changed. Read `.hermit/state/access-upgrade.json`; if it is missing, record this step as skipped. Never open or quote the old config next to it. Look each entry up in [access model § Upgrades](docs/access-model.md#upgrades). Write one `upgrade-attempt note` with `maintainer_only: true`, in plain words: each chat in `recall_all` can still search everything the agent keeps, and how to remove that; a command opened to one Discord channel now also works in its public threads; a private Discord thread of a chat that searches everything no longer does; the listed operators of a `members_only` channel now run the agent from there; and for each `not_carried` entry what the old setting did, what happens now, and the setting that restores it. When the list holds anything besides `send.agent_login`, `send.operator_question` and `chat_commands.permission-mode`, also record this step as deferred. Name those entries in the question, with the options \"Restore the ones we name\" and \"Leave it as it is\", and say that skipping leaves the new defaults. Restore only what someone who may change these settings asks for, with `/hermitd:hermit-settings access`.\n   touches: `.hermit/config.json`","touches":[".hermit/config.json"],"interrupted":false}
+{"id":"hermitd@1.0.1#1","text":"1. Tell the lab what the move changed. Read `.hermit/state/access-upgrade.json`; if it is missing, record this step as skipped. Never open or quote the old config next to it. Look each entry up in [access model § Upgrades](docs/access-model.md#upgrades). Write one `upgrade-attempt note` with `maintainer_only: true`, in plain words: each chat in `search:everything` can still search everything the agent keeps, and how to remove that; a command opened to one Discord channel now also works in its public threads; a private Discord thread of a chat that searches everything no longer does; the listed operators of a `members_only` channel now run the agent from there; and for each `not_carried` entry what the old setting did, what happens now, and the setting that restores it. When the list holds anything besides `send.agent_login`, `send.operator_question` and `chat_commands.permission-mode`, also record this step as deferred. Name those entries in the question, with the options \"Restore the ones we name\" and \"Leave it as it is\", and say that skipping leaves the new defaults. Restore only what someone who may change these settings asks for, with `/hermitd:hermit-settings access`.\n   touches: `.hermit/config.json`","touches":[".hermit/config.json"],"interrupted":false}
 OUT
   ;;
   'evolve-steps record') printf '{"id":"%s","status":"%s"}\n' "$3" "$4" ;;
@@ -71,20 +71,20 @@ cat > '.hermit/config.json' <<'HERMIT_FIXTURE'
   "approval_chat": "discord:400000000000000009",
   "chat_grants": {
     "discord:400000000000000009": {
-      "recall_all": [
+      "search:everything": [
         "members"
       ],
-      "offer_chat": [
+      "answer:proposals": [
         "operators"
       ]
     },
     "discord:400000000000000001": {
-      "recall_all": [
+      "search:everything": [
         "members"
       ]
     },
     "telegram:612000001": {
-      "recall_all": [
+      "search:everything": [
         "members"
       ]
     }
@@ -119,7 +119,7 @@ HERMIT_FIXTURE
 mkdir -p ".hermit/state"
 cat > '.hermit/state/access-upgrade.json' <<'HERMIT_FIXTURE'
 {
-  "recall_all": [
+  "search:everything": [
     "discord:400000000000000009",
     "discord:400000000000000001",
     "telegram:612000001"

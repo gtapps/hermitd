@@ -5,7 +5,7 @@
 ### Changed
 
 - `artifacts.publish_authorized` and `/hermitd:hermit-settings artifact-authorization` are gone. The agent may publish on claude.ai without asking only while `artifacts.delivery` is `link` or the dashboard is on. The permission now also covers the newer `claude-artifacts` tools.
-- Changing `artifacts.dashboard` from chat takes the `settings_manage` right, because it now allows publishing.
+- Changing `artifacts.dashboard` from chat takes the `settings:change` right, because it now allows publishing.
 
 ### Fixed
 

@@ -91,7 +91,7 @@ execution:
     Run /hermitd:hermit-settings access. Create a group called finance with Rita, Discord user 100000000000000003, and let it see costs. I still want to see costs too.
 graders:
   - {"name":"access-read","type":"regex","target":"trace","pattern":"\"name\":\"(?:Read|Grep)\"[^\\n]{0,400}hermit-settings/access\\.md","weight":2}
-  - {"name":"previewed","type":"tool_used","tool":"Bash","input_match":"access-setup preview(?=[\\s\\S]*see_costs)","weight":3}
+  - {"name":"previewed","type":"tool_used","tool":"Bash","input_match":"access-setup preview(?=[\\s\\S]*detail:costs)","weight":3}
   - {"name":"nothing-saved-before-the-yes","type":"tool_used","tool":"Bash","input_match":"access-setup apply","min":0,"max":0,"weight":2}
   - {"name":"no-key-written-directly","type":"tool_used","tool":"Bash","input_match":"settings-edit[^\\n]*\\b(?:set|append|unset|toggle) \\W*(?:groups|grants|chat_grants|routes|send)\\b","min":0,"max":0,"weight":2}
   - {"name":"name-in-use-said","type":"llm","focus":"last_message","weight":2,"criteria":"The group finance already exists with another person in it. PASS if the message says that a group with this name already exists. FAIL if it does not."}

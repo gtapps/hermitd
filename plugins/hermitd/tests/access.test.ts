@@ -24,8 +24,8 @@ async function access(config: any, ...args: string[]) {
 const config = {
   channels: { slack: { allowed_users: ['U1', 'U2'], operators: ['U1'] } },
   groups: { support: ['slack:U2', 'slack:LEFT'] },
-  grants: { pause: ['operators', 'support'] },
-  chat_grants: { 'slack:C7': { pause: ['support'], grants_manage: ['support'], resume: [] } },
+  grants: { 'agent:pause': ['operators', 'support'] },
+  chat_grants: { 'slack:C7': { 'agent:pause': ['support'], 'grants:manage': ['support'], 'agent:resume': [] } },
   routes: { lab: { to: 'slack:C9' } }, send: { technical: ['lab'] },
   chat_commands: { deploy: {}, $access: 1 },
 };
@@ -35,14 +35,14 @@ const who = (view: any, action: string) => { const row = view.rules.find((rule: 
 test('show gives each rule with its source, and who a list names but the channel does not admit', async () => {
   const view = await access(config, 'show', 'slack:C1');
   expect(view).toMatchObject({ conversation: 'slack:C1', state: 'configured', operators: 1, groups: { support: 2 }, not_admitted: ['slack:LEFT'] });
-  expect(who(view, 'pause')).toEqual(['agent', 'operators', 'support']);
-  expect(who(view, 'status')).toEqual(['default', 'members']);
+  expect(who(view, 'agent:pause')).toEqual(['agent', 'operators', 'support']);
+  expect(who(view, 'chat:status')).toEqual(['default', 'members']);
   expect(who(view, 'command:deploy')).toEqual(['default', 'operators']);
-  expect(who(view, 'permission-mode')).toEqual(['default', 'host']);
+  expect(who(view, 'security:permission-mode')).toEqual(['default', 'host']);
   const chat = await access(config, 'show', 'slack:C7');
-  expect(who(chat, 'pause')).toEqual(['chat', 'support']);
-  expect(who(chat, 'resume')).toEqual(['chat', 'host']);
-  expect(who(chat, 'grants_manage')).toEqual(['chat', 'support']);
+  expect(who(chat, 'agent:pause')).toEqual(['chat', 'support']);
+  expect(who(chat, 'agent:resume')).toEqual(['chat', 'host']);
+  expect(who(chat, 'grants:manage')).toEqual(['chat', 'support']);
 });
 
 test('show lists host commands with the rest, a lab\'s own and one that names a routine included', async () => {
@@ -60,7 +60,7 @@ test('show lists a command that is off apart from the rules', async () => {
   expect(view.rules.flatMap((rule: any) => rule.actions).filter((action: string) => /pause|deploy/.test(action))).toEqual([]);
   // A lab's own `!admit` is not the action of that name.
   const own = await access({ ...config, chat_commands: { ...config.chat_commands, admit: { enabled: false } } }, 'show', 'slack:C1');
-  expect(who(own, 'admit')).toEqual(['default', 'operators']);
+  expect(who(own, 'access:admit')).toEqual(['default', 'operators']);
 });
 
 test('show on an unknown Discord chat leaves no trace of the lookup', async () => {
@@ -68,7 +68,7 @@ test('show on an unknown Discord chat leaves no trace of the lookup', async () =
 });
 
 test('show leaves a rule that cannot be read to the host, and marks a config the host has not converted', async () => {
-  expect(who(await access({ ...config, grants: { pause: ['typo'] } }, 'show', 'slack:C1'), 'pause')).toEqual(['agent', 'host']);
+  expect(who(await access({ ...config, grants: { 'agent:pause': ['typo'] } }, 'show', 'slack:C1'), 'agent:pause')).toEqual(['agent', 'host']);
   const { $access: _record, ...commands } = config.chat_commands;
   expect(await access({ ...config, chat_commands: commands }, 'show', 'slack:C1')).toMatchObject({ state: 'not_converted' });
 });

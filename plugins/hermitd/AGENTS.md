@@ -40,7 +40,7 @@ Installed state lives in the target project's `.hermit/`; the full set is `state
 - `tasks/T-*.md` are commitments, written only through `scripts/task.ts` under the task writer lock; do not add an unlocked record mutation path. A proposal is a task the agent opened, waiting on a decider; `proposals/archive/` holds imported history.
 - `state/` is machine state: `runtime.json` owns process lifecycle, `execution.json` records harness execution, plus alert and reflection state, metrics JSONL, and the monitor registry.
 - `raw/` holds domain inputs and `compiled/` durable domain outputs (injected at session start), both flat; `raw/.archive/` holds expired artifacts. Contract: [plugin-hermit-storage](docs/plugin-hermit-storage.md).
-- The hermit edits INSTRUCTIONS.md only on the request of someone who holds `settings_manage` (the settings gate checks who asks) under Standard, and proposes a diff under Hardened; it is not a machine-maintained config cache.
+- The hermit edits INSTRUCTIONS.md only on the request of someone who holds `settings:instructions` (the settings gate checks who asks) under Standard, and proposes a diff under Hardened; it is not a machine-maintained config cache.
 
 ### State ownership under residency
 
@@ -59,6 +59,8 @@ A registered monitor or an old fired event is not liveness. Preserve boot/runtim
 ## Migrations and feature defaults
 
 Changes that must reach existing hermits go under `### Upgrade Instructions` in the PR's `changelog.d/` file. `/release` moves them to that version in `CHANGELOG.md`, where `hermit-evolve` executes them, so write them as imperative steps. Changes to installed state ship as upgrade steps, never as migrations in session-start or other runtime code. They write only to `.hermit/`, never into the plugin tree (the seeded `Edit(//**/.claude/plugins/**)` deny enforces it); template changes alone do not migrate operator-editable files. Tag deterministic core steps `[script]` with `run:` and `verify:`, and make their effect idempotent. The runner handles prose steps; declare the operator files a prose step may write on a `touches:` line, because a prose step without one leaves operator files unchanged. Follow the [upgrade instruction grammar](docs/build-your-agent.md#upgrade-steps-that-change-or-remove-what-operators-call) for `**Leftover check:**` declarations.
+
+A new right in an existing area reaches everyone who holds `area:*`: name it in the upgrade notes, and put one too sensitive for that where a wildcard does not reach.
 
 New features ship enabled. Tunable defaults live in `TABLE` in `scripts/lib/config-read.ts` and reach every hermit with the release; `state-templates/config.json.template` holds only written keys (identity, hatch answers, lists). A new list entry or written key goes in the template for new hermits and in Upgrade Instructions for existing ones, noting how to disable it. Skills, `hatch` especially, overlay operator choices onto the template rather than declaring a parallel default object in prose; `tests/template-skill-sync.test.ts` checks that every top-level template key is referenced in `hatch/SKILL.md`. When you choose opt-in instead (credential, per-invocation spend, destructive), say why in the CHANGELOG.
 

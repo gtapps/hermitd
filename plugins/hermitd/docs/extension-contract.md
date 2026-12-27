@@ -41,7 +41,7 @@ A routine can name its own script as `precheck`. The script prints `SKIP`, `WAKE
 
 ### Recipe: doctor checks
 
-List your own check scripts under `doctor.checks` in `.hermit/config.json`, then save each script with `.hermit/bin/hermitd-run script-save check <id> --script-stdin` and the script in one quoted heredoc. From chat, adding an entry takes the `script_manage` right and saving its script is the operator's, because a doctor check runs unattended.
+List your own check scripts under `doctor.checks` in `.hermit/config.json`, then save each script with `.hermit/bin/hermitd-run script-save check <id> --script-stdin` and the script in one quoted heredoc. From chat, adding an entry takes the `code:scripts` right and saving its script is the operator's, because a doctor check runs unattended.
 
 ```json
 "doctor": { "checks": [
@@ -89,7 +89,7 @@ Add the watch to `.hermit/config.json`:
 ]
 ```
 
-The watch monitor applies config edits live. Watch commands run on the host, outside the sandbox, at plugin trust. A [review](security.md#script-pins) reads the command and `tools/task-events.sh` before the first run and again when either changes; `tools/task-sync.sh` is not checked. From chat, adding this entry, which belongs to no chat, and later editing the script take the `watch_global` right ([Settings from chat](config-reference.md#settings-from-chat)). `/hermitd:watch status` shows the watch, and `.hermit/state/watch-monitor.runtime.json` shows its restarts. With `inotifywait` installed, `inotifywait -m -q -e close_write,moved_to .hermit/tasks` can replace the polling loop. Pipe its output into your sync and the log, never to stdout.
+The watch monitor applies config edits live. Watch commands run on the host, outside the sandbox, at plugin trust. A [review](security.md#script-pins) reads the command and `tools/task-events.sh` before the first run and again when either changes; `tools/task-sync.sh` is not checked. From chat, adding this entry, which belongs to no chat, and later editing the script take the `watch:manage-any` right ([Settings from chat](config-reference.md#settings-from-chat)). `/hermitd:watch status` shows the watch, and `.hermit/state/watch-monitor.runtime.json` shows its restarts. With `inotifywait` installed, `inotifywait -m -q -e close_write,moved_to .hermit/tasks` can replace the polling loop. Pipe its output into your sync and the log, never to stdout.
 
 ---
 
@@ -182,7 +182,7 @@ The script picks every destination, so a skill never names a chat:
 - The key `kind` picks another kind of message, built in or your own (`{"kind":"refunds","client":"..."}`), and [`send`](config-reference.md#access-and-delivery) maps it to chats. A kind the lab has not mapped stays on the host.
 - A destination that is off or fails never falls back to another chat.
 
-To have your own skill's proposals asked and decided in a chat rather than by whoever has `offer_agent`, list the skill's apply procedure in `tasks.chat_decided_proposals` and open each proposal with that procedure as `Resume:` and with `Decided-In:`. For an offer nobody asked for, set `Source: auto-detected` and `Routine: <id>`: the script then ignores the chat named in `Decided-In:` and uses the routine's own `chat` when that is a channel's home chat or gets the agent's questions, else the agent's home chat. Whoever has `offer_chat` there may accept, by default every member. To have scheduled offers decided in another chat, bind the routine to it.
+To have your own skill's proposals asked and decided in a chat rather than by whoever has `answer:proposals-any`, list the skill's apply procedure in `tasks.chat_decided_proposals` and open each proposal with that procedure as `Resume:` and with `Decided-In:`. For an offer nobody asked for, set `Source: auto-detected` and `Routine: <id>`: the script then ignores the chat named in `Decided-In:` and uses the routine's own `chat` when that is a channel's home chat or gets the agent's questions, else the agent's home chat. Whoever has `answer:proposals` there may accept, by default every member. To have scheduled offers decided in another chat, bind the routine to it.
 
 ### Helper launch settings (read only)
 

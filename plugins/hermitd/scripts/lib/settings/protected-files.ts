@@ -12,9 +12,9 @@ export const PROTECTED_FOLDERS = ['state/upgrade/', 'state/script-review-tickets
 
 /** The right a hand edit of each file takes. A protected file or folder with none is written only by the agent's own commands. */
 export const FILE_RIGHTS: Readonly<Record<string, string>> = {
-  'claude-settings.json': 'agent_rules',
-  'resident-prompt.md': 'settings_manage',
-  'helper-prompt.md': 'settings_manage',
-  'INSTRUCTIONS.md': 'settings_manage',
-  'TASKS.md': 'routine_global',
+  'claude-settings.json': 'security:permission-rules',
+  'resident-prompt.md': 'settings:instructions',
+  'helper-prompt.md': 'settings:instructions',
+  'INSTRUCTIONS.md': 'settings:instructions',
+  'TASKS.md': 'routine:manage-any',
 };

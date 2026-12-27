@@ -25,7 +25,7 @@ useFakeClaude();
 
 type Lab = { dir: string; root: string; sent: [string, string][]; start: (...args: string[]) => ReturnType<typeof Bun.spawn>; cleanup: () => void };
 /** `client_it` may sign the agent in and is asked in `it_chat`; Ana is a member without that right. */
-const IT = { groups: { client_it: ['discord:IT'] }, grants: { agent_login: ['client_it'] }, routes: { home: { to: 'discord:C1' }, it_chat: { to: 'discord:C2' } }, send: { agent_login: ['it_chat'] } };
+const IT = { groups: { client_it: ['discord:IT'] }, grants: { 'login:agent': ['client_it'] }, routes: { home: { to: 'discord:C1' }, it_chat: { to: 'discord:C2' } }, send: { agent_login: ['it_chat'] } };
 
 function lab(extra: object = IT): Lab {
   const wd = setupWorkdir();

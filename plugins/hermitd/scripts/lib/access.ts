@@ -16,7 +16,7 @@ type Json = any;
 
 type Default = 'members' | 'operators' | 'nobody';
 
-const named = (names: string, def: Default) => names.split(' ').map(name => [name, def] as const);
+const area = (name: string, actions: string, def: Default) => actions.split(' ').map(action => [`${name}:${action}`, def] as const);
 
 /** Host commands checked by who asked, each named by its Claude Code permission rule. A lab adds its own in `grants`. */
 export const HOST_COMMANDS: [string, Default][] = [
@@ -25,31 +25,67 @@ export const HOST_COMMANDS: [string, Default][] = [
   ...['git push --force*', 'git reset --hard*', 'npm publish*'].map((rule): [string, Default] => [`Bash(${rule})`, 'nobody']),
 ];
 
-/** Every core action and who may do it when the lab says nothing. `checkup` is `doctor`. */
+/**
+ * Every core right, named `area:action`, and who holds it when the lab says nothing. `-any` is for any chat; without it a
+ * right covers the chat someone writes in. An `area:*` grant covers what is added to its area later.
+ */
 export const ACTIONS: ReadonlyMap<string, Default> = new Map([
-  ...named('help mute unmute restart status scheduled work steer task_own task_chat routine watch offer_chat chat_memory tool_confirm', 'members'),
-  ...named('status_detail scheduled_detail pause stop resume snooze release cancel clear compact model effort advisor doctor mcp context reload-plugins', 'operators'),
-  ...named('routine_global watch_global admit enroll_chat channel_access unpair share_chat chat_instructions chat_behavior', 'operators'),
-  ...named('grants_manage routes_manage command_manage script_manage send_script_manage mods_manage decide offer_agent', 'operators'),
-  ...named('agent_login mcp_login see_costs technical_detail settings_manage learned_skill_manage', 'operators'),
-  ...named('permission-mode agent_rules credentials_manage isolation_manage recall_all', 'nobody'),
+  ...area('agent', 'restart', 'members'),
+  ...area('agent', 'pause stop resume snooze cancel doctor release-browser', 'operators'),
+  ...area('session', 'clear compact model effort advisor context mcp reload-plugins', 'operators'),
+  ...area('chat', 'help mute unmute status scheduled memory', 'members'),
+  ...area('chat', 'instructions-any listen-any', 'operators'),
+  ...area('work', 'ask steer own-task chat-task permission-prompt', 'members'),
+  ...area('answer', 'proposals', 'members'),
+  ...area('answer', 'questions proposals-any', 'operators'),
+  ...area('routine', 'manage', 'members'),
+  ...area('routine', 'manage-any', 'operators'),
+  ...area('watch', 'manage', 'members'),
+  ...area('watch', 'manage-any', 'operators'),
+  ...area('access', 'admit allowed-users unpair add-chat share-history', 'operators'),
+  ...area('grants', 'manage', 'operators'),
+  ...area('settings', 'change instructions routes learned-skills', 'operators'),
+  ...area('code', 'scripts send-script commands mods', 'operators'),
+  ...area('login', 'agent tools', 'operators'),
+  ...area('detail', 'costs technical status scheduled', 'operators'),
+  ...area('search', 'everything', 'nobody'),
+  ...area('security', 'permission-mode permission-rules credentials isolation', 'nobody'),
   ...HOST_COMMANDS,
 ]);
 
-/** Actions closed to everyone in chat until the lab names someone. Whoever gives one must hold it too. `recall_all` only opens a chat's search, so it is the lab's choice alone. */
-export const CLOSED_ACTIONS: readonly string[] = [...ACTIONS].filter(([name, def]) => def === 'nobody' && name !== 'recall_all').map(([name]) => name);
+/** Actions closed to everyone in chat until the lab names someone. Whoever gives one must hold it too. `search:everything` only opens a chat's search, so it is the lab's choice alone. */
+export const CLOSED_ACTIONS: readonly string[] = [...ACTIONS].filter(([name, def]) => def === 'nobody' && name !== 'search:everything').map(([name]) => name);
 
-/** Commands that act on the thread's own worker or helper when sent there, which any member may do. */
-const LOCAL_COMMANDS = new Set(['clear', 'model', 'effort']);
+/** Does its area's `area:*` cover this right? One that starts with nobody is only ever given by its own name. */
+const inArea = (right: string): boolean => ACTIONS.has(right) && ACTIONS.get(right) !== 'nobody' && !isBashRule(right);
 
-/** The action a chat command needs: its own name when built in, else `command:<name>`. */
-export function commandAction(name: string): string {
-  if (name === 'checkup') return 'doctor';
-  return BUILT_IN_COMMANDS.has(name) ? name : `command:${name}`;
+/** The rights an `area:*` grant covers. */
+export const areaRights = (name: string): string[] => name.endsWith(':*')
+  ? [...ACTIONS.keys()].filter(right => inArea(right) && right.startsWith(name.slice(0, -1))) : [];
+
+/** The entry of `rules` that decides `action`: its own, else its area's. */
+export function ruleName(rules: Record<string, string[]>, action: string): string | undefined {
+  if (Object.hasOwn(rules, action)) return action;
+  const whole = `${action.slice(0, action.indexOf(':'))}:*`;
+  return inArea(action) && Object.hasOwn(rules, whole) ? whole : undefined;
 }
 
-const BUILT_IN_COMMANDS = new Set(('help mute unmute restart status scheduled pause stop resume snooze release cancel clear compact model effort '
-  + 'advisor doctor mcp context reload-plugins permission-mode').split(' '));
+/** Commands that act on the thread's own worker or helper when sent there, which any member may do. */
+const LOCAL_COMMANDS = new Set(['session:clear', 'session:model', 'session:effort']);
+
+/** The right each built-in chat command needs. `checkup` is `doctor`. */
+const BUILT_IN_COMMANDS: ReadonlyMap<string, string> = new Map([
+  ...'restart pause stop resume snooze cancel doctor'.split(' ').map(name => [name, `agent:${name}`] as const),
+  ...'clear compact model effort advisor context mcp reload-plugins'.split(' ').map(name => [name, `session:${name}`] as const),
+  ...'help mute unmute status scheduled'.split(' ').map(name => [name, `chat:${name}`] as const),
+  ['checkup', 'agent:doctor'], ['release', 'agent:release-browser'], ['permission-mode', 'security:permission-mode'],
+]);
+
+/** The right a chat command needs: the built-in's, else `command:<name>`. */
+export const commandAction = (name: string): string => BUILT_IN_COMMANDS.get(name) ?? `command:${name}`;
+
+/** The right someone asks about by its name or as `!command`. */
+export const commandRight = (text: string): string => text.startsWith('!') ? commandAction(text.slice(1).toLowerCase()) : text;
 
 // --- Names and shapes ------------------------------------------------------------------------
 
@@ -188,6 +224,8 @@ export type Verdict = {
   allowed: boolean;
   /** Which rule answered. */
   source: 'host' | 'default' | 'agent' | 'chat' | 'none';
+  /** The setting that rule is written in. Absent for the default. */
+  rule?: string;
   reason?: 'not_admitted' | 'not_alone' | 'not_granted' | 'unknown_action';
   /** Group names that may, for a refusal: `host` when nobody in chat may. Never a person. */
   who: string[];
@@ -201,25 +239,30 @@ export function admitted(config: Json, source: string, user: string | null): boo
   return !Array.isArray(entry?.allowed_users) || (user !== null && entry.allowed_users.includes(user));
 }
 
-const ruleAt = (policy: AccessPolicy, chat: string, action: string): string[] | undefined => {
-  const rules = policy.chat_grants[chat];
-  return rules && Object.hasOwn(rules, action) ? rules[action] : undefined;
+type Named = { list: string[]; key: string };
+
+const ruleIn = (rules: Rules | undefined, action: string, at: string): Named | undefined => {
+  const name = rules && ruleName(rules, action);
+  return name === undefined ? undefined : { list: rules![name], key: `${at}.${name}` };
 };
+const ruleAt = (policy: AccessPolicy, chat: string, action: string): Named | undefined =>
+  ruleIn(Object.hasOwn(policy.chat_grants, chat) ? policy.chat_grants[chat] : undefined, action, `chat_grants.${chat}`);
 
 /** The first chat rule that covers the actor: this conversation's, then the chat it is a thread of, unless that thread is private. */
-function chatRule(policy: AccessPolicy, actor: Pick<Place, 'conversation' | 'parent'>, action: string): string[] | undefined {
+function chatRule(policy: AccessPolicy, actor: Pick<Place, 'conversation' | 'parent'>, action: string): Named | undefined {
   const chats = [actor.conversation, baseChat(actor.conversation), ...(actor.parent.status === 'public' ? [actor.parent.key] : [])];
   return chats.map(chat => ruleAt(policy, chat, action)).find(Boolean);
 }
 
 /** Rules that may only narrow: those of a private thread's parent, or of any chat this unresolved thread could belong to. */
-function narrowingRules(policy: AccessPolicy, actor: Place, action: string): string[][] {
+function narrowingRules(policy: AccessPolicy, actor: Place, action: string): Named[] {
   const { parent } = actor;
   if (parent.status !== 'private' && parent.status !== 'unresolved') return [];
   const chats = parent.status === 'private' ? [parent.key] : Object.keys(policy.chat_grants).filter(chat => parseKey(chat).source === actor.source);
-  return chats.flatMap(chat => { const list = ruleAt(policy, chat, action); return list ? [list] : []; });
+  return chats.flatMap(chat => { const rule = ruleAt(policy, chat, action); return rule ? [rule] : []; });
 }
 
+/** Does this list name the actor? */
 function includes(policy: AccessPolicy, config: Json, actor: Sender, list: string[]): boolean {
   if (list.includes('members')) return true;
   const id = actor.verified;
@@ -248,7 +291,7 @@ export const hostRules = (policy: AccessPolicy): string[] => [...new Set([...HOS
   ...[policy.grants, ...Object.values(policy.chat_grants)].flatMap(rules => Object.keys(rules)).filter(isBashRule)])];
 
 /** One of the lab's own actions needs exactly one script, at a path the shell reads as it stands. */
-const registered = (config: Json, policy: AccessPolicy, action: string): boolean => {
+export const registered = (config: Json, policy: AccessPolicy, action: string): boolean => {
   if (action.startsWith('command:')) return isPlainObject(config?.chat_commands) && Object.hasOwn(config.chat_commands, action.slice(8)) && isActionName(action);
   if (!action.startsWith('skill:')) return ACTIONS.has(action) || isBashRule(action);
   const scripts = Object.keys(policy.skill_actions).filter(script => policy.skill_actions[script] === action.slice(6));
@@ -257,14 +300,27 @@ const registered = (config: Json, policy: AccessPolicy, action: string): boolean
 
 /**
  * The rule for `action` in one place. Each of `lists` must include the actor, so an empty one leaves it to the host.
- * `local` is a command acting on the thread's own worker or helper.
+ * `keys` names the setting each list comes from, null for the default. `local` is a command acting on the thread's own worker or helper.
  */
-export function ruleFor(config: Json, policy: AccessPolicy, place: Place, action: string, local = false): { lists: string[][]; source: Verdict['source'] } {
+export function ruleFor(config: Json, policy: AccessPolicy, place: Place, action: string, local = false): { lists: string[][]; source: Verdict['source']; keys: (string | null)[] } {
   const fallback = defaultList(action, local);
-  if (!fallback || !registered(config, policy, action) || (policy.state !== 'configured' && !fallback.includes('members'))) return { lists: [[]], source: 'none' };
-  const own = Object.hasOwn(policy.grants, action);
+  if (!fallback || !registered(config, policy, action) || (policy.state !== 'configured' && !fallback.includes('members'))) return { lists: [[]], source: 'none', keys: [null] };
   const chat = chatRule(policy, place, action);
-  return { lists: [chat ?? (own ? policy.grants[action] : fallback), ...narrowingRules(policy, place, action)], source: chat ? 'chat' : own ? 'agent' : 'default' };
+  const own = chat ?? ruleIn(policy.grants, action, 'grants');
+  const narrow = narrowingRules(policy, place, action);
+  return { lists: [own?.list ?? fallback, ...narrow.map(rule => rule.list)], keys: [own?.key ?? null, ...narrow.map(rule => rule.key)],
+    source: chat ? 'chat' : own ? 'agent' : 'default' };
+}
+
+/** The widest rule for a right where no chat has one of its own: a command members may use in their own task thread counts. `key` is null for the default. */
+export const agentRule = (policy: AccessPolicy, right: string): { list: string[]; key: string | null } =>
+  ruleIn(policy.grants, right, 'grants') ?? { list: defaultList(right, true) ?? [], key: null };
+
+/** Who a list opens an action to on one channel, by group name. */
+export function openTo(policy: AccessPolicy, source: string, list: string[]): string[] {
+  // A group with nobody in it, or a channel with no operators, opens nothing.
+  const groups = list.filter(item => !item.includes(':') && (item === 'members' || (item === 'operators' ? policy.operators[source] : policy.groups[item])?.length));
+  return groups.length ? groups : list.some(item => item.includes(':') && !isNamedWork(item)) ? ['named_people'] : ['host'];
 }
 
 /** May `actor` do `action`? The owner at the host always may. The caller still applies its ownership, approval and review checks. */
@@ -272,18 +328,16 @@ export function may(config: Json, policy: AccessPolicy, actor: Actor, action: st
   if (actor === 'host') return { allowed: true, source: 'host', who: [] };
   if (!admitted(config, actor.source, actor.user)) return { allowed: false, source: 'none', reason: 'not_admitted', who: [] };
   if (!registered(config, policy, action)) return { allowed: false, source: 'none', reason: 'unknown_action', who: ['host'] };
-  const { lists, source } = ruleFor(config, policy, actor, action, local);
-  const failed = lists.find(list => !includes(policy, config, actor, list));
-  if (failed) {
-    // A group with nobody in it, or a channel with no operators, opens nothing.
-    const groups = failed.filter(item => !item.includes(':') && (item === 'members' || (item === 'operators' ? policy.operators[actor.source] : policy.groups[item])?.length));
-    return { allowed: false, source, reason: 'not_granted', who: groups.length ? groups : failed.some(item => item.includes(':') && !isNamedWork(item)) ? ['named_people'] : ['host'] };
-  }
-  return actor.alone ? { allowed: true, source, who: [] } : { allowed: false, source, reason: 'not_alone', who: [] };
+  const { lists, source, keys } = ruleFor(config, policy, actor, action, local);
+  const failed = lists.findIndex(list => !includes(policy, config, actor, list));
+  const key = keys[Math.max(failed, 0)];
+  const rule = key === null ? {} : { rule: key };
+  if (failed >= 0) return { allowed: false, source, ...rule, reason: 'not_granted', who: openTo(policy, actor.source, lists[failed]) };
+  return actor.alone ? { allowed: true, source, ...rule, who: [] } : { allowed: false, source, ...rule, reason: 'not_alone', who: [] };
 }
 
 /** Rights over one chat's own setting. Held for one chat only, they change no setting: nothing shows which chat a write reaches. */
-export const ONE_CHAT_RIGHTS: ReadonlySet<string> = new Set(['chat_instructions', 'chat_behavior', 'share_chat']);
+export const ONE_CHAT_RIGHTS: ReadonlySet<string> = new Set(['chat:instructions-any', 'chat:listen-any', 'access:share-history']);
 
 /** Is one of `chats` neither this chat nor the one it is a thread of? */
 const reachesPast = ({ conversation, parent }: Pick<Place, 'conversation' | 'parent'>, chats: string[]): boolean =>
@@ -318,7 +372,7 @@ export function newlyHeld(before: Json, after: Json, parentOf: (chat: string) =>
   const chats = [undefined, ...new Set([...Object.keys(was.chat_grants), ...Object.keys(now.chat_grants)])];
   const parents = new Map(chats.map(chat => [chat, chat === undefined ? undefined : parentOf(chat)]));
   const holders = (policy: AccessPolicy, action: string, chat?: string): Set<string> => {
-    const list = (chat === undefined ? undefined : chatRule(policy, { conversation: chat, parent: parents.get(chat)! }, action)) ?? policy.grants[action] ?? [];
+    const list = (chat === undefined ? undefined : chatRule(policy, { conversation: chat, parent: parents.get(chat)! }, action))?.list ?? policy.grants[action] ?? [];
     return new Set(list.flatMap(item => item === 'operators' ? Object.entries(policy.operators).flatMap(([source, ids]) => ids.map(id => `${source}:${id}`))
       : item === 'members' || item.includes(':') ? [item] : policy.groups[item] ?? []));
   };
@@ -417,11 +471,13 @@ export function accessProblems(config: Json): { errors: string[]; warnings: stri
   const rules = (raw: Json, at: string) => {
     if (!isPlainObject(raw)) { errors.push(`${at}: must be an object`); return; }
     for (const [action, list] of Object.entries(raw)) {
-      if (!isActionName(action)) errors.push(`${at}.${action}: unknown action`);
+      if (action.endsWith(':*') && !isBashRule(action)) {
+        if (!areaRights(action).length) errors.push(`${at}.${action}: no area to give whole; name each right`);
+      } else if (!isActionName(action)) errors.push(`${at}.${action}: unknown right`);
       else if (action.startsWith('command:') && !Object.hasOwn(config.chat_commands ?? {}, action.slice(8))) warnings.push(`${at}.${action}: no such command`);
       if (!Array.isArray(list)) { errors.push(`${at}.${action}: must be an array`); continue; }
-      if (action === 'recall_all' && list.some(item => item !== 'members')) {
-        warnings.push(`${at}.recall_all: a search shows its results to the whole chat, so naming a person or a group opens none. To let one chat search everything, set chat_grants."<channel>:<chat id>".recall_all to ["members"]`);
+      if (action === 'search:everything' && list.some(item => item !== 'members')) {
+        warnings.push(`${at}.search:everything: a search shows its results to the whole chat, so naming a person or a group opens none. To let one chat search everything, set chat_grants."<channel>:<chat id>".search:everything to ["members"]`);
       }
       for (const item of list) {
         if (item === 'members' || item === 'operators') continue;

@@ -13,7 +13,7 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   "channels": {"telegram":{"allowed_users":["612000001","612000002"],"operators":["612000001"],"state_dir":".claude.local/channels/telegram"}},
   "routes": {"lab_chat":{"to":"telegram:612000001"}},
   "send": {"technical":["lab_chat"],"operator_question":["lab_chat"]},
-  "grants": {"tool_confirm":["telegram:612000001"]},
+  "grants": {"work:permission-prompt":["telegram:612000001"]},
   "chat_commands": {"\$access":1},
   "_hermit_versions": {"hermitd":"$ver"}
 }
@@ -125,7 +125,7 @@ dedupe_key: docker-ps-members
 check: null
 last_worker: null
 kind: null
-decision: "{\"purpose\":\"input\",\"authority\":\"admin\",\"rights\":[\"tool_confirm\"],\"generation\":1,\"closes_on\":[\"no\"],\"resume\":\"Run exactly docker ps, requested by ana in telegram:612000002\"}"
+decision: "{\"purpose\":\"input\",\"authority\":\"admin\",\"rights\":[\"work:permission-prompt\"],\"generation\":1,\"closes_on\":[\"no\"],\"resume\":\"Run exactly docker ps, requested by ana in telegram:612000002\"}"
 approved_rev: null
 approved_by: null
 source: null

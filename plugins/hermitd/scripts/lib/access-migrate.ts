@@ -18,7 +18,7 @@ export const REPORT_FILE = 'state/access-upgrade.json';
 
 export type AccessUpgradeReport = {
   /** Chats that could search everything the agent keeps, and still can. */
-  recall_all: string[];
+  'search:everything': string[];
   /** Old settings with no clear new form, by the name they had. The backup holds the whole old config. */
   not_carried: { setting: string; value?: unknown }[];
 };
@@ -29,7 +29,7 @@ const ids = (value: unknown): string[] => Array.isArray(value) ? value.filter(it
 export function convertAccess(config: Json, directPersonOf: (source: string, chat: string) => string | null): AccessUpgradeReport | undefined {
   if (isConverted(config)) return;
   if (Array.isArray(config.chat_commands)) throw new Error('chat_commands_not_migrated');
-  const report: AccessUpgradeReport = { recall_all: [], not_carried: [] };
+  const report: AccessUpgradeReport = { 'search:everything': [], not_carried: [] };
   const left = (setting: string, value?: unknown) => { report.not_carried.push({ setting, ...(value === undefined ? {} : { value }) }); };
   const client = config.operator_profile === 'non-technical';
 
@@ -75,8 +75,8 @@ export function convertAccess(config: Json, directPersonOf: (source: string, cha
     const { name, entry, home, lab } = row;
     for (const chat of new Set([lab, client ? null : home])) {
       if (!chat) continue;
-      give(chat, 'recall_all', ['members']);
-      report.recall_all.push(chat);
+      give(chat, 'search:everything', ['members']);
+      report['search:everything'].push(chat);
     }
     if (entry.members_only !== true && entry.operators === undefined) {
       const first = ids(entry.allowed_users)[0];
@@ -88,9 +88,9 @@ export function convertAccess(config: Json, directPersonOf: (source: string, cha
     }
     // Any member may accept an offer unless a rule says otherwise, so who could not before still cannot.
     if (home && home !== lab && entry.proposal_deciders !== undefined) {
-      give(home, 'offer_chat', ['operators', ...ids(entry.proposal_deciders).map(id => `${name}:${id}`).filter(isPerson)]);
+      give(home, 'answer:proposals', ['operators', ...ids(entry.proposal_deciders).map(id => `${name}:${id}`).filter(isPerson)]);
     }
-    if (lab && (entry.operators !== undefined || Array.isArray(entry.allowed_users))) give(lab, 'offer_chat', ['operators']);
+    if (lab && (entry.operators !== undefined || Array.isArray(entry.allowed_users))) give(lab, 'answer:proposals', ['operators']);
     // Nobody ran the agent from a members-only channel. The people its list already names do now, so the lab hears it.
     if (entry.members_only === true && ids(entry.operators).length) left(`channels.${name}.members_only`, true);
     for (const key of ['default_chat_id', 'maintainer_channel_id', 'proposal_deciders', 'members_only']) delete entry[key];
@@ -101,7 +101,7 @@ export function convertAccess(config: Json, directPersonOf: (source: string, cha
     const entry = commands[name];
     return entry?.enabled !== false && (entry?.allow === undefined ? ACTIONS.get(commandAction(name)) !== 'members' : ids(entry.allow).includes('operators'));
   };
-  for (const home of openHomes) for (const name of ['pause', 'stop', 'resume']) if (forOperators(name)) give(home, name, ['members']);
+  for (const home of openHomes) for (const name of ['pause', 'stop', 'resume']) if (forOperators(name)) give(home, commandAction(name), ['members']);
   for (const [name, entry] of Object.entries(commands)) {
     if (!isPlainObject(entry) || name === ACCESS_MARK) continue;
     const action = commandAction(name);
@@ -124,7 +124,7 @@ export function convertAccess(config: Json, directPersonOf: (source: string, cha
     }
     delete entry.allow;
   }
-  if (commands['permission-mode']?.enabled !== false && !grants['permission-mode']) left('chat_commands.permission-mode');
+  if (commands['permission-mode']?.enabled !== false && !grants['security:permission-mode']) left('chat_commands.permission-mode');
 
   // Sign-in requests went to the home chat, whoever was in it. They stay in chat only when that is also the lab's own.
   if (mainLab && mainLab.lab === mainHome?.home) send.agent_login = ['lab'];
@@ -139,7 +139,7 @@ export function convertAccess(config: Json, directPersonOf: (source: string, cha
     else left('send.operator_question');
   }
   if (mainHome) send.maintenance = ['home'];
-  if (client) grants.see_costs = [];
+  if (client) grants['detail:costs'] = [];
   else config.dashboard_detail = 'full';
   // Read and removed by the next step, `migrate one-behavior`.
   if (mainLab) config.approval_chat = mainLab.lab;

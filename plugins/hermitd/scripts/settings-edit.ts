@@ -33,6 +33,7 @@ import { auditConfigChange, readHistory } from './lib/config-audit';
 import { sha256 } from './lib/hash';
 import { persistConfig } from './lib/config-write';
 import { convertAccess, prepareAccessUpgrade } from './lib/access-migrate';
+import { renameRights } from './lib/renamed-rights';
 import { convertAgentType, prepareOneBehavior } from './lib/one-behavior-migrate';
 import { accessSetup } from './lib/access-setup';
 import { directPerson } from './lib/channel-chats';
@@ -264,8 +265,17 @@ const migrations: Record<string, Migration> = {
     }
   }),
   // Moves the old access settings to the lab's own; `prepareAccessUpgrade` asks the channel and keeps the old config first.
+  // An agent that already has them gets the names rights have now.
   'lab-access': {
-    run: (config, ctx) => { convertAccess(config, (source, chat) => directPerson(ctx.hermitDir, source, chat)); },
+    run: (config, ctx) => {
+      if (!isConverted(config)) { convertAccess(config, (source, chat) => directPerson(ctx.hermitDir, source, chat)); return; }
+      const { dropped, unknown } = renameRights(config);
+      const note = [
+        ...(dropped.length ? [`These rights had a list under their old and their new name, and the one under the new name stays: ${dropped.join(', ')}.`] : []),
+        ...(unknown.length ? [`These names in the access settings are not rights and do nothing: ${unknown.join(', ')}.`] : []),
+      ].join(' ');
+      if (note) return { note };
+    },
   },
   // Replaces the agent types with who may answer a prompt; `prepareOneBehavior` writes the files it needs first.
   'one-behavior': { run: (config, ctx) => { convertAgentType(config, ctx.hermitDir); } },
