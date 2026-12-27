@@ -157,10 +157,10 @@ describe('apply-settings.ts deny', () => {
   });
 
   test('ask-retire removes only the rules the plugin seeded for its own files, once', async () => {
-    const seeded = seedSettings(freshDir(), { permissions: { ask: ['Bash(lab-deploy *)', ...HARDENED, ASK[0]], deny: [DENY[0]] } });
+    const seeded = seedSettings(freshDir(), { permissions: { ask: ['Bash(lab-deploy *)', ...HARDENED, ASK[0]], deny: DENY } });
     let r = await runScript('apply-settings.ts', { args: [seeded, 'ask-retire'] });
     expect(JSON.parse(r.stdout)).toEqual({ removed: HARDENED });
-    expect(readSettings(seeded).permissions).toEqual({ ask: ['Bash(lab-deploy *)', ASK[0]], deny: [DENY[0]] });
+    expect(readSettings(seeded).permissions).toEqual({ ask: ['Bash(lab-deploy *)', ASK[0]], deny: DENY });
     const once = fs.readFileSync(seeded, 'utf8');
     r = await runScript('apply-settings.ts', { args: [seeded, 'ask-retire'] });
     expect(JSON.parse(r.stdout)).toEqual({ removed: [] });
@@ -176,7 +176,7 @@ describe('apply-settings.ts deny', () => {
   });
 
   test('ask-retire keeps a rule with the same text where setup seeded nothing', async () => {
-    const file = seedSettings(freshDir(), { permissions: { ask: [HARDENED[0]], deny: ['Bash(operator-own*)'] } });
+    const file = seedSettings(freshDir(), { permissions: { ask: [HARDENED[0]], deny: ['Bash(operator-own*)', DENY[0]] } });
     const before = fs.readFileSync(file, 'utf8');
     expect(JSON.parse((await runScript('apply-settings.ts', { args: [file, 'ask-retire'] })).stdout)).toEqual({ status: 'skipped', reason: 'not_seeded' });
     expect(fs.readFileSync(file, 'utf8')).toBe(before);

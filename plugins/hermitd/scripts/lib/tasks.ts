@@ -147,6 +147,8 @@ export type Decision = {
   closes_on?: string[];
   /** The rights the answer takes, one or two: whoever answers holds each. */
   rights?: string[];
+  /** The change reaches another chat, so a right held only in the chat that answers does not cover it. */
+  agent_wide?: true;
 };
 
 /**
@@ -174,7 +176,8 @@ export function decodeDecision(value: string): Decision {
     || (decision.form !== undefined && normalizeForm(decision.form) === 'unsupported')
     || (decision.closes_on !== undefined && !validClosesOn(decision))
     || (decision.rights !== undefined && !validRights(decision))
-    || Object.keys(decision).some(key => !['purpose', 'authority', 'options', 'generation', 'resume', 'form', 'closes_on', 'rights'].includes(key))) throw new Error('invalid_decision');
+    || (decision.agent_wide !== undefined && (decision.agent_wide !== true || !decision.rights))
+    || Object.keys(decision).some(key => !['purpose', 'authority', 'options', 'generation', 'resume', 'form', 'closes_on', 'rights', 'agent_wide'].includes(key))) throw new Error('invalid_decision');
   return decision;
 }
 
@@ -499,7 +502,7 @@ function decider(dir: string, record: Task, flags: TaskFlags, decision: Decision
   // A change of settings is decided by who may make it, whoever else decides for the agent.
   if (decision.rights) {
     if (decision.authority === 'chat' && record.conversation !== chat) return no;
-    const held = decision.rights.map(right => mayChange(config, policy, sender, right));
+    const held = decision.rights.map(right => mayChange(config, policy, sender, right, decision.agent_wide));
     return held.find(verdict => !verdict.allowed) ?? held[0];
   }
   // Whoever decides for the whole agent also answers a question put to one chat or person.

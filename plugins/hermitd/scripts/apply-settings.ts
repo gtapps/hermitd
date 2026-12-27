@@ -633,8 +633,10 @@ switch (op) {
 
   case 'ask-retire': {
     const { deny: denyEntries, hardened } = readSeedPatterns(PLUGIN_ROOT);
-    // Where setup seeded nothing, a rule with the same text is the lab's own.
-    if (!denyEntries.some(entry => settings?.permissions?.deny?.includes?.(entry))) {
+    // Where setup seeded nothing, a rule with the same text is the lab's own. Every release seeded at least 12 of today's
+    // deny rules, and a lab does not write 10 of them in the same words by itself.
+    const deny = settings?.permissions?.deny;
+    if (!Array.isArray(deny) || denyEntries.filter(entry => deny.includes(entry)).length < 10) {
       printJson({ status: 'skipped', reason: 'not_seeded' });
       readOnly = true;
       break;

@@ -2527,6 +2527,20 @@ describe('a change that needs approval in a turn nobody started', () => {
       expect(task('answer', '.hermit', id, '--chat', 'discord:200', '--user', 'member', '--reply', 'yes')).toMatchObject({ status: 'refused', reason: 'not_decider', open_to: ['operators'] });
     });
 
+    test('a change in another chat takes the yes of someone who holds the right everywhere', () => {
+      const dir = labFixture({ chat_grants: { 'discord:200': { enroll_chat: ['operators', 'discord:member'] } } });
+      const enroll = (chat: string) => gate([due('standup')], { dir, payload: { tool_input: { command: `.hermit/bin/hermitd-run channel-access .hermit group-add discord ${chat} --mention yes --shared no` } } })!.reason;
+      const task = (args: string) => JSON.parse(Bun.spawnSync(['bash', '-c', args.replace('.hermit/bin/hermitd-run task', `'${process.execPath}' '${path.join(import.meta.dir, '../scripts/task.ts')}'`)], { cwd: dir }).stdout.toString());
+      const ask = (reason: string) => task(reason.match(/`(\.hermit\/bin\/hermitd-run task open [^`]*)`/)![1]).id;
+      const answer = (id: string, user: string) => task(`.hermit/bin/hermitd-run task answer .hermit ${id} --chat discord:200 --user ${user} --reply yes`);
+      expect(enroll('555')).toContain('"authority":"chat","rights":["enroll_chat"],"agent_wide":true');
+      const other = ask(enroll('555'));
+      expect(answer(other, 'member')).toMatchObject({ status: 'refused', reason: 'not_decider' });
+      expect(answer(other, 'primary')).toMatchObject({ status: 'match' });
+      expect(enroll('200')).not.toContain('agent_wide');
+      expect(answer(ask(enroll('200')), 'member')).toMatchObject({ status: 'match' });
+    });
+
     test('it waits on the host when nobody in the chat holds the right, or the lab sends such questions elsewhere', () => {
       const closed = gate([due('standup')], { change: CHANGE, dir: labFixture() })!.reason;
       expect(closed).toContain('"authority":"admin","rights":["permission-mode"]');

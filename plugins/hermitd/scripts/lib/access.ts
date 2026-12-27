@@ -270,10 +270,10 @@ export function may(config: Json, policy: AccessPolicy, actor: Actor, action: st
 /** Rights over one chat's own setting. Held for one chat only, they change no setting: nothing shows which chat a write reaches. */
 export const ONE_CHAT_RIGHTS: ReadonlySet<string> = new Set(['chat_instructions', 'chat_behavior', 'share_chat']);
 
-/** `may`, for a change of settings: a right over one chat's own setting has to be held for the whole agent. */
-export function mayChange(config: Json, policy: AccessPolicy, actor: Sender, action: string): Verdict {
+/** `may`, for a change of settings: a right over one chat's own setting has to be held for the whole agent. `wide` as in `heldOn`. */
+export function mayChange(config: Json, policy: AccessPolicy, actor: Sender, action: string, wide = false): Verdict {
   const here = may(config, policy, actor, action);
-  return here.allowed && ONE_CHAT_RIGHTS.has(action) ? may(config, { ...policy, chat_grants: {} }, actor, action) : here;
+  return here.allowed && (wide || ONE_CHAT_RIGHTS.has(action)) ? may(config, { ...policy, chat_grants: {} }, actor, action) : here;
 }
 
 /** Does one person on this chat's channel hold every one of `actions` there, to change a setting? `wide` is for a change in another chat, which a right held only here does not cover. */
