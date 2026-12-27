@@ -16,13 +16,16 @@ import { writeFileAtomic } from './lib/md-write';
 import { resolveHermitNowMs } from './lib/time';
 import { DIRECT_SEND_CHANNELS } from './lib/channel-config';
 import { lookupChat } from './lib/channel-chats';
-import { sendToOwnedChat } from './lib/channel-send';
+import { sendOperatorNotice, sendToOwnedChat } from './lib/channel-send';
+import { friendlyDate, loadMessages } from './lib/messages';
 
 import { readRows, type Row, type State } from './lib/later-ledger';
 
 const DAY_MS = 86400000;
 /** Long enough for a monthly schedule to resolve; a rarer one falls back to `due` + 1 day. */
 const HORIZON_MS = 32 * DAY_MS;
+/** A failed send this long after the due time ends a reminder's daily retries. Three days carry a Friday reminder past the weekend, to a day when someone can fix its chat. */
+const GIVE_UP_MS = 3 * DAY_MS;
 
 /** First fire of the enabled `hermitd:later-check` routine within the horizon after `after`, or null. */
 function laterCheckFire(dir: string, after: Date): Date | null {
@@ -63,6 +66,20 @@ function updatePending(file: string, id: string, patch: Partial<Row>): Row | nul
   });
 }
 
+/**
+ * A reminder's send failed. It stays pending for the daily retry until it is GIVE_UP_MS past due, then closes as
+ * `undelivered` with one technical notice, which never carries the reminder's text. That is
+ * why `reason` is a fixed token and never a line the model wrote.
+ * Closing first, under the lock, keeps it to one notice. Null when the row closed meanwhile.
+ */
+async function failedReminder(dir: string, file: string, row: Row, date: Date, reason: string): Promise<object | null> {
+  if (date.getTime() - new Date(row.due).getTime() <= GIVE_UP_MS) return { status: 'undelivered', reason };
+  if (!updatePending(file, row.id, { state: 'undelivered', reason, checked_at: date.toISOString(), late: true })) return null;
+  const m = loadMessages(dir, readConfigOrNull(dir)?.language);
+  await sendOperatorNotice(dir, { maintainer: { text: m.t('reminder_undelivered', { chat: row.chat ?? 'home', due: friendlyDate(m, row.due), reason }) } });
+  return { status: 'undelivered', reason, state: 'undelivered' };
+}
+
 const DEFAULT_TIMEOUT_S = 30;
 const MAX_TIMEOUT_S = 300;
 
@@ -80,7 +97,7 @@ const USAGE = [
   "later list <hermit-dir> [--chat <key>] [--claim-prefix '<text>']",
   'later due <hermit-dir>   prints WAKE when something is due, else SKIP',
   'later check <hermit-dir> <id> [--chat <key>]   run the evidence command of a pending row',
-  'later verdict <hermit-dir> <id> held|broken|indeterminate|sent --reason-stdin [--chat <key>]   sent is for reminders',
+  'later verdict <hermit-dir> <id> held|broken|indeterminate|sent|undelivered --reason-stdin [--chat <key>]   sent and undelivered are for reminders',
   'later deliver <hermit-dir> <id> --text-stdin [--chat <key>]',
   'later cancel <hermit-dir> <id> [--chat <key>]',
 ];
@@ -168,8 +185,9 @@ async function main() {
     const result = await sendToOwnedChat(dir, row.chat, text, { config });
     if (!result.ok) {
       const reason = result.platform_code !== undefined ? `discord_${result.platform_code}`
-        : /^[a-z_]+$/.test(result.error ?? '') ? result.error : 'send_failed';
-      printJson({ status: 'undelivered', reason });
+        : /^[a-z_]+$/.test(result.error ?? '') ? result.error! : 'send_failed';
+      const out = row.kind === 'reminder' ? await failedReminder(dir, file, row, date, reason) : { status: 'undelivered', reason };
+      if (out) printJson(out); else noop();
     } else if (row.kind === 'reminder') {
       if (!updatePending(file, row.id, { state: 'sent', reason: 'delivered', checked_at: date.toISOString(), late: isLate(dir, row, date) })) { noop(); return; }
       printJson({ id: row.id, state: 'sent', route: result.route });
@@ -198,9 +216,14 @@ async function main() {
     return;
   }
   const state = args[1];
-  if ((!['held', 'broken', 'indeterminate'].includes(state) && !(state === 'sent' && row.kind === 'reminder')) || !args.includes('--reason-stdin')) throw new Error('invalid_verdict_arguments');
+  if ((!['held', 'broken', 'indeterminate'].includes(state) && !(['sent', 'undelivered'].includes(state) && row.kind === 'reminder')) || !args.includes('--reason-stdin')) throw new Error('invalid_verdict_arguments');
   const reason = (await readStdinIfFlagged(args, '--reason-stdin')).trim().split(/\r?\n/)[0];
   if (!reason) throw new Error('reason_required');
+  if (state === 'undelivered') {
+    const out = await failedReminder(dir, file, row, date, 'send_failed');
+    if (out) printJson(out); else noop();
+    return;
+  }
   if (!updatePending(file, row.id, { state: state as State, reason, checked_at: date.toISOString(), late: isLate(dir, row, date) })) { noop(); return; }
   printJson({ id: row.id, state });
 }

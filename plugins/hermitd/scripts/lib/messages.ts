@@ -171,6 +171,9 @@ export const EN = {
   owned_chat_unreachable: "{owner} can't post to its chat, so its messages are coming here.",
   owned_chat_unreachable_task: "A task can't post to its chat, so its messages are coming here.",
 
+  // Reminder whose retries ended (later.ts)
+  reminder_undelivered: 'A reminder due {due} could not be delivered to {chat} ({reason}). The agent has stopped trying. If it is still needed, ask for it again in a chat the agent can write to.',
+
   // Held routine (lib/routines/hold-notice.ts)
   routine_held: "{routine} is on hold: {why} It starts again by itself once that's fixed.",
   routine_held_generic: 'its check found something it needs fixed first.',
@@ -239,6 +242,7 @@ export const NOTES: Partial<Record<MessageKey, string>> = {
   elicitation_background_input: '{server} is an MCP server name; do not translate it. {message} is the server\'s own text.',
   elicitation_link_omitted: 'Replaces a sign-in link inside the server\'s text in elicitation_background_input.',
   owned_chat_unreachable: '{owner} is the id of a routine or watch; do not translate it.',
+  reminder_undelivered: '{due} is a formatted date, {chat} is a chat id and {reason} is an error code; do not translate them.',
   routine_held: '{routine} is the routine id; do not translate it. {why} is the operator\'s own note, or routine_held_generic.',
   routine_held_generic: 'Fills {why} in routine_held when the operator wrote no note for this reason.',
   routine_held_script_blocked: 'Fills {why} in routine_held. {path} is a file path; do not translate it.',
