@@ -120,6 +120,11 @@ describe('who is shown to have asked', () => {
   test('another person writing into the turn, or a message the channel did not deliver', () => {
     expect(decide('docker ps', [from('op'), joining('member')])).toContain('another message joined this turn');
     expect(decide('docker ps', [from('op'), joining('op')])).toBeNull();
+    const second = decide('docker ps', [from('member'), joining('op')]);
+    expect(second).toContain('another message joined this turn');
+    expect(second).not.toContain('open only to');
+    const wake = { type: 'attachment', attachment: { type: 'queued_command', origin: { kind: 'task-notification' }, prompt: 'wake' } };
+    for (const late of [joining('member'), wake]) expect(decide('docker ps', [from('member'), late])).toBe(decide('docker ps', [from('member')]));
     expect(decide('docker ps', [user(from('op').message.content)])).toContain('did not come through the channel');
     expect(decide('docker ps', [from('member'), joining('fin')], { grants: { 'Bash(docker *)': ['members'] } })).toBeNull();
   });

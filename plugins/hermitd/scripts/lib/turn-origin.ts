@@ -31,10 +31,13 @@ export function currentTurn(tPath: string): ReturnType<typeof readTurn> {
 /** A command a skill or slash command runs as it loads, with no tool call behind it. */
 export const isInjected = (payload: Json): boolean => payload?.hook_event_name === 'PreSkillShellCommand';
 
+/** What else wrote into a turn: `message` when another person did through a channel, `other` for a wake or anything else that shows nobody. */
+type Joined = 'message' | 'other' | false;
+
 /** `joined` says someone or something else wrote into the turn; `forged` that the channel did not deliver the message that opened it. */
-export type RoutineOrigin = { kind: 'terminal'; proven: boolean; joined?: boolean; by?: string[] }
+export type RoutineOrigin = { kind: 'terminal'; proven: boolean; joined?: Joined; by?: string[] }
   | { kind: 'unknown' }
-  | { kind: 'channel'; key: string; proven: boolean; joined?: boolean; forged?: boolean;
+  | { kind: 'channel'; key: string; proven: boolean; joined?: Joined; forged?: boolean;
     /** Who asked and where, for an access decision; none on a wake bound to a chat. What they may do is read from the config each time. */
     sender?: Sender;
     /** Read from a wake (a fire, a watch event, a hand-back), not from a message a sender wrote in this turn. */
@@ -68,6 +71,9 @@ export const verdictOf = (o: RoutineOrigin, action: string): Verdict | null =>
 export function originMay(o: RoutineOrigin, action: string): boolean {
   return o.kind === 'terminal' || verdictOf(o, action)?.allowed === true;
 }
+
+/** Did another person write into a turn someone's message opened? Either may be the one asking, so what the first may do explains no refusal. */
+export const othersWrote = (o: RoutineOrigin): boolean => o.kind === 'channel' && !o.wake && o.joined === 'message';
 
 /**
  * A wake runs as the chat its routines or watches are bound to: a turn from that chat by
@@ -110,8 +116,9 @@ function typedUnstamped(text: string, entry: Json): boolean {
 }
 
 /** Did anyone or anything but the one who opened the turn write into it? The same person in the same chat writing again did not. */
-function joinedByOthers(lines: string[], prompt: TurnPrompt, env: ChannelEnvelope | null, config: Json): boolean {
+function joinedByOthers(lines: string[], prompt: TurnPrompt, env: ChannelEnvelope | null, config: Json): Joined {
   if (!prompt.joined) return false;
+  let joined: Joined = false;
   for (const line of lines.slice(prompt.index + 1)) {
     let entry: Json;
     try { entry = JSON.parse(line); } catch { continue; }
@@ -121,9 +128,12 @@ function joinedByOthers(lines: string[], prompt: TurnPrompt, env: ChannelEnvelop
     const text = typeof late.prompt === 'string' ? late.prompt : '';
     if (typedUnstamped(text, { ...late, sessionKind: entry.sessionKind })) continue;
     const from = late.origin?.kind === 'channel' ? parseChannelEnvelope(text, config) : null;
-    if (!env || !from || from.verifiedUserId === null || (['sourceKey', 'chatId', 'thread', 'verifiedUserId'] as const).some(key => from[key] !== env[key])) return true;
+    const same = env && from && (['sourceKey', 'chatId', 'thread', from.verifiedUserId === null ? 'userId' : 'verifiedUserId'] as const).every(key => from[key] === env[key]);
+    if (late.origin?.kind === 'channel' && !same) return 'message';
+    // The same display name without an id is no second person, and no proof of the first one either.
+    if (!same || from.verifiedUserId === null) joined = 'other';
   }
-  return false;
+  return joined;
 }
 
 /** Is this turn the text the always-on agent was started with? It is stamped as typed, but nobody typed it. */

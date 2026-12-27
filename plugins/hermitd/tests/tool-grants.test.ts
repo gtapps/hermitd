@@ -70,7 +70,7 @@ describe('who asked', () => {
     expect(call(PAY, [from('member')])).toContain('finance');
   });
   test('another person writing into the turn', () => {
-    expect(call(PAY, [from('fin'), joining('member')])).toContain('another message joined this turn');
+    for (const turn of [[from('fin'), joining('member')], [from('member'), joining('fin')]]) expect(call(PAY, turn)).toContain('another message joined this turn');
   });
   test('a subagent and its later report keep the right of whoever started it', () => {
     expect(call(PAY, [from('fin'), ...started, from('member')], {}, { agent_id: 'a1' })).toBeNull();
