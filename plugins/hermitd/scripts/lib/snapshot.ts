@@ -2,6 +2,7 @@
 // outside the agent's folder and outside Git. A file that did not change is linked to the
 // previous copy, so a week of copies costs little more than one.
 
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { STATE, WORKTREES, ownPaths } from './backup';
@@ -22,6 +23,12 @@ export type SnapshotResult = { at: string; skipped: string[] } | { error: string
 interface Entry { src: string; rel: string; stat: fs.Stats }
 
 export function snapshotsDir(configDir: string, root: string): string {
+  // The key alone is the same for `a-b` and `a_b`, and a copy holds secrets.
+  return `${mirrorDir(configDir, root)}-${createHash('sha256').update(root).digest('hex').slice(0, 8)}`;
+}
+
+/** Where the backup's removed mirror mode kept its repository. */
+export function mirrorDir(configDir: string, root: string): string {
   return path.join(configDir, 'hermit-backups', transcriptPathKey(root));
 }
 
@@ -56,7 +63,8 @@ export function takeSnapshot(
         for (const name of names) walk(path.join(src, name), `${rel}/${name}`, `${rel}/${name}` === STATE);
       } else if (stat.isFile() || stat.isSymbolicLink()) entries.push({ src, rel, stat });
     } catch (e: any) {
-      if (e?.code !== 'ENOENT') skipped.push(rel); // a file can go away while the agent runs
+      // A file can go away while the agent runs. A name that is not UTF-8 lost bytes in decoding, so it looks gone.
+      if (e?.code !== 'ENOENT' || rel.includes('\uFFFD')) skipped.push(rel);
     }
   };
 
@@ -96,14 +104,8 @@ export function takeSnapshot(
     }
     if (free - needed < MIN_FREE_BYTES) return { error: 'low_disk' };
 
-    // A name already taken (a run in the same second, or a folder with the same key) moves to the next second.
-    let at: string;
-    let name: string;
-    for (let ms = now.getTime(); ; ms += 1000) {
-      at = utcISOStamp(new Date(ms));
-      name = at.replace(/[-:]/g, '');
-      if (!fs.existsSync(path.join(dir, name))) break;
-    }
+    const at = utcISOStamp(now);
+    const name = at.replace(/[-:]/g, '');
     tmp = path.join(dir, TMP_PREFIX + name);
     fs.mkdirSync(tmp, { mode: 0o700 });
     for (const entry of entries) {
@@ -122,14 +124,13 @@ export function takeSnapshot(
         if (e?.code !== 'ENOENT') skipped.push(entry.rel);
       }
     }
-    fs.renameSync(tmp, path.join(dir, name));
+    const target = path.join(dir, name);
+    fs.rmSync(target, { recursive: true, force: true }); // two runs within one second
+    fs.renameSync(tmp, target);
 
     const cutoff = now.getTime() - KEEP_MS;
-    const older = copies(dir).slice(0, -1);
-    // What this copy lacks stays available from the newest one that has it.
-    const keep = new Set(skipped.map(rel => older.findLast(old => fs.existsSync(path.join(dir, old, rel)))));
-    for (const old of older) {
-      if (keep.has(old)) continue;
+    // An older copy may be the only one with what this one could not read.
+    for (const old of skipped.length ? [] : copies(dir).slice(0, -1)) {
       if (Date.parse(old.replace(NAME_RE, '$1-$2-$3T$4:$5:$6Z')) < cutoff) fs.rmSync(path.join(dir, old), { recursive: true, force: true });
     }
     return { at, skipped };

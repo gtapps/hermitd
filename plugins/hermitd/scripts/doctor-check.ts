@@ -2859,7 +2859,7 @@ function checkBackup(p: DoctorPaths = PATHS) {
       return { id, status: 'ok', detail: `backup: first run pending${only}` };
     }
     if (status.copy_skipped?.length) {
-      return { id, status: 'warn', detail: `backup: ${status.copy_skipped.length} path(s) could not be read for the private copy, first ${status.copy_skipped[0]}. The last copy that has them is kept (docs/backup.md)` };
+      return { id, status: 'warn', detail: `backup: ${status.copy_skipped.length} path(s) could not be read for the private copy, first ${status.copy_skipped[0]}. No older copy is removed until they can be (docs/backup.md)` };
     }
     const ageH = (Date.now() - successMs) / 3600000;
     return { id, status: 'ok', detail: `backup: last success ${ageH < 1 ? `${Math.round(ageH * 60)}m` : `${ageH.toFixed(1)}h`} ago${only || `, push ${status.push ?? 'disabled'}`}` };

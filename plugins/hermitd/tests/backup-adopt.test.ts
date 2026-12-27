@@ -6,7 +6,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { snapshotsDir } from '../scripts/lib/snapshot';
+import { mirrorDir, snapshotsDir } from '../scripts/lib/snapshot';
 import { runScript } from './helpers/run';
 import { freshDirFactory } from './helpers/workdir';
 
@@ -53,7 +53,7 @@ function agent(kind: Kind, config: any = {}) {
   };
   const copies = snapshotsDir(configDir, fs.realpathSync(root));
   return {
-    project, root, write, run, copyDir: copies,
+    project, root, write, run, mirror: mirrorDir(configDir, fs.realpathSync(root)),
     config: () => JSON.parse(fs.readFileSync(path.join(root, '.hermit/config.json'), 'utf-8')),
     // The backup's own two files are the only ones a run may write in there.
     state: () => Object.fromEntries((fs.readdirSync(path.join(root, '.hermit/state'), { recursive: true }) as string[])
@@ -172,10 +172,10 @@ describe('backup adopt --if-tracked', () => {
 
   test('a mirror repository is left where it is, and named', async () => {
     const a = agent('ignored', { backup: { enabled: true, mode: 'mirror' } });
-    fs.mkdirSync(path.join(a.copyDir, '.git'), { recursive: true });
+    fs.mkdirSync(path.join(a.mirror, '.git'), { recursive: true });
     await a.run('adopt', '--if-tracked');
-    expect((await a.run('status')).old_mirror).toBe(a.copyDir);
-    expect(fs.existsSync(path.join(a.copyDir, '.git'))).toBe(true);
+    expect((await a.run('status')).old_mirror).toBe(a.mirror);
+    expect(fs.existsSync(path.join(a.mirror, '.git'))).toBe(true);
     expect(a.config().backup).toEqual({ enabled: true });
   });
 

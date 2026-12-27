@@ -9,6 +9,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { snapshotsDir } from '../scripts/lib/snapshot';
 import { runScript } from './helpers/run';
 import { freshDirFactory } from './helpers/workdir';
 
@@ -100,7 +101,7 @@ const status = (f: Fixture): any =>
   JSON.parse(fs.readFileSync(path.join(f.hermit, 'state', 'backup-status.json'), 'utf-8'));
 
 const trackedFiles = (repo: string): string[] => git(repo, 'ls-files').split('\n').filter(Boolean);
-const copies = (f: Fixture): string => path.join(f.configDir, 'hermit-backups', f.key);
+const copies = (f: Fixture): string => snapshotsDir(f.configDir, fs.realpathSync(f.root));
 
 const LOCAL_FILES = ['.claude/settings.local.json', '.hermit/claude-settings.json'];
 const MADE_UP = JSON.stringify({ env: { EXAMPLE_PASSWORD: 'made-up-value' } });
@@ -661,7 +662,7 @@ test('a Claude config folder inside the repository keeps the private copies out 
   fs.mkdirSync(inside);
   await run(f, 'run', [], { CLAUDE_CONFIG_DIR: inside });
   await run(f, 'run', [], { CLAUDE_CONFIG_DIR: inside });
-  expect(fs.readdirSync(path.join(inside, 'hermit-backups', f.key)).length).toBeGreaterThan(0);
+  expect(fs.readdirSync(snapshotsDir(inside, fs.realpathSync(f.root))).length).toBeGreaterThan(0);
   expect(trackedFiles(f.root).filter(rel => rel.includes('hermit-backups'))).toEqual([]);
 });
 
@@ -694,4 +695,27 @@ test.skipIf(!RAW_NAMES)('a file whose name is not UTF-8 is refused, and the file
   await run(f);
   expect(status(f).refused).toContainEqual({ path: '.hermit/compiled/[a]*-\uFFFD', reason: 'unreadable-name' });
   expect(trackedFiles(f.root).filter(rel => rel.includes('compiled'))).toEqual(['.hermit/compiled/page.md']);
+});
+
+test('a fresh clone, which has no state folder, backs up', async () => {
+  const f = fixture();
+  await run(f);
+  const root = path.join(freshDir(), 'clone');
+  git(f.root, 'clone', '-q', f.root, root);
+  const clone = { ...f, root, hermit: path.join(root, '.hermit') };
+  expect(JSON.parse((await run(clone)).stdout)).toMatchObject({ push: 'ok' });
+});
+
+test('a missing config stops the commit, not the private copy', async () => {
+  const f = fixture();
+  await run(f);
+  const head = git(f.root, 'rev-parse', 'HEAD');
+  const config = path.join(f.hermit, 'config.json');
+  const body = fs.readFileSync(config, 'utf-8');
+  fs.unlinkSync(config);
+  await run(f);
+  expect(status(f)).toMatchObject({ last_result: 'no-config', snapshot_at: expect.any(String) });
+  expect(git(f.root, 'rev-parse', 'HEAD')).toBe(head);
+  fs.writeFileSync(config, body);
+  expect(JSON.parse((await run(f, 'status')).stdout).repo).toBe('own');
 });

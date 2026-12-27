@@ -106,21 +106,41 @@ test('an agent folder that holds its own Claude config folder does not copy the 
   expect(fs.readdirSync(path.join(copy, '.claude'))).toEqual([]);
 });
 
-test('what a copy could not read stays in the newest copy that has it', () => {
+test('while something cannot be read, no older copy is removed', () => {
+  if (process.getuid?.() === 0) return; // root reads it anyway
   const a = agent();
   a.take(new Date(NOW.getTime() - 9 * DAY));
-  a.take(new Date(NOW.getTime() - 8 * DAY));
   fs.chmodSync(path.join(a.root, '.hermit/state/log.jsonl'), 0o000);
-  if (process.getuid?.() === 0) return; // root reads it anyway
-  expect(a.take()).toMatchObject({ skipped: ['.hermit/state/log.jsonl'] });
-  expect(a.names()).toEqual(['20261212T030000Z', '20261220T030000Z']);
+  expect(a.take(new Date(NOW.getTime() - DAY))).toMatchObject({ skipped: ['.hermit/state/log.jsonl'] });
+  fs.chmodSync(path.join(a.root, '.hermit/state'), 0o000);
+  expect(a.take()).toMatchObject({ skipped: ['.hermit/state'] });
+  expect(a.names()).toHaveLength(3);
+  fs.chmodSync(path.join(a.root, '.hermit/state'), 0o755);
+  fs.chmodSync(path.join(a.root, '.hermit/state/log.jsonl'), 0o644);
+  a.take(new Date(NOW.getTime() + 1000));
+  expect(a.names()).toHaveLength(3); // the oldest is gone
 });
 
-test('two copies in the same second are both kept', () => {
+test('folders with nearly the same name have copies of their own', () => {
+  const configDir = freshDir();
+  const parent = freshDir();
+  const values = ['lab-one', 'lab_one'].map((name) => {
+    const root = path.join(parent, name);
+    fs.mkdirSync(root);
+    fs.writeFileSync(path.join(root, '.env'), `S=${name}`);
+    fs.utimesSync(path.join(root, '.env'), NOW, NOW);
+    takeSnapshot(root, configDir, { now: NOW });
+    return root;
+  }).map(root => fs.readFileSync(path.join(latestSnapshot(configDir, root)!, '.env'), 'utf-8'));
+  expect(values).toEqual(['S=lab-one', 'S=lab_one']);
+});
+
+test('a file whose name is not UTF-8 is reported, not dropped in silence', () => {
   const a = agent();
-  a.take();
-  expect(a.take()).toEqual({ at: '2026-12-20T03:00:01Z', skipped: [] });
-  expect(a.names()).toEqual(['20261220T030000Z', '20261220T030001Z']);
+  try {
+    fs.writeFileSync(Buffer.concat([Buffer.from(path.join(a.root, '.hermit/state/n')), Buffer.from([0xff])]), 'x');
+  } catch (e: any) { if (e?.code === 'EILSEQ') return; throw e; } // macOS refuses such names
+  expect(a.take()).toMatchObject({ skipped: ['.hermit/state/n\uFFFD'] });
 });
 
 test('a linked state folder is copied, and a link in an earlier copy never shares a live file', () => {

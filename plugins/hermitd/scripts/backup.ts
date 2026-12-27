@@ -22,7 +22,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { acquireLock, releaseLock } from './lib/lockfile';
-import { readConfigRaw, readSettledConfig, agentNameFromConfig } from './lib/config-read';
+import { readConfigOrNull, readConfigRaw, readSettledConfig, agentNameFromConfig } from './lib/config-read';
 import { readRuntimeJson } from './lib/runtime';
 import { flagValue, isHelp, printJson, printUsage, exitError, readJson, snakeToken } from './lib/cli';
 import { writeFileAtomic } from './lib/md-write';
@@ -58,7 +58,7 @@ import {
   writeGitignore,
 } from './lib/backup';
 import { syncSettingsMirror } from './lib/settings-mirror';
-import { snapshotsDir, takeSnapshot } from './lib/snapshot';
+import { mirrorDir, takeSnapshot } from './lib/snapshot';
 
 const HERMIT_DIR = '.hermit';
 const CONFIG = `${HERMIT_DIR}/config.json`;
@@ -94,6 +94,13 @@ function nowStamp(): string { return utcISOStamp(); }
 // Shared by run and adopt
 // ---------------------------------------------------------------------------
 
+/** A clone has no state folder yet. */
+function lock(hermitDir: string): boolean {
+  const file = lockPath(hermitDir);
+  if (!fs.existsSync(path.dirname(file))) fs.mkdirSync(path.dirname(file));
+  return acquireLock(file, LOCK_STALE_MS);
+}
+
 function beginStatus(hermitDir: string): Json {
   const status: Json = { ...readBackupStatus(hermitDir), version: 1, last_attempt_at: nowStamp(), last_error: null };
   status.first_attempt_at ??= status.last_attempt_at;
@@ -115,8 +122,15 @@ function privateCopy({ root, configDir }: Agent, status: Json): boolean {
   return true;
 }
 
+/** Saving the deletion of config.json would make this no longer the agent's own repository. */
+function hasConfig(root: string, status: Json): boolean {
+  return readConfigOrNull(path.join(root, HERMIT_DIR)) !== null
+    || fail(status, 'no-config', `${CONFIG} is missing or is not valid JSON`);
+}
+
 /** Why nothing may be committed now, or true. */
 function canCommit(root: string, status: Json): boolean {
+  if (!hasConfig(root, status)) return false;
   const unsafe = treeUnsafe(root);
   if (unsafe) return fail(status, 'unsafe-tree', unsafe);
   // Never fold an operator's staged work into a backup commit: `git commit` takes
@@ -205,7 +219,7 @@ function doRun(agent: Agent, message: string | undefined): Json {
   if (config?.backup?.enabled !== true) return { status: 'skip', reason: 'turned_off' };
   const repo = repoState(root);
   if (message !== undefined && repo !== 'own') return { status: 'skip', reason: repo };
-  if (!acquireLock(lockPath(hermitDir), LOCK_STALE_MS)) return { status: 'skip', reason: 'locked' };
+  if (!lock(hermitDir)) return { status: 'skip', reason: 'locked' };
 
   const before = readBackupStatus(hermitDir);
   const status = beginStatus(hermitDir);
@@ -350,7 +364,7 @@ function doAdopt(agent: Agent, ifTracked: boolean): Json {
   const repo = repoState(root);
   if (ifTracked && config?.backup?.enabled !== true) return { status: 'skipped', reason: 'turned_off' };
   if (!ifTracked && repo === 'inside_project') return { status: 'skipped', reason: repo };
-  if (!acquireLock(lockPath(hermitDir), LOCK_STALE_MS)) return { status: 'waiting', reason: 'locked' };
+  if (!lock(hermitDir)) return { status: 'waiting', reason: 'locked' };
 
   const status = beginStatus(hermitDir);
   const waiting = (reason: string, detail = status.last_error) => {
@@ -365,7 +379,7 @@ function doAdopt(agent: Agent, ifTracked: boolean): Json {
       status.last_success_at = nowStamp();
       return { status: 'skipped', reason: repo, snapshot_at: status.snapshot_at };
     }
-    if (repo !== 'no_git' && !canCommit(root, status)) return waiting(snakeToken(status.last_result));
+    if (!(repo === 'no_git' ? hasConfig(root, status) : canCommit(root, status))) return waiting(snakeToken(status.last_result));
     if (scanRefusedPaths(root, [CONFIG]).length) {
       return waiting('config_has_credential', `${CONFIG} holds what looks like a credential; move it to .env`);
     }
@@ -408,7 +422,7 @@ function doAdopt(agent: Agent, ifTracked: boolean): Json {
 function doStatus({ hermitDir, root, configDir }: Agent): Json {
   // Names only: config.json is committed, so whoever says yes to that should know them.
   const envNames = Object.keys(readSettledConfig(hermitDir)?.env ?? {});
-  const oldMirror = snapshotsDir(configDir, root);
+  const oldMirror = mirrorDir(configDir, root);
   return {
     ...statusDigest(readBackupStatus(hermitDir)),
     repo: repoState(root),

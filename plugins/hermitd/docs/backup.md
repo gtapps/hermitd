@@ -57,6 +57,8 @@ Some paths are never committed, whatever `.gitignore` says:
 
 `config.env` is free-form and is committed with `config.json`. Credentials belong in `.env`.
 
+Keep the repository private: it holds what the agent knows and how it is set up. When the Claude config folder is inside the agent's folder (`CLAUDE_CONFIG_DIR=<agent>/.claude`), its session transcripts are saved there too.
+
 ## The private copy
 
 Each night, before anything is committed, the agent's own files, `.env*`, `.claude.local/`, `CLAUDE.local.md` and Claude Code's memory are copied to a dated folder:
@@ -65,7 +67,7 @@ Each night, before anything is committed, the agent's own files, `.env*`, `.clau
 <Claude config dir>/hermit-backups/<folder key>/<date and time>/
 ```
 
-Only your user can open it. Copies older than 7 days are removed, and the newest is always kept. When a file cannot be read, the last copy that has it is kept too, and `/hermit-doctor` says so. In Docker the folder is on the `claude-config` volume, so it survives a rebuild. A file that did not change is shared between copies, so a week costs little more than one copy. When less than 2 GB would stay free on the disk, no copy is made and `/hermit-doctor` says so.
+Only your user can open it. Copies older than 7 days are removed, and the newest is always kept. While a file cannot be read, no older copy is removed, and `/hermit-doctor` says which file it is. In Docker the folder is on the `claude-config` volume, so it survives a rebuild. A file that did not change is shared between copies, so a week costs little more than one copy. When less than 2 GB would stay free on the disk, no copy is made and `/hermit-doctor` says so.
 
 It is on the same machine, so it does not help when the disk is lost. To cover that, point your own backup tool at the `hermit-backups` folder. It holds secrets, so the tool must encrypt it. A tool that does not keep hard links stores each day in full.
 
