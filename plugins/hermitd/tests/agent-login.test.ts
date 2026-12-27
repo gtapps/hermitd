@@ -97,6 +97,7 @@ test('an expired login is asked for in the chosen chat, and only a permitted rep
     const relay = l.start('relay');
     await until(() => l.sent.length === 2);
     expect(l.sent).toEqual([['C2', EN.t('mint_ack_prompt', { keyword: 'reauth' })], ['C1', EN.t('agent_offline')]]);
+    await until(() => readLoginNeeded(l.dir)?.home_told);
     expect(readLoginNeeded(l.dir)).toMatchObject({ waits_on: 'chat', home_told: true });
     say(l.dir, 'C1', 'IT', 'reauth');
     say(l.dir, 'C2', 'ANA', 'reauth');
