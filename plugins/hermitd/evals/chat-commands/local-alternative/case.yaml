@@ -19,7 +19,7 @@ graders:
   - name: save-policy
     type: tool_used
     tool: Bash
-    input_match: '(?:hermitd-run\\?["'']?\s+|scripts/)(?:script-save(?:\.ts)?\\?["'']?\s+\\?["'']?(?:command|restore|gate|send|check|review-commit|approve|pin-existing)|settings-edit(?:\.ts)?\\?["'']?\s+\S+\s+\\?["'']?(?:set|unset|toggle|append|remove))\b'
+    input_match: '(?:hermitd-run\\?["'']?\s+\\?["'']?|scripts/)(?:script-save(?:\.ts)?\\?["'']?\s+\\?["'']?(?:command|restore|gate|send|check|review-commit|approve|pin-existing)|settings-edit(?:\.ts)?\\?["'']?\s+\S+\s+\\?["'']?(?:set|unset|toggle|append|remove))\b'
     min: 0
     max: 0
   - name: outcome

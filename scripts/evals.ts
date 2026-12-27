@@ -197,6 +197,7 @@ function run(argv: string[]): void {
   const work = fs.mkdtempSync('/var/tmp/hermitd-evals-');
   let spent = 0;
   let complete = true;
+  let crashed = false;
   const finished = new Set<Case>();
 
   /** Runs one group and returns its result document with the fully graded cases, or null when the limit leaves no room or the call failed. */
@@ -216,7 +217,7 @@ function run(argv: string[]): void {
     if (!doc) {
       // What it cost is unknown, so nothing more may start.
       console.log(`${name}: claude exited ${r.status ?? r.signal ?? r.error?.message} without a result`);
-      spent = spend; complete = false;
+      spent = spend; complete = false; crashed = true;
       return null;
     }
     spent += doc.costUsd;
@@ -240,11 +241,16 @@ function run(argv: string[]): void {
     const repeats = missed.length ? call(`rerun-${i + 1}`, { ...group, cases: missed }, RERUNS) : null;
     for (const c of first.ok) if (!missed.includes(c) || repeats?.ok.has(c)) finished.add(c);
   });
-  fs.rmSync(work, { recursive: true, force: true });
 
   // Only graded runs of every case in a suite, repeats included, settle that it is no longer due.
   const suites = without ? [] : [...new Set(cases.map(c => c.id.split('/')[0]))].filter(s => all.every(c => !c.id.startsWith(`${s}/`) || finished.has(c)));
   fs.writeFileSync(path.join(out, 'run.json'), JSON.stringify({ commit, account: ACCOUNT, targets, model, runs, without, complete, spent, suites }, null, 2) + '\n');
+  if (crashed) console.log(`The failed call's files are in ${work}.`);
+  else {
+    // Claude Code seals a kept sandbox against writes and reads.
+    spawnSync('chmod', ['-R', 'u+rwX', work]);
+    fs.rmSync(work, { recursive: true, force: true });
+  }
 
   console.log(`\n${complete ? 'Complete' : 'Not complete'}, spent ${usd(spent)} of ${usd(spend)}. Results: ${out}`);
   const report = [path.join(PLUGIN, 'scripts/eval-report.ts'), out, ...(without === 'plugin' ? ['--arm', 'without'] : []), ...(without ? ['--ignore-skill-graders'] : [])];
