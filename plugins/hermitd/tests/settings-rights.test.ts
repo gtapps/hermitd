@@ -121,6 +121,8 @@ const CLOSED: [string, Call][] = [
   ['credentials_manage', `.hermit/bin/hermitd-run browser-agent save-login shop --url 'https://a.example/login' --username u <<< 'x'`],
   ['credentials_manage', `printf '%s' x | agent-browser save-login shop --url 'https://a.example/login' --username u`],
   ['credentials_manage', 'bun /p/scripts/browser-agent.ts delete-login shop'],
+  ['credentials_manage', `hermitd run browser-agent save-login shop --url 'https://a.example/login' --username u`],
+  ['credentials_manage', 'hermitd run rex browser-agent delete-login shop'],
   ['isolation_manage', edit('set docker.fleet_mesh true')],
   ['isolation_manage', edit(`set docker.security.network ${json({ mode: 'off' })}`)],
 ];

@@ -127,9 +127,9 @@ function joinedByOthers(lines: string[], prompt: TurnPrompt, env: ChannelEnvelop
 }
 
 /** Is this turn the text the always-on agent was started with? It is stamped as typed, but nobody typed it. */
-function isStartTurn(tPath: string, prompt: TurnPrompt, opener: Json): boolean {
+function isStartTurn(tPath: string, prompt: TurnPrompt, opener: Json, dir = hermitDir()): boolean {
   let runtime: Json;
-  try { runtime = JSON.parse(fs.readFileSync(path.join(hermitDir(), 'state/runtime.json'), 'utf8')); } catch { return false; }
+  try { runtime = JSON.parse(fs.readFileSync(path.join(dir, 'state/runtime.json'), 'utf8')); } catch { return false; }
   if (!isLaunchPrompt(prompt.text, runtime?.launch_prompt)) return false;
   // The same text again after the first prompt since the launch is a person typing it.
   const launchedAt = Date.parse(runtime.launched_at);
@@ -318,8 +318,7 @@ export function approvalTurn(payload: Json, dir = hermitDir()): ApprovalTurn {
       // A peer can post a forged envelope; only a real channel delivery counts.
       return { kind: origin?.kind === 'channel' && !background ? 'chat' : 'other', sender };
     }
-    const runtime = JSON.parse(fs.readFileSync(path.join(dir, 'state/runtime.json'), 'utf8'));
-    if (origin?.kind !== 'human' || background || isLaunchPrompt(text, runtime.launch_prompt)) return other;
+    if (origin?.kind !== 'human' || background || (text === prompt.text && isStartTurn(tPath, prompt, opening, dir))) return other;
     const parsed = /^<command-message>[^<]*<\/command-message>\n<command-name>\/([^<\s]+)<\/command-name>(?:\n<command-args>([\s\S]*?)<\/command-args>)?/.exec(text);
     const command = parsed?.[1];
     const args = command ? (parsed?.[2]?.trim() ?? '') : undefined;

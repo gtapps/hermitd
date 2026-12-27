@@ -51,7 +51,7 @@ type Json = any;
 export type Change = { what: string; rights: string[]; instead?: string; chat?: string; gives?: true; host?: true };
 
 /** How a command starts one of hermitd's own scripts. */
-const RUNNER = String.raw`\b(?:bun(?:\s+run)?|hermitd-run|hermitd-exec\.sh|hermitd\s+run(?:\s+\S+)?)`;
+const RUNNER = String.raw`\b(?:bun(?:\s+run)?|hermitd-run|hermitd-exec\.sh|hermitd\s+run(?:\s+\S+)??)`;
 
 /** One channel entry, whose existence is itself enrollment. */
 const CHANNEL_ENTRY = /^channels\.[^.]+$/;

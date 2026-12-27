@@ -1174,8 +1174,13 @@ export function migrateApprovers(dir: string): { status: 'ok'; migrated: number 
   if (!acquireLockWithWait(lock, 2000)) throw new Error('lock_unavailable');
   try {
     const old = readTasks(dir).filter(record => record.decision !== null && JSON.parse(record.decision).authority === 'approver');
+    const budget = readDeliveryBudget(dir);
     for (const record of old) {
-      record.decision = JSON.stringify(decodeDecision(record.decision!));
+      const decision = decodeDecision(record.decision!);
+      const key = `${record.id}:${decision.generation}`;
+      // It was asked in the record's own chat, and is still answered there.
+      if (record.conversation && budget[key]?.delivered && !budget[key].asked && !recordDecisionAttempts(dir, [key], resolveHermitNowMs(), false, [record.conversation])) throw new Error('lock_unavailable');
+      record.decision = JSON.stringify(decision);
       if (record.waiting_on === 'approver') record.waiting_on = 'admin';
       writeFileAtomic(path.join(dir, 'tasks', record.id + '.md'), encodeTask(record));
     }

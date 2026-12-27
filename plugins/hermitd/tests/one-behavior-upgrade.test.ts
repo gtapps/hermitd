@@ -22,7 +22,7 @@ const CHANNELS = {
   teams: { allowed_users: ['PAIRED', 'OTHER'] },
 };
 
-function agent(settings: object, { paired = ['PAIRED'] as string[] | null, own = undefined as unknown } = {}) {
+function agent(settings: object, { paired = ['PAIRED'] as unknown[] | null, own = undefined as unknown } = {}) {
   const root = freshDir();
   const dir = path.join(root, '.hermit');
   const file = (name: string) => path.join(dir, name);
@@ -54,6 +54,7 @@ describe('who may lead to a prompt from chat', () => {
     ['a team agent keeps exactly its paired approvers', { approvals: 'team', approval_chat: 'slack:LAB' }, {}, ['slack:PAIRED'], ['slack:PAIRED']],
     ['a team agent with no approval chat keeps nobody', { approvals: 'team' }, {}, [], []],
     ['a team agent with nobody paired keeps nobody', { approvals: 'team', approval_chat: 'slack:LAB' }, { paired: [] }, [], []],
+    ['a team agent does not take an id its approver list never honoured', { approvals: 'team', approval_chat: 'slack:LAB' }, { paired: [7, 'PAIRED', ''] }, ['slack:PAIRED'], ['slack:PAIRED']],
     ['a team agent with no access file keeps nobody', { approvals: 'team', approval_chat: 'slack:LAB' }, { paired: null }, [], []],
     ['a team agent whose approval channel is off keeps nobody', { approvals: 'team', approval_chat: 'slack:LAB', channels: { ...CHANNELS, slack: { ...CHANNELS.slack, enabled: false } } }, {}, [], []],
     ['a team agent whose approval chat is on another channel does not take over this one', { approvals: 'team', approval_chat: 'teams:X' }, {}, [], []],
@@ -61,7 +62,7 @@ describe('who may lead to a prompt from chat', () => {
     ['an agent that never named a type is personal', {}, {}, ADMITTED, null],
   ] as const) {
     test(name, async () => {
-      const f = agent(settings, { ...options, paired: 'paired' in options ? options.paired as string[] | null : ['PAIRED'] });
+      const f = agent(settings, { ...options, paired: 'paired' in options ? options.paired as unknown[] | null : ['PAIRED'] });
       const before = f.read('config.json');
       await f.migrate();
       const config = f.read('config.json');

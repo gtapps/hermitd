@@ -1849,6 +1849,8 @@ describe('approval turn provenance', () => {
     expect(classify('startup', { launch: 'startup' }).kind).toBe('other');
     expect(classify('<command-name>/hermitd:resident-start</command-name><command-args>x</command-args>', { launch: '/hermitd:resident-start x' }).kind).toBe('other');
     expect(classify('wake', { origin: 'plugin' }).kind).toBe('other');
+    // A person typing the launch prompt again is there to answer.
+    expect(classify('hello', { launch: 'startup', queued: [{ prompt: 'startup', origin: { kind: 'human' } }] }).kind).toBe('typed');
   });
   test('a delivered chat message names its sender and chat, threads included, whoever is paired', () => {
     const delivered = { origin: 'channel' };

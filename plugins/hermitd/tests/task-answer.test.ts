@@ -711,6 +711,18 @@ test('an old approver question reads as one for whoever may confirm, and is rewr
   } finally { f.cleanup(); }
 });
 
+test('an old approver question already sent is still answered in the chat it went to', async () => {
+  const f = taskFixture(); try {
+    f.put('config.json', { ...upgraded({ channels: { custom: { operators: ['admin'], allowed_users: ['admin'], maintainer_channel_id: 'elsewhere' } } }), grants: { tool_confirm: ['custom:admin'] } });
+    const { id } = mutateTask(f.dir, 'open', undefined, { requester: 'agent', title: 'Approval needed', done: 'Answer recorded', conversation: 'custom:console', 'waiting-on': 'admin',
+      decision: JSON.stringify({ purpose: 'input', authority: 'approver', generation: 1, resume: 'Run it' }) }, '') as { id: string };
+    f.put('state/decision-deliveries.json', { [`${id}:1`]: 1 });
+    expect(await f.ok('migrate-approvers', [])).toEqual({ status: 'ok', migrated: 1 });
+    expect(JSON.parse(fs.readFileSync(path.join(f.dir, 'state/decision-deliveries.json'), 'utf8'))[`${id}:1`]).toMatchObject({ delivered: 1, asked: ['custom:console'] });
+    expect(mutateTask(f.dir, 'answer', id, { chat: 'custom:console', user: 'admin', reply: 'yes' }, '') as any).toMatchObject({ status: 'match', answer: 'yes' });
+  } finally { f.cleanup(); }
+});
+
 test('an unknown decision authority is refused', () => {
   const f = fixture(); try {
     expect(() => mutateTask(f.dir, 'open', undefined, { requester: 'agent', title: 'Q', done: 'A', conversation: 'custom:console', 'waiting-on': 'admin',

@@ -31,7 +31,7 @@ function pairedApprovers(config: Json, dir: string): string[] {
   const entry = config.channels?.[source];
   if (!isDict(entry) || entry.enabled === false) return [];
   const paired = readJson(path.join(channelStateDir(dir, source, entry), 'access.json'))?.allowFrom;
-  return Array.isArray(paired) ? [...new Set(paired.map(id => `${source}:${id}`).filter(isPerson))] : [];
+  return Array.isArray(paired) ? [...new Set(paired.filter(id => typeof id === 'string').map(id => `${source}:${id}`).filter(isPerson))] : [];
 }
 
 /** Converts `config` in place and says what it had. Reads files only. */
