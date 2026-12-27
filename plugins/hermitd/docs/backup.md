@@ -19,8 +19,8 @@ Help me keep a copy of my hermitd agent in a private Git repository, using https
 | `.hermit/tasks/`, `proposals/`, `sessions/`, `raw/`, `helper-reports/`, and what else `.gitignore` lists | only if you remove the line from `.gitignore` | yes |
 | `.hermit/state/`, `.env*`, `.claude.local/`, the local settings files, other files that look like a secret | never | yes |
 | Files over 10 MB | no | yes, up to 100 MB. In `.hermit/`, `.claude/` and `.claude.local/`, any size |
-| Dependencies and caches (`node_modules`, `.venv`, `venv`, `__pycache__`, `.cache` and similar) | no, through `.gitignore` | no |
-| Repositories inside the folder, such as `projects/<name>/` | no, they have their own | no |
+| Dependencies and caches (`node_modules`, `.venv`, `venv`, `__pycache__`, `.cache` and similar) | no | no |
+| Repositories inside the folder, such as `projects/<name>/` | no, they have their own | no, except under `.hermit/`, `.claude/` and `.claude.local/` |
 
 Transcripts are left out. Add `"include": ["transcripts"]` to `config.backup` if you want them in Git (they are large and grow fast).
 
@@ -60,7 +60,8 @@ Some paths are never committed, whatever `.gitignore` says:
 | `too-large` | Anything over 10 MB, because Git keeps every version of it for good |
 | `nested-repo` | A directory that is its own git repository, at any depth |
 | `unreadable-name` | A file name that is not valid UTF-8, because its content cannot be checked |
-| `transient` | Lock and temporary files |
+| `dependencies` | Installs and caches, such as `node_modules` and `.venv`, at any depth |
+| `transient` | Lock and temporary files, such as `*.tmp`, `*.swp` and `*.pyc` |
 
 **This is a screen, not a boundary.** It catches the obvious shapes and nothing else. A credential in a file with an ordinary name, or in a format the patterns don't know, will be committed. It is also not retroactive: a refused file that is already tracked stays at its last committed version, and anything already in history stays in history. `live-state`, `local-settings`, `chat-history` and `worktree` paths stop being tracked and stay on disk, but earlier commits still contain them.
 

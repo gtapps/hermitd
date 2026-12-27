@@ -63,7 +63,7 @@ const SECRET_TEXT: [RegExp, string][] = [
   [/\b\d{8,10}:AA[A-Za-z0-9_-]{33}/, 'telegram token'],
 ];
 
-/** Installs and caches: each is made again by the command that made it. In neither Git nor the private copy. */
+/** Installs and caches: each is made again by the command that made it. In neither Git nor the private copy, whatever .gitignore says. */
 export const LEFTOVER_DIRS = ['node_modules', '.venv', 'venv', '__pycache__', '.cache', '.pytest_cache', '.mypy_cache', '.ruff_cache'];
 
 // Machine-local settings: each carries an `env` block or is rendered from one, so
@@ -112,10 +112,19 @@ function localOnlyPaths(root: string, rels = [...LOCAL_ONLY, ...chatHistory(root
 
 // Lock takeover markers and atomic-write temps are suffixed, not prefixed
 // (`.foo.lock.steal.<ino>.<mtime>`, `<file>.<pid>.tmp`), so both match on the tail.
-const TRANSIENT_RE = /(\.lock$|\.lock\.|\.\d+\.tmp$)/;
+const TRANSIENT_RE = /\.lock$|\.lock\.|\.(?:tmp|swp|pyc)$|^\.DS_Store$/;
 const REPORT_COPY_RE = /(?:^|\/)\.hermit\/helper-reports\/(?:[a-z0-9]{10}\.files|\.staging-[^/]+)\//;
 
 export interface RefusedPath { path: string; reason: string; }
+
+/** The repository inside `root` that holds `rel`, or null. Git names files in there one by one when the outer one tracks any of them. */
+export function nestedRepo(root: string, rel: string): string | null {
+  for (let dir = rel.replace(/\/$/, ''); dir && dir !== '.'; dir = path.posix.dirname(dir)) {
+    // A link to a repository is just a link.
+    if (fs.existsSync(path.join(root, dir, '.git')) && !fs.lstatSync(path.join(root, dir)).isSymbolicLink()) return dir;
+  }
+  return null;
+}
 
 /** Refusal screen over candidate paths (repo-root-relative, POSIX separators). */
 export function scanRefusedPaths(root: string, relPaths: string[]): RefusedPath[] {
@@ -123,20 +132,24 @@ export function scanRefusedPaths(root: string, relPaths: string[]): RefusedPath[
   const localOnly = localOnlyPaths(root);
   const chats = chatHistory(root);
   const folders = new Set<string>();
+  // One entry for a whole folder: each refusal becomes a git argument.
+  const refuseFolder = (folder: string, reason: string) => {
+    if (!folders.has(folder)) out.push({ path: folder, reason });
+    folders.add(folder);
+  };
   for (const rel of relPaths) {
     const local = localOnly.find(p => rel === p || rel.startsWith(`${p}/`));
     // Only a folder holds more paths; under another name it is what a linked one points to.
     const folder = local && (chats.includes(local) ? 'chat-history' : LOCAL_FOLDERS[path.posix.basename(local)] ?? (rel === local ? undefined : 'live-state'));
-    if (folder) {
-      // One entry for the whole folder: each refusal becomes a git argument.
-      if (!folders.has(local)) out.push({ path: local, reason: folder });
-      folders.add(local);
-      continue;
-    }
+    if (folder) { refuseFolder(local, folder); continue; }
     if (local) { out.push({ path: rel, reason: 'local-settings' }); continue; }
     // Not UTF-8: the decoded name opens no file, so its content cannot be checked.
     if (rel.includes('\uFFFD')) { out.push({ path: rel, reason: 'unreadable-name' }); continue; }
+    const repo = nestedRepo(root, rel);
+    if (repo) { refuseFolder(repo, 'nested-repo'); continue; }
     const segments = rel.split('/');
+    const install = segments.slice(0, -1).findIndex(name => LEFTOVER_DIRS.includes(name));
+    if (install >= 0) { refuseFolder(segments.slice(0, install + 1).join('/'), 'dependencies'); continue; }
     const base = segments[segments.length - 1] ?? '';
     if (segments.includes('.claude.local')) { out.push({ path: rel, reason: 'secret-filename' }); continue; }
     if (REPORT_COPY_RE.test(rel)) { out.push({ path: rel, reason: 'report-attachment' }); continue; }
@@ -145,11 +158,7 @@ export function scanRefusedPaths(root: string, relPaths: string[]): RefusedPath[
 
     let stat: fs.Stats;
     try { stat = fs.statSync(path.join(root, rel)); } catch { continue; }
-    // git names a folder only when it is a repository of its own. A link to a folder is just a link.
-    if (stat.isDirectory()) {
-      if (!fs.lstatSync(path.join(root, rel)).isSymbolicLink()) out.push({ path: rel.replace(/\/$/, ''), reason: 'nested-repo' });
-      continue;
-    }
+    if (stat.isDirectory()) continue; // a link to a folder
     if (stat.size > TOO_LARGE_BYTES) { out.push({ path: rel, reason: 'too-large' }); continue; }
     try {
       const text = fs.readFileSync(path.join(root, rel), 'utf-8');
@@ -200,21 +209,21 @@ export function toPushUrl(url: string | null | undefined): PushTarget | null {
   return null;
 }
 
-/** Directories one or two levels under `root` that are their own git repos. */
+/** Folders under `root`, at any depth, that are their own git repos. */
 export function childRepoDirs(root: string): string[] {
   const found: string[] = [];
-  const walk = (dir: string, rel: string, depth: number) => {
+  const walk = (dir: string, rel: string) => {
     let entries: fs.Dirent[] = [];
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
     for (const e of entries) {
-      if (!e.isDirectory() || e.name === '.git' || e.name === 'node_modules') continue;
       const childRel = rel ? `${rel}/${e.name}` : e.name;
+      if (!e.isDirectory() || e.name === '.git' || LEFTOVER_DIRS.includes(e.name) || childRel === WORKTREES || childRel === STATE) continue;
       const childAbs = path.join(dir, e.name);
       if (fs.existsSync(path.join(childAbs, '.git'))) { found.push(childRel); continue; }
-      if (depth > 1) walk(childAbs, childRel, depth - 1);
+      walk(childAbs, childRel);
     }
   };
-  walk(root, '', 2);
+  walk(root, '');
   return found;
 }
 
@@ -287,7 +296,7 @@ export function untrackLocalOnly(root: string, rels?: string[]): GitResult {
   return git(root, ['update-index', '--force-remove', '--stdin'], { input: tracked.stdout });
 }
 
-/** Paths git would add, new or changed. A nested repository comes as its folder, whatever its depth. */
+/** Paths git would add, new or changed. A nested repository comes as its folder, or file by file when some are tracked here. */
 export function changedPaths(root: string, only: string[] = []): string[] {
   const res = git(root, ['--literal-pathspecs', 'status', '--porcelain=v1', '-z', '-uall', '--no-renames', '--', ...only]);
   // Taken for an empty list, a failure would let everything past the screen.

@@ -188,6 +188,23 @@ describe('backup run', () => {
     expect(JSON.parse((await run(f, 'status')).stdout).newest_copy).toBe(copy);
   });
 
+  test('files of a nested repository, installs and temporary files stay out even when some are tracked', async () => {
+    const f = fixture();
+    const rels = ['a/b/c/tracked', 'docs/node_modules/pkg/index.js', 'docs/draft.tmp'];
+    for (const rel of rels) write(f.root, rel, 'one\n');
+    git(f.root, 'add', '-f', ...rels);
+    git(f.root, 'commit', '-q', '-m', 'earlier');
+    git(f.root, 'init', '-q', 'a/b/c');
+    for (const rel of [...rels, 'a/b/c/work', 'docs/node_modules/pkg/new.js', 'docs/kept.md']) write(f.root, rel, 'two\n');
+
+    await run(f);
+
+    expect(git(f.root, 'show', '--name-only', '--pretty=', 'HEAD', '--', 'a', 'docs').trim()).toBe('docs/kept.md');
+    expect(status(f).refused).toEqual(expect.arrayContaining([
+      { path: 'a/b/c', reason: 'nested-repo' }, { path: 'docs/node_modules', reason: 'dependencies' }, { path: 'docs/draft.tmp', reason: 'transient' },
+    ]));
+  });
+
   test('a folder with more changes than one pipe holds is still screened', async () => {
     const f = fixture();
     const dir = path.join(f.root, 'data', 'long-folder-name-'.repeat(12));
@@ -329,9 +346,22 @@ describe('backup run', () => {
     write(f.root, '.git/hooks/pre-commit', '#!/bin/sh\necho not today >&2\nexit 1\n');
     fs.chmodSync(path.join(f.root, '.git/hooks/pre-commit'), 0o755);
     write(f.root, 'page.md', 'x\n');
-    expect(JSON.parse((await run(f, 'run', ['--message', 'x', 'page.md'])).stdout)).toMatchObject({ result: 'error', last_error: expect.stringContaining('not today') });
+    write(f.root, 'staged.md', 'a later version\n');
+    expect(JSON.parse((await run(f, 'run', ['--message', 'x', 'page.md', 'staged.md'])).stdout)).toMatchObject({ result: 'error', last_error: expect.stringContaining('not today') });
     expect(git(f.root, 'rev-parse', 'HEAD')).toBe(head);
+    expect(git(f.root, 'show', ':staged.md')).toBe('x\n');
     expect(git(f.root, 'diff', '--cached', '--name-only').trim()).toBe('staged.md');
+  });
+
+  test('a name that looks like an option never turns into a save of the whole folder', async () => {
+    const f = fixture();
+    write(f.root, '--notes', 'x\n');
+    write(f.root, 'other.md', 'x\n');
+    const head = git(f.root, 'rev-parse', 'HEAD');
+    expect((await run(f, 'run', ['--message', 'one', '--notes'])).exitCode).not.toBe(0);
+    expect(git(f.root, 'rev-parse', 'HEAD')).toBe(head);
+    await run(f, 'run', ['--message', 'one', '--', '--notes']);
+    expect(git(f.root, 'show', '--name-only', '--pretty=', 'HEAD').trim()).toBe('--notes');
   });
 
   test('two changes saved apart on one day: the first can be taken back alone', async () => {
@@ -368,8 +398,8 @@ describe('backup run', () => {
 
   test('never pushes to a remote that belongs to a project repository in the folder', async () => {
     const f = fixture({ remote: 'git@github.com:acme/app.git' });
-    git(f.root, 'init', '-q', 'projects/app');
-    git(path.join(f.root, 'projects/app'), 'remote', 'add', 'origin', 'https://github.com/acme/app');
+    git(f.root, 'init', '-q', 'projects/group/team/app');
+    git(path.join(f.root, 'projects/group/team/app'), 'remote', 'add', 'origin', 'https://github.com/acme/app');
     await run(f, 'run', [], { HERMIT_BACKUP_TOKEN: 'made-up' });
     expect(status(f)).toMatchObject({ last_result: 'committed', push: 'failed', last_push_error: expect.stringContaining('project repository') });
   });

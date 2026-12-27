@@ -834,13 +834,16 @@ function gitRestoredFiles(command: string, cwd: string): string[] {
 
     const within = ['--', `:(top,literal)${folder}`];
     const changedSince = (commit: string) => ['diff', '--name-only', '--no-renames', '-z', commit, ...within];
-    const tracked = ['ls-files', '--full-name', '-z', '--', ...names];
+    const from = verb === 'checkout' ? names[0]
+      : args.flatMap((arg, n) => arg.match(/^--source=(.+)/)?.[1] ?? (/^(?:-s|--source)$/.test(args[n - 1] ?? '') ? arg : []))[0];
+    // With the files only the older version has.
+    const listed = [[], ...(from ? [[`--with-tree=${from}`]] : [])].map(tree => ['ls-files', '--full-name', '-z', ...tree, '--', ...names]);
     const queries: string[][] = [];
-    if (verb === 'revert') for (const name of names) queries.push(['log', '--format=', '--name-only', '--no-renames', '-z', ...(name.includes('..') ? [] : ['-1']), name, ...within]);
+    if (verb === 'revert') for (const name of names) queries.push([name.includes('..') ? 'log' : 'show', '--format=', '--name-only', '--no-renames', '-m', '-z', name, ...within]);
     if (verb === 'switch') queries.push(changedSince(names[0]));
-    if (verb === 'checkout') queries.push(tracked, ...(args.includes('--') ? [] : [changedSince(names[0])]));
+    if (verb === 'checkout') queries.push(...listed, ...(args.includes('--') ? [] : [changedSince(names[0])]));
     const unstagesOnly = args.some(arg => /^(?:-S|--staged)$/.test(arg)) && !args.some(arg => /^(?:-W|--worktree)$/.test(arg));
-    if (verb === 'restore' && !unstagesOnly) queries.push(tracked);
+    if (verb === 'restore' && !unstagesOnly) queries.push(...listed);
     for (const rel of queries.flatMap(query => git(dir, query).stdout.split('\0')).map(rel => rel.trim())) {
       const name = rel.startsWith(`${folder}/`) && targetsConfigFile(`.hermit/${rel.slice(folder.length + 1)}`);
       if (name) found.push(name);

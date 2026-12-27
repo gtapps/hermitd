@@ -85,9 +85,10 @@ export function takeSnapshot(
     const names = fs.readdirSync(root);
     const known = [...ownPaths(root), 'CLAUDE.local.md', '.claude.local', ...names.filter(name => /^\.env(?:\..+)?$/.test(name))];
     for (const rel of known) walk(path.join(root, rel), rel, true);
-    walk(memoryDirFor(root, configDir), 'claude-memory', true);
-    // `claude-memory` is the copy's own name for the memory.
-    for (const rel of whole ? names.filter(name => !known.includes(name) && name !== 'claude-memory') : []) walk(path.join(root, rel), rel, false);
+    let memory = 'claude-memory';
+    while (names.includes(memory)) memory += '-copy';
+    walk(memoryDirFor(root, configDir), memory, true);
+    for (const rel of whole ? names.filter(name => !known.includes(name)) : []) walk(path.join(root, rel), rel, false);
 
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     fs.chmodSync(path.dirname(dir), 0o700);
@@ -123,8 +124,11 @@ export function takeSnapshot(
       if (free - needed() < MIN_FREE_FOR_OWN) return { error: 'low_disk' };
     }
 
-    const at = utcISOStamp(now);
-    const name = at.replace(/[-:]/g, '');
+    // Two runs within one second: the earlier copy may be the only one from before a change.
+    const nameOf = (stamp: string) => stamp.replace(/[-:]/g, '');
+    let at = utcISOStamp(now);
+    for (let n = 1; fs.existsSync(path.join(dir, nameOf(at))); n++) at = utcISOStamp(new Date(now.getTime() + n * 1000));
+    const name = nameOf(at);
     tmp = path.join(dir, TMP_PREFIX + name);
     fs.mkdirSync(tmp, { mode: 0o700 });
     for (const entry of entries) {
@@ -143,13 +147,11 @@ export function takeSnapshot(
         if (e?.code !== 'ENOENT') skipped.push(entry.rel);
       }
     }
-    const target = path.join(dir, name);
-    fs.rmSync(target, { recursive: true, force: true }); // two runs within one second
-    fs.renameSync(tmp, target);
+    fs.renameSync(tmp, path.join(dir, name));
 
     const cutoff = now.getTime() - KEEP_MS;
-    // An older copy may be the only one with what this one could not read.
-    for (const old of skipped.length ? [] : copies(dir).slice(0, -1)) {
+    // An older copy may be the only one with what this one could not read or had no room for.
+    for (const old of skipped.length || (whole && lowDisk) ? [] : copies(dir).slice(0, -1)) {
       if (Date.parse(old.replace(NAME_RE, '$1-$2-$3T$4:$5:$6Z')) < cutoff) fs.rmSync(path.join(dir, old), { recursive: true, force: true });
     }
     return { at, skipped, tooLarge, lowDisk };

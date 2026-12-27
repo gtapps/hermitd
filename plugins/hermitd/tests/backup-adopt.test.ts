@@ -229,7 +229,8 @@ describe('backup adopt --upgrade', () => {
     const off = agent('tracked', { backup: { enabled: false } });
     off.write('.hermit/state/backup-status.json', '{"version":1}');
     const remote = agent('tracked', { backup: { enabled: false, remote: '/srv/x.git' } });
-    for (const a of [off, remote]) {
+    const alone = agent('tracked', { backup: { enabled: false } });
+    for (const a of [off, remote, alone]) {
       expect(await a.upgrade()).toMatchObject({ status: 'skipped', reason: 'turned_off' });
       expect(a.config().backup.enabled).toBe(false);
       expect(a.copies()).toEqual([]);

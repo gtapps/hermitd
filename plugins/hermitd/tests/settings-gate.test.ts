@@ -425,6 +425,10 @@ describe('settings-gate file writes', () => {
     git('tag', 'settings');
     save('.hermit/INSTRUCTIONS.md', 'be kind');
     save('projects/app/.hermit/config.json', '{}');
+    save('.hermit/resident-prompt.md', 'check');
+    git('tag', 'checklist');
+    git('rm', '-q', '--cached', '.hermit/resident-prompt.md'); git('commit', '-q', '-m', 'untracked');
+    save('notes.md', 'x');
     // A member's own request, in a chat.
     const transcript = path.join(dir, 'member.jsonl');
     fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: { content: '<channel source="discord" chat_id="100" user_id="member">undo it</channel>' } }) + '\n');
@@ -434,11 +438,12 @@ describe('settings-gate file writes', () => {
       'git checkout HEAD~1 -- .hermit/config.json', 'git restore --source=HEAD~2 .hermit/config.json', 'git -C . checkout settings .hermit/config.json',
       'git restore --source settings "$DIR/config.json"', 'cd .hermit && git checkout HEAD~1 -- config.json', 'git checkout settings -- .', "git restore '.hermit/*'",
       'git revert --no-edit settings', 'git checkout page',
+      "git checkout checklist -- '.hermit/resident-pro*'", "git restore --source=checklist '.hermit/resident-pro*'", "git restore -s checklist '.hermit/resident-pro*'",
       'git checkout HEAD~1 -- .hermit/INSTRUCTIONS.md',
     ]) expect([command, (await judge(command)).stdout]).toEqual([command, expect.stringContaining('"permissionDecision":"deny"')]);
 
     for (const command of [
-      'git checkout HEAD~1 -- .hermit/compiled/page.md', 'git revert --no-edit page', 'git restore --staged .', 'git restore --staged .hermit/config.json', 'git reset -q', 'git checkout -b idea',
+      'git checkout HEAD~1 -- .hermit/compiled/page.md', 'git revert --no-edit page', 'git revert --no-edit HEAD', 'git restore --staged .', 'git restore --staged .hermit/config.json', 'git reset -q', 'git checkout -b idea',
       'git log --oneline -- .hermit/config.json', 'git show HEAD~1:.hermit/config.json', 'git diff HEAD~1 -- .hermit/config.json',
       'cd projects/app && git checkout -- .', 'git commit -m "restore .hermit/config.json by hand"',
     ]) expect([command, (await judge(command)).stdout]).toEqual([command, '']);

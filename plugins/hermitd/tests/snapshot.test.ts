@@ -109,6 +109,32 @@ test('low disk still copies the agent\'s own files and state, until almost nothi
   expect(a.names()).toEqual(['20261220T030000Z']);
 });
 
+test('a copy cut short by low disk removes no older whole copy', () => {
+  const a = agent();
+  a.write('tools/x.py', 'print(1)');
+  const at = (days: number, freeBytes?: number) => takeSnapshot(a.root, a.configDir, { now: new Date(NOW.getTime() + days * DAY), whole: true, freeBytes });
+  at(0);
+  expect(at(9, 1024 ** 3)).toMatchObject({ lowDisk: true });
+  expect(a.names()).toHaveLength(2);
+  at(10);
+  expect(a.names()).toEqual(['20261229T030000Z', '20261230T030000Z']);
+});
+
+test('two copies in one second are both kept', () => {
+  const a = agent();
+  a.take();
+  a.write('.hermit/state/log.jsonl', 'after\n');
+  expect(a.take()).toMatchObject({ at: '2026-12-20T03:00:01Z' });
+  expect(a.names().map(name => fs.readFileSync(path.join(snapshotsDir(a.configDir, a.root), name, '.hermit/state/log.jsonl'), 'utf-8'))).toEqual(['one\n', 'after\n']);
+});
+
+test('a folder named like the copy\'s own memory folder is copied beside it', () => {
+  const a = agent();
+  a.write('claude-memory/.env', 'x');
+  takeSnapshot(a.root, a.configDir, { now: NOW, whole: true });
+  for (const rel of ['claude-memory/.env', 'claude-memory-copy/MEMORY.md']) expect([rel, fs.existsSync(a.latest(rel))]).toEqual([rel, true]);
+});
+
 test('what a stopped run left behind is never taken for a copy, and the next run removes it', () => {
   const a = agent();
   const dir = snapshotsDir(a.configDir, a.root);

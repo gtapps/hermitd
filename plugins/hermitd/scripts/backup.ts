@@ -41,6 +41,7 @@ import {
   identity,
   identityArgs,
   lockPath,
+  nestedRepo,
   normalizeRemote,
   pushEnv,
   readBackupStatus,
@@ -169,12 +170,14 @@ function commitPaths(root: string, config: Json, status: Json, subject: string, 
   const refused = scanRefusedPaths(root, changedPaths(root, paths));
   for (const rel of paths) {
     // git would take a path in a nested repository for that whole repository.
-    for (let dir = rel; dir !== '.'; dir = path.dirname(dir)) {
-      if (fs.existsSync(path.join(root, dir, '.git'))) return fail(status, 'error', `${rel} is in ${dir}, a repository of its own: commit it there`);
-    }
+    const repo = nestedRepo(root, rel);
+    if (repo) return fail(status, 'error', `${rel} is in ${repo}, a repository of its own: commit it there`);
   }
   status.refused = refused.slice(0, REFUSED_CAP);
   const specs = ['--', ...paths.map(rel => `:(literal)${rel}`), ...excludes(refused)];
+  // Put back when the commit is refused: someone may have staged another version of these paths.
+  const index = path.resolve(root, git(root, ['rev-parse', '--git-path', 'index']).stdout.trim());
+  const before = fs.existsSync(index) ? fs.readFileSync(index) : null;
   const added = git(root, ['add', '-A', '--ignore-errors', ...specs]);
   // An ignored path fails the add and the others are still staged: save those, and say what git said.
   if (!added.ok) status.last_error = safe(added.stderr || 'git add failed').slice(0, 200);
@@ -183,7 +186,8 @@ function commitPaths(root: string, config: Json, status: Json, subject: string, 
   const listed = ['--pathspec-from-file=-', '--pathspec-file-nul'];
   const res = git(root, ['--literal-pathspecs', ...commitArgs(config, [subject]), ...listed], { input });
   if (res.ok) return committed(root, status);
-  git(root, ['--literal-pathspecs', 'reset', '-q', ...listed], { input });
+  if (before) writeFileAtomic(index, before);
+  else fs.rmSync(index, { force: true });
   return fail(status, 'error', safe(res.stderr || res.stdout || 'commit failed').slice(0, 200));
 }
 
@@ -389,9 +393,9 @@ function doCarryOver({ hermitDir, root }: Agent): Json {
     // `true` was only ever someone's choice, and it committed this whole folder each night.
     if (repoState(root, 'agent') === 'own') edit('set', 'backup.folder', 'agent');
   }
+  // An old setup template wrote `false`, always beside a mode. Alone, after a run or with a remote, someone turned it off.
+  if (backup.enabled === false && 'mode' in backup && !backup.remote && !readBackupStatus(hermitDir)) edit('unset', 'backup.enabled');
   if ('mode' in backup) edit('unset', 'backup.mode');
-  // An old setup template wrote `false`. After a run or with a remote, someone turned it off.
-  if (backup.enabled === false && !backup.remote && !readBackupStatus(hermitDir)) edit('unset', 'backup.enabled');
   return { status };
 }
 
@@ -483,7 +487,7 @@ function doStatus({ hermitDir, root, configDir }: Agent): Json {
 
 const USAGE = [
   'backup [run]   private copy, then commit the agent\'s folder, and push it when a remote is set',
-  "backup run --message '<text>' [<path>...]   commit only these paths now, with this subject; without paths, a private copy and the whole folder",
+  "backup run --message '<text>' [--] [<path>...]   commit only these paths now, with this subject; without paths, a private copy and the whole folder",
   'backup adopt [--upgrade]   prepare the Git repository of a folder saved as the agent\'s own (backup.folder); with the flag, any other folder gets a private copy',
   'backup carry-over   upgrade only: bring settings of an older version up to date',
   'backup status   the last backup, whose folder this is and where the newest private copy is',
@@ -503,9 +507,14 @@ export function main(): void {
   if (args.some(isHelp)) { printUsage(USAGE); return; }
   const verb = args[0] ?? 'run';
   if (verb === 'run') {
-    const message = flagValue(args, '--message');
-    if (args.includes('--message') && !message?.trim()) exitError();
-    const names = args.slice(1).filter((arg, i) => !arg.startsWith('--') && args[i] !== '--message');
+    const at = args.indexOf('--');
+    const options = args.slice(1, at < 0 ? undefined : at);
+    const message = flagValue(options, '--message');
+    if (options.includes('--message') && !message?.trim()) exitError();
+    const names = options.filter((arg, i) => arg !== '--message' && options[i - 1] !== '--message');
+    // Dropped in silence, a mistyped name would save the whole folder.
+    if (names.some(arg => arg.startsWith('-'))) exitError();
+    if (at >= 0) names.push(...args.slice(at + 1));
     if (names.length && message === undefined) exitError();
     const agent = resolveAgent();
     const paths = names.map(name => fromRoot(agent.root, name));
