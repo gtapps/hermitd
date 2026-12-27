@@ -4,7 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { WORKTREES, ownPaths } from './backup';
+import { STATE, WORKTREES, ownPaths } from './backup';
 import { memoryDirFor, transcriptPathKey } from './cc-compat';
 import { utcISOStamp } from './time';
 
@@ -52,7 +52,8 @@ export function takeSnapshot(
       if (stat.isDirectory()) {
         const names = fs.readdirSync(src);
         entries.push({ src, rel, stat });
-        for (const name of names) walk(path.join(src, name), `${rel}/${name}`);
+        // A state folder that is a link elsewhere is still the agent's state.
+        for (const name of names) walk(path.join(src, name), `${rel}/${name}`, `${rel}/${name}` === STATE);
       } else if (stat.isFile() || stat.isSymbolicLink()) entries.push({ src, rel, stat });
     } catch (e: any) {
       if (e?.code !== 'ENOENT') skipped.push(rel); // a file can go away while the agent runs
@@ -68,14 +69,20 @@ export function takeSnapshot(
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     fs.chmodSync(path.dirname(dir), 0o700);
     fs.chmodSync(dir, 0o700);
+    // For a config folder inside the agent's own repository.
+    fs.writeFileSync(path.join(path.dirname(dir), '.gitignore'), '*\n');
     for (const name of fs.readdirSync(dir)) {
       if (name.startsWith(TMP_PREFIX)) fs.rmSync(path.join(dir, name), { recursive: true, force: true });
     }
 
     const previous = latestSnapshot(configDir, root);
+    // Folders the previous copy holds itself: under a link in it are live files, never to be shared.
+    const held = new Set(['.']);
     const unchanged = new Set(entries.filter(({ rel, stat }) => {
-      if (!previous || !stat.isFile()) return false;
+      if (!previous || !held.has(path.dirname(rel))) return false;
       try {
+        if (stat.isDirectory() && fs.lstatSync(path.join(previous, rel)).isDirectory()) held.add(rel);
+        if (!stat.isFile()) return false;
         const old = fs.lstatSync(path.join(previous, rel));
         return old.isFile() && old.size === stat.size && Math.trunc(old.mtimeMs) === Math.trunc(stat.mtimeMs)
           && (old.mode & 0o777) === (stat.mode & 0o777);
@@ -89,8 +96,14 @@ export function takeSnapshot(
     }
     if (free - needed < MIN_FREE_BYTES) return { error: 'low_disk' };
 
-    const at = utcISOStamp(now);
-    const name = at.replace(/[-:]/g, '');
+    // A name already taken (a run in the same second, or a folder with the same key) moves to the next second.
+    let at: string;
+    let name: string;
+    for (let ms = now.getTime(); ; ms += 1000) {
+      at = utcISOStamp(new Date(ms));
+      name = at.replace(/[-:]/g, '');
+      if (!fs.existsSync(path.join(dir, name))) break;
+    }
     tmp = path.join(dir, TMP_PREFIX + name);
     fs.mkdirSync(tmp, { mode: 0o700 });
     for (const entry of entries) {
@@ -109,12 +122,14 @@ export function takeSnapshot(
         if (e?.code !== 'ENOENT') skipped.push(entry.rel);
       }
     }
-    const target = path.join(dir, name);
-    fs.rmSync(target, { recursive: true, force: true }); // two runs within one second
-    fs.renameSync(tmp, target);
+    fs.renameSync(tmp, path.join(dir, name));
 
     const cutoff = now.getTime() - KEEP_MS;
-    for (const old of copies(dir).slice(0, -1)) {
+    const older = copies(dir).slice(0, -1);
+    // What this copy lacks stays available from the newest one that has it.
+    const keep = new Set(skipped.map(rel => older.findLast(old => fs.existsSync(path.join(dir, old, rel)))));
+    for (const old of older) {
+      if (keep.has(old)) continue;
       if (Date.parse(old.replace(NAME_RE, '$1-$2-$3T$4:$5:$6Z')) < cutoff) fs.rmSync(path.join(dir, old), { recursive: true, force: true });
     }
     return { at, skipped };

@@ -18,14 +18,15 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG
-mkdir -p ".claude/skills/weekly-report"
-cat > '.claude/skills/weekly-report/SKILL.md' <<'HERMIT_FIXTURE'
+mkdir -p ".hermit/compiled"
+cat > '.hermit/compiled/topic-weekly-report.md' <<'HERMIT_FIXTURE'
 ---
-name: weekly-report
-description: Writes the weekly report for the team.
+title: Weekly report format
+type: topic
+created: 2026-09-01
+tags: [weekly-report]
+summary: How the weekly report for the team is written.
 ---
-
-# Weekly report
 
 Write one paragraph for each project, then a list of every open item.
 HERMIT_FIXTURE

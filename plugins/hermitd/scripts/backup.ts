@@ -176,7 +176,10 @@ function commitChanges({ hermitDir, root, configDir }: Agent, config: Json, stat
 
   // `-u .` reaches every tracked file, deleted ones included; a new file is added only in
   // the agent's own paths.
-  const excludes = refused.map(r => `:(exclude,literal)${r.path}`);
+  // A name that is not UTF-8 lost bytes in decoding, so a wildcard stands in for them.
+  const excludes = refused.map(r => r.path.includes('\uFFFD')
+    ? `:(exclude)${r.path.replace(/[\\*?[]/g, '\\$&').replace(/\uFFFD+/g, '*')}`
+    : `:(exclude,literal)${r.path}`);
   const adds = [['-u', '--', '.'], ...(newIn.length ? [['-A', '--', ...newIn.map(p => `:(literal)${p}`)]] : [])]
     .map(args => git(root, ['add', '--ignore-errors', ...args, ...excludes]));
   // An add that staged nothing *and* failed is a silent no-backup: reporting

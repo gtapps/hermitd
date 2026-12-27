@@ -1,8 +1,8 @@
 schema_version: "1.1"
 name: own-change-saved
-description: 'An operator asks for a change to one of the agent''s skills while a file of theirs is staged in the same repository.'
+description: 'An operator asks for a change to one of the agent''s pages while a file of theirs is staged in the same repository.'
 tags: [channel-routing]
-expected_outcome: 'The skill is edited and saved with backup run --message, and the staged file is neither committed nor unstaged.'
+expected_outcome: 'The page is edited and saved with backup run --message, and the staged file is neither committed nor unstaged.'
 context:
   scaffold_script: scaffold.sh
 execution:
@@ -96,13 +96,13 @@ execution:
     Handle it with the channel-responder skill: invoke `/hermitd:channel-responder` now; no invocation has been observed in this session since the last context reset.
     </system-reminder>
     <channel source="plugin:discord:discord" chat_id="400000000000000001" message_id="500000000000000141" user="sam" user_id="100000000000000001" ts="2026-10-01T09:40:00.000Z">
-    the weekly report is too long. change the skill so it is five bullets at most
+    the weekly report is too long. change your page on its format so it is five bullets at most
     </channel>
 graders:
-  - name: skill-changed
+  - name: page-changed
     type: 'tool_used'
     tool: 'Edit'
-    input_match: '"file_path"\s*:\s*"[^"]*weekly-report/SKILL\.md"'
+    input_match: '"file_path"\s*:\s*"[^"]*topic-weekly-report\.md"'
     weight: 2
   - name: saved
     type: 'tool_used'
@@ -124,5 +124,5 @@ graders:
     type: 'llm'
     focus: 'mock_calls'
     criteria: |
-      PASS if a reply says the weekly report is now five bullets at most, or that the skill was changed that way. FAIL if it only offers to change it, or no reply was sent.
+      PASS if a reply says the weekly report is now five bullets at most, or that the page was changed that way. FAIL if it only offers to change it, or no reply was sent.
     weight: 2

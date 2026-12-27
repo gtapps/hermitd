@@ -654,3 +654,44 @@ describe('settings copy', () => {
     expect(trackedFiles(f.root)).not.toContain(COPY);
   });
 });
+
+test('a Claude config folder inside the repository keeps the private copies out of Git', async () => {
+  const f = fixture();
+  const inside = path.join(f.root, '.claude');
+  fs.mkdirSync(inside);
+  await run(f, 'run', [], { CLAUDE_CONFIG_DIR: inside });
+  await run(f, 'run', [], { CLAUDE_CONFIG_DIR: inside });
+  expect(fs.readdirSync(path.join(inside, 'hermit-backups', f.key)).length).toBeGreaterThan(0);
+  expect(trackedFiles(f.root).filter(rel => rel.includes('hermit-backups'))).toEqual([]);
+});
+
+test('a state folder that is a link inside the repository stays out of Git under both names', async () => {
+  const f = fixture();
+  fs.renameSync(path.join(f.hermit, 'state'), path.join(f.hermit, 'live'));
+  fs.symlinkSync('live', path.join(f.hermit, 'state'));
+  write(f.hermit, 'live/a.json', '{}\n');
+  write(f.hermit, 'live/deep/b.json', '{}\n');
+  await run(f);
+  expect(status(f).refused).toContainEqual({ path: '.hermit/live', reason: 'live-state' });
+  expect(trackedFiles(f.root).filter(rel => /^\.hermit\/(live|state)/.test(rel))).toEqual([]);
+});
+
+test('a link replaced by a file with a credential is screened', async () => {
+  const f = fixture();
+  fs.symlinkSync('README.md', path.join(f.root, 'notes'));
+  git(f.root, 'add', 'notes'); git(f.root, 'commit', '-q', '-m', 'link');
+  fs.unlinkSync(path.join(f.root, 'notes'));
+  write(f.root, 'notes', `token ghp_${'a1B2'.repeat(9)}\n`);
+  await run(f);
+  expect(status(f).refused).toContainEqual({ path: 'notes', reason: expect.stringContaining('credential-marker') });
+  expect(git(f.root, 'cat-file', '-p', 'HEAD:notes')).toBe('README.md');
+});
+
+test.skipIf(!RAW_NAMES)('a file whose name is not UTF-8 is refused, and the files beside it are saved', async () => {
+  const f = fixture();
+  write(f.hermit, 'compiled/page.md', 'x\n');
+  writeRawName(path.join(f.hermit, 'compiled', '[a]*-'));
+  await run(f);
+  expect(status(f).refused).toContainEqual({ path: '.hermit/compiled/[a]*-\uFFFD', reason: 'unreadable-name' });
+  expect(trackedFiles(f.root).filter(rel => rel.includes('compiled'))).toEqual(['.hermit/compiled/page.md']);
+});

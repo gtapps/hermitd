@@ -105,3 +105,36 @@ test('an agent folder that holds its own Claude config folder does not copy the 
   const copy = latestSnapshot(configDir, a.root)!;
   expect(fs.readdirSync(path.join(copy, '.claude'))).toEqual([]);
 });
+
+test('what a copy could not read stays in the newest copy that has it', () => {
+  const a = agent();
+  a.take(new Date(NOW.getTime() - 9 * DAY));
+  a.take(new Date(NOW.getTime() - 8 * DAY));
+  fs.chmodSync(path.join(a.root, '.hermit/state/log.jsonl'), 0o000);
+  if (process.getuid?.() === 0) return; // root reads it anyway
+  expect(a.take()).toMatchObject({ skipped: ['.hermit/state/log.jsonl'] });
+  expect(a.names()).toEqual(['20261212T030000Z', '20261220T030000Z']);
+});
+
+test('two copies in the same second are both kept', () => {
+  const a = agent();
+  a.take();
+  expect(a.take()).toEqual({ at: '2026-12-20T03:00:01Z', skipped: [] });
+  expect(a.names()).toEqual(['20261220T030000Z', '20261220T030001Z']);
+});
+
+test('a linked state folder is copied, and a link in an earlier copy never shares a live file', () => {
+  const a = agent();
+  const outside = path.join(freshDir(), 'data');
+  fs.renameSync(path.join(a.root, '.hermit/state'), outside);
+  fs.symlinkSync(outside, path.join(a.root, '.hermit/state'));
+  fs.symlinkSync(outside, path.join(a.root, '.hermit/data'));
+  a.take();
+  expect(fs.readFileSync(a.latest('.hermit/state/log.jsonl'), 'utf-8')).toBe('one\n');
+  expect(fs.lstatSync(a.latest('.hermit/data')).isSymbolicLink()).toBe(true);
+
+  fs.unlinkSync(path.join(a.root, '.hermit/data'));
+  fs.cpSync(outside, path.join(a.root, '.hermit/data'), { recursive: true, preserveTimestamps: true });
+  a.take(new Date(NOW.getTime() + DAY));
+  expect(fs.statSync(a.latest('.hermit/data/log.jsonl')).ino).not.toBe(fs.statSync(path.join(outside, 'log.jsonl')).ino);
+});

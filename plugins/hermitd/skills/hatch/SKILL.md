@@ -456,6 +456,8 @@ Report the file actually created and who sees it: "Created `CLAUDE.local.md` wit
 
 ### Save the first version
 
+On a re-init, first run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/backup.ts status`. When `repo` is `undecided` or `no_git`, ask the Folder question from Step 1.5, and run the rest of this section only on Yes: it commits what is already tracked in this folder. When it is `inside_project`, skip this section.
+
 `.hermit/config.json` is saved in Git. If its `env` block has variables, name them (never their values) and say that credentials belong in `.env`, which is never saved. Then run:
 
 ```bash

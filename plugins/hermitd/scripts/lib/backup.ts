@@ -65,17 +65,21 @@ const LOCAL_ONLY = [...LOCAL_SETTINGS, WORKTREES, STATE];
 
 /**
  * LOCAL_ONLY plus the names git sees when `.claude` or `.hermit` links to another folder
- * inside the project. Only the folder is resolved: a settings file that is itself a link
- * may point at an ordinary project file, which stays tracked.
+ * inside the project, or when a local-only folder is itself such a link. A settings file that
+ * is itself a link may point at an ordinary project file, which stays tracked.
  */
 function localOnlyPaths(root: string, rels = LOCAL_ONLY): string[] {
   const out = new Set(rels);
+  const add = (abs: string) => {
+    const real = path.relative(fs.realpathSync(root), abs);
+    if (real && !real.startsWith('..')) out.add(real.split(path.sep).join('/'));
+  };
   for (const rel of rels) {
     try {
-      const dir = fs.realpathSync(path.join(root, path.dirname(rel)));
-      const real = path.relative(fs.realpathSync(root), path.join(dir, path.basename(rel)));
-      if (!real.startsWith('../')) out.add(real.split(path.sep).join('/'));
-    } catch { /* folder absent */ }
+      const file = path.join(root, rel);
+      add(path.join(fs.realpathSync(path.dirname(file)), path.basename(rel)));
+      if (fs.statSync(file).isDirectory()) add(fs.realpathSync(file));
+    } catch { /* absent */ }
   }
   return [...out];
 }
@@ -94,7 +98,8 @@ export function scanRefusedPaths(root: string, relPaths: string[]): RefusedPath[
   const folders = new Set<string>();
   for (const rel of relPaths) {
     const local = localOnly.find(p => rel === p || rel.startsWith(`${p}/`));
-    const folder = local && LOCAL_FOLDERS[path.posix.basename(local)];
+    // Only a folder holds more paths; under another name it is what a linked one points to.
+    const folder = local && (LOCAL_FOLDERS[path.posix.basename(local)] ?? (rel === local ? undefined : 'live-state'));
     if (folder) {
       // One entry for the whole folder: each refusal becomes a git argument.
       if (!folders.has(local)) out.push({ path: local, reason: folder });
@@ -102,6 +107,8 @@ export function scanRefusedPaths(root: string, relPaths: string[]): RefusedPath[
       continue;
     }
     if (local) { out.push({ path: rel, reason: 'local-settings' }); continue; }
+    // Not UTF-8: the decoded name opens no file, so its content cannot be checked.
+    if (rel.includes('\uFFFD')) { out.push({ path: rel, reason: 'unreadable-name' }); continue; }
     const segments = rel.split('/');
     const base = segments[segments.length - 1] ?? '';
     if (segments.includes('.claude.local')) { out.push({ path: rel, reason: 'secret-filename' }); continue; }
@@ -268,7 +275,7 @@ export function changedPaths(root: string): { candidates: string[]; newIn: strin
       const owner = own.find(p => rel === p || rel.startsWith(`${p}/`));
       if (!owner) continue;
       newIn.add(owner);
-    } else if (!/[AM]/.test(entry.slice(0, 2))) continue; // a deletion has no content to scan
+    } else if (!/[AMT]/.test(entry.slice(0, 2))) continue; // a deletion has no content to scan
     candidates.push(rel);
   }
   return { candidates, newIn: [...newIn] };

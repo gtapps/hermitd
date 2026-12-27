@@ -52,6 +52,11 @@ describe('doctor: backup', () => {
     expect(r.detail).toContain('private copy only (docs/backup.md)');
   });
 
+  test('paths the private copy could not read are a warning', () => {
+    const r = fixture(HOURLY, { version: 1, last_success_at: iso(10 * 60_000), push: 'ok', copy_skipped: ['.hermit/raw/x'] });
+    expect(r).toMatchObject({ status: 'warn', detail: expect.stringContaining('first .hermit/raw/x') });
+  });
+
   test('a recent success is ok and reports its age', () => {
     const r = fixture(HOURLY, { version: 1, last_success_at: iso(10 * 60_000), push: 'ok' });
     expect(r.status).toBe('ok');

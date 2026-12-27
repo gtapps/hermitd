@@ -50,6 +50,7 @@ Some paths are never committed, whatever `.gitignore` says:
 | `credential-marker` | A file whose text contains a recognizable credential shape (Anthropic, AWS, GitHub, Slack), checked for files under 512 KiB |
 | `too-large` | Anything over 95 MB, which most git remotes reject outright |
 | `nested-repo` | A directory that is its own git repository |
+| `unreadable-name` | A file name that is not valid UTF-8, because its content cannot be checked |
 | `transient` | Lock and temporary files |
 
 **This is a screen, not a boundary.** It catches the obvious shapes and nothing else. A credential in a file with an ordinary name, in a format the patterns don't know, or past the size cap, will be committed. It is also not retroactive: a refused file that is already tracked stays at its last committed version, and anything already in history stays in history. `live-state`, `local-settings` and `worktree` paths stop being tracked and stay on disk, but earlier commits still contain them.
@@ -64,7 +65,7 @@ Each night, before anything is committed, the agent's own files, `.env*`, `.clau
 <Claude config dir>/hermit-backups/<folder key>/<date and time>/
 ```
 
-Only your user can open it. Copies older than 7 days are removed, and the newest is always kept. In Docker the folder is on the `claude-config` volume, so it survives a rebuild. A file that did not change is shared between copies, so a week costs little more than one copy. When less than 2 GB would stay free on the disk, no copy is made and `/hermit-doctor` says so.
+Only your user can open it. Copies older than 7 days are removed, and the newest is always kept. When a file cannot be read, the last copy that has it is kept too, and `/hermit-doctor` says so. In Docker the folder is on the `claude-config` volume, so it survives a rebuild. A file that did not change is shared between copies, so a week costs little more than one copy. When less than 2 GB would stay free on the disk, no copy is made and `/hermit-doctor` says so.
 
 It is on the same machine, so it does not help when the disk is lost. To cover that, point your own backup tool at the `hermit-backups` folder. It holds secrets, so the tool must encrypt it. A tool that does not keep hard links stores each day in full.
 
