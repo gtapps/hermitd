@@ -374,13 +374,19 @@ function unhideComponents(root: string): string[] {
   return hidden.map(line => line.trim());
 }
 
-/** A helper's worktree starts from the last local commit, not the last pushed one. */
-function setWorktreeBase(root: string): void {
+/**
+ * Helpers started in the agent's own folder edit it directly. One that asks for a worktree
+ * starts from the last local commit, not the last pushed one. A value someone set stays.
+ */
+function setHelperDefaults(root: string): void {
   const file = path.join(root, '.claude', 'settings.json');
   const local = readJson(path.join(root, '.claude', 'settings.local.json'));
   const settings = fs.existsSync(file) ? readJson(file) : {};
-  if (!settings || settings.worktree?.baseRef || local?.worktree?.baseRef) return;
-  settings.worktree = { ...settings.worktree, baseRef: 'head' };
+  if (!settings) return;
+  const missing = Object.entries({ baseRef: 'head', bgIsolation: 'none' })
+    .filter(([key]) => !settings.worktree?.[key] && !local?.worktree?.[key]);
+  if (!missing.length) return;
+  settings.worktree = { ...settings.worktree, ...Object.fromEntries(missing) };
   fs.mkdirSync(path.dirname(file), { recursive: true });
   // Through a link, so a shared file stays shared.
   writeFileAtomic(fs.existsSync(file) ? fs.realpathSync(file) : file, JSON.stringify(settings, null, 2) + '\n');
@@ -418,7 +424,8 @@ function doAdopt(agent: Agent, upgrade: boolean): Json {
   if (upgrade && config?.backup?.enabled !== true) return { status: 'skipped', reason: 'turned_off' };
   const ours = config?.backup?.folder === 'agent' && repo !== 'inside_project';
   if (!ours && !upgrade) return { status: 'skipped', reason: repo };
-  if (!lock(hermitDir)) return { status: 'waiting', reason: 'locked' };
+  // `blocked` fails the upgrade step, so the operator is asked to retry it.
+  if (!lock(hermitDir)) return { status: upgrade ? 'blocked' : 'waiting', reason: 'locked' };
 
   const status = beginStatus(hermitDir);
   const waiting = (reason: string, detail = status.last_error) => {
@@ -450,7 +457,7 @@ function doAdopt(agent: Agent, upgrade: boolean): Json {
     for (const [key, value] of identity(agentNameFromConfig(config))) {
       if (!git(root, ['config', key]).stdout.trim()) git(root, ['config', key, value]);
     }
-    setWorktreeBase(root);
+    setHelperDefaults(root);
 
     if (!commitChanges(agent, config, status, "Save the agent's files")) return waiting('commit_failed');
     if (!git(root, ['ls-files', '--', CONFIG]).stdout) {

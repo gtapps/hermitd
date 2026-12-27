@@ -88,7 +88,7 @@ A copy can hold a file caught half-written, because the agent keeps running. The
 `backup.folder` in `config.json` says it: `agent`, or `shared` when the folder is also a project. Setup writes it, an upgrade asks once, and a change from chat takes the `settings_manage` right. A project can track the agent's files, so the agent never guesses it from the repository. `hermitd run backup status` shows the result as `repo`:
 
 - **`own`**: `backup.folder` is `agent`. Everything above applies.
-- **`shared`**: the folder is also a project. Its Git repository is never touched. Only the private copy is kept.
+- **`shared`**: the folder is also a project. Its Git repository is never touched. Only the private copy is kept. When you change `agent` to `shared`, also remove `worktree.bgIsolation` from `.claude/settings.json`, or [helpers](#helpers) go on editing the folder directly.
 - **`undecided`**: nobody has said yet. The same as `shared` until someone does.
 - **`no_git`**: there is no repository. Only the private copy is kept.
 - **`inside_project`**: the folder is part of a larger repository, which is never touched, whatever `backup.folder` says. Only the private copy is kept.
@@ -100,9 +100,13 @@ hermitd run settings-edit .hermit/config.json set backup.folder agent
 hermitd run backup adopt
 ```
 
-`backup adopt` makes the repository when there is none, writes `.gitignore`, sets a commit name and email when Git has none, sets [`worktree.baseRef`](https://code.claude.com/docs/en/settings-reference) to `head` so that helpers start from the last local commit, and commits the folder. It never pushes.
+`backup adopt` makes the repository when there is none, writes `.gitignore`, sets a commit name and email when Git has none, sets [`worktree.baseRef`](https://code.claude.com/docs/en/settings-reference) to `head` and `worktree.bgIsolation` to `none` in `.claude/settings.json`, and commits the folder. It never pushes.
 
 A new agent gets its own folder from the start: setup in a project's repository stops and shows how. An agent that already lives inside a project keeps working there, but move it out: its changes there cannot be undone from Git, and a file outside the known paths is in no copy.
+
+### Helpers
+
+In the agent's own folder, [helpers](../skills/spawn-session/SKILL.md) change files directly and each saves its own change, so there is no branch to merge back. This starts with the first helper launched after `backup adopt`, without a restart. Everywhere else, `projects/<name>/` included, helpers work on a branch of their own, unless that project's settings say otherwise. To give helpers here a branch each, set `worktree.bgIsolation` to `worktree` in `.claude/settings.json`: a value you set is kept. For one job, ask for a worktree.
 
 ### Move an agent out of a project
 
