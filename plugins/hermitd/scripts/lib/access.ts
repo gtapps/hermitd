@@ -85,7 +85,7 @@ const BUILT_IN_COMMANDS: ReadonlyMap<string, string> = new Map([
 export const commandAction = (name: string): string => BUILT_IN_COMMANDS.get(name) ?? `command:${name}`;
 
 /** The right someone asks about by its name or as `!command`. */
-export const commandRight = (text: string): string => text.startsWith('!') ? commandAction(text.slice(1)) : text;
+export const commandRight = (text: string): string => text.startsWith('!') ? commandAction(text.slice(1).toLowerCase()) : text;
 
 // --- Names and shapes ------------------------------------------------------------------------
 

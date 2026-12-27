@@ -172,8 +172,12 @@ describe('access show, one question', () => {
 
   test('a command that is off says so, its other name included, and the right behind it stays', async () => {
     const config = base({ chat_commands: { $access: 1, doctor: { enabled: false } } });
-    for (const command of ['!doctor', '!checkup']) expect(await ask(config, 'slack:C1', command, 'slack:OP')).toMatchObject({ allowed: false, command_off: true });
+    for (const command of ['!doctor', '!checkup', '!Checkup']) expect(await ask(config, 'slack:C1', command, 'slack:OP')).toMatchObject({ allowed: false, command_off: true });
     expect(await ask(config, 'slack:C1', 'agent:doctor', 'slack:OP')).toMatchObject({ allowed: true });
+  });
+
+  test('a command in capitals is the same command', async () => {
+    expect(await ask(base(), 'slack:C1', '!Checkup', 'slack:OP')).toMatchObject({ right: 'agent:doctor', allowed: true });
   });
 
   test('a command members have in a task thread of its own names both answers', async () => {
