@@ -142,7 +142,7 @@ Moving from OpenClaw, Hermes, or any other agent? Run this in Claude Code from y
 
 - **Control and visibility.** Track progress, pending decisions, and usage through the dashboard. Pause is enforced at the tool boundary, and optional usage caps can alert you or pause further work. From the host, `hermitd doctor` checks health and can upgrade a shared Bun installation with `--fix`, `hermitd audit` reports what to change without touching anything, and `hermitd update` upgrades the agent.
 
-**Part of your team's channels.** Team members can assign work, receive results and manage the routines that belong to their chat. Each channel keeps its own instructions, [access controls and approval policies](plugins/hermitd/docs/access-model.md). On supported channels, passive mode captures group messages without model calls and wakes on mentions from people you allow. Fixed policies you set for a chat change only through an approval prompt, and an optional scheduled review proposes rule updates when the same correction keeps coming up.
+**Part of your team's channels.** Team members can assign work, receive results and manage the routines that belong to their chat. Each channel keeps its own instructions, [access controls and approval policies](plugins/hermitd/docs/access-model.md). On supported channels, passive mode captures group messages without model calls and wakes on mentions from people you allow. Fixed policies you set for a chat change only when someone you gave that right asks, and an optional scheduled review proposes rule updates when the same correction keeps coming up.
 
 **Work that belongs to a chat.** Routines, watches, and reminders created from a chat report back to that chat. A team chat lists and edits its own routines, and changing one it does not own asks for approval. [Third-party channel plugins](plugins/hermitd/docs/channel-plugins.md) can join in: a small send script gives them proactive notices and routine chats, and Docker approves them for you.
 
@@ -210,7 +210,7 @@ Tune from a terminal with `/hermit-settings`, or change permitted settings from 
 | `routes`, `send` | which chat gets briefings, technical detail, spending and the agent's questions; everything but briefings stays on the **host** until you choose |
 | `push_notifications` | native/mobile push on alerts: **`true`** |
 | `remote` | remote control; `false` also requires approval for cross-machine peer messages; **`true`** |
-| `approvals` | auto-mode approval policy: **`personal`** (existing behavior) or `team` (typed turns and DM-paired approvers in chats on the approval chat's channel, narrowed to that chat by `approval_chats: "console"`; chat prompts close after 60 seconds); effective at next start |
+| `approvals` | auto-mode approval policy: **`personal`** (existing behavior) or `team` (typed turns and DM-paired approvers in chats on the approval chat's channel; chat prompts close after 60 seconds); effective at next start |
 | `ask_gate` | route unattended questions to a paired channel: **`true`** |
 | `budget` | optional daily / weekly / monthly caps; **`alert`** or binding `pause` action |
 | `artifacts` | dashboard page: **off**, turn on with `/hermit-settings artifact-dashboard` |

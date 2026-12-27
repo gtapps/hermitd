@@ -1683,12 +1683,12 @@ describe('renderLaunchOverlay', () => {
     expect(readOverlay().hooks).toEqual(hooks);
   });
 
-  test('always carries the terminal-only soft_deny guard, with $defaults intact', () => {
+  test('always carries the settings soft_deny guard, with $defaults intact', () => {
     const file = renderLaunchOverlay({});
     expect(file).toBe(path.resolve(OVERLAY));
     const overlay = readOverlay();
     expect(overlay.autoMode.soft_deny[0]).toBe('$defaults');
-    expect(overlay.autoMode.soft_deny.some((e: string) => e.includes('Hermit ask-listed settings'))).toBe(true);
+    expect(overlay.autoMode.soft_deny.some((e: string) => e.includes('Hermit settings: when the request'))).toBe(true);
     expect(overlay.autoMode.soft_deny[1]).toContain('watch-save allow policy');
     expect(overlay.autoMode.allow[2]).toBe(AUTOMODE_WATCH_ALLOW_ENTRY);
     expect(overlay.autoMode.allow[2]).toContain('judge <check> as if the session were running it directly now');

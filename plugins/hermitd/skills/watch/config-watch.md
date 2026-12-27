@@ -15,7 +15,7 @@ Return to [SKILL.md](SKILL.md) for status, stopping, and event handling. Save a 
    ENTRY
    ```
 
-   On `duplicate_id`, read the matching entry: if its command is identical, say it is already being watched and do not write. Otherwise choose a new id and retry once. On an error, report it. A native prompt may appear; No is final, with no substitute path. When the saved description names a prepared step, say it once in the confirmation, with how to keep plain alerts instead.
+   On `duplicate_id`, read the matching entry: if its command is identical, say it is already being watched and do not write. Otherwise choose a new id and retry once. On an error, report it. A refusal is final, with no substitute path. When the saved description names a prepared step, say it once in the confirmation, with how to keep plain alerts instead.
 5. For a member's disabled watch, open one durable admin input decision and send the same neutral yes/no question in the asking chat. Write the question in the chat's language and name what the watch checks and any step it prepares. Replace placeholders with the actual question, id and chat. Run `task-open` (Commands) with:
 
    ```bash
@@ -32,7 +32,7 @@ For `/hermitd:watch enable <id> --answer <answer>`, act only on an answer `task 
 .hermit/bin/hermitd-run settings-edit .hermit/config.json set monitors.<n>.enabled true
 ```
 
-If the watch is absent, belongs to another chat, or is already enabled, report its status instead of writing. A declined native prompt is final, with no substitute. Confirm with `/hermitd:watch status`.
+If the watch is absent, belongs to another chat, or is already enabled, report its status instead of writing. A refusal is final, with no substitute. Confirm with `/hermitd:watch status`.
 
 ## Met
 

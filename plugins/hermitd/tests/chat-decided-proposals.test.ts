@@ -300,7 +300,7 @@ describe('answering and delivering', () => {
 });
 
 describe('proposal_deciders in the home chat', () => {
-  const SETTING = { status: 'refused', reason: 'not_decider', open_to: ['operators'] };
+  const SETTING = { status: 'refused', reason: 'not_decider', open_to: ['named_people'] };
   const offer = (dir: string) => verbCreate(dir, proposal(OFFER, 'home')).id;
 
   test('a listed decider consents; another member hears who may; a stranger hears nothing more', () => {
@@ -318,13 +318,13 @@ describe('proposal_deciders in the home chat', () => {
     const first = setup({ proposal_deciders: [] }, { operator_profile: 'technical' });
     try {
       const id = offer(first.hermit);
-      expect(answer(first.hermit, HOME, 'staff', id)).toEqual(SETTING);
+      expect(answer(first.hermit, HOME, 'staff', id)).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['operators'] });
       expect(answer(first.hermit, HOME, 'owner', id)).toMatchObject({ status: 'match', id });
     } finally { first.cleanup(); }
     const listed = setup({ operators: ['staff'], proposal_deciders: [] });
     try {
       const id = offer(listed.hermit);
-      expect(answer(listed.hermit, HOME, 'owner', id)).toEqual(SETTING);
+      expect(answer(listed.hermit, HOME, 'owner', id)).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['operators'] });
       expect(answer(listed.hermit, HOME, 'staff', id)).toMatchObject({ status: 'match', id });
     } finally { listed.cleanup(); }
   });
@@ -401,7 +401,7 @@ describe('who answers in the maintainer chat', () => {
     try {
       const { id } = verbCreate(wd.hermit, proposal(null));
       markAsked(wd.hermit, `telegram:${MAINTAINER}`);
-      expect(answer(wd.hermit, `telegram:${MAINTAINER}`, 'anyone', id)).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['operators'] });
+      expect(answer(wd.hermit, `telegram:${MAINTAINER}`, 'anyone', id)).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['host'] });
     } finally { wd.cleanup(); }
   });
 

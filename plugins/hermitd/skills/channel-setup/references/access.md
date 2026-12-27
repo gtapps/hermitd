@@ -51,7 +51,7 @@ questions: [
 - **Ready to pair:** ask for the 6-character code via Other with header "Pairing code" and option **Skip**.
 - **Skip** at either question: record pairing as skipped and go to **Save the answers**.
 
-Run `channel-pair` (Commands), then `channel-policy` (Commands) only after pairing succeeds. Each raises the native permission prompt. Bypass-mode callers are refused. On `{"error"}`, report the error token and stop this channel. Retain the pairing receipt's `sender_id` and `file`. Its `home` says whether this DM became the home chat for now (`set`), a home chat was already saved (`kept`), or nothing was saved (`failed`). A Home answer replaces a DM saved this way.
+Run `channel-pair` (Commands), then `channel-policy` (Commands) only after pairing succeeds. Both are run by the person setting the agent up, at the terminal. On `{"error"}`, report the error token and stop this channel. Retain the pairing receipt's `sender_id` and `file`. Its `home` says whether this DM became the home chat for now (`set`), a home chat was already saved (`kept`), or nothing was saved (`failed`). A Home answer replaces a DM saved this way.
 
 ## Verify access
 

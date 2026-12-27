@@ -34,16 +34,22 @@
  *                            `standard` merges `deny` into permissions.deny and `ask` into
  *                            permissions.ask (purely additive, removes nothing) and prints
  *                            {"added":[...]}, the ask entries it added.
- *                            `hardened` merges both arrays into permissions.deny and prints OK.
+ *                            `hardened` merges both arrays, and the template's `hardened` one,
+ *                            into permissions.deny and prints OK.
  *                            `ask-only` merges ask (printing {"added":[...]}) when the target
- *                            already carries ≥1 seeded deny entry; otherwise prints
+ *                            carries setup's deny rules (`setupSeeded`); otherwise prints
  *                            {"status":"skipped","reason":"not_seeded"} and writes nothing.
  *                            Offered ask entries are remembered in state/ask-offered.json;
  *                            deleted entries stay deleted. `ask-stamp` records the current
  *                            seed on seeded installs without rewriting settings, printing OK.
- *   deny-add <rule>...       Append each exact string to permissions.deny if absent. Creates the
+ *   deny-add [--if-seeded] <rule>...  Append each exact string to permissions.deny if absent. Creates the
  *                            file and section if missing. Rewrites nothing when every rule is
  *                            already present. Prints {"added": true|false} (true if any was added).
+ *                            `--if-seeded` skips like `ask-only` where setup seeded nothing.
+ *   ask-add <rule>...        The same for permissions.ask, printing {"added":[...]}.
+ *   ask-retire               Remove from permissions.ask the rules in the template's `hardened`
+ *                            array, which this plugin once seeded there, and print
+ *                            {"removed":[...]}. A rule written any other way stays.
  *   channel-env <CH> <dir>   Set env.<CH>_STATE_DIR and strip any stale env.*_BOT_TOKEN
  *
  * Rules:
@@ -52,6 +58,7 @@
  *   permissions-sync, which removes only entries named in the sealed HERMIT_OBSOLETE /
  *   HERMIT_OBSOLETE_DENY registries below (rules this plugin itself seeded and has
  *   since retired), including the other settings file on stamped installs,
+ *   ask-retire, which removes only the ask rules named in the template,
  *   voice-render, which replaces outputStyle by design — config.json owns that key.
  * - Permission sets are read from state-templates — callers cannot inject arbitrary JSON.
  * - Safe to call under AGENT_HOOK_PROFILE=strict: writes via fs, not the Edit/Write tools.
@@ -66,7 +73,7 @@ import { channelStateDirKey } from './lib/channel-config';
 import { VOICE_FILE_REL, outputStyleFor } from './lib/voice';
 import { writeFileAtomic } from './lib/md-write';
 import { SEALED_SETTINGS_OPS, TERMINAL_ONLY_SETTINGS_OPS } from './lib/settings/automode-entries';
-import { readSeedPatterns } from './lib/settings/seed-patterns';
+import { readSeedPatterns, setupSeeded } from './lib/settings/seed-patterns';
 import { emitJson, exitError, printJson } from './lib/cli';
 import { readTargetState, settingsFile } from './lib/domain-hatch/target';
 import { isContainer, managedFloorApplies } from './lib/container';
@@ -231,11 +238,11 @@ const HERMIT_ALLOW = [
   'Bash(.hermit/bin/hermitd-run later due *)',
   // Backup's verbs. `adopt` is exact and takes no arguments here: it commits only the
   // agent's own files and never pushes. Setting backup.remote stays with settings-edit,
-  // whose native prompt decides where a copy of the agent goes.
+  // where the settings gate checks who may choose where a copy of the agent goes.
   //
   // `run` does commit and push, which the hardened profile's `git push origin
   // main*` / `*--no-verify*` denies would refuse as typed Bash. The boundary holds
-  // anyway: the argv is fixed, the destination is the ask-listed backup.remote
+  // anyway: the argv is fixed, the destination is the protected backup.remote
   // and nothing else, the refspec is the current branch, and neither --force nor
   // --no-verify is reachable. It is a sanctioned push path, not a way around one.
   'Bash(bun */scripts/backup.ts run*)',
@@ -445,7 +452,7 @@ const [, , targetFile, op, ...rest] = process.argv;
 if (!targetFile || !op) exitError();
 
 const resolvedTarget = path.resolve(targetFile);
-const hatchTarget = ['permissions-plan', 'permissions-sync', 'deny', 'deny-add'].includes(op)
+const hatchTarget = ['permissions-plan', 'permissions-sync', 'deny', 'deny-add', 'ask-add', 'ask-retire'].includes(op)
   ? readTargetState(path.resolve(path.dirname(resolvedTarget), '..', '.hermit'), { core_scope: null, target: 'local' }).target
   : null;
 if (hatchTarget && path.basename(resolvedTarget) === settingsFile(hatchTarget === 'local' ? 'committed' : 'local')) {
@@ -543,7 +550,7 @@ switch (op) {
   case 'deny': {
     const profile = rest[0];
     if (!['standard', 'hardened', 'ask-only', 'ask-stamp', 'deny-only'].includes(profile)) exitError();
-    const { deny: denyEntries, ask: askEntries } = readSeedPatterns(PLUGIN_ROOT);
+    const { deny: denyEntries, ask: askEntries, hardened } = readSeedPatterns(PLUGIN_ROOT);
 
     const stateDir = path.resolve(path.dirname(resolvedTarget), '..', '.hermit/state');
     const hasState = fs.existsSync(stateDir) && fs.statSync(stateDir).isDirectory();
@@ -568,11 +575,7 @@ switch (op) {
     };
 
     if (profile === 'ask-only' || profile === 'ask-stamp' || profile === 'deny-only') {
-      const existingDeny = new Set<string>(
-        Array.isArray(settings?.permissions?.deny) ? settings.permissions.deny : [],
-      );
-      const seeded = denyEntries.some((e) => existingDeny.has(e));
-      if (!seeded) {
+      if (!setupSeeded(settings, denyEntries)) {
         printJson({ status: 'skipped', reason: 'not_seeded' });
         readOnly = true;
         break;
@@ -596,7 +599,7 @@ switch (op) {
     }
 
     if (profile === 'hardened') {
-      mergeDeny(settings, [...denyEntries, ...askEntries]);
+      mergeDeny(settings, [...denyEntries, ...askEntries, ...hardened]);
       console.log('OK');
       break;
     }
@@ -608,11 +611,42 @@ switch (op) {
   }
 
   case 'deny-add': {
-    const rules = rest.filter((r) => r);
+    const ifSeeded = rest[0] === '--if-seeded';
+    const rules = rest.slice(ifSeeded ? 1 : 0).filter((r) => r);
     if (rules.length === 0) exitError();
+    if (ifSeeded && !setupSeeded(settings, readSeedPatterns(PLUGIN_ROOT).deny)) {
+      printJson({ status: 'skipped', reason: 'not_seeded' });
+      readOnly = true;
+      break;
+    }
     const added = mergePermissionKey(settings, 'deny', rules);
     if (added.length === 0) readOnly = true;
     console.log(JSON.stringify({ added: added.length > 0 }));
+    break;
+  }
+
+  case 'ask-add': {
+    const rules = rest.filter((r) => r);
+    if (rules.length === 0) exitError();
+    const added = mergeAsk(settings, rules);
+    if (added.length === 0) readOnly = true;
+    printJson({ added });
+    break;
+  }
+
+  case 'ask-retire': {
+    const { deny: denyEntries, hardened } = readSeedPatterns(PLUGIN_ROOT);
+    // Where setup seeded nothing, a rule with the same text is the lab's own.
+    if (!setupSeeded(settings, denyEntries)) {
+      printJson({ status: 'skipped', reason: 'not_seeded' });
+      readOnly = true;
+      break;
+    }
+    const rules: string[] = Array.isArray(settings?.permissions?.ask) ? settings.permissions.ask : [];
+    const removed = rules.filter(rule => hardened.includes(rule));
+    if (removed.length === 0) readOnly = true;
+    else settings.permissions.ask = rules.filter(rule => !hardened.includes(rule));
+    printJson({ removed });
     break;
   }
 

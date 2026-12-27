@@ -17,9 +17,10 @@ Four settings, changed together or one at a time. `groups` names people. `grants
    ```
 
    Each entry replaces the one of that name, so keep what should stay: `["finance"]` alone takes the right from the operators. `null` removes an entry. An empty list is a choice someone made. Keep it unless they ask to change it.
-4. Show them the result in their language: each change with what was there before, the people and chats by name with their IDs, and every line in `say` as it is meant. With `existing_groups`, say who is already in each group. With `unreachable`, say which chat the agent cannot write to.
-5. With `reused`, a name in use would change its meaning. Show everything in `used_by` and ask whether all of it should follow. When something should stay as it is, use a new name and preview again.
-6. After their yes, save the same proposal with the digest. Add `--reuse <name,name>` with exactly the names in `reused`:
+4. The preview is for you: it returns the digest and what would change. The request is the yes when it says who, what and which chat. Ask first only when:
+   - `reused` is not empty: a name in use would change its meaning. Show everything in `used_by` and ask whether all of it should follow. When something should stay as it is, use a new name and preview again.
+   - you worked out a person, a chat or a kind of message they did not name. Say what you filled in.
+5. Save the same proposal with the digest. Add `--reuse <name,name>` with exactly the names in `reused`:
 
    ```bash
    .hermit/bin/hermitd-run settings-edit .hermit/config.json access-setup apply <digest> <<'EOF'
@@ -27,14 +28,17 @@ Four settings, changed together or one at a time. `groups` names people. `grants
    EOF
    ```
 
-   It raises the native permission prompt and saves everything or nothing. `stale_proposal` means the settings moved since the preview: preview again and show what changed. `not_converted` means the agent's upgrade has not finished: finish it on the host first. A refusal is the answer; never write the keys another way.
+   It saves everything or nothing. `stale_proposal` means the settings moved since the preview: preview again and show what changed. `not_converted` means the agent's upgrade has not finished: finish it on the host first. A refusal is the answer; never write the keys another way.
+6. Tell them the result in their language: each change with what was there before, the people and chats by name with their IDs, every line in `say` as it is meant, and how to undo it. With `existing_groups`, say who is already in each group. With `unreachable`, say which chat the agent cannot write to.
 7. When a chat now gets messages, send one test line to it with `.hermit/bin/hermitd-run channel-send .hermit --route <route> '<text>'` and say whether it arrived. A failure means the bot is not in that chat or may not write there.
+
+Nobody in chat holds `agent_rules`, `permission-mode`, `credentials_manage` or `isolation_manage` until the lab names someone. Only a person who holds one can give it, by any route: a grant, a group, or the list of operators. The first is named on the host. Taking one away takes only `grants_manage`, so when the person asking does not hold it themselves, say who can give it back instead of offering an undo.
 
 A person named in a group still has to be let in on the channel. When `access show` lists them under `not_admitted`, say so and offer `/hermitd:channel-access`.
 
 ### Starting points
 
-Examples to adapt with real IDs. Leave out what they do not need. With nothing set, operators hold these rights and technical details, spending, the agent's own questions and its sign-in stay on the host.
+Examples to adapt with real IDs. Leave out what they do not need. With nothing set, operators hold these rights, and technical details, spending, the agent's own questions and its sign-in stay on the host.
 
 **One person runs the agent and wants everything in the home chat:**
 

@@ -17,7 +17,7 @@ describe('apply-settings.ts op registry', () => {
   test('classifier policy names operator settings and the caller-supplied deny exception', () => {
     expect(AUTOMODE_SOFT_DENY_ENTRY).toContain('.hermit/claude-settings.json');
     const entry = automodeAllowEntry('/plugins', '/plugins/hermitd');
-    expect(entry).toContain('deny-add adds caller-supplied deny rules, which only narrow');
+    expect(entry).toContain('deny-add adds caller-supplied deny rules and ask-add caller-supplied ask rules, which only narrow');
     expect(entry).not.toContain('apply permission and deny sets');
   });
   test('every dispatched op is sealed or terminal-only', () => {

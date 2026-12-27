@@ -40,7 +40,7 @@ Installed state lives in the target project's `.hermit/`; the full set is `state
 - `tasks/T-*.md` are commitments, written only through `scripts/task.ts` under the task writer lock; do not add an unlocked record mutation path. A proposal is a task the agent opened, waiting on a decider; `proposals/archive/` holds imported history.
 - `state/` is machine state: `runtime.json` owns process lifecycle, `execution.json` records harness execution, plus alert and reflection state, metrics JSONL, and the monitor registry.
 - `raw/` holds domain inputs and `compiled/` durable domain outputs (injected at session start), both flat; `raw/.archive/` holds expired artifacts. Contract: [plugin-hermit-storage](docs/plugin-hermit-storage.md).
-- The hermit edits INSTRUCTIONS.md only on operator request, behind the native approval prompt under Standard, and proposes a diff under Hardened; it is not a machine-maintained config cache.
+- The hermit edits INSTRUCTIONS.md only on the request of someone who holds `settings_manage` (the settings gate checks who asks) under Standard, and proposes a diff under Hardened; it is not a machine-maintained config cache.
 
 ### State ownership under residency
 

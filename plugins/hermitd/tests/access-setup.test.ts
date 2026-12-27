@@ -141,7 +141,7 @@ describe('the settings gate reads the proposal', () => {
   function gate(config: any, user: string, command: string) {
     const a = agent(config);
     const transcript = path.join(a.dir, 'turn.jsonl');
-    fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: { content: `<channel source="plugin:slack:slack" chat_id="C1" user_id="${user}">please</channel>` } }) + '\n');
+    fs.writeFileSync(transcript, JSON.stringify({ type: 'user', origin: { kind: 'channel' }, message: { content: `<channel source="plugin:slack:slack" chat_id="C1" user_id="${user}">please</channel>` } }) + '\n');
     return decideSettingsGate({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: a.dir, permission_mode: 'default', transcript_path: transcript }, { dir: a.hermit });
   }
   const cli = '.hermit/bin/hermitd-run settings-edit .hermit/config.json access-setup';
@@ -149,27 +149,25 @@ describe('the settings gate reads the proposal', () => {
   const both = base({ grants: { grants_manage: ['slack:U3'], routes_manage: ['slack:FIN'] } });
   const access = { grants: { pause: ['members'] } }, delivery = { send: { spend: ['home'] } };
 
-  test('the prompt shows every entry it changes, and none it leaves', () => {
-    const asked = gate(base({ groups: FINANCE.groups }), 'BOSS', send(FINANCE));
-    expect(asked?.decision).toBe('ask');
-    expect(asked?.reason).toContain('grants.see_costs=["operators","finance"]');
-    expect(asked?.reason).toContain('routes.finance={"to":"slack:C8"}');
-    expect(asked?.reason).not.toContain('groups.finance');
+  test('someone who holds both rights saves it at once', () => {
+    expect(gate(base({ groups: FINANCE.groups }), 'BOSS', send(FINANCE))).toBeNull();
   });
 
   test('each half takes its own right, and both together take both', () => {
-    expect(gate(both, 'U3', send(access))?.decision).toBe('ask');
+    expect(gate(both, 'U3', send(access))).toBeNull();
     expect(gate(both, 'U3', send(delivery))?.decision).toBe('deny');
-    expect(gate(both, 'FIN', send(delivery))?.decision).toBe('ask');
+    expect(gate(both, 'FIN', send(delivery))).toBeNull();
     for (const user of ['U3', 'FIN', 'MEM', 'BOSS']) expect(gate(both, user, send({ ...access, ...delivery }))?.decision).toBe('deny');
   });
 
-  test('a removal, a proposal from elsewhere and one the shell can change count as changes', () => {
-    expect(gate(base({ grants: { pause: [] } }), 'BOSS', send({ grants: { pause: null } }))?.reason).toContain('grants.pause removed');
+  test('a removal takes the right too, and a proposal from elsewhere or one the shell can change is refused', () => {
+    const pause = base({ grants: { pause: [] } });
+    expect(gate(pause, 'BOSS', send({ grants: { pause: null } }))).toBeNull();
+    expect(gate(pause, 'MEM', send({ grants: { pause: null } }))?.reason).toContain('(grants_manage)');
     const proposal = JSON.stringify(access);
     for (const command of [`cat p.json | ${cli} apply d1gest`, `${cli} apply d1gest < p.json`, send(access, 'apply d1gest', 'EOF'),
       `${cli} apply d1gest 3<<'EOF'\n${proposal}\nEOF`, `echo x > y; ${send({ grants: { pause: null } })}`]) {
-      expect(gate(base(), 'BOSS', command)?.decision).toBe('ask');
+      expect(gate(base(), 'BOSS', command)?.reason).toContain('could not be read from the command');
       expect(gate(base(), 'MEM', command)?.decision).toBe('deny');
     }
   });

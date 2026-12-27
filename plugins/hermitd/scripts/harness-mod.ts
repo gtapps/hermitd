@@ -190,7 +190,7 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
       if (!sessionId || runtime?.cc_session_id !== sessionId) throw new Error('session mismatch');
       const input = JSON.parse(payload);
       if (!['check', 'prompt'].includes(input.event)) throw new Error('invalid event');
-      const { approvalTurn } = await import('./settings-gate');
+      const { approvalTurn } = await import('./lib/turn-origin');
       const { approvalConsole } = await import('./lib/approvers');
       const { parseKey } = await import('./lib/conversation-key');
       const tDir = transcriptDirFor(path.dirname(dir), runtime.config_dir);
@@ -208,7 +208,7 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
         tool: typeof input.tool === 'string' ? input.tool : 'approval', source: input.source,
         taskCommand: '.hermit/bin/hermitd-run task', console: console?.key ?? null,
         // Only the console's channel has approvers, so a chat elsewhere is never told a go-ahead there can work.
-        anyChat: config.approval_chats !== 'console' && !!turn.conversation && parseKey(turn.conversation).source === console?.channel,
+        anyChat: !!turn.conversation && parseKey(turn.conversation).source === console?.channel,
       }) };
     } catch {
       return { decision: 'deny', reason: APPROVAL_CHECK_FAILED };

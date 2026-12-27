@@ -120,16 +120,16 @@ describe('running a script command', () => {
 describe('settings gate on script-save command', () => {
   const decide = (dir: string, command: string, user: string, chat = '12345') => {
     const transcript = path.join(dir, 'transcript.jsonl');
-    fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: { content: `<channel source="telegram" chat_id="${chat}" user_id="${user}">save it</channel>` } }) + '\n');
+    fs.writeFileSync(transcript, JSON.stringify({ type: 'user', origin: { kind: 'channel' }, message: { content: `<channel source="telegram" chat_id="${chat}" user_id="${user}">save it</channel>` } }) + '\n');
     return decideSettingsGate({ tool_name: 'Bash', tool_input: { command }, cwd: dir, permission_mode: 'auto', transcript_path: transcript }, { dir: hermit(dir) });
   };
   const cmd = (rest: string) => `.hermit/bin/hermitd-run script-save command ${rest} --script-stdin <<'S'\n#!/bin/sh\necho hi\nS`;
 
-  test('a member saves one for the chat they are in; another chat or an unbound one asks', withDir(dir => {
+  test('a member saves one for the chat they are in; another chat or an unbound one is refused', withDir(dir => {
     expect(decide(dir, cmd('weather --chat telegram:555'), 'u2', '555')).toBeNull();
-    expect(decide(dir, cmd('weather --chat telegram:555 --chat telegram:777'), 'u2', '555')).toMatchObject({ decision: 'ask' });
-    expect(decide(dir, cmd('weather --chat telegram:12345'), 'u2', '555')).toMatchObject({ decision: 'ask' });
-    expect(decide(dir, cmd('weather'), 'u2', '555')).toMatchObject({ decision: 'ask' });
+    expect(decide(dir, cmd('weather --chat telegram:555 --chat telegram:777'), 'u2', '555')).toMatchObject({ decision: 'deny' });
+    expect(decide(dir, cmd('weather --chat telegram:12345'), 'u2', '555')).toMatchObject({ decision: 'deny' });
+    expect(decide(dir, cmd('weather'), 'u2', '555')).toMatchObject({ decision: 'deny' });
     expect(decide(dir, cmd('weather'), 'u1')).toBeNull();
   }));
 
@@ -150,22 +150,22 @@ describe('settings gate on script-save command', () => {
       for (const suffix of ['', ' --chat telegram:555']) {
         const decision = decide(dir, cmd('weather' + suffix), 'u2', '555');
         if (allow?.includes(local) && allow.every(a => a === local || a === 'operators')) expect(decision).toBeNull();
-        else expect(decision).toMatchObject({ decision: 'ask' });
+        else expect(decision).toMatchObject({ decision: 'deny' });
       }
-      expect(decide(dir, cmd('weather --chat telegram:777'), 'u2', '555')).toMatchObject({ decision: 'ask' });
+      expect(decide(dir, cmd('weather --chat telegram:777'), 'u2', '555')).toMatchObject({ decision: 'deny' });
       expect(decide(dir, cmd('weather'), 'u1')).toBeNull();
     }
   }));
 
   test('a member in the home chat still needs a local binding', withDir(dir => {
-    expect(decide(dir, cmd('weather'), 'u2')).toMatchObject({ decision: 'ask' });
+    expect(decide(dir, cmd('weather'), 'u2')).toMatchObject({ decision: 'deny' });
     const channels = readJson(hermit(dir, 'config.json')).channels;
     channels.telegram.maintainer_channel_id = '777';
     channels.telegram.operators = ['u1'];
     configure(dir, {}, { channels });
-    expect(decide(dir, cmd('weather'), 'u2', '777')).toMatchObject({ decision: 'ask' });
+    expect(decide(dir, cmd('weather'), 'u2', '777')).toMatchObject({ decision: 'deny' });
     configure(dir, { weather: { script } });
-    expect(decide(dir, cmd('weather --chat telegram:12345'), 'u2')).toMatchObject({ decision: 'ask' });
+    expect(decide(dir, cmd('weather --chat telegram:12345'), 'u2')).toMatchObject({ decision: 'deny' });
   }));
 
   test('member saves and recovery must be standalone even when shell work follows', withDir(dir => {
@@ -176,7 +176,7 @@ describe('settings gate on script-save command', () => {
       expect(decide(dir, call, 'u2', '555')).toBeNull();
       for (const compound of [`AGENT_DIR=other ${call}`, `${call}\necho next`,
         call.replace(/$/m, ' & echo next'), call.replace(/$/m, ' | cat')]) {
-        expect(decide(dir, compound, 'u2', '555')).toMatchObject({ decision: 'ask' });
+        expect(decide(dir, compound, 'u2', '555')).toMatchObject({ decision: 'deny' });
         expect(decide(dir, compound, 'u1', '555')).toBeNull();
       }
     }
@@ -192,12 +192,12 @@ describe('settings gate on script-save command', () => {
     expect(decide(dir, create, 'u2', '555')).toBeNull();
     const prefix = 'ln -s weather .hermit/commands/mine && ';
     for (const call of [create, restore.replace('weather', 'mine')]) {
-      expect(decide(dir, prefix + call, 'u2', '555')).toMatchObject({ decision: 'ask' });
+      expect(decide(dir, prefix + call, 'u2', '555')).toMatchObject({ decision: 'deny' });
       expect(decide(dir, prefix + call, 'u1')).toBeNull();
     }
     fs.writeFileSync(path.join(dir, 'unrelated.txt'), 'untouched');
     fs.symlinkSync('../../unrelated.txt', hermit(dir, 'commands/mine'));
-    expect(decide(dir, create, 'u2', '555')).toMatchObject({ decision: 'ask' });
+    expect(decide(dir, create, 'u2', '555')).toMatchObject({ decision: 'deny' });
     expect(decide(dir, create, 'u1')).toBeNull();
     const snapshot = () => [path.join(dir, script), hermit(dir, 'state/script-pins.json'), hermit(dir, 'config.json')]
       .map(file => fs.readFileSync(file, 'utf8'));
@@ -205,7 +205,7 @@ describe('settings gate on script-save command', () => {
       configure(dir, entries);
       const before = snapshot();
       for (const command of [cmd('weather --chat telegram:555'), restore]) {
-        expect(decide(dir, command, 'u2', '555')).toMatchObject({ decision: 'ask' });
+        expect(decide(dir, command, 'u2', '555')).toMatchObject({ decision: 'deny' });
         expect(decide(dir, command, 'u1')).toBeNull();
       }
       expect(snapshot()).toEqual(before);
@@ -215,12 +215,12 @@ describe('settings gate on script-save command', () => {
     configure(dir, { weather }, { routines: [{ id: 'check', chat: 'telegram:555', precheck: script }] });
     const gate = cmd('check').replace('script-save command', 'script-save gate');
     for (const command of [cmd('weather'), restore, gate]) {
-      expect(decide(dir, command, 'u2', '555')).toMatchObject({ decision: 'ask' });
+      expect(decide(dir, command, 'u2', '555')).toMatchObject({ decision: 'deny' });
     }
     const channels = readJson(hermit(dir, 'config.json')).channels;
     channels.telegram.send_script = script;
     configure(dir, { weather }, { channels, routines: [] });
-    expect(decide(dir, cmd('weather'), 'u2', '555')).toMatchObject({ decision: 'ask' });
+    expect(decide(dir, cmd('weather'), 'u2', '555')).toMatchObject({ decision: 'deny' });
     configure(dir, { shared }, { routines: [] });
     fs.writeFileSync(path.join(dir, script), 'echo unapproved');
     expect(decide(dir, restore, 'u2', '555')).toBeNull();
@@ -237,7 +237,7 @@ describe('settings gate on script-save command', () => {
     const checks = [{ id: 'weather', script }, { id: 'gate', script: 'tools/check.sh' }];
     configure(dir, { weather }, { routines, doctor: { checks } });
     for (const command of [cmd('weather'), gate, restore]) {
-      expect(decide(dir, command, 'u2', '555')).toMatchObject({ decision: 'ask' });
+      expect(decide(dir, command, 'u2', '555')).toMatchObject({ decision: 'deny' });
       expect(decide(dir, command, 'u1', '555')).toBeNull();
     }
   }));
@@ -247,8 +247,8 @@ describe('settings gate on script-save command', () => {
     await save(dir, ['weather'], 'echo two');
     const transcript = path.join(dir, 'turn.jsonl');
     const run = (content: string, joined = false, command = cmd('weather')) => {
-      const lines: object[] = [{ type: 'user', message: { content } }];
-      if (joined) lines.push({ type: 'attachment', attachment: { type: 'queued_command', origin: { kind: 'channel' }, prompt: content } });
+      const lines: object[] = [{ type: 'user', origin: { kind: content.startsWith('<channel') ? 'channel' : 'human' }, message: { content } }];
+      if (joined) lines.push({ type: 'attachment', attachment: { type: 'queued_command', origin: { kind: 'channel' }, prompt: content.replace('u2', 'u1') } });
       fs.writeFileSync(transcript, lines.map(line => JSON.stringify(line)).join('\n') + '\n');
       return decideSettingsGate({ tool_name: 'Bash', tool_input: { command }, cwd: dir,
         permission_mode: 'auto', transcript_path: transcript }, { dir: hermit(dir) });
@@ -258,12 +258,12 @@ describe('settings gate on script-save command', () => {
       configure(dir, { weather: { script, allow: [binding] } }, { channels: {
         telegram: { allowed_users: ['u1', 'u2'], attributes: { thread_id: 'thread_ts' } },
       } });
-      if (binding.endsWith('two')) expect(run(message)).toMatchObject({ decision: 'ask' });
+      if (binding.endsWith('two')) expect(run(message)).toMatchObject({ decision: 'deny' });
       else expect(run(message)).toBeNull();
-      expect(run(message, true)).toMatchObject({ decision: 'ask' });
-      expect(run(message, true, restore)).toMatchObject({ decision: 'ask' });
+      expect(run(message, true)).toMatchObject({ decision: 'deny' });
+      expect(run(message, true, restore)).toMatchObject({ decision: 'deny' });
       expect(run('change')).toBeNull();
-      expect(run(message.replace('u2', 'unknown'))).toMatchObject({ decision: 'ask' });
+      expect(run(message.replace('u2', 'unknown'))).toMatchObject({ decision: 'deny' });
     }
   }));
 });

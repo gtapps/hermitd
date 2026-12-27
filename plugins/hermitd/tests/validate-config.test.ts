@@ -377,16 +377,6 @@ test('a block holding only some of its tunables validates clean', () => {
   }
 });
 
-test('approval_chats accepts any or console and nothing else', () => {
-  for (const value of ['any', 'console']) expect(validate({ approval_chats: value }).errors.filter(e => e.startsWith('approval_chats'))).toEqual([]);
-  expect(validate({ approval_chats: 'all' }).errors).toContain('approval_chats: "all" not in [any, console]');
-});
-
-test('enroll_chats accepts admin or prompt and nothing else', () => {
-  for (const value of ['admin', 'prompt']) expect(validate({ enroll_chats: value }).errors.filter(e => e.startsWith('enroll_chats'))).toEqual([]);
-  expect(validate({ enroll_chats: 'all' }).errors).toContain('enroll_chats: "all" not in [admin, prompt]');
-});
-
 test('unattended_prompts accepts ask or deny and nothing else', () => {
   for (const value of ['ask', 'deny']) expect(validate({ unattended_prompts: value }).errors.filter(e => e.startsWith('unattended_prompts'))).toEqual([]);
   expect(validate({ unattended_prompts: 'never' }).errors).toContain('unattended_prompts: "never" not in [ask, deny]');

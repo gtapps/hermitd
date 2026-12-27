@@ -116,13 +116,13 @@ Your proposals, task records, and config will be gone. INSTRUCTIONS.md can be re
 
 ## Can the hermit modify INSTRUCTIONS.md?
 
-Only when you ask, and only with your approval. INSTRUCTIONS.md is human-curated: the hermit never edits it on its own initiative. The seeded permission rules put `Edit` (and `Write`, which Claude Code folds into the same `Edit` glob) of INSTRUCTIONS.md behind an approval prompt under Standard, and hard-block it under Hardened. Tell the hermit "update INSTRUCTIONS.md with [change]": under Standard it makes the edit and Claude Code asks you to approve it; under Hardened, or when you decline, it proposes the diff for you to apply.
+Only when someone who may change its settings asks. INSTRUCTIONS.md is human-curated: the agent never edits it on its own initiative. Tell the agent "update INSTRUCTIONS.md with [change]": under Standard it makes the edit at once and says what changed, and it refuses anyone without the `settings_manage` right. Hardened blocks the edit for everyone, so the agent proposes the diff for you to apply.
 
 ---
 
 ## INSTRUCTIONS.md vs CLAUDE.md — where does it go?
 
-- **INSTRUCTIONS.md** holds the agent's instructions: what it is for, who it serves, what it does in its own time, what it never does, what to ask first and who to go to when stuck. Its first 50 lines, up to 2,000 characters, load at startup, `/clear` and after compaction, including when the hermit's own subagents compact. The hermit edits it only at your request, behind the approval prompt.
+- **INSTRUCTIONS.md** holds the agent's instructions: what it is for, who it serves, what it does in its own time, what it never does, what to ask first and who to go to when stuck. Its first 50 lines, up to 2,000 characters, load at startup, `/clear` and after compaction, including when the hermit's own subagents compact. The hermit edits it only when someone with the `settings_manage` right asks.
 - **CLAUDE.md** (or **CLAUDE.local.md**) holds project-wide context and instructions using Claude Code's native memory loading.
 
 Rule of thumb: `CLAUDE.md` is read by every session in the project, helpers and subagents included; `INSTRUCTIONS.md` holds standing instructions only the resident agent needs. Project facts and code rules go in `CLAUDE.md`.

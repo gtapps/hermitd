@@ -16,15 +16,15 @@
   Gate = the routine's `precheck`, run by the routine monitor before it wakes the session;
   `—` means the routine always wakes it.
   ```
-- A gate script is written with `.hermit/bin/hermitd-run script-save gate <routine-id> --script-stdin` and the script in one quoted heredoc, after the routine's `precheck` names its path; a gate written any other way is reviewed before it runs. Anyone the lab lets set up routines in a chat (`routine`, every admitted member by default) manages the ones bound to it; a write past them, and an unknown-origin write, takes `routine_global` or raises the native prompt.
+- A gate script is written with `.hermit/bin/hermitd-run script-save gate <routine-id> --script-stdin` and the script in one quoted heredoc, after the routine's `precheck` names its path; a gate written any other way is reviewed before it runs. Anyone the lab lets set up routines in a chat (`routine`, every admitted member by default) manages the ones bound to it; a write past them, and one no person asked for, takes `routine_global`.
 - **Chat scope.** A routine's optional `chat` (`<sourceKey>:<chat_id>`) is the chat that owns it. On a channel turn, list only
   the routines whose `chat` is the asking chat, keeping their table numbers; edit, remove, enable and disable accept only a
-  number from that listing, and the settings gate asks for any write to a routine the asking chat does not own. A
+  number from that listing, and a write to a routine the asking chat does not own takes the `routine_global` right. A
   turn in a thread belongs to the thread's chat, so a routine bound to that chat is the asking chat's own. The terminal, and a sender the `[sender check]` line calls an operator in a direct chat, see every
   routine, with each one's `chat` (or `home`) shown beside its status.
 - Every write below names **one entry** — `routines.<index>`, 0-based, so table number − 1. Never write the
-  whole `routines` array: the settings gate reads the value of a container write, and a value it cannot parse
-  (`$(cat …)`, a heredoc, a shell variable) raises the native permission prompt even when nothing is gated.
+  whole `routines` array: the settings gate reads the value, and refuses one it cannot parse
+  (`$(cat …)`, a heredoc, a shell variable) even when nothing in it is protected.
   Entry JSON goes inline, single-quoted, in the command itself.
 - **Indices are only valid until the next add or remove.** An add appends and a remove closes the gap, so the
   numbers from the listing above are stale the moment either lands. Re-run `get routines` and re-show the
@@ -52,11 +52,11 @@
     The routine keeps running only while that person may set up routines there, and neither chat nor an edit changes who it
     names; on an edit keep the entry's `creator` as it is. Reply-tool skills can reach it; script notices need
     a direct sender or `send_script`. Binding a new routine here keeps the existing checks; any other `chat`
-    value raises the native permission prompt, and so does a member setting `model` or `effort`.
+    value takes the `routine_global` right, and so does setting `model` or `effort`.
   - Append it with `set routines.<count> '<entry as JSON>'`, where `<count>` is the number of routines in the
     latest listing (the first free index). Write each routine as its own call with a literal index and the JSON
-    in single quotes: a variable, escape or stdin value hides the entry from the settings check, which then raises
-    the permission prompt. A duplicate id is only a warning, so check the id against the listed ones before
+    in single quotes: a variable, escape or stdin value hides the entry from the settings check, which then
+    refuses it. A duplicate id is only a warning, so check the id against the listed ones before
     writing; an invalid cron is refused by the script — relay its error rather than retrying.
 - **Edit:** select by number, then `set routines.<index>.<field> <value>` (one call per changed field; siblings are preserved).
 - **Who may use what a routine learns:** the nightly dream keeps it for the operator. When the operator says every chat may use
@@ -92,7 +92,7 @@ The morning brief is the `hermitd:morning` routine, delivered to the outbound ch
 - Show `get doctor.checks` as a numbered table: id, script, timeout, and `maintainer` when `tier` is set. Empty: "No doctor checks configured".
 - A doctor check is a project script every doctor run executes with no model. It prints one line, `OK [detail]`, `WARN <detail>` or `FAIL <detail>`, and its finding reaches the operator once per episode as the row `custom:<id>`. Suggest that the detail use the script's own fixed words rather than raw text from an outside system, and that the script stay self-contained, since only the listed file is pinned.
 - Ask: add / edit / remove / done.
-  - **Add:** ask for an id (1 to 64 lowercase letters, digits or hyphens), the script's project-relative path, an optional `timeout_s` (1 to 20, default 5), and whether findings go to the maintainer only (`tier: "maintainer"`). Write the entry first with `append doctor.checks '<entry JSON>'`, then save the script with `.hermit/bin/hermitd-run script-save check <id> --script-stdin` and the script in one quoted heredoc. Writing the entry raises the native prompt. Saving the script is the operator's, so it asks outside the operator's own turn. A script written any other way does not run until the operator types `script-save approve <path>`.
+  - **Add:** ask for an id (1 to 64 lowercase letters, digits or hyphens), the script's project-relative path, an optional `timeout_s` (1 to 20, default 5), and whether findings go to the maintainer only (`tier: "maintainer"`). Write the entry first with `append doctor.checks '<entry JSON>'`, then save the script with `.hermit/bin/hermitd-run script-save check <id> --script-stdin` and the script in one quoted heredoc. Both take the `script_manage` right. A script written any other way does not run until the operator types `script-save approve <path>`.
   - **Edit:** `set doctor.checks.<index>.<field> <value>`. A changed script is saved again with `script-save check`.
   - **Remove:** `unset doctor.checks.<index>`, then re-run `get doctor.checks` before the next write, because indices shift.
 - At most 10 checks run. Changes take effect on the next doctor run.

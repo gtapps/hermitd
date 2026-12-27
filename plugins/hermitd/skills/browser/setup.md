@@ -1,6 +1,6 @@
 # Phone sign-in setup
 
-Run only when the operator wants phone takeover. Takeover is inactive until setup; public anonymous browser tasks need none of this. Use the settings route for every config write, with its native permission prompt. Never edit config directly or bypass a declined prompt.
+Run only when the operator wants phone takeover. Takeover is inactive until setup; public anonymous browser tasks need none of this. Use the settings route for every config write. Never edit config directly or work around a refusal.
 
 ## Choose the route
 

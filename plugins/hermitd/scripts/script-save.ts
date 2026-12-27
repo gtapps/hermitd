@@ -8,12 +8,12 @@
 //   script-save check <id> --script-stdin              write and pin a doctor check's script
 //   script-save review-commit <path> --script-stdin   pin a reviewed file (the headless review only)
 //   script-save restore <path>                        undo the last change, one step
-//   script-save approve <path>                        pin the file as it is, after the native ask
+//   script-save approve <path>                        pin the file as it is, unreviewed
 //   script-save pin-existing                          pin every configured script not pinned yet
 //
 // The script text travels in the Bash call (a quoted heredoc) so the auto-mode classifier
 // reviews it before it is saved. `approve` and `pin-existing` skip that review, so the
-// settings gate asks for them natively.
+// settings gate wants someone who may change scripts.
 
 import { isConverted } from './lib/access';
 import { chatCommandEntry, chatCommands, withChatCommands } from './lib/chat-commands';

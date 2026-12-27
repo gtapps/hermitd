@@ -17,7 +17,7 @@ import { readContextSurface } from './context-surface';
 import { allocateTaskShares, BY_TASK_RETENTION_DAYS, computeIndex, readCostIndex, costIndexPath } from './cost-log';
 import { resolveHermitNowMs, todayYMD } from './time';
 import { collectToolUseIds, costLogPath, transcriptDirFor } from './cc-compat';
-import { accessPolicy, admitted, decidesHere, isPerson, may, type Sender } from './access';
+import { accessPolicy, ACTIONS, admitted, decidesHere, isPerson, may, mayChange, type Sender } from './access';
 import { cachedParentChat, cachedThreadParent } from './channel-chats';
 import { approvalConsole, isApprover } from './approvers';
 import { appendEvent, respondedEvent } from './proposals/event';
@@ -145,6 +145,10 @@ export type Decision = {
   resume?: string;
   form?: ElicitationForm;
   closes_on?: string[];
+  /** The rights the answer takes, one or two: whoever answers holds each. */
+  rights?: string[];
+  /** The chats the change is about. A right held in one chat only answers for that chat. */
+  reaches?: string[];
 };
 
 /**
@@ -158,6 +162,10 @@ function validClosesOn(decision: Record<string, unknown>): boolean {
   return decision.closes_on.every(answer => answers.includes(answer));
 }
 
+/** Only a question put to a chat or to whoever decides may name the rights it takes. */
+const validRights = ({ rights, authority }: Record<string, unknown>): boolean => Array.isArray(rights) && (rights.length === 1 || rights.length === 2)
+  && rights.every(right => ACTIONS.has(right)) && (authority === 'admin' || authority === 'chat');
+
 export function decodeDecision(value: string): Decision {
   const decision = JSON.parse(value);
   if (!decision || !['consent', 'input', 'result'].includes(decision.purpose)
@@ -167,7 +175,9 @@ export function decodeDecision(value: string): Decision {
     || (decision.resume !== undefined && typeof decision.resume !== 'string')
     || (decision.form !== undefined && normalizeForm(decision.form) === 'unsupported')
     || (decision.closes_on !== undefined && !validClosesOn(decision))
-    || Object.keys(decision).some(key => !['purpose', 'authority', 'options', 'generation', 'resume', 'form', 'closes_on'].includes(key))) throw new Error('invalid_decision');
+    || (decision.rights !== undefined && !validRights(decision))
+    || (decision.reaches !== undefined && (!decision.rights || !Array.isArray(decision.reaches) || decision.reaches.some((x: unknown) => typeof x !== 'string' || !x)))
+    || Object.keys(decision).some(key => !['purpose', 'authority', 'options', 'generation', 'resume', 'form', 'closes_on', 'rights', 'reaches'].includes(key))) throw new Error('invalid_decision');
   return decision;
 }
 
@@ -485,10 +495,16 @@ function decider(dir: string, record: Task, flags: TaskFlags, decision: Decision
   const config = readSettledConfig(dir);
   const sender = claimedSender(dir, chat, user, senderParent);
   // Only someone the permission relay reaches can answer an approval question, so the
-  // record never names a decider the native prompt would not have asked.
+  // record never names a decider that approval would not reach.
   if (decision.authority === 'approver') return { ...no, allowed: isApprover(approvalConsole(dir, config), sender.source, user) };
   const policy = accessPolicy(config);
   const can = (action: string) => may(config, policy, sender, action);
+  // A change of settings is decided by who may make it, whoever else decides for the agent.
+  if (decision.rights) {
+    if (decision.authority === 'chat' && record.conversation !== chat) return no;
+    const held = decision.rights.map(right => mayChange(config, policy, sender, right, decision.reaches));
+    return held.find(verdict => !verdict.allowed) ?? held[0];
+  }
   // Whoever decides for the whole agent also answers a question put to one chat or person.
   const agent = can(record.kind === 'proposal' ? 'offer_agent' : 'decide');
   if (agent.allowed || decision.authority === 'admin') return agent;

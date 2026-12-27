@@ -374,7 +374,7 @@ sealed entries the target lacks, and any entries from retired plugin versions it
 
 ### 9. Generate deny patterns (AskUserQuestion, single question)
 
-Seed native Claude Code permission rules into the target settings file. Canonical source: `state-templates/deny-patterns.json` (`deny` + `ask`). The target file is the same as Step 8 (`hatch_target == "local"` → `.claude/settings.local.json`; else → `.claude/settings.json`). After this seed, the operator owns the file — later upgrades never re-apply or remove these entries.
+Seed native Claude Code permission rules into the target settings file. Canonical source: `state-templates/deny-patterns.json` (`deny`, `ask` and `hardened`). The target file is the same as Step 8 (`hatch_target == "local"` → `.claude/settings.local.json`; else → `.claude/settings.json`). After this seed, the operator owns the file — later upgrades never re-apply or remove these entries.
 
 ```
 questions: [
@@ -382,7 +382,7 @@ questions: [
     header: "Safety rules",
     question: "Which permission rules should I seed?",
     options: [
-      { label: "Standard", description: "Safety denies + approval prompts for risky ops (default)" },
+      { label: "Standard", description: "Safety denies, and approval prompts for remote access, publishing and force pushes (default)" },
       { label: "Hardened", description: "Everything hard-blocked — client-facing/prompt-averse" },
       { label: "Skip", description: "Nothing seeded — add later in the settings file" }
     ]
@@ -391,7 +391,7 @@ questions: [
 ```
 
 - If **Standard** (default): run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/apply-settings.ts <resolved-settings-file> deny standard`. Merges `deny` into `permissions.deny` and `ask` into `permissions.ask`.
-- If **Hardened**: run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/apply-settings.ts <resolved-settings-file> deny hardened`. Merges both arrays into `permissions.deny`.
+- If **Hardened**: run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/apply-settings.ts <resolved-settings-file> deny hardened`. Merges `deny`, `ask` and `hardened` into `permissions.deny`.
 - If **Skip**: seed nothing. Note: "You can add rules later in the settings file under `permissions.deny` / `permissions.ask`. To seed Standard later from a terminal session: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/apply-settings.ts <resolved-settings-file> deny standard`."
 
 If the operator picked `permission_mode: dontAsk` earlier in hatch, note: "`permission_mode: dontAsk` turns ask entries into denies — Standard's approval prompts will hard-block instead of prompting."
@@ -433,7 +433,7 @@ Pass `--quick` for Quick and omit it for Advanced. Run with no stdin.
 Compose the report from its JSON as message text (the operator cannot see Bash output), stating only what the JSON carries, because it is what the script observed on disk rather than a file list from this session:
 
 - `status: "incomplete"`: hatch did not complete (`.hermit/config.json` is not present); tell them to re-run `/hermitd:hatch` and report nothing else.
-- Otherwise: show one browser line from `browser.enabled` and `browser.default`; say "`agent_name` is hatched" when set, or "Your agent is ready" when unset; each absence in `observed` (null `permissions_file`, false `worktreeinclude`, any `missing_bin_scripts`) as a warning you offer to fix; `next_steps` as a numbered list in order, labeling `optional: true` steps as optional and `from: "terminal"` commands as host terminal commands, saying nothing runs until step `running_after_step` finishes; then the `anytime` commands, and that they edit INSTRUCTIONS.md themselves, or tell you the change and you make it behind the approval prompt.
+- Otherwise: show one browser line from `browser.enabled` and `browser.default`; say "`agent_name` is hatched" when set, or "Your agent is ready" when unset; each absence in `observed` (null `permissions_file`, false `worktreeinclude`, any `missing_bin_scripts`) as a warning you offer to fix; `next_steps` as a numbered list in order, labeling `optional: true` steps as optional and `from: "terminal"` commands as host terminal commands, saying nothing runs until step `running_after_step` finishes; then the `anytime` commands, and that they edit INSTRUCTIONS.md themselves, or tell you the change and you make it.
 
 For Quick, render `defaults_applied` on one line starting "Applied defaults:" and ending "Change any with /hermit-settings." Include the observed permission mode, enabled routine IDs, heartbeat cadence and whether Standard deny rules are present.
 

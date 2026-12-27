@@ -12,7 +12,7 @@ import { clip, safeForLLM } from './lib/sanitize';
 import type { Decision } from './lib/tasks';
 import { residentMarker } from './model-switch-gate';
 import { accessPolicy, destinationsFor } from './lib/access';
-import { turnConversation } from './settings-gate';
+import { turnConversation } from './lib/turn-origin';
 
 const TERMINAL = "An admin must act at the agent's terminal.";
 const UNRELAYABLE = `This form cannot be relayed. ${TERMINAL}`;

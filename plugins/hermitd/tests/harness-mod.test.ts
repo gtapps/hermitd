@@ -1035,13 +1035,6 @@ test('park classifies typed, admin console and other turns for both events', asy
   expect(await refusal('custom')).toContain('gives the go-ahead for this step');
   expect(await refusal('other')).not.toContain('gives the go-ahead for this step');
 
-  // Console-only mode refuses the same approver outside the console, and its reason says nothing of a retry.
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ ...config, approval_chats: 'console' })));
-  fs.writeFileSync(path.join(transcripts, 'resident.jsonl'), JSON.stringify({ type: 'user', origin: { kind: 'channel' }, message: { content: '<channel source="custom" chat_id="members" user_id="admin">go ahead</channel>' } }) + '\n');
-  const refused = await call(wd, 'park', JSON.stringify({ event: 'check', tool: 'Bash', source: 'rule' }));
-  expect(refused.decision).toBe('deny');
-  expect(refused.reason).toContain('"authority":"approver"');
-  expect(refused.reason).not.toContain('gives the go-ahead for this step');
 });
 
 test('approval reasons bind one approver-authority request to the console and reserve ask deletion for rules', () => {
@@ -1049,7 +1042,7 @@ test('approval reasons bind one approver-authority request to the console and re
   const chat = approvalReason({ ...input, variant: 'chat' });
   for (const part of ['not run', 'Do not retry or reword', '--requester agent', '--dedupe-key', '--conversation "custom:console"', '"authority":"approver"', 'naming the request’s id', 'permissions.ask', 'undelivered']) expect(chat).toContain(part);
   expect(decodeDecision(/--decision '([^']+)'/.exec(chat)![1])).toMatchObject({ purpose: 'input', authority: 'approver', closes_on: ['yes', 'no'] });
-  // By default an approver's later message in the asking chat runs the step; console-only mode says nothing of it.
+  // An approver's later message in the asking chat runs the step; a chat on another channel says nothing of it.
   expect(chat).toContain('gives the go-ahead for this step here, run it once more');
   expect(approvalReason({ ...input, anyChat: false, variant: 'chat' })).not.toContain('gives the go-ahead for this step');
   const console_ = approvalReason({ ...input, variant: 'console' });

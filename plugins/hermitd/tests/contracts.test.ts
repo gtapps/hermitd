@@ -3491,7 +3491,7 @@ describe('proposal lifecycle: no tool-mediated state writes', () => {
 // already drifted (15 of the canonical entries) and instructed a Write rule the
 // writer strips; removals live in the script's sealed HERMIT_OBSOLETE registry.
 describe('hermit-evolve permission delegation contract', () => {
-  test('upgrade grants name the allowed subcommands and leave restore behind the native ask', () => {
+  test('upgrade grants name the allowed subcommands and leave restore to the settings gate', () => {
     const source = read(path.join(PLUGIN_ROOT, 'scripts/apply-settings.ts'));
     const prefix = 'Bash(.hermit/bin/hermitd-run ';
     for (const verb of ['mint', 'event', 'note', 'defer', 'finding', 'show', 'summary', 'verdict']) {
@@ -3503,7 +3503,7 @@ describe('hermit-evolve permission delegation contract', () => {
     expect(source).toContain(`${prefix}upgrade-run --attempt *)`);
     expect(source).toContain(`${prefix}state-tmp-sweep .hermit --check)`);
     expect(source).not.toMatch(/upgrade-attempt (?:restore|\*)|upgrade-attempt\.ts\*/);
-    expect(read(path.join(PLUGIN_ROOT, 'scripts/settings-gate.ts'))).toContain("ask('Restore operator files from the upgrade snapshot')");
+    expect(read(path.join(PLUGIN_ROOT, 'scripts/settings-gate.ts'))).toContain("files kept from before the upgrade");
   });
   const evolveRef = fs.readFileSync(path.join(SKILLS, 'hermit-evolve', 'reference.md'), 'utf-8');
   const step8 = evolveRef.slice(

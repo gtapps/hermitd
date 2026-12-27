@@ -90,10 +90,10 @@ describe('gates in a project whose bunfig.toml cannot load', () => {
     expect(run(hook('ask-gate.ts'), broken, {}, question).exitCode).toBe(0);
   });
 
-  test('settings-gate still asks', () => {
+  test('settings-gate still refuses', () => {
     const payload = { session_id: 's1', hook_event_name: 'PreToolUse', tool_name: 'Write', cwd: broken, tool_input: { file_path: path.join(broken, '.env'), content: 'A=1' } };
     const result = run(hook('settings-gate.ts'), broken, {}, payload);
-    expect(JSON.parse(result.stdout).hookSpecificOutput.permissionDecision).toBe('ask');
+    expect(JSON.parse(result.stdout).hookSpecificOutput.permissionDecision).toBe('deny');
   });
 
   test('a process a hook starts ignores the project files too', async () => {

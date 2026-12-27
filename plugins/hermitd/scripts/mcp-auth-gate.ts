@@ -1,6 +1,6 @@
 // Tool sign-in authority and delivery instructions, resolved at the tool boundary.
 import { runHook } from './lib/hook-input';
-import { originMay, turnConversation } from './settings-gate';
+import { originMay, turnConversation } from './lib/turn-origin';
 
 const INSTRUCTION = 'Do not show the sign-in link: a callback pasted in chat cannot finish this sign-in. Tell the asker an admin must reconnect the tool from the agent\'s terminal. Notify the admin through .hermit/bin/hermitd-run channel-send .hermit --notice with JSON {"kind":"operator_question","maintainer":<request to reconnect the tool with /mcp at the agent\'s terminal, without the link>} on stdin. Count it as sent only if status is delivered. Make the reply reflect the send result.';
 
@@ -14,10 +14,10 @@ export function main(payload: any): void {
     if (origin.kind === 'terminal' || (origin.kind === 'channel' && originMay(origin, 'mcp_login'))) return;
     process.stdout.write(JSON.stringify({ hookSpecificOutput: {
       hookEventName: 'PreToolUse',
-      permissionDecision: origin.kind === 'channel' ? 'deny' : 'ask',
+      permissionDecision: 'deny',
       permissionDecisionReason: origin.kind === 'channel'
         ? 'Only an admin may complete tool sign-in. Ask an admin to reconnect the tool.'
-        : 'Tool sign-in origin could not be proven. An approver must authorize binding this account.',
+        : `Nothing here shows who asked to connect this account, so the sign-in did not start. ${INSTRUCTION}`,
     } }) + '\n');
     return;
   }
@@ -31,7 +31,7 @@ export function main(payload: any): void {
 if (import.meta.main) runHook(main, () => {
   // Oversize input cannot establish either the event or the sender's authority.
   process.stdout.write(JSON.stringify({ hookSpecificOutput: {
-    hookEventName: 'PreToolUse', permissionDecision: 'ask',
-    permissionDecisionReason: 'Tool sign-in origin could not be proven: hook input too large.',
+    hookEventName: 'PreToolUse', permissionDecision: 'deny',
+    permissionDecisionReason: `This call is too large to show who asked for the sign-in, so it did not start. ${INSTRUCTION}`,
   } }) + '\n');
 });

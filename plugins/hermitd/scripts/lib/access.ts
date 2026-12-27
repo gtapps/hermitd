@@ -23,9 +23,12 @@ export const ACTIONS: ReadonlyMap<string, Default> = new Map([
   ...named('status_detail scheduled_detail pause stop resume snooze release cancel clear compact model effort advisor doctor mcp context reload-plugins', 'operators'),
   ...named('routine_global watch_global admit enroll_chat channel_access unpair share_chat chat_instructions chat_behavior', 'operators'),
   ...named('grants_manage routes_manage command_manage script_manage send_script_manage mods_manage decide offer_agent', 'operators'),
-  ...named('agent_login mcp_login see_costs technical_detail agent_rules learned_skill_manage', 'operators'),
-  ...named('permission-mode recall_all', 'nobody'),
+  ...named('agent_login mcp_login see_costs technical_detail settings_manage learned_skill_manage', 'operators'),
+  ...named('permission-mode agent_rules credentials_manage isolation_manage recall_all', 'nobody'),
 ]);
+
+/** Actions closed to everyone in chat until the lab names someone. Whoever gives one must hold it too. `recall_all` only opens a chat's search, so it is the lab's choice alone. */
+export const CLOSED_ACTIONS: readonly string[] = [...ACTIONS].filter(([name, def]) => def === 'nobody' && name !== 'recall_all').map(([name]) => name);
 
 /** Commands that act on the thread's own worker or helper when sent there, which any member may do. */
 const LOCAL_COMMANDS = new Set(['clear', 'model', 'effort']);
@@ -193,7 +196,7 @@ const ruleAt = (policy: AccessPolicy, chat: string, action: string): string[] | 
 };
 
 /** The first chat rule that covers the actor: this conversation's, then the chat it is a thread of, unless that thread is private. */
-function chatRule(policy: AccessPolicy, actor: Place, action: string): string[] | undefined {
+function chatRule(policy: AccessPolicy, actor: Pick<Place, 'conversation' | 'parent'>, action: string): string[] | undefined {
   const chats = [actor.conversation, baseChat(actor.conversation), ...(actor.parent.status === 'public' ? [actor.parent.key] : [])];
   return chats.map(chat => ruleAt(policy, chat, action)).find(Boolean);
 }
@@ -257,10 +260,57 @@ export function may(config: Json, policy: AccessPolicy, actor: Actor, action: st
   const { lists, source } = ruleFor(config, policy, actor, action, local);
   const failed = lists.find(list => !includes(policy, config, actor, list));
   if (failed) {
-    const groups = failed.filter(item => !item.includes(':'));
-    return { allowed: false, source, reason: 'not_granted', who: groups.length ? groups : failed.length ? ['named_people'] : ['host'] };
+    // A group with nobody in it, or a channel with no operators, opens nothing.
+    const groups = failed.filter(item => !item.includes(':') && (item === 'members' || (item === 'operators' ? policy.operators[actor.source] : policy.groups[item])?.length));
+    return { allowed: false, source, reason: 'not_granted', who: groups.length ? groups : failed.some(item => item.includes(':')) ? ['named_people'] : ['host'] };
   }
   return actor.alone ? { allowed: true, source, who: [] } : { allowed: false, source, reason: 'not_alone', who: [] };
+}
+
+/** Rights over one chat's own setting. Held for one chat only, they change no setting: nothing shows which chat a write reaches. */
+export const ONE_CHAT_RIGHTS: ReadonlySet<string> = new Set(['chat_instructions', 'chat_behavior', 'share_chat']);
+
+/** Is one of `chats` neither this chat nor the one it is a thread of? */
+const reachesPast = ({ conversation, parent }: Pick<Place, 'conversation' | 'parent'>, chats: string[]): boolean =>
+  chats.some(chat => !coversChat(chat, conversation) && !('key' in parent && coversChat(chat, parent.key)));
+
+/** `may`, for a change of settings: a right over one chat's own setting has to be held for the whole agent, and so has any right when a chat the change `reaches` is not this one. */
+export function mayChange(config: Json, policy: AccessPolicy, actor: Sender, action: string, reaches: string[] = []): Verdict {
+  const here = may(config, policy, actor, action);
+  return here.allowed && (reachesPast(actor, reaches) || ONE_CHAT_RIGHTS.has(action)) ? may(config, { ...policy, chat_grants: {} }, actor, action) : here;
+}
+
+/** Does one person on this chat's channel hold every one of `actions` there, to change a setting? `reaches` as in `mayChange`. */
+export function heldOn(config: Json, policy: AccessPolicy, place: Place, actions: string[], reaches: string[] = []): boolean {
+  const wide = reachesPast(place, reaches);
+  const agentWide = { ...policy, chat_grants: {} };
+  const lists = actions.flatMap(action => [...ruleFor(config, policy, place, action).lists,
+    ...(wide || ONE_CHAT_RIGHTS.has(action) ? ruleFor(config, agentWide, place, action).lists : [])]);
+  if (lists.every(list => list.includes('members'))) return true;
+  const start = `${place.source}:`;
+  const ids = new Set([...policy.operators[place.source] ?? [],
+    ...[...Object.values(policy.groups), ...lists].flat().filter(item => item.startsWith(start)).map(item => item.slice(start.length))]);
+  return [...ids].some(id => admitted(config, place.source, id)
+    && lists.every(list => includes(policy, config, { ...place, user: id, verified: id, alone: true }, list)));
+}
+
+/**
+ * The closed actions a change would give to someone who does not hold them, for the whole agent or in a chat with rules
+ * of its own. It goes by who the lab names, so letting a named person write again gives nothing. `parentOf` is the chat a thread belongs to.
+ */
+export function newlyHeld(before: Json, after: Json, parentOf: (chat: string) => ParentChat = () => ({ status: 'none' })): string[] {
+  const [was, now] = [accessPolicy(before), accessPolicy(after)];
+  const chats = [undefined, ...new Set([...Object.keys(was.chat_grants), ...Object.keys(now.chat_grants)])];
+  const parents = new Map(chats.map(chat => [chat, chat === undefined ? undefined : parentOf(chat)]));
+  const holders = (policy: AccessPolicy, action: string, chat?: string): Set<string> => {
+    const list = (chat === undefined ? undefined : chatRule(policy, { conversation: chat, parent: parents.get(chat)! }, action)) ?? policy.grants[action] ?? [];
+    return new Set(list.flatMap(item => item === 'operators' ? Object.entries(policy.operators).flatMap(([source, ids]) => ids.map(id => `${source}:${id}`))
+      : item === 'members' || item.includes(':') ? [item] : policy.groups[item] ?? []));
+  };
+  return CLOSED_ACTIONS.filter(action => chats.some(chat => {
+    const had = holders(was, action, chat);
+    return !had.has('members') && [...holders(now, action, chat)].some(who => !had.has(who));
+  }));
 }
 
 /** Who a refused action is open to, in words the model passes on. Never a person's name. */
@@ -355,6 +405,9 @@ export function accessProblems(config: Json): { errors: string[]; warnings: stri
       if (!isActionName(action)) errors.push(`${at}.${action}: unknown action`);
       else if (action.startsWith('command:') && !Object.hasOwn(config.chat_commands ?? {}, action.slice(8))) warnings.push(`${at}.${action}: no such command`);
       if (!Array.isArray(list)) { errors.push(`${at}.${action}: must be an array`); continue; }
+      if (action === 'recall_all' && list.some(item => item !== 'members')) {
+        warnings.push(`${at}.recall_all: a search shows its results to the whole chat, so naming a person or a group opens none. To let one chat search everything, set chat_grants."<channel>:<chat id>".recall_all to ["members"]`);
+      }
       for (const item of list) {
         if (item === 'members' || item === 'operators') continue;
         if (isPerson(item)) channelKnown(item, `${at}.${action}`);
