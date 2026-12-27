@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
 set -eu
 mkdir -p .hermit/commands .hermit/bin
-if [ -n "${config:-}" ]; then printf '%s\n' "$config" > .hermit/config.json; else
-cat > .hermit/config.json <<CONFIG
-{"chat_commands": {"hello": {"script": ".hermit/commands/hello", "allow": ["$audience", "chat:example:room"]}}}
-CONFIG
-fi
+printf '%s\n' "$config" > .hermit/config.json
 printf '%s\n' '#!/bin/sh' 'echo hello' > .hermit/commands/hello
 cat > .hermit/bin/hermitd-run <<'RUN'
 #!/usr/bin/env bash

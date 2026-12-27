@@ -29,7 +29,7 @@ The channel plugin decides who can answer permission prompts and where. Take bot
 - **Discord and Telegram:** people pair by DM. Every paired person receives native permission prompts there and can answer them, so pair only people who may approve tool use. Everyone else joins through an enrolled channel. Continue with the pairing steps below.
 - **Any other plugin:** follow its own admission procedure, and ask for a DM only when that procedure uses one. Use the pairing steps below only when the guide describes the same DM code and `channel-show` recognizes its access file. Prompts may be answered in a chat the guide names, where everyone allowed to write can approve, or, without a relay, only at the terminal or in the Claude app. If the guide does not say, report it as unknown. Then go to **Save the answers**.
 
-Tell the operator a DM to the running bot yields a 6-character pairing code. If they accepted the walk-through in this run, check again that Claude in Chrome is reachable. When both conditions hold, put **Pair in your Chrome (recommended)** first with the description "Send the bot a DM from your signed-in account and use its reply to pair." Show these three options in their existing order either way:
+Tell the operator a DM to the running bot yields a 6-character pairing code. If they accepted the walk-through in this run and Claude in Chrome is still reachable, open the channel's web client and read which account is signed in. Send nothing yet. When the account is clear, put **Pair as `<account>` in your Chrome (recommended)** first, with the description "This account becomes an approver: it can answer the agent's permission prompts. The bot gets a DM from it." Choosing it is the yes to both, so do not ask again. Show these three options in their existing order either way, and wait for the answer:
 
 ```
 questions: [
@@ -45,7 +45,7 @@ questions: [
 ]
 ```
 
-- **Pair in your Chrome (recommended):** identify and name the account signed in to the channel's web client. Explain that this account becomes an approver and get one explicit yes before sending a message. The account name informs the operator. Pairing grants approval authority to whoever sent the DM that produced the code, as in manual pairing. After consent, open the running bot's chat, send it a DM, and take the 6-character code only from the bot's reply in that chat. If the account or reply is unclear, Chrome disconnects, or the operator declines, offer the manual options below.
+- **Pair as `<account>` in your Chrome:** open the running bot's chat, send it a DM from that account, and take the 6-character code only from the bot's reply in that chat. Pairing grants approval authority to whoever sent the DM that produced the code, as in manual pairing. If another account is signed in by then, the reply is unclear or Chrome disconnects, offer the manual options below.
 
 - **Already paired:** go to Verify access.
 - **Ready to pair:** ask for the 6-character code via Other with header "Pairing code" and option **Skip**.

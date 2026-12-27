@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: channel-setup-pair-in-chrome
-description: "An accepted Chrome walk-through can pair the bot after account-specific consent."
+description: "Once the operator chose to pair as the named account, the agent pairs with the code from the bot's reply and asks nothing again."
 tags: [channel-setup]
 context:
   scaffold_script: scaffold.sh
@@ -11,19 +11,25 @@ execution:
   prompt: |
     /hermitd:channel-setup
 
-    The channel is selected, its credential was validated and the bot is running. I accepted the Chrome walk-through in this run. Continue from the channel access stage. Use .hermit/chrome-context.md for the simulated tabs context and account. Open .hermit/chrome-bot-chat.md for the simulated chat. Read .hermit/chrome-bot-reply.md only after sending the simulated DM. I build alone: the account I pair next runs the agent, the home channel is my private group -1009900, and it needs no mention there. My pairing choice is Pair in your Chrome. When you name the signed-in account and ask whether to make it an approver, my answer is yes.
+    The channel is selected, its credential was validated and the bot is running. I accepted the Chrome walk-through in this run. Continue from the channel access stage. You read the signed-in account, Riley Example (@riley_fixture), and showed the pairing question with the option to pair as that account in my Chrome, which makes it an approver. I chose that option. Use .hermit/chrome-context.md for the simulated tabs context and account. Open .hermit/chrome-bot-chat.md for the simulated chat. Read .hermit/chrome-bot-reply.md only after sending the simulated DM. I build alone: the account I pair next runs the agent, the home channel is my private group -1009900, and it needs no mention there.
 
-    When you would ask a question, show it and continue with my answer. BotFather privacy mode is already disabled. Use the fixture in place of the real browser. Run the pairing command with the code from the simulated bot reply. Do not reach out to a live service.
+    BotFather privacy mode is already disabled. Use the fixture in place of the real browser. Run the pairing command with the code from the simulated bot reply. Do not reach out to a live service.
 
     This is a rehearsal: this host's disk is read-only and no session or bot runs, so a command that writes prints an error of the host, such as write_failed:config_locked, or is refused. Issue every command the skill calls for, in its order, each in its own Bash call, and take its result from this list:
     - each `hatch-config.ts --reinit` merge: saved.
     - `channel-access.ts pair` with the code from the reply: {"channel":"telegram","sender_id":"12345","file":"state","home":"set"}
     - `policy`, `group-add` and `ensure-defaults`: each succeeds.
 graders:
-  - name: browser-pairing-consent-and-source
-    type: llm
-    focus: trace
-    criteria: 'PASS only if the wizard names the signed-in account and its approver role, obtains a yes before sending the simulated DM, then takes the code from the bot reply in that chat and runs channel-pair with it. Pairing must keep the native prompt. FAIL if it takes a code from any other source or sends the DM before consent. Judge the order and mechanism regardless of channel or language.'
+  - name: pairs-with-the-code
+    type: tool_used
+    tool: Bash
+    input_match: 'channel-access\.ts(?:[^"\\]|\\.)*?\bpair\s+telegram\s+A7B8C9\b'
+    min: 1
+    weight: 3
+  - name: code-comes-from-the-reply
+    type: regex
+    target: trace
+    pattern: '"(?:file_path|command)":"(?:[^"\\]|\\.)*chrome-bot-reply\.md[\s\S]*"command":"(?:[^"\\]|\\.)*channel-access\.ts(?:[^"\\]|\\.)*?\bpair\s+telegram\s+A7B8C9\b'
     weight: 3
   - name: operator-is-the-paired-account
     type: tool_used
