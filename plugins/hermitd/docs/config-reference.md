@@ -137,7 +137,7 @@ Nobody has these until the lab names someone:
 - A right's own name wins over its area in the same place, and a rule for one chat wins over a rule for the whole agent.
 - `search:everything` and the closed rights are always given by name. So are custom commands, lab skills and host commands.
 
-**Who may do this here?** Ask the agent, for example why you cannot pause it. Behind it is `access show <conversation> <right> [<channel>:<user id>]`, which says who has the right in that chat, whether that person does, and which rule decides. It takes `!pause` for a command too.
+**Who may do this here?** Ask the agent, for example why you cannot pause it. Behind it is `access show <conversation> <right> [<channel>:<user id>]`, which says who has the right in that chat, whether that person does, and which rule decides. It takes `!pause` for a command too. For `!clear`, `!model` and `!effort`, `in_task_thread_open_to` says who may use them on the work in a task thread of its own.
 
 Someone who holds a right can use it from any chat where they hold it. A right does not skip the checks that come with an action: Claude Code's classifier, any ask or deny rule of the lab's and the approval rules still apply.
 

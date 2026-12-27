@@ -138,12 +138,10 @@ describe('names from before', () => {
 describe('access show, one question', () => {
   const config = base({ grants: { 'agent:stop': ['leads'], 'settings:*': ['leads'], 'detail:costs': ['slack:LEAD'] }, chat_grants: { 'slack:C7': { 'agent:pause': ['members'] } } });
   const show = (...args: string[]) => ask(config, ...args);
-  let thread: string | null = null;
   const ask = async (config: object, ...args: string[]) => {
     const hermit = path.join(freshDir(), '.hermit');
     fs.mkdirSync(hermit);
     fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify(config));
-    if (thread) mutateTask(hermit, 'open', undefined, { requester: 'agent', title: 'Report', done: 'Sent', conversation: thread, owner: 'helper:review' }, '');
     return JSON.parse((await runScript('access.ts', { args: [hermit, 'show', ...args], cwd: path.dirname(hermit) })).stdout);
   };
 
@@ -172,15 +170,16 @@ describe('access show, one question', () => {
     expect(JSON.stringify(answer)).not.toContain('900');
   });
 
-  test('a command that is off, and one in a helper\'s own thread, answer as the command itself does', async () => {
-    const off = await ask(base({ chat_commands: { $access: 1, pause: { enabled: false } } }), 'slack:C1', '!pause', 'slack:OP');
-    expect(off).toMatchObject({ allowed: false, command_off: true });
-    thread = 'slack:C1~9';
-    try {
-      expect(await ask(base(), 'slack:C1~9', '!clear', 'slack:MEM')).toMatchObject({ allowed: true, open_to: [['members']] });
-      expect(await ask(base(), 'slack:C1', '!clear', 'slack:MEM')).toMatchObject({ allowed: false });
-      expect(await ask(base({ grants: { 'session:*': ['operators'] } }), 'slack:C1~9', '!clear', 'slack:MEM')).toMatchObject({ allowed: false, rule: 'grants.session:*' });
-    } finally { thread = null; }
+  test('a command that is off says so, its other name included, and the right behind it stays', async () => {
+    const config = base({ chat_commands: { $access: 1, doctor: { enabled: false } } });
+    for (const command of ['!doctor', '!checkup']) expect(await ask(config, 'slack:C1', command, 'slack:OP')).toMatchObject({ allowed: false, command_off: true });
+    expect(await ask(config, 'slack:C1', 'agent:doctor', 'slack:OP')).toMatchObject({ allowed: true });
+  });
+
+  test('a command members have in a task thread of its own names both answers', async () => {
+    expect(await ask(base(), 'slack:C1', '!clear', 'slack:MEM')).toMatchObject({ allowed: false, open_to: [['operators']], in_task_thread_open_to: [['members']] });
+    expect(await ask(base({ grants: { 'session:*': ['operators'] } }), 'slack:C1', '!clear', 'slack:MEM')).not.toHaveProperty('in_task_thread_open_to');
+    expect(await ask(base(), 'slack:C1', '!pause', 'slack:MEM')).not.toHaveProperty('in_task_thread_open_to');
   });
 
   test('an unknown right lists the ones there are, and a person of another channel is an error', async () => {

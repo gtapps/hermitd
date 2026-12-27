@@ -64,7 +64,7 @@ export const areaRights = (name: string): string[] => name.endsWith(':*')
   ? [...ACTIONS.keys()].filter(right => inArea(right) && right.startsWith(name.slice(0, -1))) : [];
 
 /** The entry of `rules` that decides `action`: its own, else its area's. */
-function ruleName(rules: Record<string, string[]>, action: string): string | undefined {
+export function ruleName(rules: Record<string, string[]>, action: string): string | undefined {
   if (Object.hasOwn(rules, action)) return action;
   const whole = `${action.slice(0, action.indexOf(':'))}:*`;
   return inArea(action) && Object.hasOwn(rules, whole) ? whole : undefined;

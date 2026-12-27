@@ -6,7 +6,7 @@ import { chatCommandAccess, chatCommandRefusal, chatCommands, enabledAddedComman
 import { resolveChatCommand } from '../harness-command';
 import { resolveSlashCommand } from '../channel-slash-address';
 import { channelBotIdentity, isAllowedSender, isSelfMentioned } from '../channel-auth';
-import { accessPolicy, may, openToWords } from '../access';
+import { accessPolicy, may, openToWords, ruleName } from '../access';
 import { classifyChat } from '../channel-chats';
 import { askedIn, taskView } from '../decisions';
 import { safeForLLM } from '../sanitize';
@@ -61,7 +61,7 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
   const refusal = async (action: 'work:ask' | 'work:steer'): Promise<string | null> => {
     // Open to every member until a rule says otherwise, so an ordinary message costs no channel lookup.
     const { grants, chat_grants } = accessPolicy(ctx.config());
-    if (![grants, ...Object.values(chat_grants)].some(rules => Object.hasOwn(rules, action))) return null;
+    if (![grants, ...Object.values(chat_grants)].some(rules => ruleName(rules, action))) return null;
     const { allowed, reason, who } = await verdictFor(action);
     return allowed || reason === 'not_admitted' ? null : action === 'work:ask'
       ? `[control] New work refused: ${openToWords(who)}. Answer a question they ask, but open no task and start nothing for them; tell them in one line, in their language.`

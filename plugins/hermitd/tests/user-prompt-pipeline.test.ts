@@ -1564,8 +1564,10 @@ test('where the lab closed new work or steering, the agent is told to refuse it 
   };
   expect(await context('u2', {})).not.toContain('refused');
   const closed = { 'discord:dm': { 'work:ask': ['leads'], 'work:steer': ['leads'] } };
-  const told = await context('u2', closed);
-  expect(told).toMatch(/New work refused: .*leads/);
-  expect(told).toMatch(/Steering this task refused: .*leads/);
-  expect(await context('u1', closed)).not.toContain('refused');
+  for (const rules of [closed, { 'discord:dm': { 'work:*': ['leads'] } }]) {
+    const told = await context('u2', rules);
+    expect(told).toMatch(/New work refused: .*leads/);
+    expect(told).toMatch(/Steering this task refused: .*leads/);
+    expect(await context('u1', rules)).not.toContain('refused');
+  }
 });

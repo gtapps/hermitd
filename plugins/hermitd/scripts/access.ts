@@ -8,15 +8,15 @@
 
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { ACTIONS, accessPolicy, admitted, commandAction, commandRight, hostRules, isChat, isPerson, may, openTo, registered, routesFor, routeTarget, ruleFor, SEND_KINDS, type AccessPolicy, type Place } from './lib/access';
 import { parentChat } from './lib/channel-chats';
 import { pinStateDirOrExit } from './lib/cc-compat';
 import { failJson, isHelp, printJson, printUsage } from './lib/cli';
-import { chatCommandEntry, chatCommands, enabledAddedCommands } from './lib/chat-commands';
+import { chatCommands, enabledAddedCommands } from './lib/chat-commands';
 import { readSettledConfig } from './lib/config-read';
 import { parseKey } from './lib/conversation-key';
 import { pinKey, pinState } from './lib/script-pins';
-import { readTasks } from './lib/tasks';
 
 type Json = any;
 
@@ -27,14 +27,9 @@ async function show(dir: string, key: string, asked?: string, person?: string): 
   const { source, chat } = parseKey(key);
   if (!config.channels?.[source]) return { status: 'none', reason: 'no_channel' };
   const place: Place = { source, conversation: key, chatId: chat, parent: await parentChat(dir, config, source, chat, { cacheResult: false }) };
-  if (asked !== undefined) {
-    const command = asked.startsWith('!') ? asked.slice(1) : null;
-    // A command sent in a worker's or helper's own thread acts on that one, as in the conversation stage.
-    const local = command !== null && readTasks(dir).some(task => task.status === 'open' && task.conversation === key && task.owner !== 'resident');
-    return showOne(config, policy, place, commandRight(asked), { person, local, off: command !== null && chatCommandEntry(config, command)?.enabled === false });
-  }
   const off = Object.entries(chatCommands(config)).filter(([, entry]) => entry?.enabled === false).map(([name]) => name);
   const closed = new Set(off.map(commandAction));
+  if (asked !== undefined) return showOne(config, policy, place, commandRight(asked), { person, off: asked.startsWith('!') && closed.has(commandRight(asked)) });
   const actions = [...[...new Set([...ACTIONS.keys(), ...hostRules(policy)])].filter(action => !closed.has(action)), ...enabledAddedCommands(config).map(([name]) => `command:${name}`), ...new Set(Object.values(policy.skill_actions).map(name => `skill:${name}`))];
   const rows = new Map<string, { who: string[]; from: string; actions: string[] }>();
   const people = new Set<string>();
@@ -66,15 +61,17 @@ async function show(dir: string, key: string, asked?: string, person?: string): 
 }
 
 /** Who holds one right here, and whether `person` does. Names groups only, never another person. `open_to` has more than one entry in a thread whose parent chat narrows the right: each of them has to be met. */
-function showOne(config: Json, policy: AccessPolicy, place: Place, right: string, { person, local, off }: { person?: string; local: boolean; off: boolean }): Json {
+function showOne(config: Json, policy: AccessPolicy, place: Place, right: string, { person, off }: { person?: string; off: boolean }): Json {
   const { source, conversation } = place;
   if (!registered(config, policy, right)) return { status: 'none', reason: 'unknown_right', rights: [...ACTIONS.keys()] };
   if (person !== undefined && (!isPerson(person) || parseKey(person).source !== source)) throw new Error('invalid_person');
   const user = person === undefined ? null : person.slice(source.length + 1);
   const actor = { ...place, user, verified: user, alone: true };
-  const verdict = may(config, policy, actor, right, { local });
-  const { lists, keys, source: from } = ruleFor(config, policy, place, right, local);
+  const verdict = may(config, policy, actor, right);
+  const { lists, keys, source: from } = ruleFor(config, policy, place, right);
   const rule = (person === undefined ? null : verdict.rule) ?? keys[0] ?? 'default';
+  // `!clear`, `!model` and `!effort` act on the task there, not on the agent.
+  const inTask = ruleFor(config, policy, place, right, true).lists;
   return {
     conversation, right,
     ...(off ? { command_off: true } : {}),
@@ -82,6 +79,7 @@ function showOne(config: Json, policy: AccessPolicy, place: Place, right: string
     // In a thread of an unknown chat the rule can be any chat's, and that one is not this reader's to see.
     from, rule: place.parent.status === 'unresolved' && keys.indexOf(rule) > 0 ? 'chat_grants' : rule,
     open_to: lists.map(list => openTo(policy, source, list)),
+    ...(isDeepStrictEqual(inTask, lists) ? {} : { in_task_thread_open_to: inTask.map(list => openTo(policy, source, list)) }),
   };
 }
 
