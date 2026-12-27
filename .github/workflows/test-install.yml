@@ -94,13 +94,13 @@ jobs:
           ver_ge "$cv" "$CLAUDE_FLOOR"
           ver_ge "$bv" "$BUN_FLOOR"
 
-      - name: Assert the plugin landed at local scope
+      - name: Assert the plugin landed at project scope
         if: '!cancelled()'
         run: |
           set -euo pipefail
-          test -f "$RUNNER_TEMP/proj/.claude/settings.local.json"
+          test -f "$RUNNER_TEMP/proj/.claude/settings.json"
           grep -q 'hermitd@hermitd' \
-            "$RUNNER_TEMP/proj/.claude/settings.local.json"
+            "$RUNNER_TEMP/proj/.claude/settings.json"
 
       - name: Assert the closing block told the operator what to run
         if: '!cancelled()'
@@ -155,9 +155,9 @@ jobs:
           export PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"
           # test -f first: grep on a missing file exits 2, which `!` would turn
           # into a vacuous pass.
-          test -f "$RUNNER_TEMP/proj/.claude/settings.local.json"
+          test -f "$RUNNER_TEMP/proj/.claude/settings.json"
           ! grep -q 'hermitd@hermitd' \
-            "$RUNNER_TEMP/proj/.claude/settings.local.json"
+            "$RUNNER_TEMP/proj/.claude/settings.json"
           test -f "$RUNNER_TEMP/proj/.hermit/config.json"
           claude plugin marketplace list \
             | grep -qE 'hermitd[[:space:]]*$'
