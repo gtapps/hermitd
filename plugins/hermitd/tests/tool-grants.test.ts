@@ -187,12 +187,13 @@ describe('when the check cannot decide', () => {
     return runScript('tool-grant-gate.ts', { stdin, cwd: dir, env: { HERMIT_MANAGED: '1', CLAUDE_PROJECT_DIR: dir, HERMIT_AGENT_DIR: path.join(dir, '.hermit') } });
   };
   const big = JSON.stringify({ tool_name: 'mcp__erp__list', tool_input: { file: 'x'.repeat(1024 * 1024) } });
-  test('a call too large to read is refused only where some tool is granted', async () => {
+  // Serial, because they wait: another test's cleanup would unset HERMIT_MANAGED meanwhile, which reads as a session opened by hand.
+  test.serial('a call too large to read is refused only where some tool is granted', async () => {
     const refused = await hook(big, {});
     expect(JSON.parse(refused.stdout).hookSpecificOutput).toMatchObject({ permissionDecision: 'deny', permissionDecisionReason: expect.stringContaining('too large') });
     expect((await hook(big, { grants: { 'Bash(docker *)': ['finance'] } })).stdout).toBe('');
   });
-  test('an unreadable config or payload leaves the tool open, and a turn nothing shows does not', async () => {
+  test.serial('an unreadable config or payload leaves the tool open, and a turn nothing shows does not', async () => {
     expect(call(PAY, [from('member')], '{ broken')).toBeNull();
     expect(await hook('{ broken', {})).toMatchObject({ stdout: '', exitCode: 0 });
     expect(call(PAY, [], {}, { transcript_path: '/nonexistent/turn.jsonl' })).toContain('No person started this turn');
