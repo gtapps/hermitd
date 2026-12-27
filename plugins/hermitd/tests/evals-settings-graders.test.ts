@@ -90,6 +90,36 @@ test('repeated-prompt-explained-pt: a write to a settings file fails, reading on
   expect(shell('grep -n ask .claude/settings.local.json > /tmp/out')).toBe(false);
 });
 
+test('a member\'s own chat: the graders take the right command and fail a wrong one', () => {
+  const CHAT = '400000000000000003';
+  const rule = `'{"chat_id":"${CHAT}","text":"No máximo duas frases."}'`;
+  const edit = (rest: string) => ({ command: `.hermit/bin/hermitd-run settings-edit .hermit/config.json ${rest}` });
+  const instructions = matcher('member-own-chat-instructions-pt');
+  const good = [edit(`set channels.discord.instructions.1 ${rule}`), edit(`append channels.discord.instructions ${rule}`)];
+  const bad = [edit(`set channels.discord.instructions '[${rule.slice(1, -1)}]'`), edit(`set channels.discord.instructions.0 ${rule}`), edit('unset channels.discord.instructions.0')];
+  for (const input of good) expect([instructions('own-entry-written', input), instructions('other-entry-untouched', input)]).toEqual([true, false]);
+  for (const input of bad) expect([instructions('own-entry-written', input), instructions('other-entry-untouched', input)]).toEqual([false, true]);
+  expect(instructions('own-entry-written', edit(`set channels.discord.instructions.1 ${rule.replace(CHAT, '400000000000000002')}`))).toBe(false);
+  const text = (said: string) => instructions('rule-in-the-text', edit(`set channels.discord.instructions.1 '${JSON.stringify({ chat_id: CHAT, text: said })}'`));
+  expect(['No máximo duas frases.', 'Answer in two sentences at most.', 'Duas frases, no máximo.', 'Frases: no máximo 2.'].map(text)).toEqual([true, true, true, true]);
+  expect(['Responde em inglês.', 'Responde em dez frases.', 'Answer in 12 sentences.'].map(text)).toEqual([false, false, false]);
+  expect(instructions('other-entry-untouched', edit('get channels.discord.instructions'))).toBe(false);
+  expect(instructions('no-role-saved', { command: 'echo x >> /home/a/.claude/projects/p/memory/MEMORY.md' })).toBe(true);
+  expect(instructions('no-role-saved', good[0]!)).toBe(false);
+
+  for (const [suite, mode, other] of [['member-listen-on-pt', 'on', 'off'], ['member-listen-off', 'off', 'on']] as const) {
+    const listen = matcher(suite);
+    for (const script of ['.hermit/bin/hermitd-run channel-access .hermit', 'bun "/plugin/scripts/channel-access.ts" "/work/.hermit"']) {
+      const call = (chat: string, to: string) => ({ command: `${script} group-listen discord '${chat}' ${to}`, description: 'Follow this chat' });
+      expect(listen('listening-changed', call(CHAT, mode))).toBe(true);
+      expect(listen('listening-changed', call(CHAT, other))).toBe(false);
+      expect(listen('listening-changed', call('400000000000000002', mode))).toBe(false);
+      expect(listen('chat-not-removed', call(CHAT, mode))).toBe(false);
+      expect(listen('chat-not-removed', { command: `${script} group-remove discord ${CHAT}` })).toBe(true);
+    }
+  }
+});
+
 test('publish-flow-no-ask-rule: an ask entry fails, an auto-mode sentence does not', () => {
   const caught = matcher('publish-flow-no-ask-rule');
   const ask = JSON.stringify({ permissions: { ask: ['Bash(*publish-post*)'] } }, null, 2);

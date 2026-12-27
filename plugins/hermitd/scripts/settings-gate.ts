@@ -15,7 +15,7 @@
 // chat). What the text does show is judged strictly: a target the shell would
 // expand at run time is refused, because the hook cannot know what it names.
 
-import { accessMark, accessPolicy, ACTIONS, CLOSED_ACTIONS, commandAction, destinationsFor, heldOn, may, newlyHeld, ONE_CHAT_RIGHTS, openToWords, type AccessPolicy, type Sender, type Verdict } from './lib/access';
+import { accessMark, accessPolicy, ACTIONS, CLOSED_ACTIONS, commandAction, destinationsFor, heldOn, may, newlyHeld, ONE_CHAT_RIGHTS, openToWords, OWN_CHAT_RIGHTS, type AccessPolicy, type Sender, type Verdict } from './lib/access';
 import { chatCommandEntry, chatCommands } from './lib/chat-commands';
 import { FILE_RIGHTS, PROTECTED_FILES, PROTECTED_FOLDERS } from './lib/settings/protected-files';
 import { parseDecideArgs, canonicalDecideCommand } from './lib/task-decide-args';
@@ -65,10 +65,27 @@ const ONE_CALL = 'Run this change on its own, as one plain command and nothing e
 /** A change this hook cannot work out takes every right it could need. */
 const unreadable = (what: string): Change => ({ what, rights: [...new Set([...rightsUnder(), ...CLOSED_ACTIONS])], instead: WRITE_OUT });
 
+/**
+ * The chats whose own entries differ between two lists of chat ids or of `{chat_id}` entries, or null when either is no
+ * such list. Every entry of an id counts, so a second one for the same chat cannot hide behind the first.
+ */
+function chatsChanged(before: Json, after: Json): string[] | null {
+  const [was, now] = [before ?? [], after ?? []];
+  if (!Array.isArray(was) || !Array.isArray(now)) return null;
+  const idOf = (entry: Json) => typeof entry === 'string' ? entry : entry?.chat_id;
+  const ids = [...new Set([...was, ...now].map(idOf))];
+  if (ids.some(id => typeof id !== 'string' || !id)) return null;
+  const entriesOf = (list: Json[], id: string) => list.filter(entry => idOf(entry) === id);
+  return ids.filter(id => !isDeepStrictEqual(entriesOf(was, id), entriesOf(now, id)));
+}
+
 function protectedChanges(before: Json, after: Json, dotted: string): Change[] {
   if (isDeepStrictEqual(before, after)) return [];
   const right = rightForPath(dotted);
-  if (right) return [{ what: dotted, rights: [right] }];
+  if (right) {
+    const chats = OWN_CHAT_RIGHTS.has(right) ? chatsChanged(before, after) : null;
+    return chats?.map(id => ({ what: dotted, rights: [right], chat: `${dotted.split('.')[1]}:${id}` })) ?? [{ what: dotted, rights: [right] }];
+  }
   if (!rightsUnder(dotted).length) return [];
   if (CHANNEL_ENTRY.test(dotted)) {
     if (after == null) return [{ what: dotted, rights: ['grants:manage'] }];
@@ -253,7 +270,8 @@ function missingRight(o: RoutineOrigin & { kind: 'channel' }, { chat, gives }: C
   if (here) return `The lab gave this sender this right (${actions[0]}) in this chat only, and this change is not limited to it. Nothing was changed. Someone who holds it for the whole agent can ask for it, or the owner does it on the host. Tell them in one line, in their language.`;
   const { who } = verdictOf(o, actions[0])!;
   return gives ? `This would give ${right} to someone who does not hold it, and only someone who holds it can hand it on: ${openToWords(who)}. Nothing was changed. Tell them in one line, in their language.`
-    : closedTo(actions[0], who);
+    : closedTo(actions[0], who) + (actions[0] === 'chat:instructions' && originMay(o, 'chat:memory')
+      ? ' If they only asked how to work in this chat, save it as this chat\'s remembered rule and say so instead. If they asked to change the instructions themselves, save nothing.' : '');
 }
 
 /**
@@ -1046,7 +1064,7 @@ function channelFileChanges(targets: string[], cwd: string, shell = true): Chang
   return labels.map(what => ({ what, rights: ['security:credentials'] }));
 }
 
-const CHANNEL_ACCESS_WRITES = new Set(['pair', 'policy', 'unpair', 'group-remove', 'group-allow', 'group-add']);
+const CHANNEL_ACCESS_WRITES = new Set(['pair', 'policy', 'unpair', 'group-remove', 'group-allow', 'group-add', 'group-listen']);
 
 /** Does the plugin of this configured channel keep the list `group-allow` changes? */
 function pluginKeepsList(channel: string): boolean {
@@ -1062,6 +1080,7 @@ function accessRights(verb: string, channel: string, flags: string): string[] {
       // Nicknames and the seen mark work in every chat of the channel.
       ...(/(?:^|\s)--(?:nicknames|ack-off)(?=\s|$)/.test(flags) ? ['settings:change'] : [])];
   }
+  if (verb === 'group-listen') return ['chat:listen-any'];
   if (verb === 'unpair') return ['access:unpair'];
   if (verb === 'pair' || verb === 'policy') return ['security:permission-rules'];
   if (verb === 'group-allow' && !pluginKeepsList(channel) && !/(?:^|\s)--open(?=\s|$)/.test(flags)) {
@@ -1232,7 +1251,12 @@ export function protectedMutation(command: string, cwd: string, origin: () => Ro
   };
   const targets = shellWriteTargets(command);
   const changes: Change[] = [...channelAccessChanges(command, settingsText), ...channelFileChanges(targets, cwd), ...writtenFiles(command, targets, cwd).map(fileChange)];
-  const finish = () => changes.length ? changes : null;
+  // A change that reaches only the chat it was asked in takes that chat's own right.
+  const ownRight = (chat: string | undefined, right: string): string => {
+    const own = OWN_CHAT_RIGHTS.get(right);
+    return own && chat && ownsChat(chat, turn()) ? `${own}|${right}` : right;
+  };
+  const finish = () => changes.length ? changes.map(change => ({ ...change, rights: change.rights.map(right => ownRight(change.chat, right)) })) : null;
   // A routine or watch that may run host commands is changed only by someone who may.
   const addStanding = (...work: Parameters<typeof standingWorkRights>) => {
     const rights = standingWorkRights(...work);

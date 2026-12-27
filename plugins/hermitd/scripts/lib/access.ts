@@ -33,7 +33,7 @@ export const ACTIONS: ReadonlyMap<string, Default> = new Map([
   ...area('agent', 'restart', 'members'),
   ...area('agent', 'pause stop resume snooze cancel doctor release-browser', 'operators'),
   ...area('session', 'clear compact model effort advisor context mcp reload-plugins', 'operators'),
-  ...area('chat', 'help mute unmute status scheduled memory', 'members'),
+  ...area('chat', 'help mute unmute status scheduled memory instructions listen', 'members'),
   ...area('chat', 'instructions-any listen-any', 'operators'),
   ...area('work', 'ask steer own-task chat-task permission-prompt', 'members'),
   ...area('answer', 'proposals', 'members'),
@@ -363,28 +363,43 @@ export function may(config: Json, policy: AccessPolicy, actor: Actor, action: st
 /** Rights over one chat's own setting. Held for one chat only, they change no setting: nothing shows which chat a write reaches. */
 export const ONE_CHAT_RIGHTS: ReadonlySet<string> = new Set(['chat:instructions-any', 'chat:listen-any', 'access:share-history']);
 
+/** For these the gate does see which chat a change reaches: the right for the chat someone writes in, by the one for any chat. */
+export const OWN_CHAT_RIGHTS: ReadonlyMap<string, string> = new Map([['chat:instructions-any', 'chat:instructions'], ['chat:listen-any', 'chat:listen']]);
+
 /** Is one of `chats` neither this chat nor the one it is a thread of? */
 const reachesPast = ({ conversation, parent }: Pick<Place, 'conversation' | 'parent'>, chats: string[]): boolean =>
   chats.some(chat => !coversChat(chat, conversation) && !('key' in parent && coversChat(chat, parent.key)));
 
+/** The rights any one of which allows a change from here: another chat takes the one for any chat, this chat takes either. */
+function waysTo(action: string, wide: boolean): string[] {
+  const any = [...OWN_CHAT_RIGHTS].find(([, own]) => own === action)?.[0];
+  return !any ? [action] : wide ? [any] : [action, any];
+}
+
 /** `may`, for a change of settings: a right over one chat's own setting has to be held for the whole agent, and so has any right when a chat the change `reaches` is not this one. */
 export function mayChange(config: Json, policy: AccessPolicy, actor: Sender, action: string, reaches: string[] = []): Verdict {
-  const here = may(config, policy, actor, action);
-  return here.allowed && (reachesPast(actor, reaches) || ONE_CHAT_RIGHTS.has(action)) ? may(config, { ...policy, chat_grants: {} }, actor, action) : here;
+  const wide = reachesPast(actor, reaches);
+  const verdicts = waysTo(action, wide).map(way => {
+    const here = may(config, policy, actor, way);
+    return here.allowed && (wide || ONE_CHAT_RIGHTS.has(way)) ? may(config, { ...policy, chat_grants: {} }, actor, way) : here;
+  });
+  return verdicts.find(verdict => verdict.allowed) ?? verdicts[0];
 }
 
 /** Does one person on this chat's channel hold every one of `actions` there, to change a setting? `reaches` as in `mayChange`. */
 export function heldOn(config: Json, policy: AccessPolicy, place: Place, actions: string[], reaches: string[] = []): boolean {
   const wide = reachesPast(place, reaches);
   const agentWide = { ...policy, chat_grants: {} };
-  const lists = actions.flatMap(action => [...ruleFor(config, policy, place, action).lists,
-    ...(wide || ONE_CHAT_RIGHTS.has(action) ? ruleFor(config, agentWide, place, action).lists : [])]);
-  if (lists.every(list => list.includes('members'))) return true;
+  // Per action, the ways to hold it. Each way is the lists a person has to be on.
+  const needs = actions.map(action => waysTo(action, wide).map(way => [...ruleFor(config, policy, place, way).lists,
+    ...(wide || ONE_CHAT_RIGHTS.has(way) ? ruleFor(config, agentWide, place, way).lists : [])]));
+  const met = (on: (list: string[]) => boolean) => needs.every(ways => ways.some(lists => lists.every(on)));
+  if (met(list => list.includes('members'))) return true;
   const start = `${place.source}:`;
   const ids = new Set([...policy.operators[place.source] ?? [],
-    ...[...Object.values(policy.groups), ...lists].flat().filter(item => item.startsWith(start)).map(item => item.slice(start.length))]);
+    ...[...Object.values(policy.groups), ...needs.flat(2)].flat().filter(item => item.startsWith(start)).map(item => item.slice(start.length))]);
   return [...ids].some(id => admitted(config, place.source, id)
-    && lists.every(list => includes(policy, config, { ...place, user: id, verified: id, alone: true }, list)));
+    && met(list => includes(policy, config, { ...place, user: id, verified: id, alone: true }, list)));
 }
 
 /**

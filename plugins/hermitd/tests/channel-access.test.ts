@@ -485,6 +485,80 @@ for (const markerState of ['present', 'absent', 'unreadable']) {
   });
 }
 
+describe('group-listen', () => {
+  const state = (f: ReturnType<typeof fixture>) => ({
+    config: Object.values<any>(JSON.parse(fs.readFileSync(f.configFile, 'utf8')).channels)[0],
+    groups: fs.existsSync(f.file) ? JSON.parse(fs.readFileSync(f.file, 'utf8')).groups : undefined,
+  });
+  const setup = (f: ReturnType<typeof fixture>, entry: object, groups?: object) => {
+    const config = JSON.parse(fs.readFileSync(f.configFile, 'utf8'));
+    Object.assign(Object.values<any>(config.channels)[0], entry);
+    fs.writeFileSync(f.configFile, JSON.stringify(config));
+    if (groups) fs.writeFileSync(f.file, JSON.stringify({ ...access, groups }));
+    return f;
+  };
+  const listen = async (f: ReturnType<typeof fixture>, chat: string, mode: string, env = {}) => {
+    const result = await f.run('group-listen', [chat, mode], env);
+    return result.exitCode === 0 ? JSON.parse(result.stdout) : result.stdout + result.stderr;
+  };
+
+  test('turns a chat on and off, and changes nothing else about it', async () => {
+    const f = setup(fixture('custom'), { bot_user_id: '9', allowed_users: ['joana'] }, { '456': { requireMention: true, allowFrom: [], extension: 'keep' }, '7': { requireMention: true, allowFrom: ['x'] } });
+    const before = state(f);
+    expect(await listen(f, '456', 'on')).toEqual({ changed: true, channel: 'custom', chat_id: '456', listen: 'on', passive: false });
+    expect(state(f)).toEqual({ config: { ...before.config, passive_chats: [] }, groups: { ...before.groups, '456': { requireMention: false, allowFrom: [], extension: 'keep' } } });
+    expect(await listen(f, '456', 'on')).toMatchObject({ changed: false });
+    // Still recorded, so a mention later has its context.
+    expect(await listen(f, '456', 'off')).toMatchObject({ changed: true, listen: 'off', passive: true });
+    expect(state(f)).toEqual({ config: before.config, groups: { ...before.groups, '456': { requireMention: false, allowFrom: [], extension: 'keep' } } });
+    expect(await listen(f, '456', 'off')).toMatchObject({ changed: false });
+  });
+
+  for (const [name, entry, allowFrom] of [['no way to recognize a mention', {}, []], ['a list of who may write', { bot_user_id: '9' }, ['joana']]] as const) {
+    test(`off with ${name} asks the plugin for mentions only`, async () => {
+      const f = setup(fixture('custom'), { ...entry, passive_chats: [] }, { '456': { requireMention: false, allowFrom } });
+      expect(await listen(f, '456', 'off')).toMatchObject({ changed: true, passive: false });
+      expect(state(f)).toMatchObject({ config: { passive_chats: [] }, groups: { '456': { requireMention: true, allowFrom } } });
+    });
+  }
+
+  test('off on Discord with only a username asks the plugin, since a mention there carries the id', async () => {
+    const f = setup(fixture('discord'), { bot_username: 'bot', passive_chats: [] }, { '456': { requireMention: false, allowFrom: [] } });
+    expect(await listen(f, '456', 'off')).toMatchObject({ changed: true, passive: false });
+    expect(state(f)).toMatchObject({ config: { passive_chats: [] }, groups: { '456': { requireMention: true } } });
+  });
+
+  test('a chat nobody let in, a wrong mode and a failed write change nothing they should not', async () => {
+    const f = setup(fixture('custom'), { bot_user_id: '9' }, { '456': { requireMention: true, allowFrom: [] } });
+    const files = [f.file, f.configFile].map(file => fs.readFileSync(file));
+    expect(await listen(f, '999', 'on')).toContain('chat_not_enrolled');
+    expect(await listen(f, '456', 'maybe')).toContain('invalid_options');
+    expect(await listen(f, '456', 'on', blockConfigWrite(f.configFile))).not.toBeObject();
+    expect([f.file, f.configFile].map(file => fs.readFileSync(file))).toEqual(files);
+  });
+
+  test('a damaged passive list is left as it is, so no other chat starts waking the agent', async () => {
+    for (const [mode, requireMention] of [['off', false], ['on', true]] as const) {
+      const f = setup(fixture('custom'), { bot_user_id: '9', passive_chats: ['7', 123] }, { '456': { requireMention, allowFrom: [] } });
+      const files = [f.file, f.configFile].map(file => fs.readFileSync(file));
+      expect(await listen(f, '456', mode)).toContain('passive_chats_invalid');
+      expect([f.file, f.configFile].map(file => fs.readFileSync(file))).toEqual(files);
+    }
+  });
+
+  test('where the plugin decides what arrives, only the passive list changes and the result says so', async () => {
+    const f = setup(fixture('teamchat'), { passive_chats: [] });
+    fs.unlinkSync(f.file);
+    const room = 'room:!abc:example.org';
+    expect(await listen(f, room, 'off')).toContain('no_bot_identity');
+    setup(f, { bot_username: 'bot' });
+    expect(await listen(f, room, 'off')).toMatchObject({ changed: true, listen: 'off', plugin_decides_delivery: true });
+    expect(state(f).config.passive_chats).toEqual([room]);
+    expect(await listen(f, room, 'on')).toMatchObject({ changed: true, listen: 'on', plugin_decides_delivery: true });
+    expect(state(f)).toMatchObject({ config: { passive_chats: [] }, groups: undefined });
+  });
+});
+
 const unmanagedChannel = (contents?: string, install = true) => {
   const f = fixture('teamchat');
   if (contents === undefined) fs.unlinkSync(f.file); else fs.writeFileSync(f.file, contents);
