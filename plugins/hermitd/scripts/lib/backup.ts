@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { latestFires } from './cron';
 import { validateCronSchedule } from '../validate-config';
 import { lockHeld } from './lockfile';
-import { scanCredentials } from './sanitize';
+import { scanCredentials, scanWith } from './sanitize';
 import { transcriptPathKey } from './cc-compat';
 import { readJson, snakeToken } from './cli';
 import { defaultConfigDir } from './setup-token';
@@ -24,10 +24,9 @@ const MINUTE_MS = 60_000;
 // intentionally abandoned rather than re-walked every tick (no catch-up).
 const WINDOW_MS = 24 * 60 * 60 * 1000;
 
-export const CONTENT_SCAN_CAP = 512 * 1024;
-export const TOO_LARGE_BYTES = 95 * 1024 * 1024;
+export const TOO_LARGE_BYTES = 10 * 1024 * 1024;
 
-/** The agent's own files, from the project root. A new file elsewhere is left to whoever made it. */
+/** What an agent is known to write, from its folder's root. In a folder it shares, nothing else is looked at. */
 const OWN_PATHS = [
   '.hermit', '.claude', 'CLAUDE.md', '.gitignore', '.worktreeinclude', '.mcp.json',
   'Dockerfile.hermit', 'docker-compose.hermit.yml', 'docker-compose.override.yml', 'docker-entrypoint.hermit.sh',
@@ -45,9 +44,27 @@ export const SECRET_NAME_RES: RegExp[] = [
   /^\.env\..+$/,
   /\.pem$/,
   /\.key$/,
-  /^id_rsa/,
-  /^\.credentials\.json$/,
+  /^id_(?:rsa|dsa|ecdsa|ed25519)/,
+  /\.(?:p12|pfx|jks|keystore|ppk)$/i,
+  /^\.?credentials(?:\.json)?$/i,
+  /^(?:token|client_secret.*|service[-_]?account.*)\.json$/i,
+  /^\.(?:npmrc|netrc|pypirc|pgpass|git-credentials)$/,
 ];
+
+// Shapes nothing but a credential has. `key = <long text>` is left out: ordinary code is full of it.
+const SECRET_TEXT: [RegExp, string][] = [
+  [/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/, 'private key'],
+  [/\b(?:gh[ousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{50})/, 'github token'],
+  [/\bglpat-[A-Za-z0-9_-]{20}/, 'gitlab token'],
+  [/\bxapp-\d-[A-Za-z0-9-]{20}/, 'slack token'],
+  [/\bsk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20}/, 'openai key'],
+  [/\b[sr]k_live_[A-Za-z0-9]{20}/, 'stripe key'],
+  [/\bAIza[A-Za-z0-9_-]{35}/, 'google key'],
+  [/\b\d{8,10}:AA[A-Za-z0-9_-]{33}/, 'telegram token'],
+];
+
+/** Installs and caches: each is made again by the command that made it. In neither Git nor the private copy. */
+export const LEFTOVER_DIRS = ['node_modules', '.venv', 'venv', '__pycache__', '.cache', '.pytest_cache', '.mypy_cache', '.ruff_cache'];
 
 // Machine-local settings: each carries an `env` block or is rendered from one, so
 // its content is free-form and the credential patterns cannot be relied on.
@@ -126,12 +143,17 @@ export function scanRefusedPaths(root: string, relPaths: string[]): RefusedPath[
     if (TRANSIENT_RE.test(base)) { out.push({ path: rel, reason: 'transient' }); continue; }
     if (SECRET_NAME_RES.some(re => re.test(base))) { out.push({ path: rel, reason: 'secret-filename' }); continue; }
 
-    let size = -1;
-    try { size = fs.statSync(path.join(root, rel)).size; } catch { continue; }
-    if (size > TOO_LARGE_BYTES) { out.push({ path: rel, reason: 'too-large' }); continue; }
-    if (size > CONTENT_SCAN_CAP) continue;
+    let stat: fs.Stats;
+    try { stat = fs.statSync(path.join(root, rel)); } catch { continue; }
+    // git names a folder only when it is a repository of its own. A link to a folder is just a link.
+    if (stat.isDirectory()) {
+      if (!fs.lstatSync(path.join(root, rel)).isSymbolicLink()) out.push({ path: rel.replace(/\/$/, ''), reason: 'nested-repo' });
+      continue;
+    }
+    if (stat.size > TOO_LARGE_BYTES) { out.push({ path: rel, reason: 'too-large' }); continue; }
     try {
-      const hit = scanCredentials(fs.readFileSync(path.join(root, rel), 'utf-8'));
+      const text = fs.readFileSync(path.join(root, rel), 'utf-8');
+      const hit = scanCredentials(text) ?? scanWith(SECRET_TEXT, text);
       if (hit) out.push({ path: rel, reason: `credential-marker (${hit})` });
     } catch { /* unreadable or binary — nothing to scan */ }
   }
@@ -199,21 +221,17 @@ export function childRepoDirs(root: string): string[] {
 /** Remotes the backup must never push to: the enclosing project repo and any child repo. */
 export function hostRepoRemotes(root: string): Set<string> {
   const out = new Set<string>();
-  const collect = (dir: string) => {
-    const res = git(dir, ['remote', '-v']);
-    if (!res.ok) return;
-    for (const line of res.stdout.split('\n')) {
-      const url = line.split(/\s+/)[1];
-      const n = url ? normalizeRemote(url) : null;
-      if (n) out.add(n);
-    }
-  };
+  const remotesOf = (dir: string) => git(dir, ['remote', '-v']).stdout.split('\n')
+    .map(line => normalizeRemote(line.split(/\s+/)[1] ?? '')).filter(remote => remote !== null);
+  const collect = (dir: string) => { for (const remote of remotesOf(dir)) out.add(remote); };
   const parent = path.dirname(root);
   if (parent !== root) {
     const top = git(parent, ['rev-parse', '--show-toplevel']);
     if (top.ok && top.stdout.trim()) collect(top.stdout.trim());
   }
   for (const rel of childRepoDirs(root)) collect(path.join(root, rel));
+  // The agent's own repository may already have the remote it is backed up to.
+  for (const remote of remotesOf(root)) out.delete(remote);
   return out;
 }
 
@@ -231,6 +249,8 @@ export function git(repoDir: string, args: string[], opts: { env?: NodeJS.Proces
       timeout: opts.timeoutMs ?? 60_000,
       env: opts.env,
       input: opts.input,
+      // The default stops at 1 MB, less than the status of a large folder.
+      maxBuffer: Infinity,
     });
     return { ok: res.status === 0, stdout: res.stdout ?? '', stderr: res.stderr ?? '' };
   } catch (e: any) {
@@ -238,15 +258,15 @@ export function git(repoDir: string, args: string[], opts: { env?: NodeJS.Proces
   }
 }
 
-export type RepoState = 'own' | 'undecided' | 'inside_project' | 'no_git';
+export type RepoState = 'own' | 'shared' | 'undecided' | 'inside_project' | 'no_git';
 
-/** Whose repository the agent's folder is in: its own once it tracks the agent's config. */
-export function repoState(root: string): RepoState {
+/** Whose repository the agent's folder is in. Only `backup.folder` makes it the agent's own: a project can track anything. */
+export function repoState(root: string, folder: unknown): RepoState {
   // Any owner: git calls a parent repository of another user "not a repository".
   const top = git(root, ['-c', 'safe.directory=*', 'rev-parse', '--show-toplevel']);
   if (!top.ok || !top.stdout.trim()) return 'no_git';
   if (fs.realpathSync(top.stdout.trim()) !== fs.realpathSync(root)) return 'inside_project';
-  return git(root, ['ls-files', '--', '.hermit/config.json']).stdout ? 'own' : 'undecided';
+  return folder === 'agent' ? 'own' : folder === 'shared' ? 'shared' : 'undecided';
 }
 
 /**
@@ -267,28 +287,13 @@ export function untrackLocalOnly(root: string, rels?: string[]): GitResult {
   return git(root, ['update-index', '--force-remove', '--stdin'], { input: tracked.stdout });
 }
 
-/** Paths git would add (new or changed) and the own paths that hold the new ones. */
-export function changedPaths(root: string): { candidates: string[]; newIn: string[] } {
-  const own = ownPaths(root);
-  // git names a linked folder's files by where they really are.
-  try {
-    const real = path.relative(fs.realpathSync(root), fs.realpathSync(path.join(root, '.claude'))).split(path.sep).join('/');
-    if (real && !real.startsWith('../')) own.push(real);
-  } catch { /* absent */ }
-  const res = git(root, ['status', '--porcelain=v1', '-z', '-uall', '--no-renames']);
-  const candidates: string[] = [];
-  const newIn = new Set<string>();
-  for (const entry of res.ok ? res.stdout.split('\0') : []) {
-    const rel = entry.slice(3);
-    if (!rel) continue;
-    if (entry.startsWith('??')) {
-      const owner = own.find(p => rel === p || rel.startsWith(`${p}/`));
-      if (!owner) continue;
-      newIn.add(owner);
-    } else if (!/[AMT]/.test(entry.slice(0, 2))) continue; // a deletion has no content to scan
-    candidates.push(rel);
-  }
-  return { candidates, newIn: [...newIn] };
+/** Paths git would add, new or changed. A nested repository comes as its folder, whatever its depth. */
+export function changedPaths(root: string, only: string[] = []): string[] {
+  const res = git(root, ['--literal-pathspecs', 'status', '--porcelain=v1', '-z', '-uall', '--no-renames', '--', ...only]);
+  // Taken for an empty list, a failure would let everything past the screen.
+  if (!res.ok) throw new Error(res.stderr || 'git status failed');
+  // A deletion has no content to scan.
+  return res.stdout.split('\0').filter(entry => /[AMT?]/.test(entry.slice(0, 2))).map(entry => entry.slice(3));
 }
 
 export function identity(agentName: string): [key: string, value: string][] {
@@ -501,6 +506,7 @@ const NOW_COMMITTED = new Set([
 
 const NEVER_COMMITTED = [
   '.claude.local/', '.claude/scheduled_tasks.lock', '.env', '.env.*', ...LOCAL_SETTINGS, `${WORKTREES}/`, `${STATE}/`,
+  ...LEFTOVER_DIRS.map(name => `${name}/`), '*.pyc', '*.tmp', '*.swp', '.DS_Store',
 ];
 const HEADER = '# hermitd';
 // The header an earlier version wrote in its place.
@@ -509,7 +515,7 @@ const OLD_HEADER = '# .hermit state is tracked here (backup: workspace mode)';
 /**
  * Bring .gitignore in line with an agent that has its own repository. A file with no hermitd
  * lines gets the template. In any other, the lab's own lines stay, byte for byte: only the
- * lines for files that are now saved go, and only never-committed lines are added.
+ * lines for files that are now saved go, and only never-committed lines and leftovers are added.
  * A linked file is left alone, since other projects may share it; the screen still refuses the paths.
  */
 export function writeGitignore(root: string, template: string): void {
@@ -557,6 +563,8 @@ export function statusDigest(status: Json): Json {
     ...(status.last_push_error ? { push_error: status.last_push_error } : {}),
     ...(refused.length ? { refused: refused.length, first_refused: { path: refused[0].path, reason: snakeToken(refused[0].reason) } } : {}),
     ...(status.copy_skipped?.length ? { copy_skipped: status.copy_skipped.length, first_copy_skipped: status.copy_skipped[0] } : {}),
+    ...(status.copy_too_large?.length ? { copy_too_large: status.copy_too_large.length, first_copy_too_large: status.copy_too_large[0] } : {}),
+    ...(status.copy_low_disk ? { copy_low_disk: true } : {}),
     ...(status.state_untracked_at ? { state_untracked_at: status.state_untracked_at } : {}),
     ...(status.last_error ? { last_error: status.last_error } : {}),
   };

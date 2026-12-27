@@ -26,6 +26,7 @@ export const BUDGET_ACTION = ['alert', 'pause'] as const;
 export const VOICE_STYLE = ['default', 'Concise', 'custom'] as const;
 export const TELEMETRY_DEST = ['webhook'] as const;
 export const BACKUP_INCLUDE = ['transcripts'] as const;
+export const BACKUP_FOLDER = ['agent', 'shared'] as const;
 // `auth_mode`. Only the two an operator can choose: `external` (an env credential
 // outranks both files) is derived by resolveAuthMode, never declared in config.
 export const AUTH_MODE = ['login', 'token'] as const;

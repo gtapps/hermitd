@@ -19,6 +19,5 @@ export function overlayHooks(pluginRoot: string) {
     ],
     PermissionDenied: [entry('*', 'permission-denied-notify.ts', 12)],
     Notification: [entry('permission_prompt', 'prompt-waiting-notify.ts', 15)],
-    PostToolUse: [entry('Edit|Write', 'component-privacy.ts', 5)],
   };
 }

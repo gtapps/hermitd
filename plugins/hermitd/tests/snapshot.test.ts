@@ -37,10 +37,10 @@ test('holds secrets, state, memory and modes, and leaves out what can be fetched
   a.write('.claude.local/key.pem', 'k');
   a.write('.claude/node_modules/x/index.js', 'x');
   a.write('.claude/worktrees/w/f', 'x');
-  a.write('project.txt', 'not the agent\'s');
+  a.write('project.txt', 'someone else\'s, for all this copy knows');
   fs.symlinkSync('config.json', path.join(a.root, '.hermit/link'));
 
-  expect(a.take()).toEqual({ at: '2026-12-20T03:00:00Z', skipped: [] });
+  expect(a.take()).toEqual({ at: '2026-12-20T03:00:00Z', skipped: [], tooLarge: [], lowDisk: false });
 
   for (const rel of ['.env', '.claude.local/key.pem', '.hermit/config.json', '.hermit/state/log.jsonl', 'claude-memory/MEMORY.md']) {
     expect(fs.existsSync(a.latest(rel))).toBe(true);
@@ -79,10 +79,33 @@ test('copies older than 7 days go, and nothing else in the folder does', () => {
   expect(a.names()).toEqual(['.git', '.hermit', '20261214T030000Z', '20261220T030000Z']);
 });
 
-test('low disk changes nothing', () => {
+test('the agent\'s own folder is copied whole, without installs, caches, nested repositories and very large files', () => {
   const a = agent();
-  a.take();
-  expect(a.take(new Date(NOW.getTime() + 30 * DAY), 1024 ** 3)).toEqual({ error: 'low_disk' });
+  a.write('tools/x.py', 'print(1)');
+  a.write('data/client_secret_1.json', '{}');
+  a.write('.claude/skills/cloned/SKILL.md', 'x');
+  a.write('.claude/skills/cloned/.git/HEAD', 'x');
+  a.write('.hermit/raw/big.bin', '');
+  a.write('data/big.bin', '');
+  for (const rel of ['.hermit/raw/big.bin', 'data/big.bin']) fs.truncateSync(path.join(a.root, rel), 101 * 1024 ** 2);
+  const left = ['tools/node_modules/x.js', 'tools/.venv/bin/python', 'tools/__pycache__/x.pyc', 'a/b/c/repo/file.txt', 'data/big.bin'];
+  for (const rel of left.slice(0, 4)) a.write(rel, 'x');
+  a.write('a/b/c/repo/.git/HEAD', 'x');
+  a.write('a/b/c/kept.md', 'x');
+
+  expect(takeSnapshot(a.root, a.configDir, { now: NOW, whole: true })).toMatchObject({ skipped: [], tooLarge: ['data/big.bin'] });
+
+  for (const rel of ['tools/x.py', 'data/client_secret_1.json', 'a/b/c/kept.md', '.claude/skills/cloned/SKILL.md', '.hermit/raw/big.bin']) expect([rel, fs.existsSync(a.latest(rel))]).toEqual([rel, true]);
+  for (const rel of left) expect([rel, fs.existsSync(a.latest(rel))]).toEqual([rel, false]);
+});
+
+test('low disk still copies the agent\'s own files and state, until almost nothing is left', () => {
+  const a = agent();
+  a.write('tools/x.py', 'print(1)');
+  expect(takeSnapshot(a.root, a.configDir, { now: NOW, whole: true, freeBytes: 1024 ** 3 })).toMatchObject({ lowDisk: true });
+  expect(fs.readFileSync(a.latest('.hermit/state/log.jsonl'), 'utf-8')).toBe('one\n');
+  expect(fs.existsSync(a.latest('tools/x.py'))).toBe(false);
+  expect(a.take(new Date(NOW.getTime() + 30 * DAY), 100 * 1024 ** 2)).toEqual({ error: 'low_disk' });
   expect(a.names()).toEqual(['20261220T030000Z']);
 });
 

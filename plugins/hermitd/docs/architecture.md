@@ -104,7 +104,7 @@ Workers submit operator-facing text through `task report`, inline for auto-mode 
 
 ### Hooks
 
-The plugin manifest has 21 shared command-hook registrations across 20 scripts. The six resident-only hooks (`pause-gate`, `ask-gate`, `worktree-gate`, `component-privacy`, `permission-denied-notify`, and `prompt-waiting-notify`) ride the resident's launch overlay with absolute script paths. Claude Code reads this overlay at launch only, so a rewritten overlay needs a resident restart. Guest and helper sessions launched without it never load the six hooks. `hermitd-start` seeds workspace trust before launch and refuses to boot without a written overlay; `hermit-doctor` checks the overlay and trust configuration with `overlay-hooks`.
+The plugin manifest has 21 shared command-hook registrations across 20 scripts. The five resident-only hooks (`pause-gate`, `ask-gate`, `worktree-gate`, `permission-denied-notify`, and `prompt-waiting-notify`) ride the resident's launch overlay with absolute script paths. Claude Code reads this overlay at launch only, so a rewritten overlay needs a resident restart. Guest and helper sessions launched without it never load the five hooks. `hermitd-start` seeds workspace trust before launch and refuses to boot without a written overlay; `hermit-doctor` checks the overlay and trust configuration with `overlay-hooks`.
 
 | Hook | Event and matcher | What it does |
 | ---- | ----------------- | ------------ |
@@ -130,7 +130,6 @@ The plugin manifest has 21 shared command-hook registrations across 20 scripts. 
 | Worktree gate | PreToolUse `EnterWorktree` (launch overlay) | Denies EnterWorktree on the managed resident, including its subagents, and points the model at a `--worktree` helper or Agent worktree isolation, so the resident's working folder never leaves its launch folder. Helpers launch without the overlay and keep worktrees. Off with `worktree_gate: false` |
 | Prompt waiting notify | Notification `permission_prompt` (launch overlay) | When a permission prompt has waited unanswered, when no enabled channel's `access.json` lists a paired user, one notice per minute naming the waiting step (tool and description, never the command) and saying to answer in the chat that shows the request, else at the terminal or in the Claude app; goes where `send.technical` says, else `state/watchdog-events.jsonl`. Off with `notices.prompt_waiting: false` |
 | PermissionDenied notify | PermissionDenied `*` (launch overlay) | Technical diagnostic (tool + reason), one 30-min window per tool with a suppressed count; goes where `send.technical` says, else `state/watchdog-events.jsonl`; no plain message |
-| Component privacy | PostToolUse `Edit\|Write` (launch overlay) | For an agent inside someone's project, keeps a skill or agent it created out of that project's Git when setup chose local files. Does nothing in the agent's own repository |
 
 Hermits may add hooks at `strict` (e.g., git-push-guard). Profile-gated hooks check `AGENT_HOOK_PROFILE` internally and return early when the active profile doesn't match.
 

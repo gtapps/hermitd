@@ -31,9 +31,10 @@ Before the setup-mode gate or any file writes, gather context silently. Run all 
    - Stash the array as `detected_hermits`. Step 3 reads activation metadata from each entry's `installPath` directly.
    - Note: sibling detection is intentionally restrictive. A hermit installed at user scope does NOT auto-detect — operator can install it at project scope and re-run, or activate via `/hermit-settings`.
 
-3. **Whose folder this is.** The agent's folder is its own Git repository. Run `git rev-parse --show-toplevel 2>/dev/null`. Skip this check on a re-init or when it finds nothing.
+3. **Whose folder this is.** An agent lives in its own folder with its own Git repository, and reaches the projects it works on from there. Run `git rev-parse --show-toplevel 2>/dev/null`. Skip this check on a re-init.
    - The repository starts in a parent folder: stop as for No below.
-   - It starts here: in both modes, before anything is written, ask with `AskUserQuestion` (header: "Folder") "Is this folder only for the agent?", options **Yes** (the agent's files are saved in this repository) / **No, it is also a project**.
+   - It finds nothing and the folder has no files of anyone else's: the folder is the agent's. Go on without asking.
+   - It starts here, or it finds nothing but the folder already holds other work: in both modes, before anything is written, ask with `AskUserQuestion` (header: "Folder") "Is this folder only for the agent?", options **Yes** (everything in this folder is saved in the agent's Git repository) / **No, it is also a project**.
    - On No, write nothing and stop. Show how to give the agent its own folder and work on the project from there: `mkdir ../<agent-name> && cd ../<agent-name>`, `git clone <project url> projects/<name>`, then the installer or plugin install command again. If `claude plugin list --json` shows this plugin installed for this folder, add the command that removes it from here: `claude plugin uninstall hermitd@hermitd --scope <its scope>`.
 
 4. **Print one summary line** so the operator sees what was detected:
@@ -475,15 +476,16 @@ Report the file actually created and who sees it: "Created `CLAUDE.local.md` wit
 
 ### Save the first version
 
-On a re-init, first run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/backup.ts status`. When `repo` is `undecided` or `no_git`, ask the Folder question from Step 1.5, and run the rest of this section only on Yes: it commits what is already tracked in this folder. When it is `inside_project`, skip this section.
+On a re-init, first run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/backup.ts status`. When `repo` is `undecided` or `no_git`, ask the Folder question from Step 1.5. On No, run `.hermit/bin/hermitd-run settings-edit .hermit/config.json set backup.folder shared`, say that Git is left alone, that a private copy of the agent's files is kept on this machine, and that moving the agent to its own folder is recommended (`docs/backup.md`), and skip the rest of this section. When `repo` is `shared` or `inside_project`, skip this section.
 
 `.hermit/config.json` is saved in Git. If its `env` block has variables, name them (never their values) and say that credentials belong in `.env`, which is never saved. Then run:
 
 ```bash
+.hermit/bin/hermitd-run settings-edit .hermit/config.json set backup.folder agent
 .hermit/bin/hermitd-run backup adopt
 ```
 
-It makes this folder the agent's own repository, or keeps the one that is here, writes `.gitignore` and commits the agent's files. On `adopted` or `unchanged`, say that the agent's files are saved in Git each night on this machine and nothing is sent anywhere unless a remote is set. On `waiting`, give `detail` and what to do about it, and that the same command tries again. Name any `refused` path that is the operator's own work.
+They record that this folder is the agent's, make it a Git repository or keep the one that is here, write `.gitignore` and commit the folder. On `adopted` or `unchanged`, say that everything in this folder is saved in Git each night on this machine and nothing is sent anywhere unless a remote is set. On `waiting`, give `detail` and what to do about it, and that the same command tries again. Name any `refused` path that is the operator's own work.
 
 ### Hand off pending domain hatches
 

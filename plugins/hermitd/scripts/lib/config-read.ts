@@ -33,7 +33,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { ESCALATION, AUTH_MODE, QUALITY_GATE_TIER, BUDGET_ACTION, VOICE_STYLE, EFFORT, ROUTINE_MODEL, TELEMETRY_DEST } from './settings/enums';
+import { ESCALATION, AUTH_MODE, QUALITY_GATE_TIER, BACKUP_FOLDER, BUDGET_ACTION, VOICE_STYLE, EFFORT, ROUTINE_MODEL, TELEMETRY_DEST } from './settings/enums';
 import { CHROME_BUILDS } from './browser-pins';
 
 type Json = any;
@@ -157,6 +157,8 @@ export const TABLE: Record<string, Spec> = {
   }),
   backup: shape({
     enabled: bool(true),
+    // Whose folder this is. Null: nobody has said, so Git is left alone.
+    folder: str(null, { enum: BACKUP_FOLDER }),
     schedule: str('0 3 * * *'),
     remote: str(null),
     push: bool(true),

@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { buildPlan } from '../scripts/evolve-plan';
+import { nextStep, pendingStepWork, recordStep } from '../scripts/evolve-steps';
 import { upgradeRun } from '../scripts/upgrade-run';
 import { mint, readReceipt } from '../scripts/lib/upgrade-attempt';
 import { readLedger } from '../scripts/lib/upgrade-ledger';
@@ -45,6 +47,7 @@ test('an own repository gets a commit on each side of the upgrade, and a refused
   git('init', '-q', '-b', 'main');
   git('add', '.hermit/config.json');
   git('commit', '-q', '-m', 'first');
+  fs.writeFileSync(path.join(dir, 'config.json'), '{"_hermit_versions":{"hermitd":"1.0.0"},"backup":{"folder":"agent"}}');
   fs.writeFileSync(path.join(dir, 'INSTRUCTIONS.md'), 'be kind\n');
   // A long list of refused files is still a good save.
   fs.mkdirSync(path.join(dir, 'raw'), { recursive: true });
@@ -60,6 +63,28 @@ test('an own repository gets a commit on each side of the upgrade, and a refused
   const { attempt_id: next } = mint(dir, { source: 'evolve' });
   expect(await upgradeRun(dir, next, 'offline', root, list)).toMatchObject({ state: 'finalized' });
   expect(readReceipt(dir, next).filter(event => event.source === 'backup')).toMatchObject([{ event: 'note', text: expect.stringContaining('staged changes') }]);
+}));
+
+test('an upgrade run twice asks once whose folder it is, and never when a backup already saved it', withDir(async cwd => {
+  const ask = '1. [script] Carry over.\n   run: backup carry-over\n   verify: backup carry-over\n\n2. Ask whose folder this is.\n\n';
+  for (const [name, backup] of [['asked', undefined], ['kept', { enabled: true }]] as const) {
+    fs.mkdirSync(path.join(cwd, name, '.hermit/state'), { recursive: true });
+    const { dir, id, root, list } = fixture(path.join(cwd, name), ask);
+    fs.writeFileSync(path.join(root, 'scripts/backup.ts'), `process.argv.splice(1, 1, ${JSON.stringify(path.resolve(import.meta.dir, '../scripts/backup.ts'))}); await import(process.argv[1]).then(m => m.main());`);
+    Bun.spawnSync(['git', 'init', '-q', path.dirname(dir)]);
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ _hermit_versions: { hermitd: '1.0.0' }, ...(backup && { backup }) }));
+    expect(await upgradeRun(dir, id, 'full', root, list)).toMatchObject({ needs_model: true });
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')).backup?.folder).toBe(backup && 'agent');
+    if (backup) continue;
+    const plan = buildPlan({ hermitDir: dir, pluginRoot: root, pluginListJsonPath: list });
+    const [step] = pendingStepWork(dir, plan, root);
+    nextStep(dir, id, [step]);
+    recordStep(dir, id, step, 'deferred', { deferred: { options: ['Yes', 'No'] } });
+    for (const attempt of [id, mint(dir, { source: 'evolve' }).attempt_id]) {
+      expect(await upgradeRun(dir, attempt, 'full', root, list)).toMatchObject({ needs_model: false, state: 'finalized' });
+    }
+    expect(readReceipt(dir, id).filter(event => event.event === 'deferred')).toHaveLength(1);
+  }
 }));
 
 test('full stops at the first prose instruction', withDir(async cwd => {

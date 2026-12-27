@@ -7,7 +7,7 @@
  * into a model turn.
  *
  *   bun scripts/backup.ts run       # private copy, commit (+push); prints the run's digest object
- *   bun scripts/backup.ts adopt     # make this folder the agent's own repository
+ *   bun scripts/backup.ts adopt     # prepare the repository of a folder saved as the agent's own
  *   bun scripts/backup.ts status    # print the last run's digest object
  *
  * All exit 0 whatever the backup's own result (a failed run is a recorded result, not a
@@ -35,7 +35,6 @@ import {
   type Json,
   type RefusedPath,
   changedPaths,
-  childRepoDirs,
   currentBranch,
   git,
   hostRepoRemotes,
@@ -58,7 +57,7 @@ import {
   writeGitignore,
 } from './lib/backup';
 import { syncSettingsMirror } from './lib/settings-mirror';
-import { mirrorDir, takeSnapshot } from './lib/snapshot';
+import { latestSnapshot, mirrorDir, takeSnapshot } from './lib/snapshot';
 
 const HERMIT_DIR = '.hermit';
 const CONFIG = `${HERMIT_DIR}/config.json`;
@@ -114,28 +113,30 @@ function fail(status: Json, result: string, message: string): false {
 }
 
 /** The private copy. Records its outcome in `status`; false when there is no new copy. */
-function privateCopy({ root, configDir }: Agent, status: Json): boolean {
-  const copy = takeSnapshot(root, configDir);
+function privateCopy({ root, configDir }: Agent, config: Json, status: Json): boolean {
+  const copy = takeSnapshot(root, configDir, { whole: config.backup.folder === 'agent' });
   if ('error' in copy) return fail(status, 'error', `private copy failed: ${safe(copy.error).slice(0, 200)}`);
   status.snapshot_at = copy.at;
   status.copy_skipped = copy.skipped.slice(0, REFUSED_CAP);
+  status.copy_too_large = copy.tooLarge.slice(0, REFUSED_CAP);
+  status.copy_low_disk = copy.lowDisk;
   return true;
 }
 
-/** Saving the deletion of config.json would make this no longer the agent's own repository. */
+/** A repository saved without its config.json could not be cloned as an agent. */
 function hasConfig(root: string, status: Json): boolean {
   return readConfigOrNull(path.join(root, HERMIT_DIR)) !== null
     || fail(status, 'no-config', `${CONFIG} is missing or is not valid JSON`);
 }
 
 /** Why nothing may be committed now, or true. */
-function canCommit(root: string, status: Json): boolean {
+function canCommit(root: string, status: Json, stagedIsFine = false): boolean {
   if (!hasConfig(root, status)) return false;
   const unsafe = treeUnsafe(root);
   if (unsafe) return fail(status, 'unsafe-tree', unsafe);
   // Never fold an operator's staged work into a backup commit: `git commit` takes
   // the whole index, not just what we added.
-  if (hasStaged(root)) {
+  if (!stagedIsFine && hasStaged(root)) {
     return fail(status, 'dirty-index', 'index has staged changes; commit or unstage them first');
   }
   return true;
@@ -143,6 +144,48 @@ function canCommit(root: string, status: Json): boolean {
 
 const hasStaged = (root: string): boolean => !git(root, ['diff', '--cached', '--quiet']).ok;
 const tracksState = (root: string): boolean => Boolean(trackedLocalOnly(root, [STATE]).stdout);
+
+function commitArgs(config: Json, message: string[]): string[] {
+  return [...identityArgs(agentNameFromConfig(config)), 'commit', '-q', ...message.flatMap(m => ['-m', m])];
+}
+
+function committed(root: string, status: Json): true {
+  status.last_result = 'committed';
+  status.last_commit = git(root, ['rev-parse', 'HEAD']).stdout.trim() || null;
+  status.last_commit_at = nowStamp();
+  return true;
+}
+
+// A name that is not UTF-8 lost bytes in decoding, so a wildcard stands in for them.
+const excludes = (refused: RefusedPath[]): string[] => refused.map(r => r.path.includes('\uFFFD')
+  ? `:(exclude)${r.path.replace(/[\\*?[]/g, '\\$&').replace(/\uFFFD+/g, '*')}`
+  : `:(exclude,literal)${r.path}`);
+
+/**
+ * Commit only `paths`. What someone staged elsewhere stays staged, and every other change stays as it is.
+ */
+function commitPaths(root: string, config: Json, status: Json, subject: string, paths: string[]): boolean {
+  status.last_result = 'nothing-to-commit';
+  const refused = scanRefusedPaths(root, changedPaths(root, paths));
+  for (const rel of paths) {
+    // git would take a path in a nested repository for that whole repository.
+    for (let dir = rel; dir !== '.'; dir = path.dirname(dir)) {
+      if (fs.existsSync(path.join(root, dir, '.git'))) return fail(status, 'error', `${rel} is in ${dir}, a repository of its own: commit it there`);
+    }
+  }
+  status.refused = refused.slice(0, REFUSED_CAP);
+  const specs = ['--', ...paths.map(rel => `:(literal)${rel}`), ...excludes(refused)];
+  const added = git(root, ['add', '-A', '--ignore-errors', ...specs]);
+  // An ignored path fails the add and the others are still staged: save those, and say what git said.
+  if (!added.ok) status.last_error = safe(added.stderr || 'git add failed').slice(0, 200);
+  const input = git(root, ['diff', '--cached', '--name-only', '--no-renames', '-z', ...specs]).stdout;
+  if (!input) return added.ok || fail(status, 'error', status.last_error);
+  const listed = ['--pathspec-from-file=-', '--pathspec-file-nul'];
+  const res = git(root, ['--literal-pathspecs', ...commitArgs(config, [subject]), ...listed], { input });
+  if (res.ok) return committed(root, status);
+  git(root, ['--literal-pathspecs', 'reset', '-q', ...listed], { input });
+  return fail(status, 'error', safe(res.stderr || res.stdout || 'commit failed').slice(0, 200));
+}
 
 /**
  * Commit what changed in the agent's own repository. The caller holds the lock and has
@@ -158,12 +201,8 @@ function commitChanges({ hermitDir, root, configDir }: Agent, config: Json, stat
     // A repo hook can reject it. Recorded, never bypassed: --no-verify is exactly
     // what the hardened profile denies, and a backup is not the place to win
     // that argument.
-    const res = git(root, [...identityArgs(agentNameFromConfig(config)), 'commit', '-q', ...messages.flatMap(m => ['-m', m])]);
-    if (!res.ok) return undo(res.stderr || res.stdout || 'commit failed');
-    status.last_result = 'committed';
-    status.last_commit = git(root, ['rev-parse', 'HEAD']).stdout.trim() || null;
-    status.last_commit_at = nowStamp();
-    return true;
+    const res = git(root, commitArgs(config, messages));
+    return res.ok ? committed(root, status) : undo(res.stderr || res.stdout || 'commit failed');
   };
   status.last_result = 'nothing-to-commit';
 
@@ -181,25 +220,13 @@ function commitChanges({ hermitDir, root, configDir }: Agent, config: Json, stat
   syncMemoryMirror(hermitDir, configDir, root, config?.backup?.include ?? []);
   syncSettingsMirror(path.join(root, HERMIT_DIR), root);
 
-  const { candidates, newIn } = changedPaths(root);
-  const refused: RefusedPath[] = scanRefusedPaths(root, candidates);
-  for (const rel of childRepoDirs(root)) {
-    if (!refused.some(r => r.path === rel)) refused.push({ path: rel, reason: 'nested-repo' });
-  }
+  const refused = scanRefusedPaths(root, changedPaths(root));
   status.refused = refused.slice(0, REFUSED_CAP);
 
-  // `-u .` reaches every tracked file, deleted ones included; a new file is added only in
-  // the agent's own paths.
-  // A name that is not UTF-8 lost bytes in decoding, so a wildcard stands in for them.
-  const excludes = refused.map(r => r.path.includes('\uFFFD')
-    ? `:(exclude)${r.path.replace(/[\\*?[]/g, '\\$&').replace(/\uFFFD+/g, '*')}`
-    : `:(exclude,literal)${r.path}`);
-  const adds = [['-u', '--', '.'], ...(newIn.length ? [['-A', '--', ...newIn.map(p => `:(literal)${p}`)]] : [])]
-    .map(args => git(root, ['add', '--ignore-errors', ...args, ...excludes]));
+  const added = git(root, ['add', '-A', '--ignore-errors', '--', '.', ...excludes(refused)]);
   // An add that staged nothing *and* failed is a silent no-backup: reporting
   // it as nothing-to-commit would keep doctor green.
-  const failed = adds.find(res => !res.ok);
-  if (failed && !hasStaged(root)) return undo(failed.stderr || 'git add failed');
+  if (!added.ok && !hasStaged(root)) return undo(added.stderr || 'git add failed');
 
   // After the add, so it also drops a file written since the scan and a tracked copy
   // that an exclude above kept.
@@ -213,45 +240,47 @@ function commitChanges({ hermitDir, root, configDir }: Agent, config: Json, stat
 // run
 // ---------------------------------------------------------------------------
 
-function doRun(agent: Agent, message: string | undefined): Json {
+/** `paths`: what to commit, from the root; all of the folder when empty. */
+function doRun(agent: Agent, message: string | undefined, paths: string[]): Json {
   const { hermitDir, root } = agent;
   const config = readSettledConfig(hermitDir);
   if (config?.backup?.enabled !== true) return { status: 'skip', reason: 'turned_off' };
-  const repo = repoState(root);
-  if (message !== undefined && repo !== 'own') return { status: 'skip', reason: repo };
+  const repo = repoState(root, config.backup.folder);
+  const own = repo === 'own';
   if (!lock(hermitDir)) return { status: 'skip', reason: 'locked' };
 
   const before = readBackupStatus(hermitDir);
   const status = beginStatus(hermitDir);
   try {
-    if (message !== undefined) {
-      if (canCommit(root, status) && (!tracksState(root) || privateCopy(agent, status))) {
-        commitChanges(agent, config, status, message);
-      }
-      // The nightly run's own result stays what doctor reads.
-      const { snapshot_at, copy_skipped, state_untracked_at, last_commit, last_commit_at } = status;
-      writeBackupStatus(hermitDir, { ...before, version: 1, snapshot_at, copy_skipped, state_untracked_at, last_commit, last_commit_at });
-      return statusDigest(status);
-    }
-
     status.last_result = 'copied';
-    const copied = privateCopy(agent, status);
+    // A save of a few paths is quick enough to follow every change worth undoing.
+    const named = own && paths.length > 0;
+    const copied = !named && privateCopy(agent, config, status);
     const copyError = status.last_error;
     // Untracking live state without a fresh copy of it is the one commit that must wait.
-    if (repo === 'own' && (copied || !tracksState(root)) && canCommit(root, status)
-      && commitChanges(agent, config, status, `Save the agent's files ${nowStamp().slice(0, 16)}Z`)) {
-      doPush(root, config.backup, status);
-      if (copied && ['disabled', 'ok'].includes(status.push)) status.last_success_at = nowStamp();
-    }
-    if (repo !== 'own' && copied) status.last_success_at = nowStamp();
+    const saved = own && (named || copied || !tracksState(root)) && canCommit(root, status, named)
+      && (named ? commitPaths(root, config, status, message!, paths)
+        : commitChanges(agent, config, status, message ?? `Save the agent's files ${nowStamp().slice(0, 16)}Z`));
+    // Without its settings nobody can tell whose folder this is: a failure, not a folder with a copy only.
+    const known = own || hasConfig(root, status);
     status.last_error ??= copyError;
+    if (message === undefined) {
+      if (saved) doPush(root, config.backup, status);
+      if (!own) Object.assign(status, { push: 'disabled', consecutive_push_failures: 0, last_push_error: null });
+      if (copied && known && (!own || (saved && ['disabled', 'ok'].includes(status.push)))) status.last_success_at = nowStamp();
+    }
   } catch (e: any) {
     fail(status, 'error', safe(e?.message ?? e).slice(0, 200));
   } finally {
     releaseLock(lockPath(hermitDir));
   }
-  writeBackupStatus(hermitDir, status);
-  return statusDigest(status);
+  if (message === undefined) writeBackupStatus(hermitDir, status);
+  else {
+    // The nightly run's own result stays what doctor reads.
+    const { snapshot_at, copy_skipped, copy_too_large, copy_low_disk, state_untracked_at, last_commit, last_commit_at } = status;
+    writeBackupStatus(hermitDir, { ...before, version: 1, snapshot_at, copy_skipped, copy_too_large, copy_low_disk, state_untracked_at, last_commit, last_commit_at });
+  }
+  return { ...statusDigest(status), repo };
 }
 
 function failPush(status: Json, message: string): void {
@@ -318,7 +347,7 @@ function doPush(root: string, backup: Json, status: Json): void {
 // adopt
 // ---------------------------------------------------------------------------
 
-// The lines component-privacy.ts wrote while this folder was not the agent's own repository.
+// The lines an earlier version wrote while it kept the agent's own skills out of a project's Git.
 const HIDDEN_COMPONENT_RE = /^\.claude\/(?:skills\/[^/]+\/|agents\/[^/]+\.md)$/;
 
 /** Let git see the agent's own skills again. Returns the paths that were hidden. */
@@ -343,27 +372,37 @@ function setWorktreeBase(root: string): void {
   writeFileAtomic(fs.existsSync(file) ? fs.realpathSync(file) : file, JSON.stringify(settings, null, 2) + '\n');
 }
 
-/** Upgrade only: settings an older version wrote that nobody chose, or that no longer exist. */
-function dropOldSettings(hermitDir: string): void {
+/** Upgrade only: carry over what someone chose in an older version, and drop what nobody chose or no longer exists. */
+function doCarryOver({ hermitDir, root }: Agent): Json {
   const file = path.join(hermitDir, 'config.json');
   const backup = readConfigRaw(hermitDir)?.backup;
-  if (!backup) return;
-  const unset = (key: string) => {
-    const res = spawnSync(process.execPath, [path.join(import.meta.dir, 'settings-edit.ts'), file, 'unset', key], { encoding: 'utf-8' });
-    if (res.status !== 0) throw new Error(`could not remove ${key}: ${safe(res.stdout).slice(0, 200)}`);
+  if (!backup) return { status: 'unchanged' };
+  let status = 'unchanged';
+  const edit = (...args: string[]) => {
+    const res = spawnSync(process.execPath, [path.join(import.meta.dir, 'settings-edit.ts'), file, ...args], { encoding: 'utf-8' });
+    if (res.status !== 0) throw new Error(`could not ${args.join(' ')}: ${safe(res.stdout).slice(0, 200)}`);
+    status = 'changed';
   };
-  if ('mode' in backup) unset('backup.mode');
+  if (backup.enabled === true && !backup.folder) {
+    // Kept until someone says whose folder it is: with no mode, this would read as `workspace` on the next try.
+    if (backup.mode === 'mirror') return { status };
+    // `true` was only ever someone's choice, and it committed this whole folder each night.
+    if (repoState(root, 'agent') === 'own') edit('set', 'backup.folder', 'agent');
+  }
+  if ('mode' in backup) edit('unset', 'backup.mode');
   // An old setup template wrote `false`. After a run or with a remote, someone turned it off.
-  if (backup.enabled === false && !backup.remote && !readBackupStatus(hermitDir)) unset('backup.enabled');
+  if (backup.enabled === false && !backup.remote && !readBackupStatus(hermitDir)) edit('unset', 'backup.enabled');
+  return { status };
 }
 
-function doAdopt(agent: Agent, ifTracked: boolean): Json {
+/** `upgrade`: a folder that is not the agent's own gets its private copy, where setup has nothing to do. */
+function doAdopt(agent: Agent, upgrade: boolean): Json {
   const { hermitDir, root } = agent;
-  if (ifTracked) dropOldSettings(hermitDir);
   const config = readSettledConfig(hermitDir);
-  const repo = repoState(root);
-  if (ifTracked && config?.backup?.enabled !== true) return { status: 'skipped', reason: 'turned_off' };
-  if (!ifTracked && repo === 'inside_project') return { status: 'skipped', reason: repo };
+  const repo = repoState(root, config?.backup?.folder);
+  if (upgrade && config?.backup?.enabled !== true) return { status: 'skipped', reason: 'turned_off' };
+  const ours = config?.backup?.folder === 'agent' && repo !== 'inside_project';
+  if (!ours && !upgrade) return { status: 'skipped', reason: repo };
   if (!lock(hermitDir)) return { status: 'waiting', reason: 'locked' };
 
   const status = beginStatus(hermitDir);
@@ -373,9 +412,10 @@ function doAdopt(agent: Agent, ifTracked: boolean): Json {
     return { status: 'waiting', reason, detail };
   };
   try {
-    if (ifTracked && repo !== 'own') {
-      if (!privateCopy(agent, status)) return waiting('private_copy_failed');
+    if (!ours) {
+      if (!privateCopy(agent, config, status)) return waiting('private_copy_failed');
       status.last_result = 'copied';
+      status.push = 'disabled';
       status.last_success_at = nowStamp();
       return { status: 'skipped', reason: repo, snapshot_at: status.snapshot_at };
     }
@@ -383,7 +423,7 @@ function doAdopt(agent: Agent, ifTracked: boolean): Json {
     if (scanRefusedPaths(root, [CONFIG]).length) {
       return waiting('config_has_credential', `${CONFIG} holds what looks like a credential; move it to .env`);
     }
-    if (!privateCopy(agent, status)) return waiting('private_copy_failed');
+    if (!privateCopy(agent, config, status)) return waiting('private_copy_failed');
 
     if (repo === 'no_git') {
       const init = git(root, ['init', '-q', '-b', 'main']);
@@ -398,7 +438,7 @@ function doAdopt(agent: Agent, ifTracked: boolean): Json {
     setWorktreeBase(root);
 
     if (!commitChanges(agent, config, status, "Save the agent's files")) return waiting('commit_failed');
-    if (repoState(root) !== 'own') {
+    if (!git(root, ['ls-files', '--', CONFIG]).stdout) {
       const rule = git(root, ['check-ignore', '-v', '--', CONFIG]).stdout.trim();
       return waiting('config_ignored', `${CONFIG} is still ignored: ${safe(rule).slice(0, 200)}`);
     }
@@ -424,31 +464,55 @@ function doStatus({ hermitDir, root, configDir }: Agent): Json {
   const config = readSettledConfig(hermitDir);
   const envNames = Object.keys(config?.env ?? {});
   const oldMirror = mirrorDir(configDir, root);
+  const repo = repoState(root, config?.backup?.folder);
+  const newest = latestSnapshot(configDir, root);
   return {
     ...statusDigest(readBackupStatus(hermitDir)),
     enabled: config?.backup?.enabled === true,
-    repo: repoState(root),
+    repo,
+    ...(newest ? { newest_copy: newest } : {}),
+    undo: `${repo === 'own' ? 'Find the change with `git log -p -- <file>`, or, when it was not saved apart, by comparing' : 'Find the change by comparing'} the file with older copies beside newest_copy. `
+      + 'Take back only that change with Edit, and settings in config.json with settings-edit, so that every later or unsaved edit stays. '
+      + 'Never check out, reset or copy back a whole folder, or a whole file that changed since. '
+      + 'When two changes cannot be told apart, say so and ask what should stay. Then save the file and say what went back and what stayed.',
+    ...(config?.backup?.remote && repo !== 'own' ? { remote_not_pushed: true } : {}),
     ...(envNames.length ? { env_names: envNames } : {}),
     ...(fs.existsSync(path.join(oldMirror, '.git')) ? { old_mirror: oldMirror } : {}),
   };
 }
 
 const USAGE = [
-  'backup [run]   private copy, then commit the agent\'s files, and push them when a remote is set',
-  "backup run --message '<text>'   commit the agent's files now, with this subject",
-  'backup adopt [--if-tracked]   make this folder the agent\'s own Git repository; with the flag, only bring one that already is up to date',
-  'backup status   the last backup',
+  'backup [run]   private copy, then commit the agent\'s folder, and push it when a remote is set',
+  "backup run --message '<text>' [<path>...]   commit only these paths now, with this subject; without paths, a private copy and the whole folder",
+  'backup adopt [--upgrade]   prepare the Git repository of a folder saved as the agent\'s own (backup.folder); with the flag, any other folder gets a private copy',
+  'backup carry-over   upgrade only: bring settings of an older version up to date',
+  'backup status   the last backup, whose folder this is and where the newest private copy is',
 ];
 
-function main(): void {
+/** A named path as git knows it, or null when it is outside the agent's folder. */
+function fromRoot(root: string, name: string): string | null {
+  const abs = path.resolve(name);
+  let real = abs;
+  try { real = path.join(fs.realpathSync(path.dirname(abs)), path.basename(abs)); } catch { /* its folder is gone: a deletion */ }
+  const rel = path.relative(root, real).split(path.sep).join('/');
+  return rel === '..' || rel.startsWith('../') ? null : rel || '.';
+}
+
+export function main(): void {
   const args = process.argv.slice(2);
   if (args.some(isHelp)) { printUsage(USAGE); return; }
   const verb = args[0] ?? 'run';
   if (verb === 'run') {
     const message = flagValue(args, '--message');
     if (args.includes('--message') && !message?.trim()) exitError();
-    printJson(doRun(resolveAgent(), message));
-  } else if (verb === 'adopt') printJson(doAdopt(resolveAgent(), args.includes('--if-tracked')));
+    const names = args.slice(1).filter((arg, i) => !arg.startsWith('--') && args[i] !== '--message');
+    if (names.length && message === undefined) exitError();
+    const agent = resolveAgent();
+    const paths = names.map(name => fromRoot(agent.root, name));
+    if (paths.includes(null)) printJson({ status: 'skip', reason: 'outside_the_folder' });
+    else printJson(doRun(agent, message, paths as string[]));
+  } else if (verb === 'adopt') printJson(doAdopt(resolveAgent(), args.includes('--upgrade')));
+  else if (verb === 'carry-over') printJson(doCarryOver(resolveAgent()));
   else if (verb === 'status') printJson(doStatus(resolveAgent()));
   else exitError();
 }

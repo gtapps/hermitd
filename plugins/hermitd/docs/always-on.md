@@ -56,7 +56,7 @@ After `/hermitd:hatch`, type the following command in Claude Code.
 
 **Already running this hermit in tmux on this box?** Stop it first with `hermitd stop`. Both instances share the same `.hermit/` state dir, so the container's entrypoint refuses to boot beside a live host instance and goes inert instead. The wizard checks for this before it builds anything and will tell you to stop the host hermit.
 
-The resident launch overlay carries `pause-gate`, `ask-gate`, `worktree-gate`, `component-privacy`, and `permission-denied-notify` instead of the plugin manifest. It is read at launch only; `hermitd update` restarts the resident, which applies migrations when it starts and then restarts once more when quiet to load the rewritten overlay. Resume keeps the conversation only when the resident prompt is unchanged.
+The resident launch overlay carries `pause-gate`, `ask-gate`, `worktree-gate`, and `permission-denied-notify` instead of the plugin manifest. It is read at launch only; `hermitd update` restarts the resident, which applies migrations when it starts and then restarts once more when quiet to load the rewritten overlay. Resume keeps the conversation only when the resident prompt is unchanged.
 
 The wizard scans your project for dependencies, asks about auth, and generates four hermit-namespaced files (so they don't clash with your own Docker setup):
 

@@ -407,6 +407,43 @@ describe('settings-gate file writes', () => {
     }
   });
 
+  test('bringing an older version back with git is a change like any other', async () => {
+    const dir = fixture({ channels: { discord: { allowed_users: ['primary', 'member'] } } });
+    const git = (...args: string[]) => {
+      const res = Bun.spawnSync(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: dir });
+      expect([args, res.exitCode]).toEqual([args, 0]);
+    };
+    const save = (rel: string, body: string) => {
+      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(dir, rel), body);
+      git('add', '-f', rel); git('commit', '-q', '-m', rel);
+    };
+    git('init', '-q', '-b', 'main');
+    save('.hermit/compiled/page.md', 'one');
+    git('tag', 'page');
+    save('.hermit/config.json', fs.readFileSync(path.join(dir, '.hermit/config.json'), 'utf-8') + '\n');
+    git('tag', 'settings');
+    save('.hermit/INSTRUCTIONS.md', 'be kind');
+    save('projects/app/.hermit/config.json', '{}');
+    // A member's own request, in a chat.
+    const transcript = path.join(dir, 'member.jsonl');
+    fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: { content: '<channel source="discord" chat_id="100" user_id="member">undo it</channel>' } }) + '\n');
+    const judge = (command: string) => runGate(JSON.stringify({ ...JSON.parse(payload({ dir, tool: 'Bash', input: { command } })), transcript_path: transcript }), dir);
+
+    for (const command of [
+      'git checkout HEAD~1 -- .hermit/config.json', 'git restore --source=HEAD~2 .hermit/config.json', 'git -C . checkout settings .hermit/config.json',
+      'git restore --source settings "$DIR/config.json"', 'cd .hermit && git checkout HEAD~1 -- config.json', 'git checkout settings -- .', "git restore '.hermit/*'",
+      'git revert --no-edit settings', 'git checkout page',
+      'git checkout HEAD~1 -- .hermit/INSTRUCTIONS.md',
+    ]) expect([command, (await judge(command)).stdout]).toEqual([command, expect.stringContaining('"permissionDecision":"deny"')]);
+
+    for (const command of [
+      'git checkout HEAD~1 -- .hermit/compiled/page.md', 'git revert --no-edit page', 'git restore --staged .', 'git restore --staged .hermit/config.json', 'git reset -q', 'git checkout -b idea',
+      'git log --oneline -- .hermit/config.json', 'git show HEAD~1:.hermit/config.json', 'git diff HEAD~1 -- .hermit/config.json',
+      'cd projects/app && git checkout -- .', 'git commit -m "restore .hermit/config.json by hand"',
+    ]) expect([command, (await judge(command)).stdout]).toEqual([command, '']);
+  });
+
   test('a real redirect beside quoted or heredoc text still asks', async () => {
     const dir = fixture();
     for (const command of [

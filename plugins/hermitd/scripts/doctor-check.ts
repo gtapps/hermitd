@@ -2478,10 +2478,10 @@ function checkOverlayHooks(p: DoctorPaths = PATHS) {
       if (readRuntimeJson(p.stateDir) === null) {
         return result('ok', 'No launch overlay yet: written at the first `hermitd-start` boot.');
       }
-      return result('fail', 'Launch overlay missing after a boot: the resident carries none of the six resident-only hooks.');
+      return result('fail', 'Launch overlay missing after a boot: the resident carries none of the five resident-only hooks.');
     }
     // A malformed overlay is worse than an absent one: Claude Code rejects the
-    // --settings file outright, so the resident boots with none of the six gates.
+    // --settings file outright, so the resident boots with none of the five gates.
     return result('fail', `Launch overlay unreadable: ${error?.message ?? error}.`);
   }
   if (!isDict(overlay?.hooks)) return result('warn', 'Launch overlay hooks key missing or malformed.');
@@ -2825,7 +2825,13 @@ function checkBackup(p: DoctorPaths = PATHS) {
 
     const status = readJson(path.join(p.hermitDir, 'state', 'backup-status.json')) as any;
     const schedule = readJson(path.join(p.hermitDir, 'state', 'backup-schedule.json')) as any;
-    const only = repoState(path.dirname(p.hermitDir)) === 'own' ? '' : ', private copy only (docs/backup.md)';
+    const repo = repoState(path.dirname(p.hermitDir), backup.folder);
+    const why = {
+      own: '', shared: 'this folder is also a project', inside_project: 'this folder is inside a project\'s repository',
+      undecided: 'nobody has said yet whether this folder is only for the agent (backup.folder)',
+      no_git: backup.folder === 'agent' ? 'the Git repository is gone; run .hermit/bin/hermitd-run backup adopt' : 'this folder has no Git repository',
+    }[repo];
+    const only = why && `, private copy only: ${why} (docs/backup.md)`;
     // Its first watchdog tick writes the schedule, so without one nothing runs at night here.
     if (!schedule && !status) return { id, status: 'ok', detail: `backup: the nightly run starts with the always-on agent${only}` };
 
@@ -2835,7 +2841,7 @@ function checkBackup(p: DoctorPaths = PATHS) {
 
     const successMs = status?.last_success_at ? Date.parse(status.last_success_at) : NaN;
     const anchorMs = Date.parse(status?.first_attempt_at ?? schedule?.last_consumed_mark ?? '');
-    const pushBroken = backup.remote && backup.push === true
+    const pushBroken = repo === 'own' && backup.remote && backup.push === true
       && (status?.push === 'diverged' || (status?.consecutive_push_failures ?? 0) >= 3);
 
     // A schedule that fires less often than the lookback covers can't be judged
@@ -2859,14 +2865,21 @@ function checkBackup(p: DoctorPaths = PATHS) {
       return { id, status: 'warn', detail };
     }
 
+    if (backup.remote && backup.push === true && repo !== 'own') {
+      return { id, status: 'warn', detail: `backup: backup.remote is set but nothing is sent there${only}. Unset backup.remote if that is meant` };
+    }
+
     if (!Number.isFinite(successMs)) {
       return { id, status: 'ok', detail: `backup: first run pending${only}` };
+    }
+    if (status.copy_low_disk) {
+      return { id, status: 'warn', detail: 'backup: the disk is nearly full, so the private copy holds only the agent\'s own files and state. Free some space (docs/backup.md)' };
     }
     if (status.copy_skipped?.length) {
       return { id, status: 'warn', detail: `backup: ${status.copy_skipped.length} path(s) could not be read for the private copy, first ${status.copy_skipped[0]}. No older copy is removed until they can be (docs/backup.md)` };
     }
     const ageH = (Date.now() - successMs) / 3600000;
-    return { id, status: 'ok', detail: `backup: last success ${ageH < 1 ? `${Math.round(ageH * 60)}m` : `${ageH.toFixed(1)}h`} ago${only || `, push ${status.push ?? 'disabled'}`}` };
+    return { id, status: 'ok', detail: `backup: last success ${ageH < 1 ? `${Math.round(ageH * 60)}m` : `${ageH.toFixed(1)}h`} ago${only || `, push ${status.push ?? 'disabled'}`}${status.copy_too_large?.length ? `; ${status.copy_too_large.length} file(s) over 100 MB are not in the private copy, first ${status.copy_too_large[0]}` : ''}` };
   } catch (e: any) {
     return { id, status: 'fail', detail: `check failed: ${e.message}` };
   }

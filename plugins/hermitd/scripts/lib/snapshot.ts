@@ -5,22 +5,26 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { STATE, WORKTREES, ownPaths } from './backup';
+import { LEFTOVER_DIRS, STATE, WORKTREES, ownPaths } from './backup';
 import { memoryDirFor, transcriptPathKey } from './cc-compat';
 import { utcISOStamp } from './time';
 
 const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 // A full disk stops every agent on the host.
 const MIN_FREE_BYTES = 2 * 1024 ** 3;
+// The agent's own files are small, and matter most when the disk is in trouble.
+const MIN_FREE_FOR_OWN = 256 * 1024 ** 2;
+const LARGE_BYTES = 100 * 1024 ** 2;
 const NAME_RE = /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/;
 const TMP_PREFIX = '.tmp-';
 // Checkouts, downloads and installs: each can be fetched again.
-const SKIP_NAMES = new Set(['.git', 'node_modules']);
+const SKIP_NAMES = new Set(['.git', ...LEFTOVER_DIRS]);
 const SKIP_PATHS = new Set([WORKTREES, '.claude.local/nemo-speech', '.claude.local/whisper.cpp']);
 
-export type SnapshotResult = { at: string; skipped: string[] } | { error: string };
+/** `tooLarge`: work files left out for their size. `lowDisk`: only the agent's own files fit. */
+export type SnapshotResult = { at: string; skipped: string[]; tooLarge: string[]; lowDisk: boolean } | { error: string };
 
-interface Entry { src: string; rel: string; stat: fs.Stats }
+interface Entry { src: string; rel: string; stat: fs.Stats; own: boolean }
 
 export function snapshotsDir(configDir: string, root: string): string {
   // The key alone is the same for `a-b` and `a_b`, and a copy holds secrets.
@@ -44,27 +48,32 @@ export function latestSnapshot(configDir: string, root: string): string | null {
 }
 
 export function takeSnapshot(
-  root: string, configDir: string, { now = new Date(), freeBytes }: { now?: Date; freeBytes?: number } = {},
+  root: string, configDir: string, { whole = false, now = new Date(), freeBytes }: { whole?: boolean; now?: Date; freeBytes?: number } = {},
 ): SnapshotResult {
   const dir = snapshotsDir(configDir, root);
   // An agent folder can hold the config folder itself, or a link to it, so both sides are real paths.
   const realConfig = fs.existsSync(configDir) ? fs.realpathSync(configDir) : path.resolve(configDir);
   const skipFiles = new Set(['hermit-backups', '.credentials.json'].map(name => path.join(realConfig, name)));
-  const entries: Entry[] = [];
+  let entries: Entry[] = [];
   const skipped: string[] = [];
+  const tooLarge: string[] = [];
 
-  const walk = (from: string, rel: string, follow = false) => {
+  const walk = (from: string, rel: string, own: boolean) => {
     if (SKIP_NAMES.has(path.basename(rel)) || SKIP_PATHS.has(rel)) return;
+    // The agent's own folders can be links elsewhere, and so can the state folder.
+    const follow = rel === STATE || (own && !rel.includes('/'));
     try {
       const src = follow ? fs.realpathSync(from) : from;
       if (skipFiles.has(src)) return;
       const stat = fs.lstatSync(src);
       if (stat.isDirectory()) {
         const names = fs.readdirSync(src);
-        entries.push({ src, rel, stat });
-        // A state folder that is a link elsewhere is still the agent's state.
-        for (const name of names) walk(path.join(src, name), `${rel}/${name}`, `${rel}/${name}` === STATE);
-      } else if (stat.isFile() || stat.isSymbolicLink()) entries.push({ src, rel, stat });
+        // A project the agent works on has its own history.
+        if (!own && names.includes('.git')) return;
+        entries.push({ src, rel, stat, own });
+        for (const name of names) walk(path.join(src, name), `${rel}/${name}`, own);
+      } else if (!own && stat.isFile() && stat.size > LARGE_BYTES) tooLarge.push(rel);
+      else if (stat.isFile() || stat.isSymbolicLink()) entries.push({ src, rel, stat, own });
     } catch (e: any) {
       // A file can go away while the agent runs. A name that is not UTF-8 lost bytes in decoding, so it looks gone.
       if (e?.code !== 'ENOENT' || rel.includes('\uFFFD')) skipped.push(rel);
@@ -73,9 +82,12 @@ export function takeSnapshot(
 
   let tmp: string | null = null;
   try {
-    const envFiles = fs.readdirSync(root).filter(name => /^\.env(?:\..+)?$/.test(name));
-    for (const rel of [...ownPaths(root), 'CLAUDE.local.md', '.claude.local', ...envFiles]) walk(path.join(root, rel), rel, true);
+    const names = fs.readdirSync(root);
+    const known = [...ownPaths(root), 'CLAUDE.local.md', '.claude.local', ...names.filter(name => /^\.env(?:\..+)?$/.test(name))];
+    for (const rel of known) walk(path.join(root, rel), rel, true);
     walk(memoryDirFor(root, configDir), 'claude-memory', true);
+    // `claude-memory` is the copy's own name for the memory.
+    for (const rel of whole ? names.filter(name => !known.includes(name) && name !== 'claude-memory') : []) walk(path.join(root, rel), rel, false);
 
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     fs.chmodSync(path.dirname(dir), 0o700);
@@ -99,13 +111,17 @@ export function takeSnapshot(
           && (old.mode & 0o777) === (stat.mode & 0o777);
       } catch { return false; }
     }));
-    const needed = entries.reduce((sum, e) => sum + (e.stat.isFile() && !unchanged.has(e) ? e.stat.size : 0), 0);
+    const needed = () => entries.reduce((sum, e) => sum + (e.stat.isFile() && !unchanged.has(e) ? e.stat.size : 0), 0);
     let free = freeBytes;
     if (free === undefined) {
       const disk = fs.statfsSync(dir);
       free = disk.bavail * disk.bsize;
     }
-    if (free - needed < MIN_FREE_BYTES) return { error: 'low_disk' };
+    const lowDisk = free - needed() < MIN_FREE_BYTES;
+    if (lowDisk) {
+      entries = entries.filter(e => e.own);
+      if (free - needed() < MIN_FREE_FOR_OWN) return { error: 'low_disk' };
+    }
 
     const at = utcISOStamp(now);
     const name = at.replace(/[-:]/g, '');
@@ -136,7 +152,7 @@ export function takeSnapshot(
     for (const old of skipped.length ? [] : copies(dir).slice(0, -1)) {
       if (Date.parse(old.replace(NAME_RE, '$1-$2-$3T$4:$5:$6Z')) < cutoff) fs.rmSync(path.join(dir, old), { recursive: true, force: true });
     }
-    return { at, skipped };
+    return { at, skipped, tooLarge, lowDisk };
   } catch (e: any) {
     if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
     return { error: String(e?.message ?? e) };
