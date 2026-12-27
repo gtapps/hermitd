@@ -49,7 +49,7 @@ bun run evals run watch/event-burst-held --model sonnet --runs 3 --spend 2
 - Sonnet runs without an effort variable, so at its default (`medium`), Opus at `low`, and Haiku at `high`. A case names another model in `execution.model`, and another effort with the tag `effort-high` or `effort-unset` (see [Effort](#effort)).
 - `--without skills` removes the Skill tool and keeps hooks and session context. `--without plugin` adds the native no-plugin arm, so it costs double. It is a rough floor: text a case pastes, such as the resident prompt, stays.
 - To pay from another Claude account, set `CLAUDE_CONFIG_DIR` to its folder. `run` prints the folder's name and keeps it in `run.json` as `account`.
-- Results go to `~/eval-results/hermitd/`. They hold full transcripts, so they never go into Git.
+- Results go to `~/eval-results/hermitd/`. Each run's full transcript is in its group's `transcripts/` folder, so they never go into Git.
 
 `run` ends with the report command to use. [`eval-report`](../docs/agent-evals.md#6-repeat-runs-and-compare-two-versions) prints passes of runs, cost and seconds per case, and the change against `--baseline <file>`. A comparison without skills or plugin needs a baseline made with `--ignore-skill-graders` too.
 

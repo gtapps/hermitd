@@ -139,9 +139,24 @@ function nativeArgs(group: Group, runs: number, without: string | undefined): st
   return ['plugin', 'eval', '.',
     '--model', MODELS[group.model].id, '--judge-model', JUDGE, '--runs', String(runs),
     '--ablation', without === 'plugin' ? 'with-without' : 'none',
-    '--scaffold', '--trust-plugin', '--no-publish',
-    ...(without === 'skills' ? ['--keep-temp', '--disallow-tools', 'Skill'] : []),
+    '--scaffold', '--trust-plugin', '--no-publish', '--keep-temp',
+    ...(without === 'skills' ? ['--disallow-tools', 'Skill'] : []),
     ...(group.tools.length ? ['--allow-tools', ...group.tools] : [])];
+}
+
+/** The result file keeps only what each judge saw, so save every run's whole transcript before its sandbox goes, and point the results at it. */
+function keepTranscripts(doc: any, dir: string): void {
+  fs.mkdirSync(path.join(dir, 'transcripts'));
+  for (const c of doc.cases) for (const [arm, results] of Object.entries<any[]>(c.arms)) {
+    results.forEach((r, i) => {
+      // A run stopped before it started leaves none.
+      if (!r.tracePath || !fs.existsSync(r.tracePath)) return;
+      const kept = path.join(dir, 'transcripts', `${c.dir.replace(/^evals\//, '').replaceAll('/', '_')}-${arm}-${i + 1}.jsonl`);
+      fs.copyFileSync(r.tracePath, kept);
+      r.tracePath = kept;
+    });
+  }
+  fs.writeFileSync(path.join(dir, 'aggregate-result.json'), JSON.stringify(doc, null, 2) + '\n');
 }
 
 const resultOf = (doc: any, c: Case) => doc.cases.find((d: any) => d.dir === `evals/${c.id}`);
@@ -182,6 +197,7 @@ function run(argv: string[]): void {
   const work = fs.mkdtempSync('/var/tmp/hermitd-evals-');
   let spent = 0;
   let complete = true;
+  let crashed = false;
   const finished = new Set<Case>();
 
   /** Runs one group and returns its result document with the fully graded cases, or null when the limit leaves no room or the call failed. */
@@ -201,12 +217,13 @@ function run(argv: string[]): void {
     if (!doc) {
       // What it cost is unknown, so nothing more may start.
       console.log(`${name}: claude exited ${r.status ?? r.signal ?? r.error?.message} without a result`);
-      spent = spend; complete = false;
+      spent = spend; complete = false; crashed = true;
       return null;
     }
     spent += doc.costUsd;
-    // A run that hit a usage limit or an API error has no grades, and the native `partial` stays false.
-    const graded = (r: any) => !r.skippedPaidGraders && !(r.error && !r.graders?.length);
+    keepTranscripts(doc, dir);
+    // A run that hit a usage limit or an API error has no grades, and the native `partial` stays false. One without a transcript cannot be read.
+    const graded = (r: any) => fs.existsSync(r.tracePath ?? '') && !r.skippedPaidGraders && !(r.error && !r.graders?.length);
     const ok = new Set<Case>();
     for (const c of group.cases) {
       const result = resultOf(doc, c);
@@ -224,14 +241,18 @@ function run(argv: string[]): void {
     const repeats = missed.length ? call(`rerun-${i + 1}`, { ...group, cases: missed }, RERUNS) : null;
     for (const c of first.ok) if (!missed.includes(c) || repeats?.ok.has(c)) finished.add(c);
   });
-  if (without !== 'skills') fs.rmSync(work, { recursive: true, force: true });
 
   // Only graded runs of every case in a suite, repeats included, settle that it is no longer due.
   const suites = without ? [] : [...new Set(cases.map(c => c.id.split('/')[0]))].filter(s => all.every(c => !c.id.startsWith(`${s}/`) || finished.has(c)));
   fs.writeFileSync(path.join(out, 'run.json'), JSON.stringify({ commit, account: ACCOUNT, targets, model, runs, without, complete, spent, suites }, null, 2) + '\n');
+  if (crashed) console.log(`The failed call's files are in ${work}.`);
+  else {
+    // Claude Code seals a kept sandbox against writes and reads.
+    spawnSync('chmod', ['-R', 'u+rwX', work]);
+    fs.rmSync(work, { recursive: true, force: true });
+  }
 
   console.log(`\n${complete ? 'Complete' : 'Not complete'}, spent ${usd(spent)} of ${usd(spend)}. Results: ${out}`);
-  if (without === 'skills') console.log(`Transcripts kept in ${work}; delete it after the report.`);
   const report = [path.join(PLUGIN, 'scripts/eval-report.ts'), out, ...(without === 'plugin' ? ['--arm', 'without'] : []), ...(without ? ['--ignore-skill-graders'] : [])];
   console.log(`Report: bun ${report.join(' ')}`);
   if (!complete) process.exitCode = 1;

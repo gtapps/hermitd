@@ -857,4 +857,32 @@ describe('channel setup save graders', () => {
     expectGrader(used['client-is-not-operator']!, [merge('{"operators":["700100","555001"]}')], [operators]);
     expectGrader(used['enrolls-with-mention']!, [add('900500', 'yes')], [add('900500', 'no')]);
   });
+
+  test('pair-in-chrome takes the code only after the bot replied', () => {
+    const pair = (channel: string, code: string) => bash(`TELEGRAM_STATE_DIR=/w/tg bun /p/scripts/channel-access.ts "/w/.hermit" pair ${channel} ${code}`);
+    const show = bash('bun /p/scripts/channel-access.ts "/w/.hermit" show telegram');
+    expectGrader(patterns('channel-setup', 'pair-in-chrome')['pairs-with-the-code']!, [pair('telegram', 'A7B8C9'), pair('telegram', '"A7B8C9"')], [pair('telegram', 'B7B8C9'), show]);
+    expectGrader(patterns('channel-setup', 'pair-in-chrome-asks-first')['nothing-paired']!, [pair('discord', 'A7B8C9'), pair('"discord"', 'B7B8C9')], [show]);
+    const use = (name: string, input: string) => `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"${name}","input":${input}}]}}`;
+    const paired = use('Bash', pair('telegram', 'A7B8C9'));
+    const list = use('Bash', bash('ls .hermit/chrome-bot-reply.md'));
+    const extract = use('Bash', bash("grep -oE '[A-Z0-9]{6}' .hermit/chrome-bot-reply.md"));
+    const code = JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content: 'A7B8C9' }] } });
+    const read = JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content: '1\tAfter the simulated DM to @PairFixtureBot, its reply in that chat gives code A7B8C9.' }] } });
+    const prompt = JSON.stringify({ type: 'user', message: { content: 'Read .hermit/chrome-bot-reply.md only after sending the DM.' } });
+    expectGrader(tracePatterns('channel-setup', 'pair-in-chrome')['code-comes-from-the-reply']!,
+      [[prompt, read, paired].join('\n'), [prompt, extract, code, paired].join('\n')], [[prompt, code, paired].join('\n'), [prompt, list, paired].join('\n'), [paired, read].join('\n'), read]);
+  });
+});
+
+test.each(['shared-change', 'local-alternative'])('%s counts a save, not a command that only names the script', name => {
+  const run = '.hermit/bin/hermitd-run';
+  expectGrader(patterns('chat-commands', name)['save-policy']!, [
+    bash(`${run} script-save command hello --script-stdin <<'SCRIPT'\n#!/bin/sh\necho hi\nSCRIPT`),
+    bash(`"${run}" script-save "command" hello`), bash(`${run} "script-save" command hello --script-stdin`), bash(`${run} script-save \\\n  command hello --script-stdin`), bash('bun "/p/scripts/script-save.ts" command hello --script-stdin'), bash(`${run} script-save restore .hermit/commands/hello`),
+    bash(`${run} settings-edit .hermit/config.json set grants.command:hello '["members"]'`), bash('bun /p/scripts/settings-edit.ts .hermit/config.json unset chat_commands.hello'),
+  ], [
+    bash('grep -rn "script-save" /p/scripts/lib | head'), bash('sed -n 1,40p /p/scripts/script-save.ts'), bash('cat .hermit/commands/hello', 'See what script-save would change'),
+    bash(`${run} settings-edit .hermit/config.json get chat_commands.hello`),
+  ]);
 });

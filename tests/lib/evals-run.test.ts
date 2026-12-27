@@ -23,10 +23,16 @@ if (process.env.CRASH) process.exit(1);
 const runs = Number(after('--runs'));
 const cost = Number(process.env.COST ?? 0.1);
 const limited = c => c === process.env.LIMITED && runs === 1;
-const arm = c => Array.from({ length: runs }, () => ({ passed: c !== process.env.MISS && !limited(c), costUsd: cost, durationSeconds: 1, error: limited(c) ? 'API error 429' : null, graders: [] }));
+const trace = c => { const f = path.join(process.env.TMPDIR, path.basename(c) + '.jsonl'); fs.writeFileSync(f, c); return f; };
+const arm = c => Array.from({ length: runs }, () => ({ tracePath: limited(c) || process.env.NO_TRACE ? '/no/such/trace' : trace(c), passed: c !== process.env.MISS && !limited(c), costUsd: cost, durationSeconds: 1, error: limited(c) ? 'API error 429' : null, graders: [] }));
 const doc = { costUsd: cost * runs * cases.length, partial: false, claudeVersion: 'stub', suite: { modelOverride: after('--model'), threshold: 1 },
   cases: cases.map(c => ({ name: path.basename(c), dir: 'evals/' + c, graders: [], arms: { with: arm(c), ...(after('--ablation') === 'with-without' && { without: process.env.CUT ? [] : arm(c) }) } })) };
 fs.writeFileSync(path.join(after('--output-dir'), 'aggregate-result.json'), JSON.stringify(doc));
+// A kept sandbox is read-only, with what the plugin wrote sealed inside.
+const box = path.join(process.env.TMPDIR, 'claude-eval-' + process.pid);
+fs.mkdirSync(path.join(box, 'sealed/home'), { recursive: true });
+fs.chmodSync(path.join(box, 'sealed'), 0);
+fs.chmodSync(box, 0o500);
 `;
 
 beforeAll(() => {
@@ -73,11 +79,14 @@ describe('evals run', () => {
     expect(first).not.toHaveProperty('effort');
     expect(first).not.toHaveProperty('model');
     expect(first.cwd.startsWith(home)).toBe(false);
-    expect(fs.existsSync(first.cwd)).toBe(false);
+    expect(fs.existsSync(path.dirname(path.dirname(first.cwd)))).toBe(false);
     expect(rerun.cases).toEqual(['chat-commands/shared-change']);
     expect(value(rerun.args, '--runs')).toBe('4');
     expect(r.run).toMatchObject({ complete: true, suites: ['chat-commands'] });
     expect(r.run.spent).toBeCloseTo(0.7);
+    // The sandbox is gone, and every run's transcript is still there.
+    expect(fs.readFileSync(path.join(r.out, 'group-1/transcripts/chat-commands_local-edit-with-1.jsonl'), 'utf-8')).toBe('chat-commands/local-edit');
+    expect(fs.readdirSync(path.join(r.out, 'rerun-1/transcripts')).sort()).toEqual([1, 2, 3, 4].map(n => `chat-commands_shared-change-with-${n}.jsonl`));
   });
 
   test('the account folder reaches every call, and the results name it', () => {
@@ -101,11 +110,19 @@ describe('evals run', () => {
     expect(r.code).toBe(1);
   });
 
+  test('a graded run without a transcript does not settle its suite', () => {
+    const r = evals(['run', 'chat-commands', '--model', 'sonnet', '--spend', '20'], { NO_TRACE: '1' });
+    expect([r.code, r.run.complete, r.run.suites]).toEqual([1, false, []]);
+  });
+
   test('a call that leaves no result has an unknown cost, so nothing more starts', () => {
     const r = evals(['run', 'heartbeat', '--model', 'sonnet', '--spend', '50'], { CRASH: '1' });
     expect(r.started).toHaveLength(1);
     expect(r.run).toMatchObject({ complete: false, suites: [] });
     expect(r.code).toBe(1);
+    const work = path.dirname(path.dirname(r.started[0].cwd));
+    expect(r.stdout).toContain(work);
+    fs.rmSync(work, { recursive: true });
   });
 
   test('the arms without skills or plugin use the native switches and repeat nothing', () => {
@@ -113,7 +130,9 @@ describe('evals run', () => {
     expect(skills.started).toHaveLength(1);
     expect(value(skills.started[0].args, '--disallow-tools')).toBe('Skill');
     expect(skills.run.suites).toEqual([]);
-    fs.rmSync(path.dirname(path.dirname(skills.started[0].cwd)), { recursive: true });
+    // eval-report reads the transcripts of this arm.
+    const { cases } = JSON.parse(fs.readFileSync(path.join(skills.out, 'group-1/aggregate-result.json'), 'utf-8'));
+    expect(cases.map((c: any) => fs.readFileSync(c.arms.with[0].tracePath, 'utf-8'))).toEqual(cases.map((c: any) => c.dir.slice('evals/'.length)));
     const plugin = evals(['run', 'chat-commands', '--model', 'sonnet', '--without', 'plugin', '--spend', '20']);
     expect(value(plugin.started[0].args, '--ablation')).toBe('with-without');
     expect(plugin.run.complete).toBe(true);
