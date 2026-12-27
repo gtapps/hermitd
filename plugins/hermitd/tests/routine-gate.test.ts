@@ -452,6 +452,11 @@ describe('routine gate — doctor builtin', () => {
     // The next gate looks nothing up, so it must not take the finding for solved.
     expect(await gate()).toBe('WAKE');
     expect(owed(await missing())).toEqual([]);
+    // Dropping one of the two spellings leaves the same tool, already announced.
+    const { mcp__erp__pay: _, ...grants } = JSON.parse(saved).grants;
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(saved), grants }));
+    expect(await gate()).toBe('WAKE');
+    expect(owed(await missing())).toEqual([]);
     expect(JSON.parse((await runDoctor(dir, ['--tools-missing'])).stdout).escalation.resolved).toEqual(['tool-grant:mcp__erp__pay']);
     expect(owed(await missing())).toEqual(['tool-grant:mcp__erp__pay']);
   }));

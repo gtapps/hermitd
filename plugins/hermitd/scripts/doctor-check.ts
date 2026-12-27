@@ -1589,6 +1589,8 @@ function checkScriptPins(p: DoctorPaths = PATHS) {
 }
 
 const TOOL_GRANT_PREFIX = 'tool-grant:';
+/** One finding per tool, whichever spelling the grants keep. */
+const toolGrantId = (name: string): string => TOOL_GRANT_PREFIX + name.toLowerCase();
 
 /** Connected tools named in the access settings. A renamed one matches no grant and is open to everyone, and only the model
  *  can see which tools there are, so it looks them up and passes back the `missing` ones. Without that lookup the row says
@@ -1604,7 +1606,7 @@ function checkToolGrants(p: DoctorPaths = PATHS, missing?: string[]): Json[] {
   const gone = names.filter(name => missing.some(other => other.toLowerCase() === name.toLowerCase()));
   return [
     { id, status: 'ok', detail: `${names.length - gone.length} of ${names.length} connected tool name(s) in grants found` },
-    ...gone.map(name => ({ id: TOOL_GRANT_PREFIX + name, status: 'warn', detail: `no connected tool is named ${name} now, so its grant protects nothing. The tool or its server was renamed, or the server is not connected: name it as it is now, or remove the grant` })),
+    ...gone.map(name => ({ id: toolGrantId(name), status: 'warn', detail: `no connected tool is named ${name} now, so its grant protects nothing. The tool or its server was renamed, or the server is not connected: name it as it is now, or remove the grant` })),
   ];
 }
 
@@ -2946,7 +2948,7 @@ function escalate(checks: Json[], nowIso: string, dir: string = PATHS.hermitDir)
     try { fs.mkdirSync(path.dirname(ledgerPath), { recursive: true }); } catch { /* write below reports the failure */ }
     const failing = new Map<string, Json>();
     const grantsUnreadable = checks.some(c => c?.unreadable);
-    const unchecked = new Set<string>(checks.flatMap(c => (c?.unchecked ?? []).map((name: string) => DOCTOR_PREFIX + TOOL_GRANT_PREFIX + name)));
+    const unchecked = new Set<string>(checks.flatMap(c => (c?.unchecked ?? []).map((name: string) => DOCTOR_PREFIX + toolGrantId(name))));
     for (const c of checks) {
       if (c?.status === 'warn' || c?.status === 'fail') failing.set(DOCTOR_PREFIX + c.id, c);
     }
