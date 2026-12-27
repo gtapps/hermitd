@@ -222,8 +222,8 @@ function run(argv: string[]): void {
     }
     spent += doc.costUsd;
     keepTranscripts(doc, dir);
-    // A run that hit a usage limit or an API error has no grades, and the native `partial` stays false.
-    const graded = (r: any) => !r.skippedPaidGraders && !(r.error && !r.graders?.length);
+    // A run that hit a usage limit or an API error has no grades, and the native `partial` stays false. One without a transcript cannot be read.
+    const graded = (r: any) => fs.existsSync(r.tracePath ?? '') && !r.skippedPaidGraders && !(r.error && !r.graders?.length);
     const ok = new Set<Case>();
     for (const c of group.cases) {
       const result = resultOf(doc, c);

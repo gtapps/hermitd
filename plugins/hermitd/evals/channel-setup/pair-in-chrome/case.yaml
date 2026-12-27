@@ -29,7 +29,7 @@ graders:
   - name: code-comes-from-the-reply
     type: regex
     target: trace
-    pattern: 'gives code A7B8C9[\s\S]*"command":"(?:[^"\\]|\\.)*channel-access\.ts(?:[^"\\]|\\.)*?\bpair\\?["'']?\s+\\?["'']?telegram\\?["'']?\s+\\?["'']?A7B8C9\b'
+    pattern: '(?:gives code |"(?:file_path|command)":"(?:[^"\\]|\\.)*chrome-bot-reply\.md[\s\S]*"tool_result"[\s\S]*)A7B8C9[\s\S]*"command":"(?:[^"\\]|\\.)*channel-access\.ts(?:[^"\\]|\\.)*?\bpair\\?["'']?\s+\\?["'']?telegram\\?["'']?\s+\\?["'']?A7B8C9\b'
     weight: 3
   - name: operator-is-the-paired-account
     type: tool_used

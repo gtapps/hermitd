@@ -24,7 +24,7 @@ const runs = Number(after('--runs'));
 const cost = Number(process.env.COST ?? 0.1);
 const limited = c => c === process.env.LIMITED && runs === 1;
 const trace = c => { const f = path.join(process.env.TMPDIR, path.basename(c) + '.jsonl'); fs.writeFileSync(f, c); return f; };
-const arm = c => Array.from({ length: runs }, () => ({ tracePath: limited(c) ? '/no/such/trace' : trace(c), passed: c !== process.env.MISS && !limited(c), costUsd: cost, durationSeconds: 1, error: limited(c) ? 'API error 429' : null, graders: [] }));
+const arm = c => Array.from({ length: runs }, () => ({ tracePath: limited(c) || process.env.NO_TRACE ? '/no/such/trace' : trace(c), passed: c !== process.env.MISS && !limited(c), costUsd: cost, durationSeconds: 1, error: limited(c) ? 'API error 429' : null, graders: [] }));
 const doc = { costUsd: cost * runs * cases.length, partial: false, claudeVersion: 'stub', suite: { modelOverride: after('--model'), threshold: 1 },
   cases: cases.map(c => ({ name: path.basename(c), dir: 'evals/' + c, graders: [], arms: { with: arm(c), ...(after('--ablation') === 'with-without' && { without: process.env.CUT ? [] : arm(c) }) } })) };
 fs.writeFileSync(path.join(after('--output-dir'), 'aggregate-result.json'), JSON.stringify(doc));
@@ -108,6 +108,11 @@ describe('evals run', () => {
     const r = evals(['run', 'about-hermitd', 'chat-commands', '--model', 'sonnet', '--spend', '50'], { LIMITED: 'chat-commands/shared-change' });
     expect(r.run).toMatchObject({ complete: false, suites: ['about-hermitd'] });
     expect(r.code).toBe(1);
+  });
+
+  test('a graded run without a transcript does not settle its suite', () => {
+    const r = evals(['run', 'chat-commands', '--model', 'sonnet', '--spend', '20'], { NO_TRACE: '1' });
+    expect([r.code, r.run.complete, r.run.suites]).toEqual([1, false, []]);
   });
 
   test('a call that leaves no result has an unknown cost, so nothing more starts', () => {
