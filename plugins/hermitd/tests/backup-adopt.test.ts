@@ -89,7 +89,7 @@ describe('backup adopt', () => {
     expect(a.state()).toEqual(before);
     expect(a.copies().length).toBeGreaterThan(0);
     expect(git(a.root, 'config', '--local', 'user.name').trim()).toBe('Ana Demo');
-    expect(JSON.parse(fs.readFileSync(path.join(a.root, '.claude/settings.json'), 'utf-8')).worktree.baseRef).toBe('head');
+    expect(JSON.parse(fs.readFileSync(path.join(a.root, '.claude/settings.json'), 'utf-8')).worktree).toEqual({ baseRef: 'head', bgIsolation: 'none' });
     expect(git(a.root, 'status', '--porcelain')).toBe('');
 
     const commits = a.subjects();
@@ -105,13 +105,19 @@ describe('backup adopt', () => {
     expect(fs.existsSync(path.join(a.root, '.gitignore'))).toBe(false);
   });
 
-  test('keeps an identity and a worktree base someone set', async () => {
+  test('keeps an identity and worktree settings someone set', async () => {
     const a = agent('ignored', { backup: { folder: 'agent' } });
     git(a.root, 'config', 'user.name', 'The Lab');
-    a.write('.claude/settings.json', JSON.stringify({ worktree: { baseRef: 'fresh' }, model: 'opus' }));
+    a.write('.claude/settings.json', JSON.stringify({ worktree: { baseRef: 'fresh', bgIsolation: 'worktree' }, model: 'opus' }));
     await a.run('adopt');
     expect(git(a.root, 'config', '--local', 'user.name').trim()).toBe('The Lab');
-    expect(JSON.parse(fs.readFileSync(path.join(a.root, '.claude/settings.json'), 'utf-8'))).toEqual({ worktree: { baseRef: 'fresh' }, model: 'opus' });
+    expect(JSON.parse(fs.readFileSync(path.join(a.root, '.claude/settings.json'), 'utf-8'))).toEqual({ worktree: { baseRef: 'fresh', bgIsolation: 'worktree' }, model: 'opus' });
+
+    // Also when only this machine's settings hold it.
+    const b = agent('ignored', { backup: { folder: 'agent' } });
+    b.write('.claude/settings.local.json', JSON.stringify({ worktree: { bgIsolation: 'worktree' } }));
+    await b.run('adopt');
+    expect(JSON.parse(fs.readFileSync(path.join(b.root, '.claude/settings.json'), 'utf-8'))).toEqual({ worktree: { baseRef: 'head' } });
   });
 
   test('shows Git the skills the agent had hidden, and keeps other exclude lines', async () => {
@@ -199,6 +205,8 @@ describe('backup adopt --upgrade', () => {
       expect(a.subjects()).toEqual(['work', 'earlier']);
       expect(git(a.root, 'diff', '--name-only').split('\n')).toContain('app.ts');
       expect(a.tracked()).toContain('.hermit/state/runtime.json');
+      // Helpers keep a branch of their own here.
+      expect(fs.existsSync(path.join(a.root, '.claude/settings.json'))).toBe(false);
     }
   });
 

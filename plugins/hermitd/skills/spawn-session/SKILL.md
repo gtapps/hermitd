@@ -47,7 +47,10 @@ Six limits sit on that command:
   `worktree.bgIsolation` setting, `"worktree"` by default
   (https://code.claude.com/docs/en/settings-reference#worktree-bgisolation).
   `"none"` in that project's settings lets helpers edit the checkout directly,
-  on whatever branch the resident has checked out; this skill never sets it.
+  on whatever branch the resident has checked out. `backup adopt` sets it in a
+  folder saved as the agent's own; this skill never sets it. It also reaches
+  repositories inside the folder, so work in a project, `projects/<name>`
+  included, starts in that project's folder: pass it as `--cwd` yourself.
   A linked worktree is edited in place under either value, and Bash git
   commands are not fenced by the setting. Outside a git repository the block
   still applies, so a non-git `<dir>` leaves the helper read-only.
