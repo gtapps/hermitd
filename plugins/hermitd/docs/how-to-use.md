@@ -404,7 +404,7 @@ The value is process-scoped: it reaches the managed session through the tmux env
 
 ## Safety Rails
 
-Hermit seeds native Claude Code permission rules. Standard (the `/hatch` default) hard-blocks `rm -rf`, `chmod 777`, casual credential dumps and more in `permissions.deny`, and puts risky-but-legitimate operations (`ssh`, `docker`, `kubectl`, `npm publish`, `git push --force`, `--no-verify`) behind an approval prompt in `permissions.ask`. Hardened puts both classes in `permissions.deny`, with settings and INSTRUCTIONS.md edits. Under Standard those edits open no prompt: [who asked decides](security.md#settings-from-chat). The deny entries hold in every permission mode, `bypassPermissions` included; ask entries still prompt under `bypassPermissions`, while `dontAsk` turns them into denies.
+Hermit seeds native Claude Code permission rules. Standard (the `/hatch` default) hard-blocks `rm -rf`, `chmod 777`, casual credential dumps and more in `permissions.deny`, in every permission mode, `bypassPermissions` included. For risky-but-legitimate operations (`ssh`, `docker`, `kubectl`, a push to main) and for the agent's own settings it opens no prompt: [who asked decides](security.md#host-commands). By default operators may, and a force push, `git reset --hard` and `npm publish` stay on the host until the lab names someone. Hardened refuses all of these to everyone.
 
 See [Security](security.md) for the full rule list and defense-in-depth model.
 

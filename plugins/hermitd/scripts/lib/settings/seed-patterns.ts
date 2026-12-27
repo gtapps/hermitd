@@ -15,7 +15,7 @@ export function readSeedPatterns(pluginRoot: string): { deny: string[]; ask: str
   return {
     deny: Array.isArray(patterns?.deny) ? patterns.deny : [],
     ask: Array.isArray(patterns?.ask) ? patterns.ask : [],
-    // Refusals for the Hardened profile alone: the agent's own files and commands, where settings-gate.ts checks who asks.
+    // Refusals for the Hardened profile alone: host commands and the agent's own files, where settings-gate.ts checks who asks.
     hardened: Array.isArray(patterns?.hardened) ? patterns.hardened : [],
   };
 }

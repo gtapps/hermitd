@@ -374,7 +374,7 @@ sealed entries the target lacks, and any entries from retired plugin versions it
 
 ### 9. Generate deny patterns (AskUserQuestion, single question)
 
-Seed native Claude Code permission rules into the target settings file. Canonical source: `state-templates/deny-patterns.json` (`deny`, `ask` and `hardened`). The target file is the same as Step 8 (`hatch_target == "local"` → `.claude/settings.local.json`; else → `.claude/settings.json`). After this seed, the operator owns the file — later upgrades never re-apply or remove these entries.
+Seed native Claude Code permission rules into the target settings file. Canonical source: `state-templates/deny-patterns.json` (`deny` and `hardened`). The target file is the same as Step 8 (`hatch_target == "local"` → `.claude/settings.local.json`; else → `.claude/settings.json`). After this seed, the operator owns the file: later upgrades never re-apply or remove these entries.
 
 ```
 questions: [
@@ -382,7 +382,7 @@ questions: [
     header: "Safety rules",
     question: "Which permission rules should I seed?",
     options: [
-      { label: "Standard", description: "Safety denies, and approval prompts for remote access, publishing and force pushes (default)" },
+      { label: "Standard", description: "Safety denies. Docker, ssh and pushes to main run only when an operator asks; force pushes and publishing only from the host (default)" },
       { label: "Hardened", description: "Everything hard-blocked — client-facing/prompt-averse" },
       { label: "Skip", description: "Nothing seeded — add later in the settings file" }
     ]
@@ -390,11 +390,30 @@ questions: [
 ]
 ```
 
-- If **Standard** (default): run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/apply-settings.ts <resolved-settings-file> deny standard`. Merges `deny` into `permissions.deny` and `ask` into `permissions.ask`.
-- If **Hardened**: run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/apply-settings.ts <resolved-settings-file> deny hardened`. Merges `deny`, `ask` and `hardened` into `permissions.deny`.
-- If **Skip**: seed nothing. Note: "You can add rules later in the settings file under `permissions.deny` / `permissions.ask`. To seed Standard later from a terminal session: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/apply-settings.ts <resolved-settings-file> deny standard`."
+- If **Standard** (default): run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/apply-settings.ts <resolved-settings-file> deny standard`. Merges `deny` into `permissions.deny`.
+- If **Hardened**: run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/apply-settings.ts <resolved-settings-file> deny hardened`. Merges `deny` and `hardened` into `permissions.deny`.
+- If **Skip**: seed nothing. Note: "You can add rules later in the settings file under `permissions.deny`. Docker, ssh and pushes to main still run only when an operator asks. To seed Standard later from a terminal session: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/apply-settings.ts <resolved-settings-file> deny standard`."
 
-If the operator picked `permission_mode: dontAsk` earlier in hatch, note: "`permission_mode: dontAsk` turns ask entries into denies — Standard's approval prompts will hard-block instead of prompting."
+**Host commands, for a development project.** Ask this only when the operator chose Standard or Skip in Advanced setup, the project is a git repository with source code, and a channel was set up. Otherwise leave them on the host without asking.
+
+```
+questions: [
+  {
+    header: "Force pushes",
+    question: "May operators have the agent force push, run git reset --hard and publish to npm from chat?",
+    options: [
+      { label: "No", description: "Only from this machine. You can name someone later (default)" },
+      { label: "Yes", description: "Anyone listed as an operator can ask for these in chat" }
+    ]
+  }
+]
+```
+
+On **Yes**, run one call for each of `Bash(git push --force*)`, `Bash(git reset --hard*)` and `Bash(npm publish*)`, with the path in single quotes:
+
+`bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json set 'grants.Bash(git push --force*)' '["operators"]'`
+
+On **No**, write nothing. Hardened refuses these commands to everyone, so it has no question.
 
 ### 9a. Sandbox nudge (informational only, no question, no write)
 

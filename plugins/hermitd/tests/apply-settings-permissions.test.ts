@@ -34,7 +34,7 @@ const DENY_TEMPLATE = JSON.parse(
     path.join(import.meta.dir, '..', 'state-templates', 'deny-patterns.json'),
     'utf-8',
   ),
-) as { deny: string[]; ask: string[] };
+) as { deny: string[]; hardened: string[] };
 
 function withTarget(fn: (target: string) => Promise<void>) {
   return async () => {
@@ -272,7 +272,7 @@ describe('sealed registries', () => {
   });
 
   test('no deny entry is both canonical and retired', () => {
-    const canonical = new Set([...DENY_TEMPLATE.deny, ...DENY_TEMPLATE.ask]);
+    const canonical = new Set([...DENY_TEMPLATE.deny, ...DENY_TEMPLATE.hardened]);
     for (const stale of HERMIT_OBSOLETE_DENY) expect(canonical.has(stale)).toBe(false);
   });
 
@@ -298,7 +298,7 @@ describe('sealed registries', () => {
   test('every sealed path rule is anchored or project-scoped', () => {
     expect(pathRuleOffenders(HERMIT_ALLOW)).toEqual([]);
     expect(pathRuleOffenders(DENY_TEMPLATE.deny)).toEqual([]);
-    expect(pathRuleOffenders(DENY_TEMPLATE.ask)).toEqual([]);
+    expect(pathRuleOffenders(DENY_TEMPLATE.hardened)).toEqual([]);
   });
 
   test('the anchoring check flags the spelling that shipped dead', () => {

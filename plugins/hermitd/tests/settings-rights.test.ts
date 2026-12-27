@@ -183,11 +183,13 @@ describe('a right closed to everyone is handed on only by someone who holds it',
 
   test.each([...CLOSED_ACTIONS])('%s: an operator gives it to nobody, in any form', (right) => {
     const discord = BASE.channels.discord;
+    // A host command's rule holds shell syntax: the shell needs it quoted.
+    const at = (base: string) => right.startsWith('Bash(') ? `'${base}.${right}'` : `${base}.${right}`;
     const cases: [string, string, object?][] = [
-      ['a grant to themselves', edit(`set grants.${right} ${json(['operators'])}`)],
-      ['appended', edit(`append grants.${right} discord:op`), { grants: { [right]: ['finance'] } }],
-      ['from stdin', `${edit(`set grants.${right} --value-stdin`)} <<'V'\n["members"]\nV`],
-      ['in one chat', edit(`set chat_grants.discord:100.${right} ${json(['operators'])}`)],
+      ['a grant to themselves', edit(`set ${at('grants')} ${json(['operators'])}`)],
+      ['appended', edit(`append ${at('grants')} discord:op`), { grants: { [right]: ['finance'] } }],
+      ['from stdin', `${edit(`set ${at('grants')} --value-stdin`)} <<'V'\n["members"]\nV`],
+      ['in one chat', edit(`set ${at('chat_grants.discord:100')} ${json(['operators'])}`)],
       ['the whole map', edit(`set grants ${json({ [right]: ['discord:op'] })}`)],
       ['a person in a group that holds it', edit(`set groups.finance ${json(['discord:fin', 'discord:op'])}`), { grants: { [right]: ['finance'] } }],
       ['a group created under a name a grant uses', edit(`set groups.keys ${json(['discord:op'])}`), { grants: { [right]: ['keys'] } }],
@@ -207,6 +209,12 @@ describe('a right closed to everyone is handed on only by someone who holds it',
       const both = { ...lab, grants: { ...lab.grants, grants_manage: ['finance'], settings_manage: ['finance'], channel_access: ['finance'], [right]: [...((lab.grants as any)[right] ?? []), 'discord:fin'] } };
       // A grant that names a group nobody created names nobody at all, so it has no holder yet.
       if (!['a group created under a name a grant uses', 'the whole map', 'a grant to themselves', 'from stdin', 'access setup'].includes(name)) expect(decide(call, [from('fin')], { config: both }), name).toBeNull();
+    }
+  });
+
+  test('a quoted path spliced from parts is not read', () => {
+    for (const target of [`'grants.Bash(git push --force*)'''`, `'grants.Bash(git'" push --force*)"`, `'agent_na'"me"`]) {
+      expect(decide(edit(`set ${target} ${json(['operators'])}`), [from('op')])).toContain('could not be read from the command');
     }
   });
 

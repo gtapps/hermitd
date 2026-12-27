@@ -51,7 +51,8 @@
     "Bash(hermitd run *hermitd-update*)",
     "Bash(*/hermitd run *hermitd-update*)"
   ],
-  "ask": [
+  "ask": [],
+  "hardened": [
     "Bash(ssh *)",
     "Bash(docker *)",
     "Bash(kubectl *)",
@@ -59,9 +60,7 @@
     "Bash(git push origin main*)",
     "Bash(git push --force*)",
     "Bash(git reset --hard*)",
-    "Bash(*--no-verify*)"
-  ],
-  "hardened": [
+    "Bash(*--no-verify*)",
     "Edit(*.hermit/TASKS.md)",
     "Bash(bun */scripts/trust-workspace.ts apply *)",
     "Bash(*.hermit/bin/hermitd-run trust-workspace apply*)",

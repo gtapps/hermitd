@@ -8,11 +8,8 @@ const PLUGIN_ROOT = path.resolve(import.meta.dir, '..');
 const { freshDir, cleanup } = freshDirFactory('hermit-perm-rules-');
 afterAll(cleanup);
 
-// The seeded ask list, read from the shipped template rather than restated, so a
-// template edit cannot silently make these fixtures stop describing the seed.
-const SEEDED_ASK: string[] = JSON.parse(
-  fs.readFileSync(path.join(PLUGIN_ROOT, 'state-templates', 'deny-patterns.json'), 'utf8'),
-).ask;
+/** Rules a lab wants a prompt for, and an agent from before host commands were checked by who asked. */
+const SEEDED_ASK = ['Bash(ssh *)', 'Bash(docker *)'];
 
 type Fixture = { mode?: string; accepted?: boolean; local?: any };
 

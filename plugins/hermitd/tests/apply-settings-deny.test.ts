@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { runScript, PLUGIN_ROOT } from './helpers/run';
 import { freshDirFactory } from './helpers/workdir';
+import { ACCESS_MARK, HOST_COMMANDS } from '../scripts/lib/access';
 
 const { freshDir, cleanup } = freshDirFactory('hermit-deny-');
 afterAll(cleanup);
@@ -11,7 +12,8 @@ const PATTERNS = JSON.parse(
   fs.readFileSync(path.join(PLUGIN_ROOT, 'state-templates', 'deny-patterns.json'), 'utf8'),
 ) as { deny: string[]; ask: string[]; hardened: string[] };
 const DENY = PATTERNS.deny;
-const ASK = PATTERNS.ask;
+/** What releases before host commands were checked by who asked seeded as prompts. */
+const HOST = HOST_COMMANDS.map(([rule]) => rule);
 const HARDENED = PATTERNS.hardened;
 /** As few of today's rules as any release seeded. */
 const OLDEST = DENY.slice(0, 12);
@@ -38,10 +40,9 @@ function readSettings(file: string): any {
 describe('apply-settings.ts deny', () => {
   test('git clean is refused at once, never asked about', () => {
     expect(DENY.filter(rule => rule.includes('clean'))).toEqual(['Bash(git clean *)', 'Bash(git * clean -*)']);
-    expect(ASK.filter(rule => rule.includes('clean'))).toEqual([]);
   });
 
-  test('deny standard seeds deny + ask and removes nothing — a Hardened install keeps its hard blocks', async () => {
+  test('deny standard seeds deny, opens no prompt, and removes nothing: a Hardened install keeps its hard blocks', async () => {
     const dir = freshDir();
     const file = seedSettings(dir, {
       permissions: { deny: [...LEGACY_HARD_BLOCKS, 'Bash(operator-own*)'] },
@@ -50,16 +51,15 @@ describe('apply-settings.ts deny', () => {
     expect(r.exitCode).toBe(0);
     const settings = readSettings(file);
     const deny = settings.permissions.deny;
-    const ask = settings.permissions.ask;
     for (const pattern of DENY) expect(deny).toContain(pattern);
-    for (const pattern of ASK) expect(ask).toContain(pattern);
+    expect(settings.permissions.ask).toBeUndefined();
     for (const pattern of LEGACY_HARD_BLOCKS) expect(deny).toContain(pattern);
-    expect(JSON.parse(r.stdout)).toEqual({ added: ASK });
+    expect(JSON.parse(r.stdout)).toEqual({ added: [] });
     expect(deny).toContain('Bash(operator-own*)');
     expect(JSON.stringify(settings)).not.toContain('Write(');
   });
 
-  test('deny hardened merges all three arrays into deny and strips nothing', async () => {
+  test('deny hardened merges host commands and the files of the agent into deny and strips nothing', async () => {
     const dir = freshDir();
     const file = seedSettings(dir, {
       permissions: { deny: ['Bash(operator-own*)'] },
@@ -69,7 +69,7 @@ describe('apply-settings.ts deny', () => {
     const settings = readSettings(file);
     const deny = settings.permissions.deny;
     for (const pattern of DENY) expect(deny).toContain(pattern);
-    for (const pattern of [...ASK, ...HARDENED]) expect(deny).toContain(pattern);
+    for (const pattern of [...HOST, ...HARDENED]) expect(deny).toContain(pattern);
     expect(settings.permissions.ask).toBeUndefined();
     expect(deny).toContain('Bash(operator-own*)');
     for (const pattern of LEGACY_HARD_BLOCKS) expect(deny).toContain(pattern);
@@ -77,7 +77,7 @@ describe('apply-settings.ts deny', () => {
     expect(JSON.stringify(settings)).not.toContain('Write(');
   });
 
-  test('deny ask-only seeds asks on a previously-seeded file and leaves deny untouched', async () => {
+  test('deny ask-only adds nothing to a previously-seeded file', async () => {
     const dir = freshDir();
     const file = seedSettings(dir, {
       permissions: { deny: [...OLDEST, 'Bash(operator-own*)'] },
@@ -85,12 +85,8 @@ describe('apply-settings.ts deny', () => {
     const before = fs.readFileSync(file, 'utf8');
     const r = await runScript('apply-settings.ts', { args: [file, 'deny', 'ask-only'] });
     expect(r.exitCode).toBe(0);
-    expect(JSON.parse(r.stdout)).toEqual({ added: ASK });
-    const settings = readSettings(file);
-    expect(settings.permissions.deny).toEqual([...OLDEST, 'Bash(operator-own*)']);
-    for (const pattern of ASK) expect(settings.permissions.ask).toContain(pattern);
-    expect(before).not.toBe(fs.readFileSync(file, 'utf8'));
-    expect(JSON.stringify(settings)).not.toContain('Write(');
+    expect(JSON.parse(r.stdout)).toEqual({ added: [] });
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
   });
 
   const UPDATE_SPELLINGS = [
@@ -106,7 +102,6 @@ describe('apply-settings.ts deny', () => {
   test('every hermitd update spelling is a seeded deny rule, not an ask', () => {
     for (const pattern of UPDATE_SPELLINGS) {
       expect(DENY).toContain(pattern);
-      expect(ASK).not.toContain(pattern);
     }
   });
 
@@ -158,11 +153,11 @@ describe('apply-settings.ts deny', () => {
     }
   });
 
-  test('ask-retire removes only the rules the plugin seeded for its own files, once', async () => {
-    const seeded = seedSettings(freshDir(), { permissions: { ask: ['Bash(lab-deploy *)', ...HARDENED, ASK[0]], deny: DENY } });
+  test('ask-retire removes only the rules the plugin seeded, once', async () => {
+    const seeded = seedSettings(freshDir(), { permissions: { ask: ['Bash(lab-deploy *)', ...HARDENED, 'Bash(docker compose *)'], deny: DENY } });
     let r = await runScript('apply-settings.ts', { args: [seeded, 'ask-retire'] });
     expect(JSON.parse(r.stdout)).toEqual({ removed: HARDENED });
-    expect(readSettings(seeded).permissions).toEqual({ ask: ['Bash(lab-deploy *)', ASK[0]], deny: DENY });
+    expect(readSettings(seeded).permissions).toEqual({ ask: ['Bash(lab-deploy *)', 'Bash(docker compose *)'], deny: DENY });
     const once = fs.readFileSync(seeded, 'utf8');
     r = await runScript('apply-settings.ts', { args: [seeded, 'ask-retire'] });
     expect(JSON.parse(r.stdout)).toEqual({ removed: [] });
@@ -211,9 +206,8 @@ describe('apply-settings.ts deny', () => {
     expect(r.exitCode).toBe(0);
     const twice = readSettings(file);
     expect(twice.permissions.deny).toEqual(once.permissions.deny);
-    expect(twice.permissions.ask).toEqual(once.permissions.ask);
+    expect(twice.permissions.ask).toBeUndefined();
     expect(twice.permissions.deny.filter((p: string) => p === 'Bash(rm -fr *)').length).toBe(1);
-    expect(twice.permissions.ask.filter((p: string) => p === 'Bash(ssh *)').length).toBe(1);
     expect(twice.permissions.deny).toContain('Bash(operator-own*)');
   });
 
@@ -277,63 +271,85 @@ describe('an upgrade across every release that added rules', () => {
     expect(fs.readFileSync(file, 'utf8')).toBe(before);
   });
 
-  test('a Standard install still gets every rule, and gives back only the ones for hermitd\'s own files', async () => {
+  test('a Standard install still gets every rule, and gives back every prompt hermitd added', async () => {
     const { file, results } = await upgrade({ deny: [...OLDEST, 'Bash(lab-wipe *)'], ask: [...HARDENED, 'Bash(lab-deploy *)'] });
     expect(results.at(-1)).toEqual({ removed: HARDENED });
     const { deny, ask } = readSettings(file).permissions;
     expect([...deny].sort()).toEqual([...DENY, 'Bash(lab-wipe *)'].sort());
-    expect([...ask].sort()).toEqual([...ASK, 'Bash(lab-deploy *)'].sort());
+    expect(ask).toEqual(['Bash(lab-deploy *)']);
   });
 });
 
 describe('offered ask history', () => {
-  function install(settings: any = {}) {
+  test('nothing is offered any more, and what an install had been offered stays on record', async () => {
     const dir = freshDir();
     const state = path.join(dir, '.hermit/state');
     fs.mkdirSync(state, { recursive: true });
-    return { state, file: seedSettings(dir, settings), record: path.join(state, 'ask-offered.json') };
-  }
-  for (const profile of ['standard', 'ask-only']) {
-    test(`${profile} offers once, preserves deletions and adds newly offered entries`, async () => {
-      const { file, record } = install({ permissions: { deny: OLDEST } });
-      const run = () => runScript('apply-settings.ts', { args: [file, 'deny', profile] });
-      expect((await run()).exitCode).toBe(0);
-      expect(JSON.parse(fs.readFileSync(record, 'utf8'))).toEqual(ASK);
-      const settings = readSettings(file);
-      settings.permissions.ask = [];
-      fs.writeFileSync(file, JSON.stringify(settings));
-      expect(JSON.parse((await run()).stdout)).toEqual({ added: [] });
-      expect(readSettings(file).permissions.ask).toEqual([]);
-      // A later seed adds an entry the install has not seen before.
-      fs.writeFileSync(record, JSON.stringify(ASK.slice(1)));
-      expect(JSON.parse((await run()).stdout)).toEqual({ added: [ASK[0]] });
-      expect(readSettings(file).permissions.ask).toEqual([ASK[0]]);
-    });
-  }
-  test('ask-stamp preserves settings bytes and stamps absent ask entries', async () => {
-    const { file, record } = install({ permissions: { deny: OLDEST, ask: ['operator'] } });
-    const before = fs.readFileSync(file, 'utf8');
-    const result = await runScript('apply-settings.ts', { args: [file, 'deny', 'ask-stamp'] });
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout.trim()).toBe('OK');
-    expect(fs.readFileSync(file, 'utf8')).toBe(before);
-    expect(JSON.parse(fs.readFileSync(record, 'utf8'))).toEqual(ASK);
-    expect(JSON.parse((await runScript('apply-settings.ts', { args: [file, 'deny', 'standard'] })).stdout)).toEqual({ added: [] });
-    expect(readSettings(file).permissions.ask).toEqual(['operator']);
+    const file = seedSettings(dir, { permissions: { deny: OLDEST, ask: ['operator'] } });
+    const record = path.join(state, 'ask-offered.json');
+    fs.writeFileSync(record, JSON.stringify(HOST));
+    for (const profile of ['ask-only', 'ask-stamp', 'standard']) {
+      expect((await runScript('apply-settings.ts', { args: [file, 'deny', profile] })).exitCode).toBe(0);
+      expect(readSettings(file).permissions.ask).toEqual(['operator']);
+      expect(JSON.parse(fs.readFileSync(record, 'utf8'))).toEqual(HOST);
+    }
   });
   test('ask-stamp skips unseeded settings and missing state', async () => {
-    const { file, record } = install();
-    expect(JSON.parse((await runScript('apply-settings.ts', { args: [file, 'deny', 'ask-stamp'] })).stdout)).toEqual({ status: 'skipped', reason: 'not_seeded' });
-    expect(fs.existsSync(record)).toBe(false);
+    const dir = freshDir();
+    fs.mkdirSync(path.join(dir, '.hermit/state'), { recursive: true });
+    expect(JSON.parse((await runScript('apply-settings.ts', { args: [seedSettings(dir, {}), 'deny', 'ask-stamp'] })).stdout)).toEqual({ status: 'skipped', reason: 'not_seeded' });
     const noState = seedSettings(freshDir(), { permissions: { deny: [DENY[0]] } });
     expect(JSON.parse((await runScript('apply-settings.ts', { args: [noState, 'deny', 'ask-stamp'] })).stdout)).toEqual({ status: 'skipped', reason: 'no_state_dir' });
   });
-  test('failed settings write never stamps history', async () => {
-    const { file, record } = install();
-    // A directory at the atomic replacement target forces the write to fail.
-    fs.unlinkSync(file);
-    fs.mkdirSync(file);
-    expect((await runScript('apply-settings.ts', { args: [file, 'deny', 'standard'] })).exitCode).not.toBe(0);
-    expect(fs.existsSync(record)).toBe(false);
+});
+
+describe('migrate host-commands', () => {
+  function agent(settings: Record<string, unknown>, config: object = { chat_commands: { [ACCESS_MARK]: 1 } }) {
+    const dir = freshDir();
+    for (const [name, body] of Object.entries({ '.hermit/config.json': config, ...settings })) {
+      fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+      fs.writeFileSync(path.join(dir, name), typeof body === 'string' ? body : JSON.stringify(body));
+    }
+    fs.mkdirSync(path.join(dir, '.hermit/state'), { recursive: true });
+    const run = async () => JSON.parse((await runScript('settings-edit.ts', { cwd: dir, args: ['.hermit/config.json', 'migrate', 'host-commands'] })).stdout);
+    return { dir, run, grants: () => readSettings(path.join(dir, '.hermit/config.json')).grants };
+  }
+  const local = '.claude/settings.local.json';
+
+  test('a Standard or Hardened install opens nothing, in whichever file its rules are', async () => {
+    for (const settings of [{ [local]: { permissions: { ask: HOST } } }, { '.claude/settings.json': { permissions: { deny: HOST } } },
+      { [local]: { permissions: { ask: HOST.slice(1) } }, '.hermit/claude-settings.json': { permissions: { ask: HOST.slice(0, 1) } } }]) {
+      const { run, grants } = agent(settings);
+      expect(await run()).toEqual({ opened: [] });
+      expect(grants()).toBeUndefined();
+    }
+  });
+
+  test('a rule the lab removed stays open to members, and one it already granted stays as it is', async () => {
+    const { run, grants } = agent({ [local]: { permissions: { ask: HOST.slice(2) } } }, { chat_commands: { [ACCESS_MARK]: 1 }, grants: { [HOST[1]]: ['operators'], see_costs: [] } });
+    expect(await run()).toEqual({ opened: [HOST[0]] });
+    expect(grants()).toEqual({ [HOST[1]]: ['operators'], see_costs: [], [HOST[0]]: ['members'] });
+  });
+
+  test('a second run after the prompts are gone opens nothing more', async () => {
+    const { dir, run, grants } = agent({ [local]: { permissions: { deny: DENY, ask: HOST } } });
+    await run();
+    await runScript('apply-settings.ts', { args: [path.join(dir, local), 'ask-retire'] });
+    expect(readSettings(path.join(dir, local)).permissions.ask).toEqual([]);
+    expect(await run()).toEqual({ opened: [] });
+    expect(grants()).toBeUndefined();
+  });
+
+  test('setup that seeded nothing leaves all of them open, and settings nobody can read open none', async () => {
+    expect(await agent({}).run()).toEqual({ opened: HOST });
+    const broken = agent({ [local]: '{ not json' });
+    expect(await broken.run()).toEqual({ opened: [], unread: [local] });
+    expect(broken.grants()).toBeUndefined();
+  });
+
+  test('an agent whose access settings have not moved yet is left for later', async () => {
+    const { dir, run } = agent({}, {});
+    expect(await run()).toEqual({ error: 'migration_conflict:access_not_converted' });
+    expect(fs.existsSync(path.join(dir, '.hermit/state/host-commands-upgrade.json'))).toBe(false);
   });
 });

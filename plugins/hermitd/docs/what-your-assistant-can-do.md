@@ -4,7 +4,7 @@ What the agent can do depends on the files, accounts and tools it can reach and 
 
 ## Always true
 
-Permission rules cover the actions they match. For example, the Standard [permission rules](../state-templates/deny-patterns.json) block some forms of bulk file deletion and ask before certain pushes to a shared code repository. The Hardened profile blocks those matching pushes. Other commands or tools can have the same effect. Running in Docker alone gives you no guarantee that every deletion is blocked or every push needs approval.
+Permission rules cover the actions they match. For example, the Standard [permission rules](../state-templates/deny-patterns.json) block some forms of bulk file deletion, and only [people the lab named](security.md#host-commands) can have the agent push to the main branch of a shared code repository. The Hardened profile blocks those matching pushes for everyone. Other commands or tools can have the same effect. Running in Docker alone gives you no guarantee that every deletion is blocked or every push is checked.
 
 ## How it normally works
 

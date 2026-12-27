@@ -36,6 +36,7 @@ import { channelStateDirs } from './lib/channel-config';
 import { BYPASS_KEY } from './lib/bypass-acceptance';
 import { accessScript } from './lib/plugin-access';
 import { isContainer } from './lib/container';
+import { hostRefusal, standingWorkRights } from './lib/host-commands';
 import { PROJECT_ENV_FILES } from './lib/project-env';
 import { clip, safeForLLM } from './lib/sanitize';
 
@@ -100,6 +101,10 @@ const OPAQUE_FILE = /[$`~\\*?\[\]{}]/;
 
 /** A setting's path or a value word the shell may still rewrite: an expansion, a glob, or a quote that splices words. */
 const REWRITTEN = /[$`\\'"*?~{}\[\]]/;
+
+/** One quoted word the shell passes on unchanged, such as a path that names `Bash(docker *)`. */
+const WHOLE_QUOTED = String.raw`(?:'[^']*'|"[^"$\x60\\]*")(?=[\s;&|<>]|$)`;
+const WHOLE_QUOTED_ONLY = new RegExp(`^${WHOLE_QUOTED}$`);
 
 /** The value settings-edit gets from this token, or null when the text does not show it. `rest` is what follows the token. */
 function writtenValue(token: string, rest: string): string | null {
@@ -230,10 +235,13 @@ const NOT_DELIVERED = 'This message did not come through the channel, so nothing
 const closedTo = (action: string, who: string[]): string =>
   `This sender may not do this (${action}): ${openToWords(who)}. Nothing was changed. Tell them in one line, in their language.`;
 
+/** The rights `a|b` lets someone choose from. A host command's rule is one right, whatever it holds. */
+const eitherOf = (right: string): string[] => right.startsWith('Bash(') ? [right] : right.split('|');
+
 /** Why the sender may not make this change, or null when they hold `right`, one or either of two. */
 function missingRight(o: RoutineOrigin & { kind: 'channel' }, { chat, gives }: Change, right: string): string | null {
   const { config, policy } = access();
-  const actions = right.split('|');
+  const actions = eitherOf(right);
   let here = false;
   for (const action of actions) {
     if (!originMay(o, action)) continue;
@@ -690,7 +698,7 @@ function questionKey(reason: string, config: Json): string {
  * record that names the rights it takes, so `task answer` checks who replies and a later wake finds it already asked.
  */
 function unattendedRefusal(payload: Json, what: string, changes: Change[], turn: RoutineOrigin): string {
-  const rights = [...new Set(changes.flatMap(change => change.rights.map(right => right.split('|')[0])))];
+  const rights = [...new Set(changes.flatMap(change => change.rights.map(right => eitherOf(right)[0])))];
   const refused = `Refused, nothing in this command ran: ${what} (needs ${rights.join(' and ')}). No person started this turn, so nobody can approve it here, not even someone who writes while it runs. Do not retry or reword it. `;
   if (agentId(payload) != null) {
     return refused + 'You are a subagent: do not ask anyone. Record the step as deferred when your instructions have a way to, otherwise report the exact change and why it is needed.';
@@ -727,7 +735,7 @@ function unattendedRefusal(payload: Json, what: string, changes: Change[], turn:
     else if (declined) earlier = `Someone who may decide it already said no to ${name}. For that same change, stop here and do not ask again. Otherwise: `;
   } catch { /* an unreadable record costs only this hint; opening the question reports it */ }
 
-  const decision = JSON.stringify({ purpose: 'input', authority: inChat ? 'chat' : 'admin', rights, ...(reaches.length && { reaches }), generation: 1, closes_on: ['no'], resume: '<the exact change to make, in words, not as a command>' });
+  const decision = JSON.stringify({ purpose: 'input', authority: inChat ? 'chat' : 'admin', rights, ...(reaches.length && { reaches }), generation: 1, closes_on: ['no'], resume: '<the exact change to make, in words, not as a command>' }).replaceAll("'", "'\\''");
   const open = `Save one question for someone who may decide it: \`.hermit/bin/hermitd-run task open .hermit --title '<the change and why, as a yes or no question>' --done 'Answered, and the change made or dropped' --requester agent${own ? ` --conversation '${own}'` : ''} --waiting-on admin --dedupe-key '${key}' --decision '${decision}'\`. `;
   const notice = 'Only if it prints "created":true, run `.hermit/bin/hermitd-run channel-send .hermit --notice --task <id>` once with ';
   const send = inChat ? `${notice}{"client":"<the question with the details, in the language of that chat>"} on stdin. It asks in that chat, where someone holds this right; put the question in no other chat. `
@@ -1151,6 +1159,11 @@ export function protectedMutation(command: string, cwd: string, origin: () => Ro
   const targets = shellWriteTargets(command);
   const changes: Change[] = [...channelAccessChanges(command, settingsText), ...channelFileChanges(targets, cwd), ...writtenFiles(command, targets).map(fileChange)];
   const finish = () => changes.length ? changes : null;
+  // A routine or watch that may run host commands is changed only by someone who may.
+  const addStanding = (...work: Parameters<typeof standingWorkRights>) => {
+    const rights = standingWorkRights(...work);
+    if (rights.length) changes.push({ what: work[2], rights });
+  };
   if (targets.length) {
     const scripts = configScripts();
     for (const target of targets) changes.push(...scriptChanges(target, cwd, scripts));
@@ -1167,6 +1180,7 @@ export function protectedMutation(command: string, cwd: string, origin: () => Ro
     if (!settingsText.startsWith('proposal', m.index)) continue;
     const change = proposalRoutineChange(command.slice(m.index + m[0].length), turn, routineChange);
     if (change) changes.push(change);
+    addStanding('routine', 'append', 'routines', HEREDOC_BODY.exec(command.slice(m.index + m[0].length))?.[3] ?? '', true);
   }
 
   // Script saves (lib/script-pins.ts). The text rides the call, so the classifier reviews it;
@@ -1224,6 +1238,7 @@ export function protectedMutation(command: string, cwd: string, origin: () => Ro
       const routines = currentRoutines();
       const index = routines.findIndex(r => r?.id === target);
       right = gateRight(index);
+      if (index >= 0) addStanding('routine', 'set', `routines.${index}.precheck`, '', true);
       if (!right) {
         const key = pins.pinKey(dir, String(routines[index]?.precheck));
         const config = readConfigOrNull(dir) ?? {};
@@ -1264,7 +1279,7 @@ export function protectedMutation(command: string, cwd: string, origin: () => Ro
 
   // Calls are found in the blanked text, so a heredoc mention cannot swallow the call after it;
   // the arguments are read from the raw command at the same offset.
-  const settingsEdit = String.raw`(?:settings-edit(?:\.ts)?)["']?\s+('[^']*'|"[^"]*"|\S+)\s+([a-z-]+)(?:[ \t]+([^\s;&|<>]+))?(?:[ \t]+('(?:[^']|'\\'')*'|"[^"]*"|[^\s;&|<>]+))?`;
+  const settingsEdit = String.raw`(?:settings-edit(?:\.ts)?)["']?\s+('[^']*'|"[^"]*"|\S+)\s+([a-z-]+)(?:[ \t]+(${WHOLE_QUOTED}|[^\s;&|<>]+))?(?:[ \t]+('(?:[^']|'\\'')*'|"[^"]*"|[^\s;&|<>]+))?`;
   const rawCall = new RegExp(settingsEdit, 'yd');
   const matches = [...settingsText.matchAll(new RegExp(settingsEdit, 'g'))].flatMap(found => {
     rawCall.lastIndex = found.index;
@@ -1277,7 +1292,8 @@ export function protectedMutation(command: string, cwd: string, origin: () => Ro
   for (const m of matches) {
     const verb = m[2];
     if (!WRITE_VERBS.has(verb)) continue;
-    const t = stripQuotes(m[3] ?? '');
+    const word = m[3] ?? '';
+    const t = stripQuotes(word);
     // `unset` and `toggle` take a path and nothing else, so the token after
     // theirs belongs to the shell (a `&&`, a redirect), not to the setting.
     const token = TAKES_VALUE.has(verb) ? (m[4] ?? '') : '';
@@ -1293,7 +1309,7 @@ export function protectedMutation(command: string, cwd: string, origin: () => Ro
       if (t !== 'preview') changes.push(...setupEdit(rest, simulable ? path.resolve(cwd, file) : null));
       continue;
     }
-    if (REWRITTEN.test(t)) {
+    if (!WHOLE_QUOTED_ONLY.test(word) && REWRITTEN.test(word)) {
       changes.push(unreadable('a setting'));
       continue;
     }
@@ -1313,6 +1329,7 @@ export function protectedMutation(command: string, cwd: string, origin: () => Ro
           || (verb === 'set' && ROUTINE_CHAT_LEAF.test(dotted) && chatLeafChanged(dotted, value, turn))
           || routineScopeAsks(at, turn) ? { what: dotted, rights: ['routine_global'] } : null);
       if (change) changes.push(change);
+      addStanding('routine', verb, dotted, value, alone && writes === 1);
       continue;
     }
     const right = rightForPath(dotted);
@@ -1326,6 +1343,7 @@ export function protectedMutation(command: string, cwd: string, origin: () => Ro
       if (problem) call.refusal ??= problem;
       const change = watchChange(command, verb, dotted, token, origin());
       if (change) changes.push(change);
+      addStanding('watch', verb, dotted, value, alone && writes === 1);
     } else if (right && !NAMES_HOLDERS.test(dotted)) changes.push({ what: dotted, rights: [right] });
     else changes.push(...(simulable ? simulatedEdit(file, cwd, verb, TAKES_VALUE.has(verb) ? [t, written] : [t], dotted) : null) ?? [unreadable(dotted)]);
   }
@@ -1498,6 +1516,11 @@ function main(payload: any): void {
     });
     if (action) {
       deny(action);
+      return;
+    }
+    const host = hostRefusal(command, payload, origin);
+    if (host) {
+      deny(host.reason ?? unattendedRefusal(payload, host.what, [{ what: host.what, rights: host.rules }], origin()) + (agentId(payload) == null ? host.standing ?? '' : ''));
       return;
     }
     changes.push(...commandChanges(command), ...protectedMutation(command, cwd, origin, settingsText) ?? []);
