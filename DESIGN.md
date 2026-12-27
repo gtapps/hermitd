@@ -14,6 +14,8 @@ hermitd is for engineers and agent labs who build an agent for a company, their 
 
 **It works with nothing configured.** A new agent needs no groups, grants or routes of the lab's own. Having nobody named in chat is normal, not a fault. *Nobody is named. The team asks for work and gets it, the agent is run from its host machine, and nothing warns that a name is missing.*
 
+**Defaults follow what people already know.** Where Claude Code or [Claude Tag](https://claude.com/docs/claude-tag) already settles a question, core's default does the same, and departs only for a reason it can state. People then learn one way, and the lab changes it like any other default. *In Claude Tag anyone in a channel can set that channel's instructions, so a member can here too.*
+
 ## One agent, one person
 
 **One agent serves every chat and is treated as one person.** The chats share its attention, tools and accounts, so only the owner, or someone the lab gave that right, decides what affects them all. *A team cannot pause it "just for us", because that stops everyone's work.*
@@ -22,7 +24,7 @@ hermitd is for engineers and agent labs who build an agent for a company, their 
 
 **Authority comes from being named, not from being in a chat.** Anyone can end up in a chat, so a right is something the lab gives on purpose. Core has two groups:
 
-- **Members:** everyone the channel admits. By default they ask for work, steer it, manage the chat's routines, and set the chat's instructions and whether the agent listens there.
+- **Members:** everyone the channel admits. By default they ask for work, steer it, manage the chat's routines, and set their own chat's instructions and whether the agent listens there.
 - **Operators:** named people who by default may do everything else that chat can do, such as changing the agent's rules and settings, pausing it or approving an upgrade it offers. This group can be empty.
 
 The lab adds its own groups and says who may do what, for the whole agent or for one chat. *A lab wants a channel manager: it makes a group that decides who may talk in one chat, and nothing else.*
