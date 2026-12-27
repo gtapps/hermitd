@@ -234,6 +234,16 @@ export function recordStep(
   }, { attemptId: id });
 }
 
+/** Adds a script's `note` to the upgrade report, once: a step checked again after an interruption can print it again. */
+function reportNote(dir: string, id: string, step: PendingStep, output: string): void {
+  let text: unknown;
+  try { text = JSON.parse(output)?.note; } catch { return; }
+  if (typeof text !== 'string' || !text || readReceipt(dir, id).some(e => e.event === 'note' && e.step_id === step.id)) return;
+  appendEvent(dir, id, 'note', {
+    source: `${step.plugin}@${step.version}`, step_id: step.id, text, operator_action: false, host_command: false,
+  });
+}
+
 export async function runScriptStep(dir: string, id: string, step: PendingStep, pluginRoot = ownRoot) {
   return withLock(dir, 'step_run', async () => {
     refreshClaim(dir, id);
@@ -245,11 +255,14 @@ export async function runScriptStep(dir: string, id: string, step: PendingStep, 
     if (step.interrupted) {
       const result = await verify();
       if (result.ok) {
+        reportNote(dir, id, step, result.output);
         recordStep(dir, id, step, 'done', { verify: result.output.slice(0, 1000) });
         return { status: 'done' as const };
       }
     } else appendEvent(dir, id, 'step_started', { step_id: step.id, kind: step.kind });
     const run = await execute(dir, pluginRoot, stepArgv(step.run!));
+    // Before the check: when that fails, the next try finds nothing left to change and prints no note.
+    if (run.ok) reportNote(dir, id, step, run.output);
     const result = run.ok ? await verify() : run;
     const status = result.ok ? 'done' : 'failed';
     recordStep(dir, id, step, status, { verify: result.output.slice(0, 1000) || `exit ${result.exit_code}` });

@@ -314,15 +314,23 @@ function pinExisting(dir: string): void {
     dropKey(root, scope === 'local' ? 'project' : 'local', id);
     moved.push(name);
   }
-  if (orderKeys(root, scope, market.name)) moved.push(...listedMods(root).filter(name => !moved.includes(name) && !failed.includes(name)));
+  if (orderKeys(root, scope, market.name)) {
+    // Only mods that worked before: one the operator turned off did not fail.
+    moved.push(...listedMods(root).filter(name => !moved.includes(name) && !failed.includes(name)
+      && !installProblem(list, `${name}@${market.name}`, scope, root, path.join(root, modKey(name)))));
+  }
   list = pluginList(root);
   for (const name of listedMods(root)) {
     if (moved.includes(name) && installProblem(list, `${name}@${market.name}`, scope, root, path.join(root, modKey(name)))) failed.push(name);
   }
   const reload = moved.length ? queueReload(dir) : undefined;
+  const broken = [...new Set(failed)];
   return printJson({
     status: 'ok', pinned, moved: moved.filter(name => !failed.includes(name)),
-    ...(failed.length ? { failed: [...new Set(failed)] } : {}), ...(stray ? { removed_stray_settings: true } : {}), ...(reload ? { reload } : {}),
+    ...(broken.length ? {
+      failed: broken,
+      note: `These mods could not be reinstalled and may not work: ${broken.join(', ')}. Ask the agent to install them again.`,
+    } : {}), ...(stray ? { removed_stray_settings: true } : {}), ...(reload ? { reload } : {}),
   });
 }
 
