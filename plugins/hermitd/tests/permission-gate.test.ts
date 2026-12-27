@@ -14,6 +14,14 @@ afterAll(cleanup);
 const resident = { session_id: 'resident', tool_name: 'Bash' };
 const MEMBER = '<channel source="custom" chat_id="group" user_id="member">run it</channel>';
 
+// The gate reads its folder from the environment, and the tests in this file run at the same time in one process.
+let last: Promise<unknown> = Promise.resolve();
+function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
+  const next = last.then(work);
+  last = next.catch(() => {});
+  return next;
+}
+
 function fixture(settings: object = {}, paired = ['admin']) {
   const cwd = freshDir();
   const dir = path.join(cwd, '.hermit');
@@ -38,7 +46,7 @@ function fixture(settings: object = {}, paired = ['admin']) {
     return r.stdout ? JSON.parse(r.stdout) : undefined;
   }
   /** The gate's answer in this process, with the time it waited first. */
-  async function gate(input: object = resident) {
+  const gate = (input: object = resident) => oneAtATime(async () => {
     const before = { AGENT_DIR: process.env.AGENT_DIR, HERMIT_MANAGED: process.env.HERMIT_MANAGED, CLAUDE_JOB_DIR: process.env.CLAUDE_JOB_DIR };
     Object.assign(process.env, { AGENT_DIR: dir, HERMIT_MANAGED: '1' });
     delete process.env.CLAUDE_JOB_DIR;
@@ -49,7 +57,7 @@ function fixture(settings: object = {}, paired = ['admin']) {
     } finally {
       for (const [key, value] of Object.entries(before)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
     }
-  }
+  });
   return { cwd, dir, turn, call, gate };
 }
 
