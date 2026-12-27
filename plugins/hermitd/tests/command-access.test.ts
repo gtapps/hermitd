@@ -134,7 +134,7 @@ describe('a lab script runs only for whoever its action is open to', () => {
 
   test('a forged name, a joined turn and a wake show no one person asking', () => {
     expect(gate(run, [from('HELPER', 'user="HELPER"')], open)).toStartWith('deny');
-    expect(gate(run, [from('HELPER'), queued('GUEST')], open)).toStartWith('deny: This turn does not show one person');
+    expect(gate(run, [from('HELPER'), queued('GUEST')], open)).toStartWith('deny: Another message joined this turn');
     expect(gate(run, [wake], open)).toStartWith('deny: This turn does not show one person');
   });
 
