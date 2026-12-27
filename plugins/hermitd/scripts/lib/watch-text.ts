@@ -20,7 +20,8 @@ const INTERPRETER = /^(?:python[\d.]*|node|bun|deno|uv|ruby|perl|php|lua|Rscript
 /** Flags whose value is the program itself, so no file follows. */
 const INLINE = /^(?:-[a-zA-Z]*[ceE]|-[mp]|--eval|--print|--command)$/;
 /** Flags whose value is a file or folder that is not the script. */
-const VALUE = /^(?:-r|--(?:config|cwd|directory|project|env-file|require|import|preload|loader|tsconfig(?:-override)?|import-map|lock|with-requirements))$/;
+const VALUE = /^(?:-r|--(?:config|cwd|directory|project|env-file(?:-if-exists)?|require|import|preload|loader|tsconfig(?:-override)?|import-map|lock|with-requirements))$/;
+const SHELL_VALUE = /^(?:[-+][a-zA-Z]*[oO]|--(?:rcfile|init-file))$/;
 const SECRET = /^(?:\.env(?:\..*)?|\.netrc|\.npmrc|\.pgpass|\.git-credentials|\.?credentials(?:\.json)?|id_(?:rsa|dsa|ecdsa|ed25519).*|.*\.(?:pem|key|p12|pfx))$/i;
 const isSecret = (file: string): boolean => SECRET.test(path.basename(file));
 
@@ -49,7 +50,7 @@ function scriptOf(argv: string[], exists: (file: string) => boolean): string | n
       continue;
     }
     // What follows a flag may be its value.
-    if (args[i - 1]?.startsWith('-') && ((shell ? /^--(?:rcfile|init-file)$/ : VALUE).test(args[i - 1]) || !exists(args[i]) || isSecret(args[i]))) continue;
+    if (args[i - 1]?.startsWith('-') && ((shell ? SHELL_VALUE : VALUE).test(args[i - 1]) || !exists(args[i]) || isSecret(args[i]))) continue;
     return args[i];
   }
   return null;
@@ -65,7 +66,9 @@ function scriptFiles(command: string, root: string): Map<string, string> {
       const argv = words(line).map(unquote);
       if (argv[0] === 'cd' && argv[1]) { cwd = expand(argv[1]); continue; }
       const inline = SHELL.test(path.basename(argv[0] ?? '')) ? argv.findIndex(arg => /^-[a-z]*c$/.test(arg)) : -1;
-      if (inline > 0 && depth < 3) { read(argv[inline + 1] ?? '', depth + 1); continue; }
+      // A `-c` after the script is the script's own.
+      const operand = argv.findIndex((arg, i) => i > 0 && !/^[-+]/.test(arg) && !SHELL_VALUE.test(argv[i - 1]));
+      if (inline > 0 && (operand < 0 || inline < operand) && depth < 3) { read(argv[inline + 1] ?? '', depth + 1); continue; }
       const file = scriptOf(argv, exists);
       // hermitd's own scripts ship with it and change with every release.
       if (file && !file.includes('CLAUDE_PLUGIN_ROOT') && path.basename(file) !== 'hermitd-run' && exists(file)) found.set(expand(file), file);
