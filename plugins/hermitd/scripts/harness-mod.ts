@@ -190,7 +190,7 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
       if (!sessionId || runtime?.cc_session_id !== sessionId) throw new Error('session mismatch');
       const input = JSON.parse(payload);
       if (!['check', 'prompt'].includes(input.event)) throw new Error('invalid event');
-      const { approvalTurn } = await import('./settings-gate');
+      const { approvalTurn } = await import('./lib/turn-origin');
       const { approvalConsole } = await import('./lib/approvers');
       const { parseKey } = await import('./lib/conversation-key');
       const tDir = transcriptDirFor(path.dirname(dir), runtime.config_dir);

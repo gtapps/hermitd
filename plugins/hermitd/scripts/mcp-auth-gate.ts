@@ -1,6 +1,6 @@
 // Tool sign-in authority and delivery instructions, resolved at the tool boundary.
 import { runHook } from './lib/hook-input';
-import { originMay, turnConversation } from './settings-gate';
+import { originMay, turnConversation } from './lib/turn-origin';
 
 const INSTRUCTION = 'Do not show the sign-in link: a callback pasted in chat cannot finish this sign-in. Tell the asker an admin must reconnect the tool from the agent\'s terminal. Notify the admin through .hermit/bin/hermitd-run channel-send .hermit --notice with JSON {"kind":"operator_question","maintainer":<request to reconnect the tool with /mcp at the agent\'s terminal, without the link>} on stdin. Count it as sent only if status is delivered. Make the reply reflect the send result.';
 

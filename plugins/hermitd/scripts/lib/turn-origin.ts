@@ -1,0 +1,271 @@
+// Whose turn is this: the terminal, a person in a chat, a chat's own routine or watch, or nobody
+// the transcript can show. Read by every hook that decides what a turn may do.
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { accessPolicy, admitted, may, type AccessPolicy, type Sender, type Verdict } from './access';
+import { approvalConsole, isApprover } from './approvers';
+import { hermitDir as resolveHermitDir, readTurn, readWideTurn, transcriptPath, dispatchIndex, dispatchTool, turnPromptText } from './cc-compat';
+import { cachedParentChat } from './channel-chats';
+import { parseChannelEnvelope, type ChannelEnvelope } from './channel-envelope';
+import { readConfigOrNull } from './config-read';
+import { conversationKey, isKey } from './conversation-key';
+import { clip, safeForLLM } from './sanitize';
+import { notificationKind, wakeOwners } from './trigger-source';
+
+type Json = any;
+
+/** What one hook call reads once, reset per call so a test process can decide many payloads in-process. */
+let context: { dir?: string; access?: { config: Json; policy: AccessPolicy } } = {};
+export const hermitDir = (): string => context.dir ?? resolveHermitDir();
+export function startCall(dir?: string): void {
+  context = { dir };
+  turnRead = undefined;
+}
+
+// One transcript read per hook run: a task command that also writes routines needs both the senders and the origin.
+let turnRead: { tPath: string; turn: ReturnType<typeof readTurn> } | undefined;
+export function currentTurn(tPath: string): ReturnType<typeof readTurn> {
+  if (turnRead?.tPath !== tPath) turnRead = { tPath, turn: readTurn(tPath) };
+  return turnRead.turn;
+}
+
+/** A command a skill or slash command runs as it loads, with no tool call behind it. */
+export const isInjected = (payload: Json): boolean => payload?.hook_event_name === 'PreSkillShellCommand';
+
+export type RoutineOrigin = { kind: 'terminal'; proven: boolean }
+  | { kind: 'unknown' }
+  | { kind: 'channel'; key: string; proven: boolean; requester?: string;
+    /** Who asked and where, for an access decision; none on a wake bound to a chat. What they may do is read from the config each time. */
+    sender?: Sender;
+    /** Read from a wake (a fire, a watch event, a hand-back), not from a message a sender wrote in this turn. */
+    wake?: true;
+    /** Opened by a Monitor the agent armed, or by work such a turn handed off. */
+    watched?: true };
+
+type TurnPrompt = ReturnType<typeof readTurn>['prompt'];
+const UNLINKED: RoutineOrigin = { kind: 'terminal', proven: false };
+/** Completion notifications followed back to the turn that started the work, at most. */
+const DISPATCH_HOPS = 3;
+
+const senderOf = (env: ChannelEnvelope): Omit<Sender, 'alone'> => ({ source: env.sourceKey,
+  conversation: conversationKey(env.sourceKey, env.chatId, env.thread), chatId: env.chatId,
+  parent: cachedParentChat(hermitDir(), env.sourceKey, env.chatId), user: env.userId, verified: env.verifiedUserId });
+
+/** The config and its access policy, read once per gate decision. */
+export function access(): { config: Json; policy: AccessPolicy } {
+  if (context.access) return context.access;
+  const config = readConfigOrNull(hermitDir());
+  return context.access = { config, policy: accessPolicy(config) };
+}
+
+/** What the lab's rules say about the person behind a chat turn; null when no person is. Whether the turn proves they asked is the caller's check. */
+export const verdictOf = (o: RoutineOrigin, action: string, { config, policy } = access()): Verdict | null =>
+  o.kind === 'channel' && o.sender ? may(config, policy, { ...o.sender, alone: true }, action) : null;
+
+/** May whoever this turn runs for do `action`? The terminal always may. */
+export function originMay(o: RoutineOrigin, action: string, config: Json = undefined): boolean {
+  return o.kind === 'terminal' || verdictOf(o, action, config === undefined ? access() : { config, policy: accessPolicy(config) })?.allowed === true;
+}
+
+/**
+ * A wake runs as the chat its routines or watches are bound to: a turn from that chat by
+ * a member, with no sender present. Unbound work keeps the unlinked reading, and a wake
+ * whose ids name more than one chat, or bound and unbound work together, is unknown.
+ */
+function wakeOrigin(owners: { routines: string[]; watches: string[] }, config: Json, joined: boolean): RoutineOrigin {
+  const find = (list: unknown, id: string) => (Array.isArray(list) ? list : []).find((item: Json) => item?.id === id);
+  // A fired id no longer in config (the run removed its own routine or watch) proves no chat:
+  // reading it as unbound would let the rest of the run change any routine silently.
+  const chatOf = (list: unknown, id: string) => { const item = find(list, id); return item ? item.chat ?? null : undefined; };
+  const chats = new Set<unknown>([
+    ...owners.routines.map(id => chatOf(config?.routines, id)),
+    ...owners.watches.map(id => chatOf(config?.monitors, id)),
+  ]);
+  if (chats.size > 1 || chats.has(undefined)) return { kind: 'unknown' };
+  const [key] = chats;
+  if (key === null) return UNLINKED;
+  return isKey(key) ? { kind: 'channel', key, proven: !joined, wake: true } : { kind: 'unknown' };
+}
+
+/** An earlier turn's origin as read from a later one: not the typed turn itself, and a prompt that joined unproves a chat. */
+function handedBack(origin: RoutineOrigin, joined: boolean): RoutineOrigin {
+  if (origin.kind === 'terminal') return UNLINKED;
+  return origin.kind === 'channel' ? { ...origin, proven: origin.proven && !joined, wake: true } : origin;
+}
+
+/**
+ * The origin of the turn `prompt` opened. A channel envelope is its sender; a typed prompt
+ * is the terminal; a wake is its routine's or watch's chat, unless the agent armed the
+ * monitor it came from; an event or the end of a monitor the agent armed is the turn that
+ * armed it; a completion notification is the turn that dispatched the agent,
+ * followed back up to `hops` times, so work a chat started keeps that chat's authority. Anything else is an unlinked wake: terminal, unproven.
+ * Null when a dispatch is not in `lines`, so the caller can look again in a wider read. On the
+ * `last` look an event with no arming call found is one of the plugin's own: a fire, or an unlinked wake like a heartbeat.
+ */
+function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: number, last = false): RoutineOrigin | null {
+  if (!prompt.boundaryFound) return { kind: 'unknown' };
+  const env = parseChannelEnvelope(prompt.text, config);
+  if (env) {
+    if (!admitted(config, env.sourceKey, env.userId)) return { kind: 'unknown' };
+    return { kind: 'channel', key: conversationKey(env.sourceKey, env.chatId, env.thread),
+      sender: { ...senderOf(env), alone: !prompt.joined },
+      // A display name is sender-chosen, so the ID that sent it rides along.
+      requester: env.userName ? clip(safeForLLM(env.userName).trim(), 100) : undefined,
+      proven: !prompt.joined };
+  }
+  if (prompt.typed) return { kind: 'terminal', proven: !prompt.joined };
+  const notice = notificationKind(prompt.text);
+  const tool = notice && dispatchTool(lines, prompt);
+  // A monitor the agent armed, when it reports or ends, may change what the turn that armed it may. Arming it again is not a hop.
+  // Only a found arming call counts: a missing one leaves the wake its chat.
+  if (tool?.name === 'Monitor') {
+    // Claude Code starts the plugin's monitors itself, so a wake line from this one, or in the output it ends on, is no fire.
+    const output = prompt.text.indexOf('<event>');
+    if (output >= 0 && wakeOwners(`<task-notification>${prompt.text.slice(output)}`)) return { kind: 'unknown' };
+    const request = turnPromptText(lines, tool.index);
+    // Work handed back from a call that is gone reads as unlinked.
+    const armed = request.boundaryFound ? originAt(lines, request, config, hops, last) ?? (last ? UNLINKED : null) : null;
+    return armed && handedBack(armed.kind === 'channel' ? { ...armed, watched: true } : armed, prompt.joined);
+  }
+  let opener: Json;
+  try { opener = JSON.parse(lines[prompt.index]); } catch {}
+  const owners = wakeOwners(prompt.text, opener);
+  // An event is from one of the plugin's own monitors only when the wider read finds no call that armed it either.
+  if (notice === 'event' && !last) return null;
+  if (owners) return wakeOrigin(owners, config, prompt.joined);
+  if (notice !== 'completion') return UNLINKED;
+  // A starting call not in `lines` may be that Monitor's, so the wider read looks before the limit applies.
+  if (hops === 0) return tool === null ? null : UNLINKED;
+  const at = dispatchIndex(lines, prompt);
+  const earlier = at === null ? null : turnPromptText(lines, at);
+  if (!earlier?.boundaryFound) return null;
+  const origin = originAt(lines, earlier, config, hops - 1, last);
+  return origin && handedBack(origin, prompt.joined);
+}
+
+/**
+ * A terminal requires a readable turn boundary without a channel envelope; all unproven origins ask.
+ * `proven` says the reading holds for the whole turn: a person typed a terminal turn, or a chat
+ * (directly, through a bound routine or watch, or through work it dispatched) opened it, and no
+ * wake or other sender joined.
+ */
+export function turnConversation(payload: Json): RoutineOrigin {
+  // A skill typed by a person loads before its prompt is recorded, so the transcript still ends on
+  // an earlier turn: an injected command borrows nobody's authority.
+  if (isInjected(payload)) return { kind: 'unknown' };
+  try {
+    const tPath = transcriptPath(payload);
+    if (!tPath) return { kind: 'unknown' };
+    const { lines, prompt } = currentTurn(tPath);
+    if (!prompt.boundaryFound) return { kind: 'unknown' };
+    const config = readConfigOrNull(hermitDir());
+    // A dispatch older than the tail is looked for once more at the cap, as readTurn does for a boundary.
+    const origin = originAt(lines, prompt, config, DISPATCH_HOPS);
+    if (origin && !(origin.kind === 'channel' && origin.wake)) return origin;
+    // So is the call that armed a wake's monitor; a failed second look keeps the first one's reading.
+    const kept = () => origin ?? originAt(lines, prompt, config, DISPATCH_HOPS, true);
+    try {
+      const wide = readWideTurn(tPath);
+      // The same turn, found by its opener: the file can have grown since, or the read come back short.
+      const index = wide.lines.lastIndexOf(lines[prompt.index]);
+      if (index < 0) return kept() ?? { kind: 'unknown' };
+      return originAt(wide.lines, { ...prompt, index }, config, DISPATCH_HOPS, true) ?? origin ?? UNLINKED;
+    } catch (error) {
+      const first = kept();
+      if (first) return first;
+      throw error;
+    }
+  } catch {
+    return { kind: 'unknown' };
+  }
+}
+
+export type ApprovalTurn = { kind: 'typed' | 'admin_chat' | 'other'; channel: boolean; conversation?: string; command?: string; args?: string };
+
+export function isLaunchPrompt(text: string, launch: unknown): boolean {
+  if (typeof launch !== 'string' || !launch) return false;
+  if (text === launch) return true;
+  const command = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(launch);
+  if (!command) return false;
+  const name = /<command-name>([\s\S]*?)<\/command-name>/.exec(text)?.[1]?.trim().replace(/^\//, '');
+  const args = /<command-args>([\s\S]*?)<\/command-args>/.exec(text)?.[1]?.trim() ?? '';
+  return name === command[1] && args === (command[2] ?? '').trim();
+}
+
+/** Approval provenance follows only the latest prompt, never an earlier eligible sender. */
+export function approvalTurn(payload: Json, dir = hermitDir()): ApprovalTurn {
+  const other: ApprovalTurn = { kind: 'other', channel: false };
+  if (isInjected(payload)) return other;
+  try {
+    const tPath = transcriptPath(payload);
+    if (!tPath) return other;
+    const { lines, prompt } = currentTurn(tPath);
+    if (!prompt.boundaryFound) return other;
+    const opening = JSON.parse(lines[prompt.index]);
+    let text = prompt.text;
+    let origin = opening.origin;
+    let background = opening.sessionKind === 'bg';
+    for (const line of lines.slice(prompt.index + 1)) {
+      let entry: Json;
+      try { entry = JSON.parse(line); } catch { continue; }
+      if (entry.type === 'attachment' && entry.attachment?.type === 'queued_command') {
+        const attachment = entry.attachment;
+        text = typeof attachment.prompt === 'string' ? attachment.prompt : '';
+        origin = attachment.origin;
+        background ||= entry.sessionKind === 'bg' || attachment.sessionKind === 'bg';
+      }
+    }
+    const config = readConfigOrNull(dir);
+    const envelope = parseChannelEnvelope(text, config);
+    if (envelope) {
+      const conversation = conversationKey(envelope.sourceKey, envelope.chatId, envelope.thread);
+      const console = approvalConsole(dir, config);
+      // A peer can post a forged envelope; only a real channel delivery counts.
+      const approver = origin?.kind === 'channel' && isApprover(console, envelope.sourceKey, envelope.userId);
+      // `approval_chats: "console"` keeps the prompt in the console's own top level; by
+      // default an approver's own message in any chat on the console's channel can raise it.
+      const admin = approver && (config?.approval_chats !== 'console'
+        || (!envelope.thread && envelope.chatId === console!.chat));
+      return { kind: admin && !background ? 'admin_chat' : 'other', channel: true, conversation };
+    }
+    const runtime = JSON.parse(fs.readFileSync(path.join(dir, 'state/runtime.json'), 'utf8'));
+    if (origin?.kind !== 'human' || background || isLaunchPrompt(text, runtime.launch_prompt)) return other;
+    const parsed = /^<command-message>[^<]*<\/command-message>\n<command-name>\/([^<\s]+)<\/command-name>(?:\n<command-args>([\s\S]*?)<\/command-args>)?/.exec(text);
+    const command = parsed?.[1];
+    const args = command ? (parsed?.[2]?.trim() ?? '') : undefined;
+    return { kind: 'typed', channel: false, command, args };
+  } catch { return other; }
+}
+
+export type SenderClaim = { key: string; user: string };
+export type TurnSender = SenderClaim & { sender: Sender };
+
+export function turnChannelSenders(payload: Json): TurnSender[] | null {
+  if (isInjected(payload)) return null;
+  try {
+    const tPath = transcriptPath(payload);
+    if (!tPath) return null;
+    const { lines, prompt } = currentTurn(tPath);
+    if (!prompt.boundaryFound) return null;
+    const config = readConfigOrNull(hermitDir());
+    const senders: TurnSender[] = [];
+    const add = (text: string) => {
+      const env = parseChannelEnvelope(text, config);
+      if (env?.userId) senders.push({ key: conversationKey(env.sourceKey, env.chatId, env.thread), user: env.userId, sender: { ...senderOf(env), alone: true } });
+    };
+    add(prompt.text);
+    for (const line of lines.slice(prompt.index + 1)) {
+      let entry: Json;
+      try { entry = JSON.parse(line); } catch { continue; }
+      const attachment = entry?.attachment;
+      if (entry?.type === 'attachment' && attachment?.type === 'queued_command'
+          && attachment.origin?.kind === 'channel' && typeof attachment.prompt === 'string') {
+        add(attachment.prompt);
+      }
+    }
+    return senders;
+  } catch {
+    return null;
+  }
+}
