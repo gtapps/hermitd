@@ -2104,6 +2104,19 @@ describe('doctor report contract (PROP-018 count pin)', () => {
     const report = await runDoctorCheck(dir);
     expect((report.checks ?? []).map((c: any) => c.id)).toEqual(DOCTOR_CHECK_IDS);
   }));
+
+  test('only an agent in a shared folder gets the deprecation line, and it raises no finding', withTmpdir(async (dir) => {
+    const row = async (backup: object) => {
+      writeConfig(dir, { backup });
+      const report = await runDoctorCheck(dir);
+      expect(report.escalation.new.map((n: any) => n.id)).not.toContain('backup-folder');
+      return report.checks.filter((c: any) => c.id === 'backup-folder');
+    };
+    expect(await row({ folder: 'agent' })).toEqual([]);
+    expect(await row({ folder: 'shared', enabled: false })).toEqual([
+      { id: 'backup-folder', status: 'ok', detail: expect.stringContaining('docs/backup.md#move-an-agent-out-of-a-project') },
+    ]);
+  }));
 });
 
 describe('doctor keep-alive check', () => {

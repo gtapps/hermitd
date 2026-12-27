@@ -46,6 +46,7 @@ import { resolveGate, projectRootOf } from './lib/routines/gate';
 import { renameCursors } from './lib/routines/schedule';
 import { chromeAuthNote } from './lib/credential-probe';
 import { isUsableTimeZone } from './lib/time';
+import { SHARED_FOLDER_NOTICE } from './lib/backup';
 import { browserDeployment, dockerfileHasOwnBrowser } from './lib/browser-runtime';
 
 type Json = any;
@@ -323,6 +324,10 @@ const migrations: Record<string, Migration> = {
     const was = config.escalation;
     delete config.escalation;
     return { removed: ['escalation'], ...(was === 'conservative' ? { note: 'The `escalation` setting is gone. This agent had it at `conservative`, so it sent a message before it picked up a waiting task. It now continues that task without a message first. To bring the caution back, add a line to `.hermit/INSTRUCTIONS.md` that says what the agent asks about before it starts.' } : {}) };
+  }),
+  // Changes nothing: it only tells an agent in a shared folder that the value is deprecated.
+  'shared-folder-notice': noArgs(config => {
+    if (config.backup?.folder === 'shared') return { note: SHARED_FOLDER_NOTICE };
   }),
   // Agents that skipped the release adding flow capture never got the template's
   // browser.options; add it missing-only, so a `capture` the operator set stays.

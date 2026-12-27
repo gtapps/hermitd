@@ -85,10 +85,10 @@ A copy can hold a file caught half-written, because the agent keeps running. The
 
 ## Whose folder it is
 
-`backup.folder` in `config.json` says it: `agent`, or `shared` when the folder is also a project. Setup writes it, an upgrade asks once, and a change from chat takes the `settings_manage` right. A project can track the agent's files, so the agent never guesses it from the repository. `hermitd run backup status` shows the result as `repo`:
+`backup.folder` in `config.json` says it: `agent`, or `shared` (deprecated) when the folder is also a project. Setup writes it, an upgrade asks once, and a change from chat takes the `settings_manage` right. A project can track the agent's files, so the agent never guesses it from the repository. `hermitd run backup status` shows the result as `repo`:
 
 - **`own`**: `backup.folder` is `agent`. Everything above applies.
-- **`shared`**: the folder is also a project. Its Git repository is never touched. Only the private copy is kept. When you change `agent` to `shared`, also remove `worktree.bgIsolation` from `.claude/settings.json`, or [helpers](#helpers) go on editing the folder directly.
+- **`shared`** (deprecated): the folder is also a project. It works as before, and a later release removes it: [move the agent to its own folder](#move-an-agent-out-of-a-project). Its Git repository is never touched. Only the private copy is kept. When you change `agent` to `shared`, also remove `worktree.bgIsolation` from `.claude/settings.json`, or [helpers](#helpers) go on editing the folder directly.
 - **`undecided`**: nobody has said yet. The same as `shared` until someone does.
 - **`no_git`**: there is no repository. Only the private copy is kept.
 - **`inside_project`**: the folder is part of a larger repository, which is never touched, whatever `backup.folder` says. Only the private copy is kept.

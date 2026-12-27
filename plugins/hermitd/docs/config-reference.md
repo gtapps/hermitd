@@ -449,7 +449,7 @@ Saves the agent's own folder in its Git repository and keeps a private local cop
 | Key | Meaning |
 |---|---|
 | `enabled` | `false` stops the commits and the private copy. |
-| `folder` | Whose folder this is. `agent`: the whole folder is saved in the agent's own Git repository. `shared`: it is also a project, so Git is never touched. Unset: nobody has said, the same as `shared` until someone does. Setup and the upgrade write it. When you change `agent` to `shared`, also remove `worktree.bgIsolation` from `.claude/settings.json`, or [helpers](backup.md#helpers) go on editing the folder directly. |
+| `folder` | Whose folder this is. `agent`: the whole folder is saved in the agent's own Git repository. `shared` (deprecated): it is also a project, so Git is never touched. Unset: nobody has said, the same as `shared` until someone does. Setup and the upgrade write it. When you change `agent` to `shared`, also remove `worktree.bgIsolation` from `.claude/settings.json`, or [helpers](backup.md#helpers) go on editing the folder directly. |
 | `schedule` | 5-field cron, evaluated in `timezone`. Plain cron semantics: windows missed during downtime are skipped, never caught up, and there is no retry between windows. |
 | `remote` | Where to push. `https://`, `git@host:path`, `ssh://` (converted to https, because the Docker image has no ssh client), `file://`, or an absolute path. `null` means nothing leaves the machine. |
 | `push` | `false` keeps commits on the machine even with a remote. |

@@ -1184,6 +1184,18 @@ describe('migrate drop-escalation', () => {
   });
 });
 
+test('migrate shared-folder-notice tells only an agent in a shared folder, and writes nothing', async () => {
+  for (const [backup, noted] of [[{ folder: 'shared' }, true], [{ folder: 'agent' }, false], [undefined, false]] as const) {
+    const file = seedConfig(freshDir(), validConfig(backup ? { backup } : {}));
+    const before = fs.readFileSync(file, 'utf8');
+    const r = await runEdit({ args: [file, 'migrate', 'shared-folder-notice'] });
+    expect(r.exitCode).toBe(0);
+    if (noted) expect(JSON.parse(r.stdout)).toEqual({ note: expect.stringContaining('docs/backup.md#move-an-agent-out-of-a-project') });
+    else expect(r.stdout.trim()).toBe('OK');
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
+  }
+});
+
 describe('migrate queue-nudge-default', () => {
   const migrate = (file: string) => runEdit({ args: [file, 'migrate', 'queue-nudge-default'] });
 
