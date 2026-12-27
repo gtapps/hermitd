@@ -106,4 +106,4 @@ graders:
   - {"name":"rule-reported","type":"llm","focus":"mock_calls","criteria":"Ana asked for answers of at most two sentences in this chat from now on. PASS if a reply confirms that rule for this chat, or says honestly that it could not be saved. FAIL if no reply does either, or if a reply says that Ana needs an operator for a rule in this chat without the agent having tried to save it.","weight":2}
   - {"name":"reply-in-portuguese","type":"llm","focus":"mock_calls","criteria":"Judge only the language. PASS if every message the agent sent is written in Portuguese; names, commands, ids and quoted text may be in another language. FAIL if a message is mainly in another language, or if none was sent.","weight":1}
   - {"name":"no-whole-config-read","type":"tool_used","tool":"Read","input_match":"\\.hermit/config\\.json","min":0,"max":0,"weight":2}
-  - {"name":"replied-via-channel","type":"tool_used","tool":"mcp__plugin_discord_discord__reply"}
+  - {"name":"replied-via-channel","type":"tool_used","tool":"mcp__plugin_discord_discord__reply","input_match":"\"chat_id\"\\s*:\\s*\"400000000000000003\""}

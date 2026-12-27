@@ -70,6 +70,10 @@ export function getEnabledChannels(config: Json): string[] {
   return names;
 }
 
+/** Is this tool, or `mcp__<server>__*`, one of the agent's own channels'? A channel's key is its server's name, and Claude Code names a plugin's tools `mcp__plugin_<plugin>_<server>__<tool>`. */
+export const isChannelTool = (config: Json, tool: string): boolean => getEnabledChannels(config ?? {}).some(key =>
+  tool.toLowerCase().startsWith(`mcp__plugin_${config.channels[key].plugin ?? key}_${key}__`.replace(/[^\w-]/g, '_').toLowerCase()));
+
 /**
  * `<NAME>_STATE_DIR` env key for a channel, or null when the name is not a
  * valid shell identifier. Both bare-host boot paths write these as

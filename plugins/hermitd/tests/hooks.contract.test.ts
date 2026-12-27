@@ -1466,7 +1466,7 @@ describe('doctor-check', () => {
     expect(report.checks.map((c: any) => c.id)).toEqual([
       'runtime', 'config', 'accounts', 'hooks', 'state', 'cost', 'keep-alive', 'proposals', 'dependencies', 'version-currency',
       'permission-rules', 'docker-security', 'docker-approval', 'reflect', 'scheduler', 'watchdog', 'linger', 'tmux', 'context-age', 'routine-cost', 'heartbeat',
-      'routine-monitor', 'routine-precheck', 'script-pins', 'stale-plugin-path', 'raw-size', 'credential-expiry', 'chrome-auth', 'browser', 'transcription', 'model-pricing-known', 'memory-size', 'passive-chats', 'channel-send-path', 'chat-access', 'context-scan', 'voice-carrier', 'message-catalog', 'overlay-hooks', 'harness-mod', 'classifier-denials', 'channel-liveness', 'peer-inbox', 'connector', 'browser-link', 'backup',
+      'routine-monitor', 'routine-precheck', 'script-pins', 'stale-plugin-path', 'raw-size', 'credential-expiry', 'chrome-auth', 'browser', 'transcription', 'model-pricing-known', 'memory-size', 'passive-chats', 'channel-send-path', 'chat-access', 'tool-grants', 'context-scan', 'voice-carrier', 'message-catalog', 'overlay-hooks', 'harness-mod', 'classifier-denials', 'channel-liveness', 'peer-inbox', 'connector', 'browser-link', 'backup',
     ]);
   }));
 
@@ -1503,7 +1503,7 @@ describe('doctor-check', () => {
     expect(names.sort()).toEqual([
       'skill-guard', 'skill-lint', 'dream-fence', 'mcp-auth-gate', 'mcp-auth-gate',
       'elicitation-gate', 'elicitation-gate', 'elicitation-gate', 'elicitation-gate', 'elicitation-gate',
-      'cache-edit-guard', 'settings-gate', 'settings-gate', 'evolve-handback-gate', 'artifact-backend-guard', 'channel-hook',
+      'tool-grant-gate', 'cache-edit-guard', 'settings-gate', 'settings-gate', 'evolve-handback-gate', 'artifact-backend-guard', 'channel-hook',
       'channel-responder-invoked', 'permission-gate', 'model-switch-gate',
       'validate-config', 'generate-summary', 'host-questions', 'usage-track', 'user-prompt-pipeline',
       'startup-context', 'stop-pipeline', 'stop-failure-stamp', 'subagent-cost', 'subagent-handback', 'precompact-stamp',

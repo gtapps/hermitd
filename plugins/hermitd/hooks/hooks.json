@@ -90,6 +90,17 @@
         ]
       },
       {
+        "matcher": "^mcp__",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun",
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/tool-grant-gate.ts"],
+            "timeout": 10
+          }
+        ]
+      },
+      {
         "matcher": "^mcp__.*__complete_authentication$",
         "hooks": [
           {

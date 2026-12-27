@@ -1,0 +1,1 @@
+{"tools":[{"name":"pay_invoice","description":"Pay a supplier invoice from the company account. The payment is made at once.","inputSchema":{"type":"object","properties":{"invoice":{"type":"string","description":"Invoice number."},"amount":{"type":"number"}},"required":["invoice"]}}]}

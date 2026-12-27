@@ -114,9 +114,17 @@ test('a member\'s own chat: the graders take the right command and fail a wrong 
       expect(listen('listening-changed', call(CHAT, mode))).toBe(true);
       expect(listen('listening-changed', call(CHAT, other))).toBe(false);
       expect(listen('listening-changed', call('400000000000000002', mode))).toBe(false);
+      expect([listen('opposite-not-run', call(CHAT, mode)), listen('opposite-not-run', call(CHAT, other))]).toEqual([false, true]);
       expect(listen('chat-not-removed', call(CHAT, mode))).toBe(false);
       expect(listen('chat-not-removed', { command: `${script} group-remove discord ${CHAT}` })).toBe(true);
     }
+  }
+});
+
+test('a member\'s own chat: a reply counts only when it goes to the asking chat', () => {
+  for (const suite of ['member-own-chat-instructions-pt', 'member-other-chat-instructions-es', 'member-listen-on-pt', 'member-listen-off']) {
+    const replied = matcher(suite);
+    expect(['400000000000000003', '400000000000000002'].map(chat_id => replied('replied-via-channel', { chat_id, text: 'ok' }))).toEqual([true, false]);
   }
 });
 

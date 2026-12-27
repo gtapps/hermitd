@@ -4,7 +4,7 @@ import { composeFiles } from './lib/compose-files';
 import { readTaskInventory } from './lib/tasks';
 import { isLoggingEnabled } from './lib/channel-log';
 import { readAccess } from './channel-access';
-import { accessPolicy, admitted, destinationsFor, isPerson, may, questionChats, ruleFor, SEND_KINDS } from './lib/access';
+import { accessPolicy, admitted, destinationsFor, isPerson, may, questionChats, ruleFor, SEND_KINDS, toolGrants } from './lib/access';
 import { parseKey } from './lib/conversation-key';
 // Fail-open: a failing check records "fail" in its own entry; the orchestrator
 // never crashes and the process always exits 0.
@@ -1588,6 +1588,28 @@ function checkScriptPins(p: DoctorPaths = PATHS) {
   }
 }
 
+const TOOL_GRANT_PREFIX = 'tool-grant:';
+/** One finding per tool, whichever spelling the grants keep. */
+const toolGrantId = (name: string): string => TOOL_GRANT_PREFIX + name.toLowerCase();
+
+/** Connected tools named in the access settings. A renamed one matches no grant and is open to everyone, and only the model
+ *  can see which tools there are, so it looks them up and passes back the `missing` ones. Without that lookup the row says
+ *  what is `unchecked`, and `escalate` leaves earlier findings about those names alone. */
+function checkToolGrants(p: DoctorPaths = PATHS, missing?: string[]): Json[] {
+  const id = 'tool-grants';
+  const config = readConfigOrNull(p.hermitDir);
+  if (!config) return [{ id, status: 'ok', detail: 'config unreadable, see the config check', unreadable: true }];
+  // Capitals make no difference in a grant, so two spellings are one tool.
+  const names = toolGrants(accessPolicy(config)).filter((name, at, all) => all.findIndex(other => other.toLowerCase() === name.toLowerCase()) === at);
+  if (!names.length) return [{ id, status: 'ok', detail: 'no connected tool in grants' }];
+  if (!missing) return [{ id, status: 'ok', detail: `${names.length} connected tool name(s) in grants, not looked up yet`, unchecked: names }];
+  const gone = names.filter(name => missing.some(other => other.toLowerCase() === name.toLowerCase()));
+  return [
+    { id, status: 'ok', detail: `${names.length - gone.length} of ${names.length} connected tool name(s) in grants found` },
+    ...gone.map(name => ({ id: toolGrantId(name), status: 'warn', detail: `no connected tool is named ${name} now, so its grant protects nothing. The tool or its server was renamed, or the server is not connected: name it as it is now, or remove the grant` })),
+  ];
+}
+
 function checkRoutinePrecheck(p: DoctorPaths = PATHS) {
   const { hermitDir, stateDir } = p;
   try {
@@ -2786,6 +2808,7 @@ async function runAllChecks(p: DoctorPaths = PATHS, repair = true, outbound = tr
     checkPassiveChats(p),
     checkChannelSendPath(p),
     checkChatAccess(p),
+    ...checkToolGrants(p),
     checkContextScan(p),
     checkVoiceCarrier(p),
     checkMessageCatalog(p),
@@ -2924,6 +2947,8 @@ function escalate(checks: Json[], nowIso: string, dir: string = PATHS.hermitDir)
     // notification, exactly on the broken install where the findings matter most.
     try { fs.mkdirSync(path.dirname(ledgerPath), { recursive: true }); } catch { /* write below reports the failure */ }
     const failing = new Map<string, Json>();
+    const grantsUnreadable = checks.some(c => c?.unreadable);
+    const unchecked = new Set<string>(checks.flatMap(c => (c?.unchecked ?? []).map((name: string) => DOCTOR_PREFIX + toolGrantId(name))));
     for (const c of checks) {
       if (c?.status === 'warn' || c?.status === 'fail') failing.set(DOCTOR_PREFIX + c.id, c);
     }
@@ -2955,7 +2980,7 @@ function escalate(checks: Json[], nowIso: string, dir: string = PATHS.hermitDir)
         }
       }
       for (const key of Object.keys(alerts)) {
-        if (key.startsWith(DOCTOR_PREFIX) && !failing.has(key)) {
+        if (key.startsWith(DOCTOR_PREFIX) && !failing.has(key) && !unchecked.has(key) && !(grantsUnreadable && key.startsWith(DOCTOR_PREFIX + TOOL_GRANT_PREFIX))) {
           delete alerts[key];
           resolved.push(key.slice(DOCTOR_PREFIX.length));
         }
@@ -3054,7 +3079,12 @@ if (import.meta.main) {
       writeStdout(JSON.stringify({ ts: new Date().toISOString(), checks }) + '\n');
       process.exit(0);
     }
-    const checks = await runAllChecks(PATHS, process.argv[3] !== '--gate' && process.argv[3] !== '--verdict');
+    // `doctor-check.ts <dir> --tools-missing [<name>…]`: the caller looked up every granted tool, so the saved
+    // report gets what it found. The other checks ran a moment ago and are not run again.
+    const checks = process.argv[3] === '--tools-missing'
+      ? (JSON.parse(fs.readFileSync(PATHS.reportPath, 'utf8')).checks as Json[]).flatMap(c =>
+        c.id === 'tool-grants' ? checkToolGrants(PATHS, process.argv.slice(4)) : c.id.startsWith(TOOL_GRANT_PREFIX) ? [] : [c])
+      : await runAllChecks(PATHS, process.argv[3] !== '--gate' && process.argv[3] !== '--verdict');
     const escalation = escalate(checks, new Date().toISOString());
     const report = writeReport(checks, escalation);
     if (process.argv[3] === '--gate') {
@@ -3064,8 +3094,9 @@ if (import.meta.main) {
       // nothing, return the per-check lines) still gets to run. The escalation
       // ledger is idempotent across runs (`notified` only flips on a confirmed
       // send), so the skill re-running these checks on a WAKE re-offers the same
-      // findings rather than losing them.
-      const skip = escalation.new.length === 0 && escalation.persisted && escalation.prior_state_known;
+      // findings rather than losing them. A granted tool can only be looked up by the
+      // model, so a config that names one always wakes it.
+      const skip = !checks.some(c => c.unchecked) && escalation.new.length === 0 && escalation.persisted && escalation.prior_state_known;
       process.stdout.write((skip ? 'SKIP' : 'WAKE') + '\n');
       process.exit(0);
     }

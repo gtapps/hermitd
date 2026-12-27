@@ -200,6 +200,14 @@ Ask for a command in your own language or use `/hermitd:chat-commands`. Members 
 
 **A skill with its own right** suits work only some people may start, such as a refund. List its script in [`skill_actions`](config-reference.md#access-and-delivery), approve the script, and grant `skill:<name>`. Its `SKILL.md` calls `.hermit/bin/hermitd-run access .hermit run <name> <arguments>`, and the gate checks who asked before it starts.
 
+**A connected tool only some people may use**, such as paying an invoice through your ERP's MCP server. Tell the agent in chat: "Only finance and the operators may have you pay invoices. Finance is Rita." It finds the tool's exact name in its own tool list, saves `"mcp__erp__pay_invoice": ["operators", "finance"]`, and tells you who can use it now.
+
+- Rita or an operator asks for a payment: the agent makes it, with no second question.
+- Anyone else asks: the agent does not make it and says who can ask.
+- A routine that should pay on its own: say so, and its name joins the list. Until then the agent asks once and waits.
+
+Every other tool stays open to everyone who may ask the agent for work. See [connected tools](security.md#connected-tools) for whole servers and limits.
+
 For every other extension point, the names that stay stable across releases and how to turn features off, see the [extension contract](extension-contract.md).
 
 ## Tips

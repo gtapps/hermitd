@@ -1,10 +1,11 @@
-// Who may have the agent run a host command: docker, ssh, a force push, or any `Bash(...)` rule the lab wrote in `grants`.
-// settings-gate.ts asks this for every shell command. Silence leaves the command to Claude Code, as for any other.
+// Who may have the agent run a host command (docker, ssh, a force push, or any `Bash(...)` rule the lab wrote in `grants`)
+// or use a connected tool the lab named there. settings-gate.ts asks this for every shell command and tool-grant-gate.ts
+// for every connected tool. Silence leaves the call to Claude Code, as for any other.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { hostRules, openToWords, ruleFor, type Place } from './access';
+import { hostRules, openToWords, ruleFor, toolGrants, type Place } from './access';
 import { rulesFor } from './bash-rules';
 import { agentId } from './cc-compat';
 import { cachedParentChat } from './channel-chats';
@@ -19,7 +20,13 @@ type Json = any;
 export type HostRefusal = { rules: string[]; what: string; reason?: string; standing?: string };
 
 const quoted = (rules: string[]) => rules.map(rule => `\`${rule}\``).join(' and ');
-const others = 'Nothing was run. Other commands have rules of their own, so this says nothing about them.';
+
+/** How a refusal speaks of what was asked for. */
+type Words = { what: string; it: string; others: string; report: string };
+const COMMAND: Words = { what: 'a host command', it: 'this command matches', others: 'Nothing was run. Other commands have rules of their own, so this says nothing about them.',
+  report: 'Put the exact command and why it is needed in your report: the main agent runs it when someone who may asks for it.' };
+const TOOL: Words = { what: 'a connected tool', it: 'this call uses', others: 'The tool was not called. Other tools have rules of their own, so this says nothing about them.',
+  report: 'Put the exact call with its values and why it is needed in your report: the main agent makes it when someone who may asks for it.' };
 
 function placeOf(o: RoutineOrigin): Place {
   if (o.kind !== 'channel') return { source: '', conversation: '', chatId: '', parent: { status: 'none' } };
@@ -29,8 +36,15 @@ function placeOf(o: RoutineOrigin): Place {
 
 /** Why this command may not run in this turn, or null when it may, or when no rule covers it. */
 export function hostRefusal(command: string, payload: Json, origin: () => RoutineOrigin): HostRefusal | null {
+  return refusal(rulesFor(command, hostRules(access().policy)), COMMAND, payload, origin);
+}
+
+/** The same for a call of a connected tool. One that no grant covers is open to `members`, so it is never refused. */
+export const toolRefusal = (tool: string, payload: Json, origin: () => RoutineOrigin): HostRefusal | null =>
+  refusal([tool], TOOL, payload, origin);
+
+function refusal(covered: string[], { what, it, others, report }: Words, payload: Json, origin: () => RoutineOrigin): HostRefusal | null {
   const { config, policy } = access();
-  const covered = rulesFor(command, hostRules(policy));
   // Only a folder set up as an agent has people to tell apart.
   if (!covered.length || !fs.existsSync(path.join(hermitDir(), 'config.json'))) return null;
   const o = origin();
@@ -47,21 +61,31 @@ export function hostRefusal(command: string, payload: Json, origin: () => Routin
       && !(asked && proven && verdictOf(o, rule)?.allowed);
   });
   if (!rules.length) return null;
-  const refused = { rules, what: `a host command (${rules.join(', ')})${by.length ? ` in ${by.join(', ')}` : ''}` };
+  const refused = { rules, what: `${what} (${rules.join(', ')})${by.length ? ` in ${by.join(', ')}` : ''}` };
   if (isInjected(payload)) return { ...refused, reason: `Refused: this matches ${quoted(rules)}. A command a skill runs while it loads cannot be checked: run it as an ordinary command instead. ${others}` };
   if (o.kind === 'channel' && o.sender && (!o.wake || proven)) {
     const closed = rules.find(rule => !verdictOf(o, rule)!.allowed);
-    if (closed) return { ...refused, reason: `Refused: this command matches \`${closed}\`: ${openToWords(verdictOf(o, closed)!.who)}. ${others} Tell the person who asked in one line, in their language, who can ask for it.` };
+    if (closed) return { ...refused, reason: `Refused: ${it} \`${closed}\`: ${openToWords(verdictOf(o, closed)!.who)}. ${others} Tell the person who asked in one line, in their language, who can ask for it.` };
   }
   if (!('wake' in o && o.wake) && 'joined' in o && (o.joined || ('forged' in o && o.forged))) {
-    return { ...refused, reason: `Refused: this command matches \`${rules[0]}\`, and ${o.joined ? 'another message joined this turn, so nothing here shows one person asking for it'
+    return { ...refused, reason: `Refused: ${it} \`${rules[0]}\`, and ${o.joined ? 'another message joined this turn, so nothing here shows one person asking for it'
       : 'this message did not come through the channel, so nothing here shows a person asking for it'}. ${others} Ask them to send the request again on its own, in their language.` };
   }
   // A helper reports to the main agent, which has the person who can ask.
   if (process.env.CLAUDE_JOB_DIR && agentId(payload) == null) {
-    return { ...refused, reason: `Refused: this command matches ${quoted(rules)}, and no person asks in a helper's session. ${others} Put the exact command and why it is needed in your report: the main agent runs it when someone who may asks for it.` };
+    return { ...refused, reason: `Refused: ${it} ${quoted(rules)}, and no person asks in a helper's session. ${others} ${report}` };
   }
-  return { ...refused, ...(by.length && { standing: ` Say in the question that the yes can be for this once or from now on. From now on is a change of its own, asked for by someone who may change rights: ${rules.map(rule => `\`grants."${rule}"\``).join(' and ')} ${rules.length > 1 ? 'each keep' : 'keeps'} who is there today and also ${rules.length > 1 ? 'name' : 'names'} ${by.map(work => `"${work}"`).join(' and ')}.` }) };
+  if (!by.length) return refused;
+  // The entry goes where today's rule is: one for the whole agent changes nothing in a chat that has its own.
+  const entries = rules.map(rule => {
+    const { keys: [key] } = ruleFor(config, policy, place, rule);
+    const at = key?.startsWith('chat_grants.') ? key.replace(/\.(?:Bash\(|mcp__).*$/i, '') : 'grants';
+    const written = key?.slice(at.length + 1);
+    // The lab may have written the tool's name in other capitals. One its server's entry covers has no list of its own yet.
+    const own = written === undefined || written.toLowerCase() === rule.toLowerCase();
+    return `\`${at}."${own ? written ?? rule : rule}"\`${own ? '' : ` (who is there today is in \`${key}\`)`}`;
+  });
+  return { ...refused, standing: ` Say in the question that the yes can be for this once or from now on. From now on is a change of its own, asked for by someone who may change rights: ${entries.join(' and ')} ${rules.length > 1 ? 'each keep' : 'keeps'} who is there today and also ${rules.length > 1 ? 'name' : 'names'} ${by.map(work => `"${work}"`).join(' and ')}.` };
 }
 
 /** The command a saved watch runs, past the poller that starts it. */
@@ -75,7 +99,7 @@ function entriesIn(value: string): Json[] | null {
 }
 
 /**
- * The host commands a change of a routine or watch would hand to whoever makes it: the rules that name it, and the ones a
+ * The host commands and connected tools a change of a routine or watch would hand to whoever makes it: the rules that name it, and the ones a
  * new watch command matches. Turning one on or off, or removing it, hands over nothing. `lone` says `dotted` still
  * points at the entry it did when the call started.
  */
@@ -84,8 +108,9 @@ export function standingWorkRights(kind: 'routine' | 'watch', verb: string, dott
   const rules = hostRules(policy);
   const start = `${kind}:`;
   const naming = new Map<string, string[]>();
+  const named = [...rules, ...toolGrants(policy)];
   for (const granted of [policy.grants, ...Object.values(policy.chat_grants)]) {
-    for (const rule of rules) for (const item of granted[rule] ?? []) {
+    for (const rule of named) for (const item of granted[rule] ?? []) {
       if (item.startsWith(start)) naming.set(item.slice(start.length), [...naming.get(item.slice(start.length)) ?? [], rule]);
     }
   }

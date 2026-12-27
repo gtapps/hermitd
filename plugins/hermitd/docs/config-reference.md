@@ -89,11 +89,12 @@ The lab names its own groups, says what each may do, and picks where messages go
 - `search:everything` (default nobody) lets a chat search everything the agent keeps: every chat, the lab's own included. It applies when every member of the chat has it, as in `"chat_grants": { "slack:C7": { "search:everything": ["members"] } }`. It includes the questions the agent asks its admins, so do not give it to a chat that should not see those.
 - A custom command's right is `command:<name>`, and a lab skill's is `skill:<name>`.
 - A [host command](security.md#host-commands)'s right is its Claude Code rule, such as `Bash(docker *)` or one of the lab's own. Its list may also name a routine or a watch: `routine:<id>`, `watch:<id>`.
+- A [connected tool](security.md#connected-tools)'s right is its name in Claude Code: `mcp__<server>__<tool>`, or `mcp__<server>__*` for a whole server. Its list may name a routine or a watch too. A tool no grant names is open to everyone, so removing its last entry opens it again.
 - `routes` names destinations as `{"to": "<channel>:<chat id>"}`. `home` is where briefings go. Channel setup asks for it. Without an answer it is saved once, from the paired DM when setup pairs, otherwise from the first chat the agent replies to, and no later message moves it. `host` is built in and means the machine the agent runs on. Every other name is the lab's own, `lab` included: an upgrade uses that one for the old maintainer chat. When a route's channel is off, its messages wait on the host. Making another channel primary moves no route, so change `routes.home` too.
 - `send` maps a kind of message to route names or `host`. An empty list means `host`. The built-in kinds are `briefing` (default `home`), `technical`, `spend`, `operator_question`, `maintenance` and `agent_login` (all default `host`).
 - To find a chat or user id: in Discord turn on Developer Mode, then right-click the chat or person and copy the id. In Telegram forward a message from it to `@userinfobot`. For another channel, see its plugin's guide.
 - `work:permission-prompt` decides whose message in chat can lead to one of Claude Code's own permission prompts. Who can tap Allow is the channel plugin's list: see [approvers](access-model.md#approvers).
-- `skill_actions` maps a project-relative script to the one action it needs. The agent runs it with `access run <action> [arguments]`, only while its text is the [reviewed one](security.md#script-pins).
+- `skill_actions` maps a project-relative script to the one action it needs. It is for scripts only: name a connected tool in `grants`. The agent runs it with `access run <action> [arguments]`, only while its text is the [reviewed one](security.md#script-pins).
 
 ### One agent or two
 
@@ -123,7 +124,7 @@ Every right is named `area:action`. This is what each covers, and who has it whe
 | `login` | | `login:agent` (the agent's own Claude login), `login:tools` (its tools) |
 | `detail` | | What an answer may include: `detail:status`, `detail:scheduled`, `detail:costs`, `detail:technical` |
 
-Operators also have added commands (`command:<name>`), lab skills (`skill:<name>`), and the host commands `Bash(docker *)`, `Bash(kubectl *)`, `Bash(ssh *)`, `Bash(git push origin main*)`, `Bash(*--no-verify*)` and any `Bash(...)` rule the lab adds.
+Operators also have added commands (`command:<name>`), lab skills (`skill:<name>`), and the host commands `Bash(docker *)`, `Bash(kubectl *)`, `Bash(ssh *)`, `Bash(git push origin main*)`, `Bash(*--no-verify*)` and any `Bash(...)` rule the lab adds. A connected tool the lab names for one chat only is theirs in every other chat.
 
 Nobody has these until the lab names someone:
 
@@ -134,7 +135,7 @@ Nobody has these until the lab names someone:
 
 - Its list replaces who has each right there, as with any grant. `"work:*": ["leads"]` takes asking for work away from everyone else, so add `"members"` to keep them. `"session:*"` also decides who may use `!clear`, `!model` and `!effort` in their own task thread.
 - A right's own name wins over its area in the same place, and a rule for one chat wins over a rule for the whole agent.
-- `search:everything` and the closed rights are always given by name. So are custom commands, lab skills and host commands.
+- `search:everything` and the closed rights are always given by name. So are custom commands, lab skills, host commands and connected tools.
 
 **Who may do this here?** Ask the agent, for example why you cannot pause it. Behind it is `access show <conversation> <right> [<channel>:<user id>]`, which says who has the right in that chat, whether that person does, and which rule decides. It takes `!pause` for a command too. For `!clear`, `!model` and `!effort`, `in_task_thread_open_to` says who may use them on the work in a task thread of its own.
 

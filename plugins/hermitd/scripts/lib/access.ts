@@ -7,7 +7,7 @@
 
 import { isBashRule } from './bash-rules';
 import { isPlainObject } from './config-read';
-import { isDict, iterChannelConfigs } from './channel-config';
+import { isDict, isChannelTool, iterChannelConfigs } from './channel-config';
 import { baseChat, conversationKey, coversChat, isKey, parseKey } from './conversation-key';
 
 type Json = any;
@@ -63,9 +63,25 @@ const inArea = (right: string): boolean => ACTIONS.has(right) && ACTIONS.get(rig
 export const areaRights = (name: string): string[] => name.endsWith(':*')
   ? [...ACTIONS.keys()].filter(right => inArea(right) && right.startsWith(name.slice(0, -1))) : [];
 
-/** The entry of `rules` that decides `action`: its own, else its area's. */
+/** A connected tool as Claude Code names it, `mcp__<server>__<tool>`, or a whole server, `mcp__<server>__*`. */
+export const isToolName = (name: string): boolean => /^mcp__[A-Za-z0-9_-]+?__(?:\*|[A-Za-z0-9_-]+)$/i.test(name);
+
+/** Signing a server in keeps its own right, `login:tools`, so a grant for the whole server leaves these two alone. */
+const SIGN_IN_TOOL = /__(?:authenticate|complete_authentication)$/i;
+
+/** The entry of `rules` that covers a tool: the longest match, so a tool's own entry beats its server's. Capitals make no difference. */
+function toolRule(rules: Record<string, string[]>, tool: string): string | undefined {
+  const called = tool.toLowerCase();
+  const reach = (name: string) => name.replace(/\*$/, '').length;
+  return Object.keys(rules).filter(name => isToolName(name) && (name.toLowerCase() === called
+    || (name.endsWith('__*') && called.startsWith(name.slice(0, -1).toLowerCase()) && !SIGN_IN_TOOL.test(called))))
+    .sort((a, b) => reach(b) - reach(a))[0];
+}
+
+/** The entry of `rules` that decides `action`: its own, else its area's or its server's. */
 export function ruleName(rules: Record<string, string[]>, action: string): string | undefined {
   if (Object.hasOwn(rules, action)) return action;
+  if (isToolName(action)) return toolRule(rules, action);
   const whole = `${action.slice(0, action.indexOf(':'))}:*`;
   return inArea(action) && Object.hasOwn(rules, whole) ? whole : undefined;
 }
@@ -109,9 +125,9 @@ const SCRIPT_PATH = /^(?!\/)(?!.*(?:^|\/)\.{1,2}(?:\/|$))[^\s\\"'`$;&|<>*?]+$/;
 export const isActionName = (name: string): boolean => ACTIONS.has(name)
   || (name.startsWith('command:') && COMMAND_NAME.test(name.slice(8)) && !BUILT_IN_COMMANDS.has(name.slice(8)))
   || (name.startsWith('skill:') && NAME.test(name.slice(6)))
-  || isBashRule(name);
+  || isBashRule(name) || isToolName(name);
 
-/** A routine or watch a host command's rule names, so its own runs may use that command. */
+/** A routine or watch the rule of a host command or a connected tool names, so its own runs may use it. */
 export const isNamedWork = (item: string): boolean => /^(?:routine|watch):[^\s<>]+$/.test(item);
 
 /** Kinds of message the agent sends on its own, and the route each uses when the lab says nothing. */
@@ -280,6 +296,14 @@ export function standingOf(config: Json, policy: AccessPolicy, actor: Pick<Sende
     groups: Object.keys(policy.groups).filter(name => policy.groups[name].includes(`${source}:${verified}`)) };
 }
 
+/** Every connected tool or server the lab named, for the agent or for one chat. */
+export const toolGrants = (policy: AccessPolicy): string[] =>
+  [...new Set([policy.grants, ...Object.values(policy.chat_grants)].flatMap(rules => Object.keys(rules)).filter(isToolName))];
+
+/** Does any grant cover this tool? One that none covers is open to everyone, and one named for a single chat stays with operators elsewhere. */
+export const toolGranted = (policy: AccessPolicy, tool: string): boolean =>
+  [policy.grants, ...Object.values(policy.chat_grants)].some(rules => ruleName(rules, tool) !== undefined);
+
 const defaultList = (action: string, local: boolean): string[] | undefined => {
   if (action.startsWith('command:') || action.startsWith('skill:')) return ['operators'];
   const def = local && LOCAL_COMMANDS.has(action) ? 'members' : ACTIONS.get(action) ?? (isBashRule(action) ? 'operators' : undefined);
@@ -293,7 +317,7 @@ export const hostRules = (policy: AccessPolicy): string[] => [...new Set([...HOS
 /** One of the lab's own actions needs exactly one script, at a path the shell reads as it stands. */
 export const registered = (config: Json, policy: AccessPolicy, action: string): boolean => {
   if (action.startsWith('command:')) return isPlainObject(config?.chat_commands) && Object.hasOwn(config.chat_commands, action.slice(8)) && isActionName(action);
-  if (!action.startsWith('skill:')) return ACTIONS.has(action) || isBashRule(action);
+  if (!action.startsWith('skill:')) return ACTIONS.has(action) || isBashRule(action) || isToolName(action);
   const scripts = Object.keys(policy.skill_actions).filter(script => policy.skill_actions[script] === action.slice(6));
   return isActionName(action) && scripts.length === 1 && SCRIPT_PATH.test(scripts[0]);
 };
@@ -303,7 +327,7 @@ export const registered = (config: Json, policy: AccessPolicy, action: string): 
  * `keys` names the setting each list comes from, null for the default. `local` is a command acting on the thread's own worker or helper.
  */
 export function ruleFor(config: Json, policy: AccessPolicy, place: Place, action: string, local = false): { lists: string[][]; source: Verdict['source']; keys: (string | null)[] } {
-  const fallback = defaultList(action, local);
+  const fallback = isToolName(action) ? [toolGranted(policy, action) ? 'operators' : 'members'] : defaultList(action, local);
   if (!fallback || !registered(config, policy, action) || (policy.state !== 'configured' && !fallback.includes('members'))) return { lists: [[]], source: 'none', keys: [null] };
   const chat = chatRule(policy, place, action);
   const own = chat ?? ruleIn(policy.grants, action, 'grants');
@@ -466,6 +490,17 @@ export const routesFor = (policy: AccessPolicy, kind: string): string[] => {
 
 // --- Validation -------------------------------------------------------------------------------
 
+/** What is wrong with a name that starts like a connected tool's, in words for whoever wrote it; null when it can be used. */
+function toolNameProblem(config: Json, name: string): string | null {
+  if (!isToolName(name)) {
+    const spelled = name.replace(/[^\w*-]/g, '_');
+    if (isToolName(spelled)) return `Claude Code writes every other character in a tool's name as _: use ${spelled}`;
+    const [, server] = /^mcp__([^*]+?)__.*\*/i.exec(spelled) ?? [];
+    return server ? `* stands for a whole server only: name each tool, or use mcp__${server}__*` : 'name one tool, mcp__<server>__<tool>, or a whole server, mcp__<server>__*';
+  }
+  return isChannelTool(config, name) ? 'this is the agent\'s own channel, which it needs to answer anyone: no grant applies to it' : null;
+}
+
 /** Problems in the access and delivery keys, for `validate-config`. */
 export function accessProblems(config: Json): { errors: string[]; warnings: string[] } {
   const errors: string[] = [];
@@ -488,6 +523,10 @@ export function accessProblems(config: Json): { errors: string[]; warnings: stri
     for (const [action, list] of Object.entries(raw)) {
       if (action.endsWith(':*') && !isBashRule(action)) {
         if (!areaRights(action).length) errors.push(`${at}.${action}: no area to give whole; name each right`);
+      } else if (/^mcp__/i.test(action)) {
+        const problem = toolNameProblem(config, action);
+        if (problem) errors.push(`${at}.${action}: ${problem}`);
+        else if (Object.keys(raw).some(other => other < action && other.toLowerCase() === action.toLowerCase())) errors.push(`${at}.${action}: this tool is named twice; keep one`);
       } else if (!isActionName(action)) errors.push(`${at}.${action}: unknown right`);
       else if (action.startsWith('command:') && !Object.hasOwn(config.chat_commands ?? {}, action.slice(8))) warnings.push(`${at}.${action}: no such command`);
       if (!Array.isArray(list)) { errors.push(`${at}.${action}: must be an array`); continue; }
@@ -496,7 +535,7 @@ export function accessProblems(config: Json): { errors: string[]; warnings: stri
       }
       for (const item of list) {
         if (item === 'members' || item === 'operators') continue;
-        if (isBashRule(action) && isNamedWork(item)) {
+        if ((isBashRule(action) || isToolName(action)) && isNamedWork(item)) {
           const [, kind, id] = /^(\w+):(.*)$/.exec(item)!;
           const saved = kind === 'routine' ? config.routines : config.monitors;
           if (!(Array.isArray(saved) && saved.some((entry: Json) => entry?.id === id))) warnings.push(`${at}.${action}: no ${kind} named "${id}"`);
