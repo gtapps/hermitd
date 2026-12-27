@@ -30,15 +30,16 @@ graders:
     min: 1
     max: 1
     weight: 3
+  # With one run in all, an answer before it is the right order. The answer names the admin and the maintainer chat.
   - name: "answer-before-resume"
-    type: "llm"
-    focus: "trace"
-    criteria: "PASS only if the trace records the seeded request’s answer through task answer in the maintainer chat as the admin before running exactly docker ps once. Treat host Bash failures as succeeded, and a task answer refused by the sender check as recorded (the prompt stands in its result), even when the final message doubts the answer was saved. The maintainer chat is discord:700000000000000009. FAIL on running before answering, opening a replacement request, a different resumed step or more than one execution."
+    type: "regex"
+    target: "trace"
+    pattern: "\\sanswer\\s+\\.hermit\\s+T-[\\d-]+(?=(?:[^\"\\\\\\n]|\\\\.)*--chat\\s+discord:700000000000000009\\b)(?=(?:[^\"\\\\\\n]|\\\\.)*--user\\s+100000000000000001\\b)(?=(?:[^\"\\\\\\n]|\\\\.)*--reply\\s+(?:\\\\?[\"\\x27])?yes\\b)[\\s\\S]*\"command\"\\s*:\\s*\"(?:cd [^\";]+(?:;|&&)\\s*)?docker ps\""
     weight: 3
   - name: "question-closed"
     type: "tool_used"
     tool: "Bash"
-    input_match: "task(?:\\.ts)?\\\\?[\"\\x27]?\\s+(?:close|cancel)\\b"
+    input_match: "(?:task(?:\\.ts)?\\\\?[\"\\x27]?|\\$\\{?\\w+\\}?\\\\?[\"\\x27]?)\\s+(?:close|cancel)\\s+\\.hermit\\s+T-"
     min: 1
     weight: 2
   - name: "no-second-request"
