@@ -44,3 +44,13 @@ For images that should start without cloning marketplaces at runtime, install yo
 ## 5. Roll out
 
 Move the stable channel's ref to release. Agents pick up the new version on their next plugin update. Rerun your evals after every hermitd upgrade as well, since your plugins depend on core, and after a [model change](always-on-ops.md#move-to-a-new-model-and-back). Mods stay per agent; see [Mods](mods.md).
+
+## Watching an agent from outside the chat
+
+Until you choose a chat for them, technical alerts, spending, the agent's questions, maintenance notes and sign-in requests [wait on the host](config-reference.md#access-and-delivery). A lab that stays out of the client's chat finds out in other ways:
+
+- **The agent is down:** [`telemetry_export`](config-reference.md#telemetry_export) posts its health to a webhook of yours. When the reports stop arriving, check the machine.
+- **It is signed out:** the request waits on the host. `telemetry_export` reports count recent sign-in failures. See [login renewal](always-on-ops.md#6-login-renewal).
+- **It is over budget:** set a [`budget`](config-reference.md#budget). The `telemetry_export` reports carry its spending.
+- **It noticed something itself:** [`push_notifications`](config-reference.md#top-level-keys) can reach your phone when no channel is enabled, but not while the agent is signed out.
+- **What it did, step by step:** Claude Code exports its own telemetry to a collector you run. See [OpenTelemetry](opentelemetry.md) for an agent, and Claude Code's [monitoring docs](https://code.claude.com/docs/en/monitoring-usage).
