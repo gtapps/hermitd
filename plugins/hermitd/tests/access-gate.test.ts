@@ -90,6 +90,7 @@ test('A15: rules, a version or a record planted without the host\'s conversion g
 describe('who may be shown what', () => {
   const reads: [string, string, string][] = [
     ['see_costs', '.hermit/bin/hermitd-run cost-report .hermit --plain', 'spending'],
+    ['see_costs', 'hermitd run access cost-report .hermit --plain', 'spending'],
     ['technical_detail', edit('show'), 'the settings'],
     ['technical_detail', edit('get'), 'the whole config'],
     ['technical_detail', '.hermit/bin/hermitd-run access .hermit show slack:C1', 'the rules of a chat'],

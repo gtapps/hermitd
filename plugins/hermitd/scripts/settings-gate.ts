@@ -51,7 +51,7 @@ type Json = any;
 export type Change = { what: string; rights: string[]; instead?: string; chat?: string; gives?: true; host?: true };
 
 /** How a command starts one of hermitd's own scripts. */
-const RUNNER = String.raw`\b(?:bun(?:\s+run)?|hermitd-run|hermitd-exec\.sh|hermitd\s+run(?:\s+\S+)??)`;
+const RUNNER = String.raw`\b(?:bun(?:\s+run)?|hermitd-run|hermitd-exec\.sh|hermitd\s+run(?:\s+\S+)?)`;
 
 /** One channel entry, whose existence is itself enrollment. */
 const CHANNEL_ENTRY = /^channels\.[^.]+$/;
@@ -1426,7 +1426,8 @@ const COMMAND_RIGHTS: [RegExp, Change][] = [
   [/\sbrowser-agent(?:\.ts)?\s+(?:save|delete)-login\b/, { what: 'saved browser logins', rights: ['credentials_manage'] }],
   [/\shatch-config(?:\.ts)?(?=\s|$)/, { what: 'config.json', rights: [], host: true, instead: 'Only setup writes the settings this way, and setup is typed on the host. Nothing was changed. Change one setting with the settings skill instead.' }],
 ];
-const CORE_RUN = new RegExp(String.raw`${RUNNER}(\s+[^;&|\n]*)`, 'g');
+/** Every word of a run: after `hermitd run`, the first one can name the agent or be the script itself. */
+const CORE_RUN = new RegExp(String.raw`(?:\bhermitd\s+run|${RUNNER})(\s+[^;&|\n]*)`, 'g');
 /** The container's `agent-browser` runs core's browser script, so its login commands count too. */
 const BROWSER_RUN = /\bagent-browser(\s+[^;&|\n]*)/g;
 
