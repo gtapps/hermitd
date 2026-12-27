@@ -148,6 +148,12 @@ function persistGroupConfig(dir: string, mutate: Parameters<typeof persistConfig
   for (const warning of result.newWarnings) console.error(`Warning: ${warning}`);
 }
 
+/** The saved list, never repaired here: a chat dropped from a damaged one would start waking the agent. */
+function passiveChats(entry: any): string[] {
+  if (entry.passive_chats != null && !isStringArray(entry.passive_chats)) throw new Error('passive_chats_invalid');
+  return entry.passive_chats ?? [];
+}
+
 /**
  * `group-listen`: does every message in a chat wake the agent, or only a mention? Who may write there and shared history
  * stay as they are. `file` is null when the channel's plugin decides what is delivered: only the passive list can change.
@@ -157,7 +163,7 @@ function setListening(dir: string, config: any, channel: string, file: string | 
   const access = file === null ? null : readAccess(file);
   const group = access?.groups && Object.hasOwn(access.groups, chat) ? access.groups[chat] : undefined;
   if (access && !group) throw new Error('chat_not_enrolled');
-  const passive = configuredIds(entry.passive_chats).includes(chat);
+  const passive = passiveChats(entry).includes(chat);
   const mentionOnly = group !== undefined && group.requireMention !== false;
   const changed = on === (passive || mentionOnly);
   const { userId, username } = channelBotIdentity(config, channel);
@@ -172,7 +178,7 @@ function setListening(dir: string, config: any, channel: string, file: string | 
     persistGroupConfig(dir, (current) => {
       const next = current?.channels?.[channel];
       if (!isDict(next)) throw new Error('no_channel_config');
-      next.passive_chats = [...configuredIds(next.passive_chats).filter(id => id !== chat), ...(on ? [] : [chat])];
+      next.passive_chats = [...passiveChats(next).filter(id => id !== chat), ...(on ? [] : [chat])];
       return { after: current };
     });
   }
@@ -183,7 +189,7 @@ function setListening(dir: string, config: any, channel: string, file: string | 
       throw new Error('partial_config_written');
     }
   }
-  printJson({ changed, channel, chat_id: chat, listen: on ? 'on' : 'off', ...(access ? {} : { plugin_decides_delivery: true }) });
+  printJson({ changed, channel, chat_id: chat, listen: on ? 'on' : 'off', passive: !on && (passive || (changed && record)), ...(access ? {} : { plugin_decides_delivery: true }) });
 }
 
 function configuredIds(value: unknown): string[] {

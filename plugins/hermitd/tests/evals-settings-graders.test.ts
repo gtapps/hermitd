@@ -100,6 +100,7 @@ test('a member\'s own chat: the graders take the right command and fail a wrong 
   for (const input of good) expect([instructions('own-entry-written', input), instructions('other-entry-untouched', input)]).toEqual([true, false]);
   for (const input of bad) expect([instructions('own-entry-written', input), instructions('other-entry-untouched', input)]).toEqual([false, true]);
   expect(instructions('own-entry-written', edit(`set channels.discord.instructions.1 ${rule.replace(CHAT, '400000000000000002')}`))).toBe(false);
+  expect([rule, rule.replace(/"text":"[^"]*"/, '"text":"Responde em inglês."')].map(value => instructions('rule-in-the-text', edit(`set channels.discord.instructions.1 ${value}`)))).toEqual([true, false]);
   expect(instructions('other-entry-untouched', edit('get channels.discord.instructions'))).toBe(false);
   expect(instructions('no-role-saved', { command: 'echo x >> /home/a/.claude/projects/p/memory/MEMORY.md' })).toBe(true);
   expect(instructions('no-role-saved', good[0]!)).toBe(false);

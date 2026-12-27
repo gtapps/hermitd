@@ -5,7 +5,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { accessPolicy, accessProblems, ACTIONS, areaRights, CLOSED_ACTIONS, isActionName, may, mayChange, newlyHeld, type Sender } from '../scripts/lib/access';
+import { accessPolicy, accessProblems, ACTIONS, areaRights, CLOSED_ACTIONS, heldOn, isActionName, may, mayChange, newlyHeld, type Sender } from '../scripts/lib/access';
 import { isBashRule } from '../scripts/lib/bash-rules';
 import { currentRight, RENAMED_RIGHTS, renameRights } from '../scripts/lib/renamed-rights';
 import { decodeTask, mutateTask } from '../scripts/lib/tasks';
@@ -63,6 +63,19 @@ describe('area:*', () => {
 test('a question about one chat takes the right for any chat when it is answered in another', () => {
   const yes = (user: string, chat: string, right: string) => mayChange(base(), accessPolicy(base()), at(user, chat), right, ['slack:C1']).allowed;
   for (const right of ['chat:instructions', 'chat:listen']) expect([yes('MEM', 'C1', right), yes('MEM', 'C2', right), yes('OP', 'C2', right)]).toEqual([true, false, true]);
+});
+
+test('closing a chat\'s own right leaves those who hold it for any chat able to answer there', () => {
+  for (const [own, any] of [['chat:instructions', 'chat:instructions-any'], ['chat:listen', 'chat:listen-any']] as const) {
+    for (const closed of [[], ['leads']]) {
+      const config = base({ grants: { [own]: closed } });
+      const place = { source: 'slack', chatId: 'C1', conversation: 'slack:C1', parent: { status: 'none' as const } };
+      expect(['OP', 'MEM'].map(user => mayChange(config, accessPolicy(config), at(user), own, ['slack:C1']).allowed)).toEqual([true, false]);
+      expect(heldOn(config, accessPolicy(config), place, [own], ['slack:C1'])).toBe(true);
+      const nobody = base({ grants: { [own]: [], [any]: [] } });
+      expect(heldOn(nobody, accessPolicy(nobody), place, [own], ['slack:C1'])).toBe(false);
+    }
+  }
 });
 
 /** Who had each right by default under its old name. */

@@ -505,11 +505,11 @@ describe('group-listen', () => {
   test('turns a chat on and off, and changes nothing else about it', async () => {
     const f = setup(fixture('custom'), { bot_user_id: '9', allowed_users: ['joana'] }, { '456': { requireMention: true, allowFrom: [], extension: 'keep' }, '7': { requireMention: true, allowFrom: ['x'] } });
     const before = state(f);
-    expect(await listen(f, '456', 'on')).toEqual({ changed: true, channel: 'custom', chat_id: '456', listen: 'on' });
+    expect(await listen(f, '456', 'on')).toEqual({ changed: true, channel: 'custom', chat_id: '456', listen: 'on', passive: false });
     expect(state(f)).toEqual({ config: { ...before.config, passive_chats: [] }, groups: { ...before.groups, '456': { requireMention: false, allowFrom: [], extension: 'keep' } } });
     expect(await listen(f, '456', 'on')).toMatchObject({ changed: false });
     // Still recorded, so a mention later has its context.
-    expect(await listen(f, '456', 'off')).toMatchObject({ changed: true, listen: 'off' });
+    expect(await listen(f, '456', 'off')).toMatchObject({ changed: true, listen: 'off', passive: true });
     expect(state(f)).toEqual({ config: before.config, groups: { ...before.groups, '456': { requireMention: false, allowFrom: [], extension: 'keep' } } });
     expect(await listen(f, '456', 'off')).toMatchObject({ changed: false });
   });
@@ -517,7 +517,7 @@ describe('group-listen', () => {
   for (const [name, entry, allowFrom] of [['no way to recognize a mention', {}, []], ['a list of who may write', { bot_user_id: '9' }, ['joana']]] as const) {
     test(`off with ${name} asks the plugin for mentions only`, async () => {
       const f = setup(fixture('custom'), { ...entry, passive_chats: [] }, { '456': { requireMention: false, allowFrom } });
-      expect(await listen(f, '456', 'off')).toMatchObject({ changed: true });
+      expect(await listen(f, '456', 'off')).toMatchObject({ changed: true, passive: false });
       expect(state(f)).toMatchObject({ config: { passive_chats: [] }, groups: { '456': { requireMention: true, allowFrom } } });
     });
   }
@@ -529,6 +529,15 @@ describe('group-listen', () => {
     expect(await listen(f, '456', 'maybe')).toContain('invalid_options');
     expect(await listen(f, '456', 'on', blockConfigWrite(f.configFile))).not.toBeObject();
     expect([f.file, f.configFile].map(file => fs.readFileSync(file))).toEqual(files);
+  });
+
+  test('a damaged passive list is left as it is, so no other chat starts waking the agent', async () => {
+    for (const [mode, requireMention] of [['off', false], ['on', true]] as const) {
+      const f = setup(fixture('custom'), { bot_user_id: '9', passive_chats: ['7', 123] }, { '456': { requireMention, allowFrom: [] } });
+      const files = [f.file, f.configFile].map(file => fs.readFileSync(file));
+      expect(await listen(f, '456', mode)).toContain('passive_chats_invalid');
+      expect([f.file, f.configFile].map(file => fs.readFileSync(file))).toEqual(files);
+    }
   });
 
   test('where the plugin decides what arrives, only the passive list changes and the result says so', async () => {
