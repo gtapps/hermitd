@@ -175,6 +175,16 @@ describe('mod-install', () => {
     expect(out.note).toContain('weather');
   }));
 
+  test('pin-existing does not call a mod the operator turned off a failed one', withRig(async r => {
+    await install(r, ['weather', '--bundle-stdin']);
+    const records = r.db().records.map((p: any) => (p.id === 'weather@ada-bot-mods' ? { ...p, enabled: false } : p));
+    fs.writeFileSync(path.join(r.dir, 'stub.json'), JSON.stringify({ records }));
+    fs.writeFileSync(path.join(r.dir, '.claude/settings.local.json'), JSON.stringify({ enabledPlugins: { 'weather@ada-bot-mods': false, 'hermitd@hermitd': true } }));
+    const out = JSON.parse((await runScript('mod-install.ts', { args: ['pin-existing'], env: r.env })).stdout);
+    expect(out).toEqual({ status: 'ok', pinned: [], moved: [] });
+    expect(settingsKeys(r.dir, 'settings.local.json')).toEqual(['hermitd@hermitd', 'weather@ada-bot-mods']);
+  }));
+
   test('mod-remove uninstalls it and drops its listing, command and pin, keeping the files', withRig(async r => {
     await install(r, ['weather', '--bundle-stdin', '--chat-command']);
     const out = JSON.parse((await runScript('mod-remove.ts', { args: ['weather'], env: r.env })).stdout);
