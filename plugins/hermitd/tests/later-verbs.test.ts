@@ -422,3 +422,76 @@ test('list --claim-prefix returns every matching row in any state, uncapped, wit
   for (const r of filtered) { expect(r).not.toHaveProperty('cmd'); expect(r).not.toHaveProperty('output'); }
   expect(fs.readFileSync(file, 'utf8')).toBe(before);
 }));
+
+for (const route of ['host', 'lab'] as const) {
+  test(`a reminder still failing days past due closes once with one notice: ${route}`, withDir(async dir => {
+    const state = path.join(dir, 'discord');
+    fs.mkdirSync(state);
+    fs.writeFileSync(path.join(state, '.env'), 'DISCORD_BOT_TOKEN=test-token\n');
+    writeConfig(dir, {
+      channels: { discord: { state_dir: state } },
+      ...(route === 'lab' ? { routes: { home: { to: 'discord:HOME' }, lab: { to: 'discord:LAB' } }, send: { technical: ['lab'] } } : { routes: { home: { to: 'discord:HOME' } } }),
+    });
+    const posts: { route: string; text: string }[] = [];
+    const server = Bun.serve({ port: 0, async fetch(req) {
+      const at = new URL(req.url).pathname;
+      if (req.method === 'GET') return Response.json({ type: 0 });
+      posts.push({ route: at, text: (await req.json() as any).content });
+      return at.includes('GONE') ? Response.json({ code: 10003, message: 'gone' }, { status: 404 }) : Response.json({ id: 'sent' });
+    } });
+    const deliver = (id: string, time: string) => runScript('later.ts', {
+      cwd: dir, args: ['deliver', path.join(dir, '.hermit'), id, '--text-stdin'], stdin: 'pay the SECRET invoice',
+      env: { HERMIT_NOW: time, HERMIT_DISCORD_API_URL: server.url.toString().replace(/\/$/, '') },
+    });
+    const kept = () => {
+      const file = path.join(dir, '.hermit/state/watchdog-events.jsonl');
+      return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line).reason) : [];
+    };
+    try {
+      // Rows as an installed agent already has them.
+      const row = { cmd: null, chat: 'discord:GONE', due: NOW, origin: 'operator', session: null, created_at: NOW, state: 'pending' };
+      fs.writeFileSync(path.join(dir, '.hermit/state/hypotheses.jsonl'),
+        [{ ...row, id: 'reminder', claim: 'pay the SECRET invoice', kind: 'reminder' }, { ...row, id: 'claim', claim: 'fix holds' }].map(r => JSON.stringify(r)).join('\n') + '\n');
+
+      const early = await deliver('reminder', '2026-09-10T08:00:00Z');
+      expect(JSON.parse(early.stdout)).toEqual({ status: 'undelivered', reason: 'discord_10003' });
+      expect(ledger(dir)[0].state).toBe('pending');
+      expect(kept()).toEqual([]);
+
+      const last = await deliver('reminder', '2026-09-10T09:05:00Z');
+      expect(last.exitCode).toBe(0);
+      expect(JSON.parse(last.stdout)).toEqual({ status: 'undelivered', reason: 'discord_10003', state: 'undelivered' });
+      expect(ledger(dir)[0]).toMatchObject({ state: 'undelivered', reason: 'discord_10003', late: true });
+      const notices = route === 'lab' ? posts.filter(post => post.route === '/channels/LAB/messages').map(post => post.text) : kept();
+      expect(notices).toHaveLength(1);
+      expect(notices[0]).toContain('discord:GONE (discord_10003)');
+      expect(notices[0]).not.toContain('SECRET');
+      expect(posts.some(post => post.route === '/channels/HOME/messages')).toBe(false);
+
+      const sends = posts.length;
+      expect(JSON.parse((await deliver('reminder', '2026-09-11T09:05:00Z')).stdout)).toEqual({ status: 'noop', reason: 'not_pending', state: 'undelivered' });
+      expect(posts).toHaveLength(sends);
+
+      // A claim that cannot be delivered keeps its own path.
+      expect(JSON.parse((await deliver('claim', '2026-09-11T09:05:00Z')).stdout)).toEqual({ status: 'undelivered', reason: 'discord_10003' });
+      expect(ledger(dir)[1].state).toBe('pending');
+      await call(dir, 'cancel', ['claim']);
+      expect((await call(dir, 'due', [], '', '2026-09-11T09:05:00Z')).stdout.trim()).toBe('SKIP');
+    } finally { server.stop(true); }
+  }));
+}
+
+for (const chat of ['imessage:123', undefined]) test(`verdict undelivered keeps a reminder until it is days past due, then closes it: ${chat ?? 'no chat'}`, withDir(async dir => {
+  const added = await call(dir, 'add', ['--remind', '--claim', 'pay invoice', '--due', NOW, '--origin', 'operator', ...(chat ? ['--chat', chat] : [])]);
+  const id = JSON.parse(added.stdout).id;
+  const args = [id, 'undelivered', '--reason-stdin'];
+  expect(JSON.parse((await call(dir, 'verdict', args, 'pay invoice did not send', '2026-09-08T09:05:00Z')).stdout).state).toBeUndefined();
+  expect((await call(dir, 'due', [], '', '2026-09-08T09:05:00Z')).stdout.trim()).toBe('WAKE');
+  expect(JSON.parse((await call(dir, 'verdict', args, 'pay invoice did not send', '2026-09-11T09:05:00Z')).stdout).state).toBe('undelivered');
+  expect((await call(dir, 'due', [], '', '2026-09-11T09:05:00Z')).stdout.trim()).toBe('SKIP');
+  const kept = fs.readFileSync(path.join(dir, '.hermit/state/watchdog-events.jsonl'), 'utf8');
+  expect(kept).toContain(`to ${chat ?? 'send.briefing'} (send_failed)`);
+  expect(kept).not.toContain('pay invoice');
+  const claim = await add(dir);
+  expect(JSON.parse((await call(dir, 'verdict', [claim, 'undelivered', '--reason-stdin'], 'x')).stdout)).toEqual({ error: 'invalid_verdict_arguments' });
+}));
