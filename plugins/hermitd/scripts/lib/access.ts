@@ -196,7 +196,7 @@ const ruleAt = (policy: AccessPolicy, chat: string, action: string): string[] | 
 };
 
 /** The first chat rule that covers the actor: this conversation's, then the chat it is a thread of, unless that thread is private. */
-function chatRule(policy: AccessPolicy, actor: Place, action: string): string[] | undefined {
+function chatRule(policy: AccessPolicy, actor: Pick<Place, 'conversation' | 'parent'>, action: string): string[] | undefined {
   const chats = [actor.conversation, baseChat(actor.conversation), ...(actor.parent.status === 'public' ? [actor.parent.key] : [])];
   return chats.map(chat => ruleAt(policy, chat, action)).find(Boolean);
 }
@@ -282,12 +282,12 @@ export function heldOn(config: Json, policy: AccessPolicy, place: Place, actions
  * The closed actions a change would give to someone who does not hold them, for the whole agent or in a chat with rules
  * of its own. It goes by who the lab names, so letting a named person write again gives nothing. `parentOf` is the chat a thread belongs to.
  */
-export function newlyHeld(before: Json, after: Json, parentOf: (chat: string) => string | null = () => null): string[] {
+export function newlyHeld(before: Json, after: Json, parentOf: (chat: string) => ParentChat = () => ({ status: 'none' })): string[] {
   const [was, now] = [accessPolicy(before), accessPolicy(after)];
   const chats = [undefined, ...new Set([...Object.keys(was.chat_grants), ...Object.keys(now.chat_grants)])];
+  const parents = new Map(chats.map(chat => [chat, chat === undefined ? undefined : parentOf(chat)]));
   const holders = (policy: AccessPolicy, action: string, chat?: string): Set<string> => {
-    const parent = chat === undefined ? null : parentOf(chat);
-    const list = (chat === undefined ? [] : [chat, baseChat(chat), ...(parent ? [parent] : [])]).map(key => ruleAt(policy, key, action)).find(Boolean) ?? policy.grants[action] ?? [];
+    const list = (chat === undefined ? undefined : chatRule(policy, { conversation: chat, parent: parents.get(chat)! }, action)) ?? policy.grants[action] ?? [];
     return new Set(list.flatMap(item => item === 'operators' ? Object.entries(policy.operators).flatMap(([source, ids]) => ids.map(id => `${source}:${id}`))
       : item === 'members' || item.includes(':') ? [item] : policy.groups[item] ?? []));
   };

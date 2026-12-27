@@ -399,6 +399,13 @@ describe('may: the lab\'s own access rules', () => {
     expect(warnings).toEqual(['groups.far: channel "matrix" is not set up', 'grants.command:gone: no such command']);
     expect(accessProblems(base)).toEqual({ errors: [], warnings: [] });
   });
+
+  test('a search of everything given to people instead of a chat is warned about', () => {
+    const named = accessProblems({ channels: { slack: {} }, grants: { recall_all: ['slack:U1'] } });
+    expect(named.errors).toEqual([]);
+    expect(named.warnings.map(line => line.split(':')[0])).toEqual(['grants.recall_all']);
+    expect(accessProblems({ channels: { slack: {} }, chat_grants: { 'slack:C7': { recall_all: ['members'] } } })).toEqual({ errors: [], warnings: [] });
+  });
 });
 
 describe('verifiedUserId', () => {

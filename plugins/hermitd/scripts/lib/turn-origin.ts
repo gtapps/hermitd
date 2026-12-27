@@ -60,12 +60,12 @@ export function access(): { config: Json; policy: AccessPolicy } {
 }
 
 /** What the lab's rules say about the person behind a chat turn; null when no person is. Whether the turn proves they asked is the caller's check. */
-export const verdictOf = (o: RoutineOrigin, action: string, { config, policy } = access()): Verdict | null =>
-  o.kind === 'channel' && o.sender ? may(config, policy, { ...o.sender, alone: true }, action) : null;
+export const verdictOf = (o: RoutineOrigin, action: string): Verdict | null =>
+  o.kind === 'channel' && o.sender ? may(access().config, access().policy, { ...o.sender, alone: true }, action) : null;
 
 /** May whoever this turn runs for do `action`? The terminal always may. */
-export function originMay(o: RoutineOrigin, action: string, config: Json = undefined): boolean {
-  return o.kind === 'terminal' || verdictOf(o, action, config === undefined ? access() : { config, policy: accessPolicy(config) })?.allowed === true;
+export function originMay(o: RoutineOrigin, action: string): boolean {
+  return o.kind === 'terminal' || verdictOf(o, action)?.allowed === true;
 }
 
 /**
@@ -95,7 +95,7 @@ function handedBack(origin: RoutineOrigin, joined: boolean): RoutineOrigin {
 }
 
 /** The always-on agent's own session, or a background one. Any other was opened by hand, which takes access to the host. */
-export const unattendedSession = (): boolean => process.env.HERMIT_MANAGED === '1' || !!process.env.CLAUDE_JOB_DIR;
+const unattendedSession = (): boolean => process.env.HERMIT_MANAGED === '1' || !!process.env.CLAUDE_JOB_DIR;
 
 /**
  * Text a person typed in an app that leaves the stamp off, as those built on the SDK do. Counts only in a session
@@ -230,7 +230,7 @@ export function turnConversation(payload: Json): RoutineOrigin {
 
 export type ApprovalTurn = { kind: 'typed' | 'admin_chat' | 'other'; channel: boolean; conversation?: string; command?: string; args?: string };
 
-export function isLaunchPrompt(text: string, launch: unknown): boolean {
+function isLaunchPrompt(text: string, launch: unknown): boolean {
   if (typeof launch !== 'string' || !launch) return false;
   if (text === launch) return true;
   const command = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(launch);

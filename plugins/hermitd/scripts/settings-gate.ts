@@ -15,7 +15,7 @@
 // chat). What the text does show is judged strictly: a target the shell would
 // expand at run time is refused, because the hook cannot know what it names.
 
-import { accessMark, accessPolicy, ACTIONS, CLOSED_ACTIONS, commandAction, destinationsFor, heldOn, may, newlyHeld, openToWords, type AccessPolicy, type Sender } from './lib/access';
+import { accessMark, accessPolicy, ACTIONS, CLOSED_ACTIONS, commandAction, destinationsFor, heldOn, may, newlyHeld, openToWords, type AccessPolicy, type Sender, type Verdict } from './lib/access';
 import { chatCommandEntry, chatCommands } from './lib/chat-commands';
 import { FILE_RIGHTS, PROTECTED_FILES, PROTECTED_FOLDERS } from './lib/settings/protected-files';
 import { parseDecideArgs, canonicalDecideCommand } from './lib/task-decide-args';
@@ -48,8 +48,8 @@ type Json = any;
  */
 export type Change = { what: string; rights: string[]; instead?: string; chat?: string; gives?: true; host?: true };
 
-/** Only these unprotected parents can replace protected content. */
-const ASK_CONTAINER = /^(voice|channels|telemetry_export|artifacts|docker|doctor)$|^channels\.[^.]+$/;
+/** How a command starts one of hermitd's own scripts. */
+const RUNNER = String.raw`\b(?:bun(?:\s+run)?|hermitd-run|hermitd-exec\.sh|hermitd\s+run(?:\s+\S+)?)`;
 
 /** One channel entry, whose existence is itself enrollment. */
 const CHANNEL_ENTRY = /^channels\.[^.]+$/;
@@ -67,7 +67,7 @@ function protectedChanges(before: Json, after: Json, dotted: string): Change[] {
   if (isDeepStrictEqual(before, after)) return [];
   const right = rightForPath(dotted);
   if (right) return [{ what: dotted, rights: [right] }];
-  if (!ASK_CONTAINER.test(dotted)) return [];
+  if (!rightsUnder(dotted).length) return [];
   if (CHANNEL_ENTRY.test(dotted)) {
     if (after == null) return [{ what: dotted, rights: ['grants_manage'] }];
     // A new channel entry enrolls a channel whatever keys it carries: absent `enabled` means enabled and absent
@@ -88,10 +88,9 @@ function protectedChanges(before: Json, after: Json, dotted: string): Change[] {
 
 /** What a change of who may do what gives: each closed right someone gains, which only one of its holders can hand on. */
 function givenRights(before: Json, after: Json, what: string): Change[] {
-  const parentOf = (chat: string): string | null => {
+  const parentOf = (chat: string) => {
     const { source, chat: id } = parseKey(chat);
-    const parent = cachedParentChat(hermitDir(), source, id);
-    return parent.status === 'public' ? parent.key : null;
+    return cachedParentChat(hermitDir(), source, id);
   };
   return newlyHeld(before, after, parentOf).map(right => ({ what, rights: [right], gives: true }));
 }
@@ -217,8 +216,14 @@ export function chatBindingChanged(next: Json[], current: Json[], turn: () => st
 export type GateDecision = { decision: 'deny'; reason: string };
 let call: { pluginRoot?: string; decision: GateDecision | null; refusal?: string; background?: boolean } = { decision: null };
 
-/** The same, for a change that needs one person shown to have asked: a turn another message or wake joined does not. */
+/** `originMay` for a change that needs one person shown to have asked: a turn another message or wake joined does not. */
 const holds = (o: RoutineOrigin, action: string): boolean => o.kind === 'terminal' || (o.kind !== 'unknown' && o.proven && originMay(o, action));
+
+/** The verdict when the lab's own rule, not the default, closes `action` to this sender. */
+const labCloses = (o: RoutineOrigin, action: string): Verdict | null => {
+  const verdict = verdictOf(o, action);
+  return verdict && !verdict.allowed && verdict.source !== 'default' ? verdict : null;
+};
 
 const NOT_ALONE = 'Another message joined this turn, so nothing here shows one person asking for this. Nothing was changed. Ask them to send the request again on its own, in their language.';
 const NOT_DELIVERED = 'This message did not come through the channel, so nothing here shows a person asking for this. Nothing was changed. They must send the request in the chat themselves.';
@@ -267,7 +272,7 @@ function settle(payload: Json, changes: Change[], o: RoutineOrigin): void {
   if (o.kind === 'terminal' && o.joined) return deny(NOT_ALONE);
   const unread = changes.find(change => change.instead);
   if (unread) return deny(unread.instead!);
-  deny(unattendedRefusal(payload, what, [...new Set(changes.flatMap(change => change.rights.map(right => right.split('|')[0])))]));
+  deny(unattendedRefusal(payload, what, [...new Set(changes.flatMap(change => change.rights.map(right => right.split('|')[0])))], o));
 }
 
 /**
@@ -295,7 +300,7 @@ function creatorProblem(o: RoutineOrigin, list: 'routines' | 'monitors', dotted:
 }
 
 /** The hermitd scripts a chat turn may run only with a right, and their arguments. */
-const RIGHTS_SCRIPT = /\b(?:bun(?:\s+run)?|hermitd-run|hermitd-exec\.sh|hermitd\s+run(?:\s+\S+)?)["']?\s+(?:["'][^"'\n]*|\S*)(?<![\w-])(access|cost-report|doctor-check|harness-request|search|settings-edit|skills)(?:\.ts)?["']?(?=[\s;&|)]|$)((?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|[^;&|\n'"])*)/g;
+const RIGHTS_SCRIPT = new RegExp(String.raw`${RUNNER}["']?\s+(?:["'][^"'\n]*|\S*)(?<![\w-])(access|cost-report|doctor-check|harness-request|search|settings-edit|skills)(?:\.ts)?["']?(?=[\s;&|)]|$)((?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|[^;&|\n'"])*)`, 'g');
 const rightsScripts = (command: string): { name: string; args: string[] }[] => [...literalShellText(command).matchAll(RIGHTS_SCRIPT)]
   .map(([, name, rest]) => ({ name, args: (rest.match(/(?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|[^\s'"])+/g) ?? []).map(arg => arg.replace(/['"]/g, '')) }));
 
@@ -687,7 +692,7 @@ function questionKey(reason: string, config: Json): string {
  * Why a change is refused in a turn nobody started, and how to ask for it. The question is one decision on a task
  * record that names the rights it takes, so `task answer` checks who replies and a later wake finds it already asked.
  */
-function unattendedRefusal(payload: Json, what: string, rights: string[]): string {
+function unattendedRefusal(payload: Json, what: string, rights: string[], turn: RoutineOrigin): string {
   const refused = `Refused, nothing in this command ran: ${what} (needs ${rights.join(' and ')}). No person started this turn, so nobody can approve it here, not even someone who writes while it runs. Do not retry or reword it. `;
   if (agentId(payload) != null) {
     return refused + 'You are a subagent: do not ask anyone. Record the step as deferred when your instructions have a way to, otherwise report the exact change and why it is needed.';
@@ -696,7 +701,6 @@ function unattendedRefusal(payload: Json, what: string, rights: string[]): strin
   const dir = hermitDir();
   const { config, policy } = access();
   const key = questionKey(what, config);
-  const turn = turnConversation(payload);
   // A turn something else joined may be doing that work, which can belong to another chat.
   const tPath = transcriptPath(payload);
   const several = turn.kind === 'unknown' || (turn.kind === 'channel' && !turn.proven) || !tPath || currentTurn(tPath).prompt.joined;
@@ -743,15 +747,15 @@ const MANAGEMENT_COMMANDS: Record<string, Array<{ command: string; flag?: string
 const MANAGEMENT_NAMES = Object.keys(MANAGEMENT_COMMANDS).join('|');
 const MANAGEMENT_MENTION = new RegExp(MANAGEMENT_NAMES);
 /** A run of one, not a mention. */
-const MANAGEMENT_PREFIX = String.raw`\b(?:bun(?:\s+run)?|hermitd-run|hermitd-exec\.sh|hermitd\s+run(?:\s+\S+)?)\s+\S*\b`;
+const MANAGEMENT_PREFIX = String.raw`${RUNNER}\s+\S*\b`;
 const MANAGEMENT_RUN = new RegExp(String.raw`${MANAGEMENT_PREFIX}(${MANAGEMENT_NAMES})(?:\.ts)?(?=["'\s]|$)`);
 const RC_RUN = new RegExp(String.raw`${MANAGEMENT_PREFIX}rc-server(?:\.ts)?\s+(start|status|stop|cleanup|gc)(?=[\s;&|)]|$)`, 'g');
 
 /** A run of mod-install or mod-remove and its first argument (a mod name or a subcommand). */
-const MOD_RUN = /\b(?:bun(?:\s+run)?|hermitd-run|hermitd-exec\.sh|hermitd\s+run(?:\s+\S+)?)\s+\S*\bmod-(install|remove)(?:\.ts)?(?:\s+(\S+))?/g;
+const MOD_RUN = new RegExp(String.raw`${RUNNER}\s+\S*\bmod-(install|remove)(?:\.ts)?(?:\s+(\S+))?`, 'g');
 
 /** A step of a sign-in that shows its link or takes its code. */
-const MINT_STEP = /\b(?:bun(?:\s+run)?|hermitd-run|hermitd-exec\.sh|hermitd\s+run(?:\s+\S+)?)\s+\S*\bsetup-token-mint(?:\.ts)?\s+(?:start|await-url|submit-code|await-token-and-install|terminal)\b/;
+const MINT_STEP = new RegExp(String.raw`${RUNNER}\s+\S*\bsetup-token-mint(?:\.ts)?\s+(?:start|await-url|submit-code|await-token-and-install|terminal)\b`);
 
 function deny(reason: string): void {
   call.decision ??= { decision: 'deny', reason };
@@ -1136,11 +1140,10 @@ export function protectedMutation(command: string, cwd: string, origin: () => Ro
     const any = { what: dotted, rights: ['routine_global'] };
     if (o.kind === 'unknown') return any;
     if (o.kind !== 'channel') return null;
-    const wider = memberRoutineWriteAsks(dotted, verb, value, o.key);
     const problem = creatorProblem(o, 'routines', dotted, value);
     if (problem) call.refusal ??= problem;
     if (holds(o, 'routine_global')) return null;
-    if (wider) return any;
+    if (memberRoutineWriteAsks(dotted, verb, value, o.key)) return any;
     if (!lone) return { ...any, instead: ONE_CALL };
     // A bound fire has no sender: it keeps the reach of its own chat.
     return !o.proven || (!!o.sender && !originMay(o, 'routine')) ? { what: dotted, rights: ['routine|routine_global'] } : null;
@@ -1200,8 +1203,7 @@ export function protectedMutation(command: string, cwd: string, origin: () => Ro
           ?? (target && !ownsChat(target, o.key) ? needs('grants_manage') : null);
       }
       // The lab's own rule closes this for the sender. Its absence leaves a chat's own command to that chat.
-      const rule = verdictOf(o, 'command_manage');
-      if (rule && !rule.allowed && rule.source !== 'default') return 'command_manage';
+      if (labCloses(o, 'command_manage')) return 'command_manage';
       if (!o.proven || !saveArgs || !/^[a-z0-9_-]+$/.test(name)) return 'command_manage';
       const chat = stripQuotes(saveArgs[1] ?? '');
       if (chat && (!isKey(chat) || !ownsChat(chat, o.key))) return 'command_manage';
@@ -1241,8 +1243,7 @@ export function protectedMutation(command: string, cwd: string, origin: () => Ro
         const o = origin();
         if (sharesOperators(config, key)) right = needs('script_manage');
         else if (kind === 'command' || sharesCommand(config, key)) {
-          const rule = verdictOf(o, 'command_manage');
-          right = o.kind === 'unknown' || (rule && !rule.allowed && rule.source !== 'default') || (o.kind === 'channel' && !holds(o, 'command_manage')
+          right = o.kind === 'unknown' || labCloses(o, 'command_manage') || (o.kind === 'channel' && !holds(o, 'command_manage')
             && (!o.proven || kind !== 'command' || commandOwnersAsk(config, dir, key, o.key, o.sender))) ? 'command_manage' : null;
         } else if (kind === 'send') right = needs('send_script_manage');
         else if (kind === 'gate') right = gateRight(currentRoutines().findIndex(r => r?.precheck != null && pins.pinKey(dir, String(r.precheck)) === key));
@@ -1315,7 +1316,7 @@ export function protectedMutation(command: string, cwd: string, origin: () => Ro
       continue;
     }
     const right = rightForPath(dotted);
-    if (!right && !ASK_CONTAINER.test(dotted)) continue;
+    if (!right && !rightsUnder(dotted).length) continue;
     if (written === null) {
       changes.push(unreadable(dotted));
       continue;
@@ -1338,7 +1339,7 @@ const COMMAND_RIGHTS: [RegExp, Change][] = [
   [/\strust-workspace(?:\.ts)?\s+apply\b/, { what: 'trust of a repository', rights: ['settings_manage'] }],
   [/\shatch-config(?:\.ts)?(?=\s|$)/, { what: 'config.json', rights: [], host: true, instead: 'Only setup writes the settings this way, and setup is typed on the host. Nothing was changed. Change one setting with the settings skill instead.' }],
 ];
-const CORE_RUN = /\b(?:bun(?:\s+run)?|hermitd-run|hermitd-exec\.sh|hermitd\s+run(?:\s+\S+)?)(\s+[^;&|\n]*)/g;
+const CORE_RUN = new RegExp(String.raw`${RUNNER}(\s+[^;&|\n]*)`, 'g');
 
 /** What a run of one of those commands changes. */
 function commandChanges(command: string): Change[] {
@@ -1405,8 +1406,8 @@ function main(payload: any): void {
         const value = origin();
         const manager = value.kind !== 'unknown' && value.proven && !(value.kind === 'channel' && value.wake) && originMay(value, 'mods_manage');
         if (!manager) {
-          const verdict = verdictOf(value, 'mods_manage');
-          deny(verdict && !verdict.allowed && verdict.source !== 'default' ? closedTo('mods_manage', verdict.who)
+          const closed = labCloses(value, 'mods_manage');
+          deny(closed ? closedTo('mods_manage', closed.who)
             : 'Only the operator can install, pin or remove the agent\'s mods, from the terminal or their own chat. Tell them what you would install and why.');
           return;
         }

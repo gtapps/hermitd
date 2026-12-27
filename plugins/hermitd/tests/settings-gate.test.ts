@@ -100,6 +100,10 @@ function expectSilent(r: { exitCode: number; stdout: string }) {
   expect(r.stdout).toBe('');
 }
 
+/** A transcript of one turn: a channel message when it looks like one, otherwise typed. */
+const writeTurn = (file: string, content: string) => fs.writeFileSync(file,
+  JSON.stringify({ type: 'user', origin: { kind: content.startsWith('<channel') ? 'channel' : 'human' }, message: { content } }) + '\n');
+
 describe('settings-gate ask list', () => {
   test('channel-register always asks and labels Docker writes and opaque values', async () => {
     const dir = fixture();
@@ -1063,7 +1067,7 @@ describe('watch mutations', () => {
     });
     const transcript = path.join(dir, 'watch.jsonl');
     const content = chat === null ? 'watch this' : `<channel source="discord" chat_id="${chat}" user_id="${sender}">watch this</channel>`;
-    fs.writeFileSync(transcript, JSON.stringify({ type: 'user', origin: { kind: content.startsWith('<channel') ? 'channel' : 'human' }, message: { content } }) + '\n');
+    writeTurn(transcript, content);
     const input = JSON.parse(payload({ dir, tool: 'Bash', permission_mode: mode,
       input: { command: `${runner} .hermit/config.json ${rest}` } }));
     input.transcript_path = missing ? path.join(dir, 'missing') : transcript;
@@ -1127,7 +1131,7 @@ describe('watch mutations', () => {
       });
       const transcript = path.join(dir, 'watch.jsonl');
       const content = `<channel source="discord" chat_id="${chatId}" thread_ts="T1" user_id="${sender}">yes</channel>`;
-      fs.writeFileSync(transcript, JSON.stringify({ type: 'user', origin: { kind: content.startsWith('<channel') ? 'channel' : 'human' }, message: { content } }) + '\n');
+      writeTurn(transcript, content);
       const input = JSON.parse(payload({ dir, tool: 'Bash', permission_mode: 'auto',
         input: { command: `.hermit/bin/hermitd-run settings-edit .hermit/config.json ${rest}` } }));
       input.transcript_path = transcript;
@@ -1158,7 +1162,7 @@ describe('watch mutations', () => {
       }
       const transcript = path.join(dir, 'watch.jsonl');
       const content = `<channel source="discord" chat_id="T1" user_id="${sender}">stop it</channel>`;
-      fs.writeFileSync(transcript, JSON.stringify({ type: 'user', origin: { kind: content.startsWith('<channel') ? 'channel' : 'human' }, message: { content } }) + '\n');
+      writeTurn(transcript, content);
       const input = JSON.parse(payload({ dir, tool: 'Bash', permission_mode: 'auto',
         input: { command: `.hermit/bin/hermitd-run settings-edit .hermit/config.json ${rest}` } }));
       input.transcript_path = transcript;
