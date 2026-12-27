@@ -14,6 +14,7 @@ import { lockHeld } from './lockfile';
 import { scanCredentials } from './sanitize';
 import { transcriptPathKey } from './cc-compat';
 import { readJson, snakeToken } from './cli';
+import { defaultConfigDir } from './setup-token';
 import { writeFileAtomic } from './md-write';
 
 export type Json = any;
@@ -63,12 +64,20 @@ const LOCAL_FOLDERS: Record<string, string> = { [path.posix.basename(WORKTREES)]
 /** Never tracked by a backup, whatever .gitignore says. */
 const LOCAL_ONLY = [...LOCAL_SETTINGS, WORKTREES, STATE];
 
+/** Claude Code's transcripts and prompt history, when its config folder is inside the agent's: they hold every chat. */
+function chatHistory(root: string): string[] {
+  try {
+    const dir = path.relative(fs.realpathSync(root), fs.realpathSync(defaultConfigDir())).split(path.sep).join('/');
+    return dir && !dir.startsWith('..') && !path.isAbsolute(dir) ? [`${dir}/projects`, `${dir}/history.jsonl`] : [];
+  } catch { return []; }
+}
+
 /**
  * LOCAL_ONLY plus the names git sees when `.claude` or `.hermit` links to another folder
  * inside the project, or when a local-only folder is itself such a link. A settings file that
  * is itself a link may point at an ordinary project file, which stays tracked.
  */
-function localOnlyPaths(root: string, rels = LOCAL_ONLY): string[] {
+function localOnlyPaths(root: string, rels = [...LOCAL_ONLY, ...chatHistory(root)]): string[] {
   const out = new Set(rels);
   const add = (abs: string) => {
     const real = path.relative(fs.realpathSync(root), abs);
@@ -95,11 +104,12 @@ export interface RefusedPath { path: string; reason: string; }
 export function scanRefusedPaths(root: string, relPaths: string[]): RefusedPath[] {
   const out: RefusedPath[] = [];
   const localOnly = localOnlyPaths(root);
+  const chats = chatHistory(root);
   const folders = new Set<string>();
   for (const rel of relPaths) {
     const local = localOnly.find(p => rel === p || rel.startsWith(`${p}/`));
     // Only a folder holds more paths; under another name it is what a linked one points to.
-    const folder = local && (LOCAL_FOLDERS[path.posix.basename(local)] ?? (rel === local ? undefined : 'live-state'));
+    const folder = local && (chats.includes(local) ? 'chat-history' : LOCAL_FOLDERS[path.posix.basename(local)] ?? (rel === local ? undefined : 'live-state'));
     if (folder) {
       // One entry for the whole folder: each refusal becomes a git argument.
       if (!folders.has(local)) out.push({ path: local, reason: folder });

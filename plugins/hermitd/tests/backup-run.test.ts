@@ -719,3 +719,25 @@ test('a missing config stops the commit, not the private copy', async () => {
   fs.writeFileSync(config, body);
   expect(JSON.parse((await run(f, 'status')).stdout).repo).toBe('own');
 });
+
+test('transcripts and prompt history of a Claude config folder inside the repository leave Git and stay on disk', async () => {
+  const f = fixture();
+  const inside = { CLAUDE_CONFIG_DIR: path.join(f.root, '.claude') };
+  const chats = ['.claude/history.jsonl', '.claude/projects/-other/old.jsonl'];
+  for (const rel of chats) write(f.root, rel, 'a chat\n');
+  write(f.root, '.claude/skills/a/SKILL.md', '# A\n');
+  git(f.root, 'add', '-f', ...chats); git(f.root, 'commit', '-q', '-m', 'earlier');
+  write(f.root, '.claude/projects/-other/new.jsonl', 'a chat\n');
+
+  await run(f, 'run', [], inside);
+  expect(status(f).last_result).toBe('committed');
+  expect(status(f).refused).toContainEqual({ path: '.claude/projects', reason: 'chat-history' });
+  expect(trackedFiles(f.root).filter(rel => rel.startsWith('.claude/'))).toEqual(['.claude/skills/a/SKILL.md']);
+  for (const rel of [...chats, '.claude/projects/-other/new.jsonl']) expect(fs.readFileSync(path.join(f.root, rel), 'utf-8')).toBe('a chat\n');
+
+  // A config folder elsewhere leaves a project's own folder of that name alone.
+  const g = fixture();
+  write(g.root, '.claude/projects/plan.md', 'x\n');
+  await run(g);
+  expect(trackedFiles(g.root)).toContain('.claude/projects/plan.md');
+});

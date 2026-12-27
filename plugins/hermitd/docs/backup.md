@@ -45,6 +45,7 @@ Some paths are never committed, whatever `.gitignore` says:
 | `live-state` | `.hermit/state/`. An old copy of it would replace the running agent's own |
 | `secret-filename` | `.env` and every suffixed variant of it, `*.pem`, `*.key`, `id_rsa*`, `.credentials.json`, anything under `.claude.local/` |
 | `local-settings` | `.claude/settings.local.json` and `.hermit/claude-settings.json`, which can hold `env` values |
+| `chat-history` | Claude Code's transcripts and prompt history, when its config folder is inside the agent's folder |
 | `worktree` | `.claude/worktrees/`, the checkouts of helper sessions |
 | `report-attachment` | `.hermit/helper-reports/<id>.files/`, the copies of files a helper attached, which may come from anywhere on the host |
 | `credential-marker` | A file whose text contains a recognizable credential shape (Anthropic, AWS, GitHub, Slack), checked for files under 512 KiB |
@@ -53,11 +54,11 @@ Some paths are never committed, whatever `.gitignore` says:
 | `unreadable-name` | A file name that is not valid UTF-8, because its content cannot be checked |
 | `transient` | Lock and temporary files |
 
-**This is a screen, not a boundary.** It catches the obvious shapes and nothing else. A credential in a file with an ordinary name, in a format the patterns don't know, or past the size cap, will be committed. It is also not retroactive: a refused file that is already tracked stays at its last committed version, and anything already in history stays in history. `live-state`, `local-settings` and `worktree` paths stop being tracked and stay on disk, but earlier commits still contain them.
+**This is a screen, not a boundary.** It catches the obvious shapes and nothing else. A credential in a file with an ordinary name, in a format the patterns don't know, or past the size cap, will be committed. It is also not retroactive: a refused file that is already tracked stays at its last committed version, and anything already in history stays in history. `live-state`, `local-settings`, `chat-history` and `worktree` paths stop being tracked and stay on disk, but earlier commits still contain them.
 
 `config.env` is free-form and is committed with `config.json`. Credentials belong in `.env`.
 
-Keep the repository private: it holds what the agent knows and how it is set up. When the Claude config folder is inside the agent's folder (`CLAUDE_CONFIG_DIR=<agent>/.claude`), its session transcripts are saved there too.
+Keep the repository private: it holds what the agent knows and how it is set up.
 
 ## The private copy
 
