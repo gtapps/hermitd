@@ -19,6 +19,8 @@ const SHELL = /^(?:ba|da|z|k|a|fi)?sh$/;
 const INTERPRETER = /^(?:python[\d.]*|node|bun|deno|uv|ruby|perl|php|lua|Rscript|pwsh|tsx|ts-node)$/;
 /** Flags whose value is the program itself, so no file follows. */
 const INLINE = /^(?:-[a-zA-Z]*[ceE]|-[mp]|--eval|--print|--command)$/;
+/** Flags whose value is a file or folder that is not the script. */
+const VALUE = /^(?:-r|--(?:config|cwd|directory|project|env-file|require|import|preload|loader|tsconfig(?:-override)?|import-map|lock|with-requirements))$/;
 const SECRET = /^(?:\.env(?:\..*)?|\.netrc|\.npmrc|\.pgpass|\.git-credentials|\.?credentials(?:\.json)?|id_(?:rsa|dsa|ecdsa|ed25519).*|.*\.(?:pem|key|p12|pfx))$/i;
 const isSecret = (file: string): boolean => SECRET.test(path.basename(file));
 
@@ -47,7 +49,7 @@ function scriptOf(argv: string[], exists: (file: string) => boolean): string | n
       continue;
     }
     // What follows a flag may be its value.
-    if (args[i - 1]?.startsWith('-') && (!exists(args[i]) || isSecret(args[i]))) continue;
+    if (args[i - 1]?.startsWith('-') && ((shell ? /^--(?:rcfile|init-file)$/ : VALUE).test(args[i - 1]) || !exists(args[i]) || isSecret(args[i]))) continue;
     return args[i];
   }
   return null;

@@ -62,7 +62,7 @@ async function edit(dir: string, bin: string, ...args: string[]) {
 
 describe('what a watch runs', () => {
   test('its command and the script it starts, whatever else it names', withDir(async dir => {
-    for (const file of ['a.sh', 'tools/b.py', 'tools/c.sh', 'data.json', '.env', 'keys/id_rsa']) script(dir, file, `text of ${file}`);
+    for (const file of ['a.sh', 'tools/b.py', 'tools/c.sh', 'data.json', 'conf.toml', '.env', 'keys/id_rsa']) script(dir, file, `text of ${file}`);
     fs.writeFileSync(path.join(dir, 'compiled'), Buffer.from([0x7f, 0x45, 0, 1]), { mode: 0o755 });
     fs.symlinkSync('.env', path.join(dir, 'link.sh'));
     const scripts = (command: string) => parseWatchText(watchText(hermit(dir), command)).scripts.map(s => s.path);
@@ -74,6 +74,8 @@ describe('what a watch runs', () => {
       ['while true; do timeout 5 /usr/bin/env python3 tools/b.py; sleep 5; done', ['tools/b.py']],
       ['bash -e ${CLAUDE_PROJECT_DIR}/a.sh', ['${CLAUDE_PROJECT_DIR}/a.sh']],
       ['bun --env-file .env run tools/b.py', ['tools/b.py']],
+      ['bun --config conf.toml run tools/b.py', ['tools/b.py']],
+      ['bash -r a.sh', ['a.sh']],
       ['X=$(sh a.sh) && echo $X', ['a.sh']],
       [poll('x', 'jq .count data.json'), []],
       ['python3 -m json.tool data.json', []],
@@ -175,6 +177,19 @@ describe('saving a watch', () => {
     expect(results.map(r => JSON.parse(r.stdout).status)).toEqual(['passed', 'passed', 'passed']);
     expect(calls(dir).sort()).toEqual(['watch:a', 'watch:b']);
   }));
+
+  test('a watch replaced while its old text is reviewed keeps its own verdict', withDir(async (dir, bin) => {
+    configure(dir, []);
+    const old = edit(dir, bin, 'append', 'monitors', JSON.stringify(watch('w', 'echo SLOW EVIL')));
+    while (!calls(dir).length) await Bun.sleep(20);
+    const status = runScript('script-save.ts', { args: ['review', 'watch:w'], cwd: dir, env: { AGENT_DIR: hermit(dir), PATH: `${bin}:${process.env.PATH}` } });
+    configure(dir, [watch('w', 'echo fine')]);
+    await old;
+    expect(JSON.parse((await status).stdout).status).toBe('passed');
+    expect(config(dir).monitors[0]).toMatchObject({ command: 'echo fine', enabled: true });
+    expect(calls(dir)).toEqual(['watch:w', 'watch:w']);
+    expect(readPins(hermit(dir))['watch:w'].blocked).toHaveLength(1);
+  }));
 });
 
 test('the upgrade pins every watch as it is, keeps a refusal, and changes nothing when run again', withDir(async (dir, bin) => {
@@ -192,6 +207,24 @@ test('the upgrade pins every watch as it is, keeps a refusal, and changes nothin
   await edit(dir, bin, 'append', 'monitors', JSON.stringify(watch('new', command)));
   await pin();
   expect(pinState(hermit(dir), 'watch:new').state).toBe('blocked');
+}));
+
+test('of two watches with one id, the upgrade pins the one that runs', withDir(async dir => {
+  fs.rmSync(hermit(dir, 'state', 'watch-pins-adopted.json'));
+  configure(dir, [watch('w', 'echo old', { enabled: false }), watch('w', 'echo new'), watch('w', 'echo off', { enabled: false })]);
+  await runScript('script-save.ts', { args: ['pin-existing', 'watches'], cwd: dir, env: { AGENT_DIR: hermit(dir) } });
+  expect(watchHold(hermit(dir), 'w', 'echo new')).toBeNull();
+  expect(watchHold(hermit(dir), 'w', 'echo old')).not.toBeNull();
+}));
+
+test('a setup run again on an agent from before pins holds none of its watches', withDir(async dir => {
+  for (const file of ['script-pins.json', 'watch-pins-adopted.json']) fs.rmSync(hermit(dir, 'state', file));
+  configure(dir, [watch('w', 'echo a')]);
+  await runScript('hatch-scaffold.ts', { args: [dir, '--reinit=true'], cwd: dir });
+  expect(watchHold(hermit(dir), 'w', 'echo a')).toBeNull();
+  for (const file of ['script-pins.json', 'watch-pins-adopted.json']) fs.rmSync(hermit(dir, 'state', file), { force: true });
+  await runScript('hatch-scaffold.ts', { args: [dir, '--reinit=false'], cwd: dir });
+  expect(watchHold(hermit(dir), 'w', 'echo a')).not.toBeNull();
 }));
 
 test('a restore of a watch writes no file', withDir(async dir => {

@@ -124,10 +124,10 @@ seedIfAbsent(path.join(hermit, 'state', 'alert-state.json'), () =>
   copy(path.join(TEMPLATES, 'alert-state.json.template'), path.join(hermit, 'state', 'alert-state.json')),
 );
 // An empty pin store marks an agent born with script pins (lib/script-pins.ts adoptConfiguredScripts), whose watches
-// are all new, so none of them runs before a review (lib/script-review.ts watchHold).
+// are all new, so none of them runs before a review (lib/script-review.ts watchHold). A re-hatched one may have running watches.
 seedIfAbsent(path.join(hermit, 'state', 'script-pins.json'), () => {
   fs.writeFileSync(path.join(hermit, 'state', 'script-pins.json'), '{}\n');
-  markWatchesAdopted(hermit);
+  if (!reinit) markWatchesAdopted(hermit);
 });
 seedIfAbsent(path.join(hermit, 'state', 'reflection-state.json'), () => {
   const reflectionState = {

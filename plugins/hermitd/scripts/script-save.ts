@@ -31,7 +31,7 @@ import { isKey } from './lib/conversation-key';
 import { RESERVED_BANG_NAMES } from './lib/harness-command';
 import { modNameOf } from './lib/mod-bundle';
 import {
-  adoptConfiguredScripts, clearTicket, commitPin, configuredScripts, doctorChecks, pinConfiguredScripts, pinKey, pinState, readScript, readTicket, restorePin, sameScript, watchEntries, writeScript, writeTicket, type PinKind,
+  adoptConfiguredScripts, clearTicket, commitPin, configuredScripts, doctorChecks, hashText, pinConfiguredScripts, pinKey, readScript, readTicket, restorePin, sameScript, watchEntries, writeScript, writeTicket, type PinKind,
 } from './lib/script-pins';
 import { isWatchKey, parseWatchText, watchKey } from './lib/watch-text';
 
@@ -147,10 +147,9 @@ async function main(argv: string[]) {
       if (!ticket || ticket.path !== key) return exitError('no_review_open');
       const text = await readStdinIfFlagged(argv, '--script-stdin');
       const reject = (reason: string) => { writeTicket(dir, { ...ticket, failed: reason }); return exitError(reason); };
-      const { hash } = pinState(dir, key);
-      if (hash !== ticket.hash) return reject('file_changed_during_review');
       const disk = readScript(dir, key);
-      if (disk === null || !sameScript(text, isWatchKey(key) ? parseWatchText(disk).command : disk)) return reject('content_mismatch');
+      if (disk === null || hashText(disk) !== ticket.hash) return reject('file_changed_during_review');
+      if (!sameScript(text, isWatchKey(key) ? parseWatchText(disk).command : disk)) return reject('content_mismatch');
       // The file's own bytes are pinned, not the heredoc's, so the pin matches what runs.
       commitPin(dir, key, disk, ticket.kind, { stage: ticket.kind === 'send' });
       clearTicket(dir, key);

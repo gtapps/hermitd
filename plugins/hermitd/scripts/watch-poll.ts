@@ -5,8 +5,9 @@ import { isHelp, printUsage } from './lib/cli';
 import { sha256 } from './lib/hash';
 import { writeFileAtomic } from './lib/md-write';
 import { parseDuration } from './lib/time';
-import { watchEntries } from './lib/script-pins';
+import { watchOf } from './lib/script-pins';
 import { watchHold } from './lib/script-review';
+import { watchKey } from './lib/watch-text';
 import { readConfigOrNull } from './lib/config-read';
 import { DEFAULT_GATE_TIMEOUT_S, validatePrecheckTimeout } from './lib/routines/gate';
 import { clip } from './lib/sanitize';
@@ -162,7 +163,7 @@ const saved = process.env.HERMIT_WATCH;
 /** Whether its command or the script it starts changed since a review passed them. The monitor then has it reviewed. */
 function held(): boolean {
   const dir = path.join(root, '.hermit');
-  const entry = saved && watchEntries(readConfigOrNull(dir)).find(watch => watch.id === saved);
+  const entry = saved && watchOf(readConfigOrNull(dir), watchKey(saved));
   return !!entry && watchHold(dir, entry.id, entry.command) !== null;
 }
 

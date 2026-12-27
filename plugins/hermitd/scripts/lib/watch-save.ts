@@ -4,8 +4,9 @@
 import { isDeepStrictEqual } from 'node:util';
 
 import { persistConfig } from './config-write';
-import { adoptConfiguredScripts, watchEntries } from './script-pins';
+import { adoptConfiguredScripts, pinState, readPins, watchEntries } from './script-pins';
 import { reviewWatch } from './script-review';
+import { watchKey, watchText } from './watch-text';
 
 type Json = any;
 
@@ -25,9 +26,12 @@ export async function reviewSavedWatches(hermitDir: string, config: Json, before
   }
   const refused = new Set(held.filter(({ reason }) => reason === 'refused').map(({ id }) => id));
   if (refused.size) {
+    const pins = readPins(hermitDir);
+    // Another save may have replaced the watch meanwhile, and that text has its own verdict.
+    const isRefused = (entry: Json) => refused.has(entry?.id) && typeof entry.command === 'string' && pinState(hermitDir, watchKey(entry.id), pins, watchText(hermitDir, entry.command)).state === 'blocked';
     persistConfig({
       hermitDir, actor: 'script-review',
-      mutate: (current: Json) => ({ after: { ...current, monitors: current.monitors.map((entry: Json) => refused.has(entry?.id) ? { ...entry, enabled: false } : entry) } }),
+      mutate: (current: Json) => ({ after: { ...current, monitors: current.monitors.map((entry: Json) => isRefused(entry) ? { ...entry, enabled: false } : entry) } }),
     });
   }
   return held;

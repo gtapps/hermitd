@@ -129,7 +129,7 @@ const pinAbs = (hermitDir: string, key: string) => path.join(realRoot(hermitDir)
 export function readScript(hermitDir: string, key: string): string | null {
   if (modNameOf(key)) return readModBundle(pinAbs(hermitDir, key));
   if (isWatchKey(key)) {
-    const watch = watchEntries(readConfigOrNull(hermitDir)).find(entry => watchKey(entry.id) === key);
+    const watch = watchOf(readConfigOrNull(hermitDir), key);
     return watch ? watchText(hermitDir, watch.command) : null;
   }
   try { return fs.readFileSync(pinAbs(hermitDir, key), 'utf8'); } catch { return null; }
@@ -138,6 +138,12 @@ export function readScript(hermitDir: string, key: string): string | null {
 /** The watches config names well enough to run. */
 export const watchEntries = (config: Json): { id: string; command: string; enabled?: boolean }[] =>
   (Array.isArray(config?.monitors) ? config.monitors : []).filter((entry: Json) => typeof entry?.id === 'string' && typeof entry.command === 'string');
+
+/** The watch a key names. Of two with one id, the monitor runs the last that is on. */
+export function watchOf(config: Json, key: string): { id: string; command: string } | undefined {
+  const named = watchEntries(config).filter(entry => watchKey(entry.id) === key);
+  return named.findLast(entry => entry.enabled === true) ?? named.at(-1);
+}
 
 export function pinState(hermitDir: string, key: string, pins: Pins = readPins(hermitDir), text = readScript(hermitDir, key)): { state: PinState; hash: string | null; entry: PinEntry | null } {
   const entry = pins[key] ?? null;
@@ -229,12 +235,16 @@ export const REVIEW_RETRY_MS = 60 * 60 * 1000;
 export const reviewedLately = (entry: PinEntry | null, hash: string | null, now: Date): boolean =>
   entry?.retry?.hash === hash && now.getTime() - Date.parse(entry!.retry!.at) < REVIEW_RETRY_MS;
 
-/** Record a review of `hash` starting now; false while the last one of that text started under an hour ago. */
-export function takeReview(hermitDir: string, key: string, kind: PinKind, hash: string, now: Date): boolean {
+/**
+ * Record a review of `hash` starting now and open its ticket, which lasts `ticketMs` (0 opens none). False while the
+ * last one of that text started under an hour ago, and while any review of this item is running.
+ */
+export function takeReview(hermitDir: string, key: string, kind: PinKind, hash: string, now: Date, ticketMs: number): boolean {
   return updatePins(hermitDir, pins => {
     const entry = pins[key] ??= placeholder(kind);
-    if (reviewedLately(entry, hash, now)) return false;
+    if (reviewedLately(entry, hash, now) || readTicket(hermitDir, key)) return false;
     entry.retry = { hash, at: now.toISOString() };
+    if (ticketMs) writeTicket(hermitDir, { path: key, hash, kind, expires_at: new Date(now.getTime() + ticketMs).toISOString() });
     return true;
   });
 }

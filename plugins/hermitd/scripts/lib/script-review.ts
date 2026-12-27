@@ -31,7 +31,7 @@ import { writeFileAtomic } from './md-write';
 import { generatedAutoMode, mergeOperatorAutoMode } from './settings/operator-auto-mode';
 import { readSeedPatterns } from './settings/seed-patterns';
 import { modNameOf } from './mod-bundle';
-import { clearTicket, pinState, readScript, recordBlocked, readPins, readTicket, takeReview, writeTicket, type PinEntry, type PinKind, type PinState } from './script-pins';
+import { clearTicket, pinState, readScript, recordBlocked, readPins, readTicket, takeReview, type PinEntry, type PinKind, type PinState } from './script-pins';
 import { parseWatchText, watchKey, watchText } from './watch-text';
 
 type Json = any;
@@ -154,15 +154,14 @@ export function reviewScript(
   const review = config.script_review ?? {};
   const before = pinState(hermitDir, key);
   if (!before.hash) return { outcome: 'failed', reason: 'missing' };
-  if (!takeReview(hermitDir, key, kind, before.hash, now)) return { outcome: 'failed', reason: 'retry_wait' };
+  const timeoutMs = (review.timeout_s ?? 120) * 1000;
+  if (!takeReview(hermitDir, key, kind, before.hash, now, review.enabled === false ? 0 : timeoutMs + 60_000)) return { outcome: 'failed', reason: 'retry_wait' };
   // Recorded like a review, so a caller that tells the operator does so once per text.
   if (review.enabled === false) return { outcome: 'failed', reason: 'disabled' };
-  const timeoutMs = (review.timeout_s ?? 120) * 1000;
   const project = path.dirname(path.resolve(hermitDir));
   const env = reviewEnv();
   const configDir = readRuntime(project).config_dir;
   if (!env.CLAUDE_CONFIG_DIR && configDir) env.CLAUDE_CONFIG_DIR = configDir;
-  writeTicket(hermitDir, { path: key, hash: before.hash, kind, expires_at: new Date(now.getTime() + timeoutMs + 60_000).toISOString() });
   let result: ReturnType<typeof spawnSync>;
   let saveFailed = false;
   try {
@@ -187,10 +186,14 @@ export function reviewScript(
       cwd: project, env: { ...env, AGENT_DIR: path.resolve(hermitDir) }, encoding: 'utf8',
       ...watch ? { input: prompt } : {}, stdio: [watch ? 'pipe' : 'ignore', 'pipe', 'pipe'], timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 16 << 20,
     });
-    // A save the run tried and `review-commit` rejected (a byte off in the heredoc, a race) is no verdict.
-    saveFailed = !!readTicket(hermitDir, key)?.failed;
   } finally {
-    clearTicket(hermitDir, key);
+    // After a save the next text's review may already have its own ticket here.
+    const ticket = readTicket(hermitDir, key);
+    if (ticket?.hash === before.hash) {
+      // A save the run tried and `review-commit` rejected (a byte off in the heredoc, a race) is no verdict.
+      saveFailed = !!ticket.failed;
+      clearTicket(hermitDir, key);
+    }
   }
   const entry = readPins(hermitDir)[key];
   if (entry && (entry.hash === before.hash || entry.staged === before.hash)) return { outcome: 'committed', hash: before.hash };
@@ -224,14 +227,14 @@ export async function reviewWatch(hermitDir: string, id: string): Promise<WatchR
     const { state } = pinState(hermitDir, key);
     return state === 'pinned' ? 'passed' : state === 'blocked' ? 'refused' : null;
   };
-  const known = verdict();
-  if (known) return known;
-  const review = reviewScript(hermitDir, key, 'watch');
-  if (review.outcome !== 'failed') return review.outcome === 'committed' ? 'passed' : 'refused';
-  if (readSettledConfig(hermitDir).script_review.enabled === false) return 'review_off';
-  if (review.reason !== 'retry_wait') return 'unreviewed';
-  // The other process that asked first may be reviewing it now.
-  await Bun.sleep(1000);
-  while (readTicket(hermitDir, key)) await Bun.sleep(250);
-  return verdict() ?? 'unreviewed';
+  for (;;) {
+    const known = verdict();
+    if (known) return known;
+    const review = reviewScript(hermitDir, key, 'watch');
+    if (review.outcome !== 'failed') return review.outcome === 'committed' ? 'passed' : 'refused';
+    if (readSettledConfig(hermitDir).script_review.enabled === false) return 'review_off';
+    if (review.reason !== 'retry_wait' || !readTicket(hermitDir, key)) return verdict() ?? 'unreviewed';
+    // Another process is reviewing this watch, or the text it had before.
+    while (readTicket(hermitDir, key)) await Bun.sleep(250);
+  }
 }
