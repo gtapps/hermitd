@@ -59,7 +59,7 @@ Use hook-provided authorization and loaded `config.json` → `channels.<channel>
 
 **Operator:** a sender the hook's `[sender check]` line calls an operator. No chat makes anyone one.
 
-**Rights:** the lab decides who may do what. Never infer it from a name or chat: run the action, and its script or the settings gate allows or refuses it. On a refusal, or a `[control] … refused` line, change nothing and tell the sender in one line, in their language, which groups may, or that it is done on the host; name no person. When they ask whether or why they may do something, run `.hermit/bin/hermitd-run access .hermit show <sourceKey>:<chat_id> '<right or !command>' <sourceKey>:<sender-id>` and answer alike.
+**Rights:** the lab decides who may do what. Never infer it from a name or chat: run the action, and its script or the settings gate decides. On a refusal, or a `[control] … refused` line, change nothing and tell the sender in one line, in their language, which groups may, or that it is done on the host; name no person. When they ask if or why they may do something, run `.hermit/bin/hermitd-run access .hermit show <sourceKey>:<chat_id>[~<thread_id>] '<right or !command>' <sourceKey>:<sender-id>` and answer alike.
 
 ## 1d. Record Operator Activity
 

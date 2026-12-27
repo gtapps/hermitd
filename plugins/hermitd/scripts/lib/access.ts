@@ -312,9 +312,9 @@ export function ruleFor(config: Json, policy: AccessPolicy, place: Place, action
     source: chat ? 'chat' : own ? 'agent' : 'default' };
 }
 
-/** The rule for a right where no chat has one of its own. `key` is null for the default. */
+/** The widest rule for a right where no chat has one of its own: a command members may use in their own task thread counts. `key` is null for the default. */
 export const agentRule = (policy: AccessPolicy, right: string): { list: string[]; key: string | null } =>
-  ruleIn(policy.grants, right, 'grants') ?? { list: defaultList(right, false) ?? [], key: null };
+  ruleIn(policy.grants, right, 'grants') ?? { list: defaultList(right, true) ?? [], key: null };
 
 /** Who a list opens an action to on one channel, by group name. */
 export function openTo(policy: AccessPolicy, source: string, list: string[]): string[] {

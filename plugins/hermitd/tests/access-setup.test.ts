@@ -60,6 +60,8 @@ describe('access-setup', () => {
     const preview = (config: any, grants: object) => agent(config).setup({ grants }, 'preview');
     expect((await preview(base(), { 'answer:*': ['operators'] })).areas).toEqual({ 'answer:*': { covers: ['answer:proposals', 'answer:questions', 'answer:proposals-any'], members_lose: ['answer:proposals'] } });
     expect((await preview(base(), { 'answer:*': ['operators', 'members'] })).areas['answer:*']).not.toHaveProperty('members_lose');
+    // Members have these three in their own task thread.
+    expect((await preview(base(), { 'session:*': ['operators'] })).areas['session:*'].members_lose).toEqual(['session:clear', 'session:model', 'session:effort']);
     // One with a rule of its own is untouched, and one members did not have is no loss.
     expect((await preview(base({ grants: { 'answer:proposals': ['members'] } }), { 'answer:*': ['operators'] })).areas).toEqual({ 'answer:*': { covers: ['answer:questions', 'answer:proposals-any'] } });
     expect(await preview(base(), { 'agent:pause': ['members'] })).not.toHaveProperty('areas');

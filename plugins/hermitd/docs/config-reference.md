@@ -133,7 +133,7 @@ Nobody has these until the lab names someone:
 
 **A whole area.** `"settings:*": ["leads"]` gives every right in an area, the ones a later release adds included. To give only what exists today, name each right.
 
-- Its list replaces who has each right there, as with any grant. `"work:*": ["leads"]` takes asking for work away from everyone else, so add `"members"` to keep them.
+- Its list replaces who has each right there, as with any grant. `"work:*": ["leads"]` takes asking for work away from everyone else, so add `"members"` to keep them. `"session:*"` also decides who may use `!clear`, `!model` and `!effort` in their own task thread.
 - A right's own name wins over its area in the same place, and a rule for one chat wins over a rule for the whole agent.
 - `search:everything` and the closed rights are always given by name. So are custom commands, lab skills and host commands.
 

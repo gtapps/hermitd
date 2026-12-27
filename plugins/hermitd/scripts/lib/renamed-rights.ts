@@ -1,7 +1,7 @@
 // The names rights had before they were `area:action`. Only agents installed from `main` ever saved them. The upgrade
 // rewrites them in the config (`renameRights`) and in open questions (`migrateApprovers`).
 
-import { isActionName } from './access';
+import { areaRights, isActionName } from './access';
 import { isPlainObject } from './config-read';
 
 type Json = any;
@@ -43,7 +43,7 @@ export function renameRights(config: Json): { dropped: string[]; unknown: string
       const now = RENAMED_RIGHTS.get(name);
       if (!now) {
         next[name] = list;
-        if (!isActionName(name) && !name.endsWith(':*')) found.unknown.push(`${at}.${name}`);
+        if (!isActionName(name) && !areaRights(name).length) found.unknown.push(`${at}.${name}`);
         continue;
       }
       const free = now.filter(right => !Object.hasOwn(rules, right));

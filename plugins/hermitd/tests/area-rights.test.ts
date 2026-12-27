@@ -92,10 +92,10 @@ describe('names from before', () => {
   });
 
   test('a new name already there keeps its list, and a name no right has stays and is reported', () => {
-    const config = base({ grants: { pause: ['members'], 'agent:pause': ['operators'], settings_manage: ['leads'], 'settings:change': ['operators'], fly: ['members'], 'command:deploy': ['leads'], 'chat:*': ['members'], 'Bash(docker *)': ['leads'] },
+    const config = base({ grants: { pause: ['members'], 'agent:pause': ['operators'], settings_manage: ['leads'], 'settings:change': ['operators'], fly: ['members'], 'command:deploy': ['leads'], 'chat:*': ['members'], 'fun:*': ['members'], 'Bash(docker *)': ['leads'] },
       chat_grants: { 'slack:C1': { stop: ['leads'], swim: [] } }, skill_actions: { 'a.ts': 'pause' } });
-    expect(renameRights(config)).toEqual({ dropped: ['grants.pause', 'grants.settings_manage'], unknown: ['grants.fly', 'chat_grants.slack:C1.swim'] });
-    expect(config.grants).toEqual({ 'agent:pause': ['operators'], 'settings:instructions': ['leads'], 'settings:change': ['operators'], fly: ['members'], 'command:deploy': ['leads'], 'chat:*': ['members'], 'Bash(docker *)': ['leads'] });
+    expect(renameRights(config)).toEqual({ dropped: ['grants.pause', 'grants.settings_manage'], unknown: ['grants.fly', 'grants.fun:*', 'chat_grants.slack:C1.swim'] });
+    expect(config.grants).toEqual({ 'agent:pause': ['operators'], 'settings:instructions': ['leads'], 'settings:change': ['operators'], fly: ['members'], 'command:deploy': ['leads'], 'chat:*': ['members'], 'fun:*': ['members'], 'Bash(docker *)': ['leads'] });
     expect(config.chat_grants).toEqual({ 'slack:C1': { 'agent:stop': ['leads'], swim: [] } });
     expect(config.skill_actions).toEqual({ 'a.ts': 'pause' });
   });
@@ -138,10 +138,12 @@ describe('names from before', () => {
 describe('access show, one question', () => {
   const config = base({ grants: { 'agent:stop': ['leads'], 'settings:*': ['leads'], 'detail:costs': ['slack:LEAD'] }, chat_grants: { 'slack:C7': { 'agent:pause': ['members'] } } });
   const show = (...args: string[]) => ask(config, ...args);
+  let thread: string | null = null;
   const ask = async (config: object, ...args: string[]) => {
     const hermit = path.join(freshDir(), '.hermit');
     fs.mkdirSync(hermit);
     fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify(config));
+    if (thread) mutateTask(hermit, 'open', undefined, { requester: 'agent', title: 'Report', done: 'Sent', conversation: thread, owner: 'helper:review' }, '');
     return JSON.parse((await runScript('access.ts', { args: [hermit, 'show', ...args], cwd: path.dirname(hermit) })).stdout);
   };
 
@@ -168,6 +170,17 @@ describe('access show, one question', () => {
     const answer = await ask({ channels: { discord: { operators: ['OP'] } }, chat_commands: { $access: 1 }, chat_grants: { 'discord:900': { 'agent:pause': [] } } }, 'discord:200', 'agent:pause', 'discord:OP');
     expect(answer).toMatchObject({ allowed: false, rule: 'chat_grants', open_to: [['operators'], ['host']] });
     expect(JSON.stringify(answer)).not.toContain('900');
+  });
+
+  test('a command that is off, and one in a helper\'s own thread, answer as the command itself does', async () => {
+    const off = await ask(base({ chat_commands: { $access: 1, pause: { enabled: false } } }), 'slack:C1', '!pause', 'slack:OP');
+    expect(off).toMatchObject({ allowed: false, command_off: true });
+    thread = 'slack:C1~9';
+    try {
+      expect(await ask(base(), 'slack:C1~9', '!clear', 'slack:MEM')).toMatchObject({ allowed: true, open_to: [['members']] });
+      expect(await ask(base(), 'slack:C1', '!clear', 'slack:MEM')).toMatchObject({ allowed: false });
+      expect(await ask(base({ grants: { 'session:*': ['operators'] } }), 'slack:C1~9', '!clear', 'slack:MEM')).toMatchObject({ allowed: false, rule: 'grants.session:*' });
+    } finally { thread = null; }
   });
 
   test('an unknown right lists the ones there are, and a person of another channel is an error', async () => {
