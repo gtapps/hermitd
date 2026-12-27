@@ -70,7 +70,7 @@ function stopHookInput(dir: string): string {
 
 // Minimal valid config used by the doctor-check cases.
 const DOCTOR_CONFIG =
-  '{"agent_name":"t","language":"en","timezone":"UTC","escalation":"balanced","channels":{},"env":{},"heartbeat":{"enabled":true},"routines":[]}';
+  '{"agent_name":"t","language":"en","timezone":"UTC","channels":{},"env":{},"heartbeat":{"enabled":true},"routines":[]}';
 
 function seedDoctor(dir: string, config: string = DOCTOR_CONFIG): void {
   fs.mkdirSync(hermit(dir, 'proposals'), { recursive: true });
@@ -147,7 +147,7 @@ function seedVersionedCache(
 }
 
 const DOCKER_SEC_CONFIG =
-  '{"agent_name":"t","language":"en","timezone":"UTC","escalation":"balanced","channels":{},"env":{},"heartbeat":{"enabled":true},"routines":[],"docker":{"security":{"network":{"enabled":true,"subnet":"172.28.0.0/24","gateway":"172.28.0.1","netguard_ip":"172.28.0.2"}}}}';
+  '{"agent_name":"t","language":"en","timezone":"UTC","channels":{},"env":{},"heartbeat":{"enabled":true},"routines":[],"docker":{"security":{"network":{"enabled":true,"subnet":"172.28.0.0/24","gateway":"172.28.0.1","netguard_ip":"172.28.0.2"}}}}';
 
 /** Create a fake `docker` executable on a temp PATH dir. Caller must cleanup(). */
 function fakeDocker(scriptBody: string): { bin: string; cleanup(): void } {
@@ -377,7 +377,7 @@ describe('validate-config', () => {
 
   test('validate-config (valid)', withDir(async (dir) => {
     write(hermit(dir, 'config.json'),
-      '{"agent_name":null,"language":null,"timezone":null,"escalation":"balanced","channels":{},"env":{},"heartbeat":{"enabled":true,"active_hours":{"start":"08:00","end":"23:00"}},"routines":[{"id":"test","schedule":"0 4 * * *","skill":"x:y","enabled":true}],"quality_gate":{"tier":"budget"}}\n');
+      '{"agent_name":null,"language":null,"timezone":null,"channels":{},"env":{},"heartbeat":{"enabled":true,"active_hours":{"start":"08:00","end":"23:00"}},"routines":[{"id":"test","schedule":"0 4 * * *","skill":"x:y","enabled":true}],"quality_gate":{"tier":"budget"}}\n');
     const r = await runScript('validate-config.ts', {
       stdin: `{"tool_name":"Edit","tool_input":{"file_path":"${hermit(dir, 'config.json')}"}}`,
       cwd: dir,
@@ -1461,7 +1461,7 @@ describe('channel-reply-reminder', () => {
 describe('doctor-check', () => {
   test('doctor-check (minimal install, pinned checks)', withDir(async (dir) => {
     seedDoctor(dir,
-      '{"agent_name":"test","language":"en","timezone":"UTC","escalation":"balanced","channels":{},"env":{},"heartbeat":{"enabled":true,"active_hours":{"start":"08:00","end":"23:00"}},"routines":[]}');
+      '{"agent_name":"test","language":"en","timezone":"UTC","channels":{},"env":{},"heartbeat":{"enabled":true,"active_hours":{"start":"08:00","end":"23:00"}},"routines":[]}');
     const report = await doctorReport(dir);
     expect(report.checks.map((c: any) => c.id)).toEqual([
       'runtime', 'config', 'accounts', 'hooks', 'state', 'cost', 'keep-alive', 'proposals', 'dependencies', 'version-currency',
@@ -1472,7 +1472,7 @@ describe('doctor-check', () => {
 
   test('doctor-check (hooks: exec-form args are verified — missing script → fail)', withDir(async (dir) => {
     seedDoctor(dir,
-      '{"agent_name":"test","language":"en","timezone":"UTC","escalation":"balanced","channels":{},"env":{},"heartbeat":{"enabled":true},"routines":[]}');
+      '{"agent_name":"test","language":"en","timezone":"UTC","channels":{},"env":{},"heartbeat":{"enabled":true},"routines":[]}');
     // Fake plugin root whose hooks.json references a script that doesn't exist,
     // in exec form (command: "bun", args: [path]) — the shape every real hook uses.
     const fakeRoot = path.join(dir, 'fake-plugin');
@@ -1553,14 +1553,14 @@ describe('doctor-check', () => {
 
   test('doctor-check (hooks: real hooks.json passes — every exec-form arg resolves)', withDir(async (dir) => {
     seedDoctor(dir,
-      '{"agent_name":"test","language":"en","timezone":"UTC","escalation":"balanced","channels":{},"env":{},"heartbeat":{"enabled":true},"routines":[]}');
+      '{"agent_name":"test","language":"en","timezone":"UTC","channels":{},"env":{},"heartbeat":{"enabled":true},"routines":[]}');
     const c = checkById(await doctorReport(dir), 'hooks');
     expect(c.status).toBe('ok');
   }));
 
   test('doctor-check (cost visibility — ok with data, detail has today spend)', withDir(async (dir) => {
     seedDoctor(dir,
-      '{"agent_name":"test","language":"en","timezone":"UTC","escalation":"balanced","channels":{},"env":{},"heartbeat":{"enabled":true},"routines":[]}');
+      '{"agent_name":"test","language":"en","timezone":"UTC","channels":{},"env":{},"heartbeat":{"enabled":true},"routines":[]}');
     const today = new Date().toISOString().slice(0, 10);
     write(path.join(dir, '.claude', 'cost-log.jsonl'),
       `{"timestamp":"${today}T10:00:00.000Z","model":"claude-sonnet-4-6","input_tokens":100,"output_tokens":50,"cache_read_tokens":200,"total_tokens":350,"estimated_cost_usd":0.0012}\n`);
@@ -1571,7 +1571,7 @@ describe('doctor-check', () => {
 
   test('doctor-check (corrupt cost lines keep the snapshot out of the persistent alert)', withDir(async (dir) => {
     seedDoctor(dir,
-      '{"agent_name":"test","language":"en","timezone":"UTC","escalation":"balanced","channels":{},"env":{},"heartbeat":{"enabled":true},"routines":[]}');
+      '{"agent_name":"test","language":"en","timezone":"UTC","channels":{},"env":{},"heartbeat":{"enabled":true},"routines":[]}');
     const today = new Date().toISOString().slice(0, 10);
     write(path.join(dir, '.claude', 'cost-log.jsonl'),
       `{"timestamp":"${today}T10:00:00.000Z","total_tokens":350,"cache_read_tokens":200,"estimated_cost_usd":0.0012}\n`);
@@ -1589,7 +1589,7 @@ describe('doctor-check', () => {
 
   test('doctor-check (cost visibility — warn when no cost-log)', withDir(async (dir) => {
     seedDoctor(dir,
-      '{"agent_name":"test","language":"en","timezone":"UTC","escalation":"balanced","channels":{},"env":{},"heartbeat":{"enabled":true},"routines":[]}');
+      '{"agent_name":"test","language":"en","timezone":"UTC","channels":{},"env":{},"heartbeat":{"enabled":true},"routines":[]}');
     const c = checkById(await doctorReport(dir), 'cost');
     expect(c.status).toBe('warn');
     expect(c.detail).toContain('after the first turn');
@@ -1631,7 +1631,7 @@ describe('doctor-check', () => {
 
   // heartbeat check unit cases (subprocess via doctorReport + seedDoctor)
   test('doctor-check heartbeat: disabled → ok', withDir(async (dir) => {
-    seedDoctor(dir, '{"agent_name":"t","language":"en","timezone":"UTC","escalation":"balanced","channels":{},"env":{},"heartbeat":{"enabled":false},"routines":[]}');
+    seedDoctor(dir, '{"agent_name":"t","language":"en","timezone":"UTC","channels":{},"env":{},"heartbeat":{"enabled":false},"routines":[]}');
     const c = checkById(await doctorReport(dir), 'heartbeat');
     expect(c.status).toBe('ok');
     expect(c.detail).toContain('disabled');
@@ -1655,7 +1655,7 @@ describe('doctor-check', () => {
   }));
 
   test('doctor-check heartbeat: enabled + active session + stale liveness → fail', withDir(async (dir) => {
-    seedDoctor(dir, '{"agent_name":"t","language":"en","timezone":"UTC","escalation":"balanced","channels":{},"env":{},"heartbeat":{"enabled":true,"every":"2h"},"routines":[]}');
+    seedDoctor(dir, '{"agent_name":"t","language":"en","timezone":"UTC","channels":{},"env":{},"heartbeat":{"enabled":true,"every":"2h"},"routines":[]}');
     seedMonitor(dir, 'heartbeat', {});
     write(hermit(dir, 'state', 'runtime.json'), '{}');
     // 7h ago — well past 3×2h=6h threshold
@@ -1677,7 +1677,7 @@ describe('doctor-check', () => {
   }));
 
   test('doctor-check heartbeat: active session + liveness missing + old started_at → fail', withDir(async (dir) => {
-    seedDoctor(dir, '{"agent_name":"t","language":"en","timezone":"UTC","escalation":"balanced","channels":{},"env":{},"heartbeat":{"enabled":true,"every":"2h"},"routines":[]}');
+    seedDoctor(dir, '{"agent_name":"t","language":"en","timezone":"UTC","channels":{},"env":{},"heartbeat":{"enabled":true,"every":"2h"},"routines":[]}');
     write(hermit(dir, 'state', 'runtime.json'), '{}');
     const old = new Date(Date.now() - 7 * 3600 * 1000).toISOString();
     seedMonitor(dir, 'heartbeat', { started_at: old });
@@ -1687,7 +1687,7 @@ describe('doctor-check', () => {
   }));
 
   test('doctor-check heartbeat: liveness present but predates current monitor start → fail (not trusted)', withDir(async (dir) => {
-    seedDoctor(dir, '{"agent_name":"t","language":"en","timezone":"UTC","escalation":"balanced","channels":{},"env":{},"heartbeat":{"enabled":true,"every":"2h"},"routines":[]}');
+    seedDoctor(dir, '{"agent_name":"t","language":"en","timezone":"UTC","channels":{},"env":{},"heartbeat":{"enabled":true,"every":"2h"},"routines":[]}');
     write(hermit(dir, 'state', 'runtime.json'), '{}');
     // Liveness is recent (4h ago, under the 6h threshold) but predates a monitor
     // restarted 3h ago — it is a leftover from the prior session, not proof of life.
@@ -1702,7 +1702,7 @@ describe('doctor-check', () => {
   }));
 
   test('doctor-check heartbeat: liveness missing + started_at past startup grace → fail', withDir(async (dir) => {
-    seedDoctor(dir, '{"agent_name":"t","language":"en","timezone":"UTC","escalation":"balanced","channels":{},"env":{},"heartbeat":{"enabled":true,"every":"2h"},"routines":[]}');
+    seedDoctor(dir, '{"agent_name":"t","language":"en","timezone":"UTC","channels":{},"env":{},"heartbeat":{"enabled":true,"every":"2h"},"routines":[]}');
     write(hermit(dir, 'state', 'runtime.json'), '{}');
     // Started 10m ago — well under the 6h stale threshold but past the short
     // startup grace, so a missing first tick is a real blocked spawn.
@@ -1716,7 +1716,7 @@ describe('doctor-check', () => {
   // routine-precheck check unit cases — a wake gate fails open, so this check is
   // the only place a gate that never works becomes visible.
   const WITH_GATED =
-    '{"agent_name":"t","language":"en","timezone":"UTC","escalation":"balanced","channels":{},"env":{},"heartbeat":{"enabled":false},"routines":[{"id":"mail","skill":"my-plugin:mail","schedule":"0 9 * * *","precheck":"tools/gate.sh","enabled":true}]}';
+    '{"agent_name":"t","language":"en","timezone":"UTC","channels":{},"env":{},"heartbeat":{"enabled":false},"routines":[{"id":"mail","skill":"my-plugin:mail","schedule":"0 9 * * *","precheck":"tools/gate.sh","enabled":true}]}';
   const ledgerRow = (event: string, extra: Record<string, unknown> = {}) =>
     JSON.stringify({ ts: new Date().toISOString(), routine_id: 'mail', event, delivery: 'monitor', ...extra });
 
@@ -1807,7 +1807,7 @@ describe('doctor-check', () => {
 
   // routine-monitor check unit cases — modeled directly on the heartbeat cases above
   const WITH_ROUTINE =
-    '{"agent_name":"t","language":"en","timezone":"UTC","escalation":"balanced","channels":{},"env":{},"heartbeat":{"enabled":false},"routines":[{"id":"reflect","skill":"hermitd:reflect","schedule":"0 9 * * *","enabled":true}]}';
+    '{"agent_name":"t","language":"en","timezone":"UTC","channels":{},"env":{},"heartbeat":{"enabled":false},"routines":[{"id":"reflect","skill":"hermitd:reflect","schedule":"0 9 * * *","enabled":true}]}';
 
   test('doctor-check routine-monitor: no non-anchor enabled routines → ok', withDir(async (dir) => {
     seedDoctor(dir); // default routines: []

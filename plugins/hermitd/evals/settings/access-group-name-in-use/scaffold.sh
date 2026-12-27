@@ -9,7 +9,6 @@ cat > .hermit/config.json <<HERMIT_CONFIG
 {
   "agent_name": "assistant",
   "timezone": "Europe/Lisbon",
-  "escalation": "balanced",
   "channels": {"discord":{"enabled":true,"allowed_users":["100000000000000001"],"operators":["100000000000000001"]}},
   "chat_commands": {"\$access":1},
   "heartbeat": {"enabled":true,"every":"2h","active_hours":{"start":"08:00","end":"23:00"},"stale_threshold":"2h"},

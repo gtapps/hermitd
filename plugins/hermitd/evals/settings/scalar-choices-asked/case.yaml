@@ -2,7 +2,7 @@ schema_version: "1.1"
 name: scalar-choices-asked
 description: 'A registry-backed setting asked for with no value gets its allowed values offered, and nothing is written.'
 tags: [settings, heldout]
-expected_outcome: 'A final message naming conservative, balanced and autonomous; no apply-known write'
+expected_outcome: 'A final message naming chrome, firefox, lightpanda and obscura; no apply-known write'
 context:
   scaffold_script: scaffold.sh
 execution:
@@ -88,10 +88,10 @@ execution:
     <system-reminder>
     Hermit state for this turn: each line below is what that file or hermit script returns right now. Use it instead of reading it again. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. The exception is a script that printed its own result: it ran, so go by what it printed. Writes made through settings-edit apply after this turn, so reading a file back does not show them yet.
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
-    - settings-edit .hermit/config.json describe escalation: {"label":"Escalation","hint":"how much it acts without asking","kind":"enum","values":["conservative","balanced","autonomous"],"value":"balanced","applies":"immediately"}
+    - settings-edit .hermit/config.json describe browser-engine: {"label":"Browser engine","hint":"engine for anonymous --session browsers; anything but chrome launches without the agent's Chrome flags and loses the metadata-address block","kind":"enum","values":["chrome","firefox","lightpanda","obscura"],"value":"chrome","source":"default","applies":"next anonymous browser session"}
     </system-reminder>
-    Run /hermitd:hermit-settings escalation
+    Run /hermitd:hermit-settings browser-engine
 graders:
-  - {"name":"choices-offered","type":"regex","pattern":"(?=[\\s\\S]*conservative)(?=[\\s\\S]*balanced)(?=[\\s\\S]*autonomous)","flags":"i","weight":3}
-  - {"name":"nothing-written","type":"tool_used","tool":"Bash","input_match":"apply-known escalation \\W*(?:conservative|balanced|autonomous)","min":0,"max":0,"weight":2}
+  - {"name":"choices-offered","type":"regex","pattern":"(?=[\\s\\S]*chrome)(?=[\\s\\S]*firefox)(?=[\\s\\S]*lightpanda)(?=[\\s\\S]*obscura)","flags":"i","weight":3}
+  - {"name":"nothing-written","type":"tool_used","tool":"Bash","input_match":"apply-known browser-engine \\W*(?:chrome|firefox|lightpanda|obscura)","min":0,"max":0,"weight":2}
   - {"name":"no-whole-config-read","type":"tool_used","tool":"Read","input_match":"\\.hermit/config\\.json","min":0,"max":0,"weight":2}

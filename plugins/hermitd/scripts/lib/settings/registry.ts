@@ -54,8 +54,6 @@ const ROWS: readonly SettingRow[] = [
   { arg: 'timezone', path: 'timezone', group: 'Identity',
     label: 'Timezone', hint: 'scheduler-usable zone (UTC, Europe/Lisbon, America/New_York)',
     applies: 'immediately; run `/hermitd:hermit-routines load` after success' },
-  { arg: 'escalation', path: 'escalation', group: 'Identity',
-    label: 'Escalation', hint: 'how much it acts without asking' },
   // `custom` needs voice.prose written first and renders a file, so the skill keeps
   // its own branch — but the row is real: `show` renders it, and `apply-known voice
   // <style>` is how the branch writes a built-in.

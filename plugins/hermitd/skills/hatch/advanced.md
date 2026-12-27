@@ -17,16 +17,15 @@ Step 1.5 gathers scope and sibling metadata. Language and timezone choices follo
 
 - "Match what I write" omits `language`; "This machine's zone" omits `timezone`. Record any other selected label or Other free-text as the value.
 
-## Phase 3. Behavior (AskUserQuestion batch, 2 questions)
+## Phase 3. Behavior (AskUserQuestion, single question)
 
-Ask both in a single `AskUserQuestion` call (the option marked `(default)` is the Recommended pre-selection):
+Ask with `AskUserQuestion` (the option marked `(default)` is the Recommended pre-selection):
 
 | Header | Question | Options (`label`: description) |
 |---|---|---|
-| Autonomy | How autonomous should your assistant be? | `Balanced`: act on routine tasks, escalate significant changes (default) / `Conservative`: ask before most non-trivial actions / `Autonomous`: proceed unless blocked, minimize interruptions |
 | Remote ctrl | Enable remote control via claude.ai/code? | `Yes`: connect from claude.ai/code or phone (default) / `No`: local terminal only |
 
-Record: `escalation` (conservative/balanced/autonomous), `remote` (true/false).
+Record: `remote` (true/false).
 
 ## Phase 4. Channels (AskUserQuestion, single question)
 

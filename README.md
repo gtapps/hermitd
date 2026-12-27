@@ -200,7 +200,6 @@ Tune from a terminal with `/hermit-settings`, or change permitted settings from 
 | `groups`, `grants` | the lab's own groups, and who may do what |
 | `timezone` | machine's zone stored at setup; must be usable by the scheduler |
 | `language` | unset until chosen or learned in the first conversation |
-| `escalation` | how much it does before asking: `conservative` / **`balanced`** / `autonomous` |
 | `model` | session model: **`sonnet`** |
 | `effort` | session reasoning effort: **unset** (Claude Code default) |
 | `permission_mode` | how freely the unattended agent acts: **`auto`** |

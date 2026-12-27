@@ -128,7 +128,8 @@ is unreachable fails closed to that file and never spills into the primary chat.
 
 ## Silence policy
 
-- If every check is `ok`, return only: `All checks passed.` Do not notify via
+- If every check is `ok`, return only: `All checks passed.`, followed by the `backup-folder` line when
+  the report has one. Do not notify via
   channel (Tier 0). Still append to the open task record so the run is traceable. Clearing the stale
   `doctor:*` entries is the script's job, not yours — it happens on every run.
 - If any check is `warn` or `fail`, return the full per-check summary. Notification is

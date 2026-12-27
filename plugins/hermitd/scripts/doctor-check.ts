@@ -57,7 +57,7 @@ import { auditMessages, isEnglish, readMessagesFile } from './lib/messages';
 import { readJson, writeStdout } from './lib/cli';
 import { cmpSemver } from './lib/semver';
 import { modLoadedForResident, pendingPurpose } from './lib/harness-mod';
-import { repoState, secondMostRecentMatch } from './lib/backup';
+import { repoState, secondMostRecentMatch, SHARED_FOLDER_NOTICE } from './lib/backup';
 import { credproxyDir, proxyAnswers, readProxyInfo } from './lib/credproxy-env';
 import { findResident, residentInOtherPidNamespace } from './lib/session-registry';
 import { bootMismatch } from './lib/monitor-health';
@@ -2819,6 +2819,7 @@ async function runAllChecks(p: DoctorPaths = PATHS, repair = true, outbound = tr
     // order, so the pinned check-id sequence is unchanged.
     ...(outbound ? await Promise.all([checkChannelLiveness(p), checkPeerInbox(p), checkConnector(p), checkBrowserLink(p)]) : []),
     checkBackup(p),
+    ...backupFolderRow(p),
   ].map(row => row.detail.startsWith('check failed:')
     ? { ...row, detail: row.detail + '. Run hermitd update on the host. Report it if it persists.' }
     : row).concat(await custom);
@@ -2904,6 +2905,12 @@ function checkBackup(p: DoctorPaths = PATHS) {
   } catch (e: any) {
     return { id, status: 'fail', detail: `check failed: ${e.message}` };
   }
+}
+
+/** One line while `backup.folder` is `shared`, and no row otherwise. Never a warning: it works as before. */
+function backupFolderRow(p: DoctorPaths = PATHS) {
+  if (readSettledConfig(p.hermitDir).backup.folder !== 'shared') return [];
+  return [{ id: 'backup-folder', status: 'ok', detail: SHARED_FOLDER_NOTICE }];
 }
 
 // ----------------- Escalation ledger (issue #690) -----------------

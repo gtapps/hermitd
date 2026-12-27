@@ -8,7 +8,7 @@
 //   - missing file / unreadable / malformed JSON / non-object  -> all defaults
 //   - nullable scalar (template value null): malformed or ""    -> null
 //   - non-nullable scalar: malformed                            -> template default
-//   - enum-ish strings (escalation, ...): any non-empty string
+//   - enum-ish strings (voice.style, ...): any non-empty string
 //     passes through — membership stays advisory in validate-config.ts, so
 //     custom operator modes are never erased
 //   - nested blocks: wrong-typed block -> default block; well-typed block is
@@ -33,7 +33,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { ESCALATION, AUTH_MODE, QUALITY_GATE_TIER, BACKUP_FOLDER, BUDGET_ACTION, VOICE_STYLE, EFFORT, ROUTINE_MODEL, TELEMETRY_DEST } from './settings/enums';
+import { AUTH_MODE, QUALITY_GATE_TIER, BACKUP_FOLDER, BUDGET_ACTION, VOICE_STYLE, EFFORT, ROUTINE_MODEL, TELEMETRY_DEST } from './settings/enums';
 import { CHROME_BUILDS } from './browser-pins';
 
 type Json = any;
@@ -67,7 +67,6 @@ export const TABLE: Record<string, Spec> = {
   agent_name: str(null),
   language: str(null),
   timezone: str(null, { pattern: 'timezone' }),
-  escalation: str('balanced', { enum: ESCALATION }),
   voice: shape({ style: str(null, { enum: VOICE_STYLE }), prose: str(null) }),
   channels: map,
   remote: bool(true, { nullable: true }),
@@ -197,14 +196,14 @@ export const acceptsNull = (spec: Spec): boolean => 'nullable' in spec && spec.n
 export const SETTLED_KEYS = Object.keys(TABLE);
 
 /** Keys every config file must hold. */
-export const REQUIRED_KEYS: readonly string[] = ['agent_name', 'language', 'timezone', 'escalation', 'channels', 'env', 'routines'];
+export const REQUIRED_KEYS: readonly string[] = ['agent_name', 'language', 'timezone', 'channels', 'env', 'routines'];
 
 // Paths the file always holds: identity and machine stamps, hatch answers, and
 // the lists and maps the operator authors. Every other TABLE leaf is a sparse
 // tunable, present only when the operator set it.
 export const WRITTEN_PATHS: readonly string[] = [
   '_hermit_versions', 'agent_name', 'language', 'timezone', 'tmux_session_name',
-  'escalation', 'remote', 'permission_mode', 'chrome', 'voice',
+  'remote', 'permission_mode', 'chrome', 'voice',
   'browser.enabled', 'browser.default', 'browser.options', 'transcription.enabled',
   'routines', 'monitors', 'chat_commands', 'groups', 'grants', 'chat_grants', 'routes', 'send', 'skill_actions',
   'scheduled_checks', 'channels', 'accounts', 'remote_environments', 'env',

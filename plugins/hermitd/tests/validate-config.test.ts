@@ -117,7 +117,7 @@ const constrainedLeaves = allRows(TABLE).flatMap(([dotted, spec]): Array<[string
 
 /** Everything the validator says about one value, on a config that is otherwise complete. */
 function messagesFor(dotted: string, value: unknown): { errors: string[]; warnings: string[] } {
-  const base = { agent_name: null, language: null, timezone: null, escalation: 'balanced', channels: {}, env: {}, routines: [] };
+  const base = { agent_name: null, language: null, timezone: null, channels: {}, env: {}, routines: [] };
   return validate({ ...base, ...configAt(dotted, value) });
 }
 

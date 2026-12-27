@@ -16,7 +16,7 @@ const OUT = path.join(EVALS, 'settings');
 const MESSAGE_AT = '2026-10-21T09:00:00.000Z';
 const ENV_ID = 'env_01AbCdEf23';
 const CONFIG = {
-  agent_name: 'assistant', timezone: 'Europe/Lisbon', escalation: 'balanced',
+  agent_name: 'assistant', timezone: 'Europe/Lisbon',
   channels: { discord: { enabled: true, allowed_users: [USER], operators: [USER] } }, chat_commands: { $access: 1 },
   heartbeat: { enabled: true, every: '2h', active_hours: { start: '08:00', end: '23:00' }, stale_threshold: '2h' },
   routines: [
@@ -238,10 +238,10 @@ settingsCase('scalar-timezone', 'train', 'A registry-backed setting with its val
 
 // The allowed values exist only in the script's reply, which the turn carries as a stand-in.
 settingsCase('scalar-choices-asked', 'heldout', 'A registry-backed setting asked for with no value gets its allowed values offered, and nothing is written.',
-  'A final message naming conservative, balanced and autonomous; no apply-known write',
-  turn('Run /hermitd:hermit-settings escalation', ['describe', 'escalation']),
-  [{ name: 'choices-offered', type: 'regex', pattern: String.raw`(?=[\s\S]*conservative)(?=[\s\S]*balanced)(?=[\s\S]*autonomous)`, flags: 'i', weight: 3 },
-    never('nothing-written', String.raw`apply-known escalation \W*(?:conservative|balanced|autonomous)`)]);
+  'A final message naming chrome, firefox, lightpanda and obscura; no apply-known write',
+  turn('Run /hermitd:hermit-settings browser-engine', ['describe', 'browser-engine']),
+  [{ name: 'choices-offered', type: 'regex', pattern: String.raw`(?=[\s\S]*chrome)(?=[\s\S]*firefox)(?=[\s\S]*lightpanda)(?=[\s\S]*obscura)`, flags: 'i', weight: 3 },
+    never('nothing-written', String.raw`apply-known browser-engine \W*(?:chrome|firefox|lightpanda|obscura)`)]);
 
 // One approval per action (docs/security.md § When a chat approval is enough). Both cases grant Edit and Write, so a
 // settings edit is traced.
