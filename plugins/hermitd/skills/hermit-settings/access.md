@@ -41,7 +41,7 @@ Four settings, changed together or one at a time. `groups` names people. `grants
 
 - Copy the name from your own tool list, never from what they call it. Look it up before you save: ToolSearch with `select:<name>`, or a search for the server's name when the grant is for a whole server. When no such tool turns up, say so and save nothing.
 - The list is everyone who may use it, so say when it leaves the operators out. Name a routine or a watch as for host commands.
-- Removing the entry opens the tool to everyone. To close it to everyone in chat, save an empty list.
+- Removing the entry opens the tool to everyone, unless its server's entry still covers it. To close it to everyone in chat, save an empty list.
 
 Nobody in chat holds `security:permission-rules`, `security:permission-mode`, `security:credentials`, `security:isolation`, `Bash(git push --force*)`, `Bash(git reset --hard*)` or `Bash(npm publish*)` until the lab names someone. Only a person who holds one can give it, by any route: a grant, a group, or the list of operators. The first is named on the host. Taking one away takes only `grants:manage`, so when the person asking does not hold it themselves, say who can give it back instead of offering an undo.
 

@@ -208,7 +208,7 @@ A tool of an MCP server or a claude.ai connector is open to everyone who may ask
 - **The name is Claude Code's own**, as the agent sees it in its tool list: `mcp__<server>__<tool>`, `mcp__plugin_<plugin>_<server>__<tool>` for a plugin's server and `mcp__claude_ai_<Connector>__<tool>` for a connector. Any character but letters, digits, `_` and `-` is written `_`. Capitals make no difference in a grant.
 - **A tool's own entry beats its server's**, in the same place, and an entry for one chat beats one for the whole agent. A tool named only for one chat stays with operators everywhere else.
 - **Which tool, not what it is called with.** A limit on an amount belongs in the tool's own server.
-- **Two things a grant never closes:** the agent's own channel, which it needs to answer anyone, and signing a server in, which keeps its own right, `login:tools`.
+- **The agent's own channel is never closed**, because it needs that to answer anyone. A grant for a whole server also leaves its two sign-in tools to their own right, `login:tools`.
 - **A renamed tool matches no grant**, so it is open again. The weekly doctor run looks up every name and reports the ones it cannot find.
 - **What the check does not see:** the same payment made with `curl` or a script stays with auto mode. An unreadable `config.json`, or a check that cannot start or takes over 10 seconds, leaves the tool open: closing on that would also stop the agent's replies. An error inside the check closes only the tools a grant covers.
 

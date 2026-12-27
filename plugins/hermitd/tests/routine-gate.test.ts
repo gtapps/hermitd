@@ -432,7 +432,8 @@ describe('routine gate — doctor builtin', () => {
     writeConfig(dir, [ROUTINE({ id: 'doctor', precheck: 'doctor' })]);
     const file = path.join(hermit(dir), 'config.json');
     const config = JSON.parse(fs.readFileSync(file, 'utf8'));
-    fs.writeFileSync(file, JSON.stringify({ ...config, chat_commands: { $access: 1 }, grants: { mcp__erp__pay: ['operators'], 'mcp__crm__*': ['operators'] } }));
+    fs.writeFileSync(file, JSON.stringify({ ...config, chat_commands: { $access: 1 }, grants: { mcp__erp__pay: ['operators'], 'mcp__crm__*': ['operators'] },
+      chat_grants: { 'discord:7': { mcp__ERP__Pay: ['members'] } } }));
     const owed = (r: any) => JSON.parse(r.stdout).escalation.new.map((f: any) => f.id);
     await runDoctor(dir, ['--mark-notified', ...owed(await runDoctor(dir))]);
     const gate = async () => (await runDoctor(dir, ['--gate'])).stdout.trim();
@@ -440,7 +441,7 @@ describe('routine gate — doctor builtin', () => {
 
     // A healthy week: everything was found, so nothing is owed and nobody is told.
     expect(owed(await runDoctor(dir, ['--tools-missing']))).toEqual([]);
-    const missing = () => runDoctor(dir, ['--tools-missing', 'mcp__erp__pay', 'mcp__other__x']);
+    const missing = () => runDoctor(dir, ['--tools-missing', 'mcp__ERP__pay', 'mcp__other__x']);
     expect(owed(await missing())).toEqual(['tool-grant:mcp__erp__pay']);
     await runDoctor(dir, ['--mark-notified', 'tool-grant:mcp__erp__pay']);
     // Nor is it solved because the config could not be read for a moment.

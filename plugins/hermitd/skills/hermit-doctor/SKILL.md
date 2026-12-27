@@ -51,7 +51,7 @@ is unreachable fails closed to that file and never spills into the primary chat.
    check reports `status: "fail"` in its own entry rather than crashing the report.
 
    When the `tool-grants` row has `unchecked`, look up each name there: ToolSearch with `select:<name>`,
-   or for a name ending in `__*` a search for that server, unless your own tool list already shows it. Then pass
+   or for a name ending in `__*` a search for that server, unless your own tool list already shows it. Capitals make no difference. Then pass
    back the names you did not find, or none, and use only the report this prints from here on:
    ```bash
    bun ${CLAUDE_PLUGIN_ROOT}/scripts/doctor-check.ts .hermit --tools-missing [<name>…]

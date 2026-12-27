@@ -1597,10 +1597,11 @@ function checkToolGrants(p: DoctorPaths = PATHS, missing?: string[]): Json[] {
   const id = 'tool-grants';
   const config = readConfigOrNull(p.hermitDir);
   if (!config) return [{ id, status: 'ok', detail: 'config unreadable, see the config check', unreadable: true }];
-  const names = toolGrants(accessPolicy(config));
+  // Capitals make no difference in a grant, so two spellings are one tool.
+  const names = toolGrants(accessPolicy(config)).filter((name, at, all) => all.findIndex(other => other.toLowerCase() === name.toLowerCase()) === at);
   if (!names.length) return [{ id, status: 'ok', detail: 'no connected tool in grants' }];
   if (!missing) return [{ id, status: 'ok', detail: `${names.length} connected tool name(s) in grants, not looked up yet`, unchecked: names }];
-  const gone = names.filter(name => missing.includes(name));
+  const gone = names.filter(name => missing.some(other => other.toLowerCase() === name.toLowerCase()));
   return [
     { id, status: 'ok', detail: `${names.length - gone.length} of ${names.length} connected tool name(s) in grants found` },
     ...gone.map(name => ({ id: TOOL_GRANT_PREFIX + name, status: 'warn', detail: `no connected tool is named ${name} now, so its grant protects nothing. The tool or its server was renamed, or the server is not connected: name it as it is now, or remove the grant` })),
