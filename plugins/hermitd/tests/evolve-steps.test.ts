@@ -5,10 +5,10 @@ import { expect, setSystemTime, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { nextStep, recordStep, resumeStep, runScriptStep, scriptDisposition } from '../scripts/evolve-steps';
-import { appendEvent, CLAIM_STALE_MS, claimStep, mint, readReceipt } from '../scripts/lib/upgrade-attempt';
+import { appendEvent, CLAIM_STALE_MS, claimStep, mint, pendingNotePage, readReceipt } from '../scripts/lib/upgrade-attempt';
 import { listTasks, mutateTask, readTasks } from '../scripts/lib/tasks';
 import { attemptDir } from '../scripts/lib/upgrade-attempt';
-import { openStepDecision, planLedger, recordLedgerRow, readLedger, type PendingStep } from '../scripts/lib/upgrade-ledger';
+import { ledgerPath, openStepDecision, planLedger, recordLedgerRow, readLedger, type PendingStep } from '../scripts/lib/upgrade-ledger';
 import { hermit, withDir } from './helpers/workdir';
 
 function fixture(cwd: string) {
@@ -104,6 +104,51 @@ test('an interrupted step verifies before it tries to repeat the effect', withDi
   appendEvent(dir, id, 'step_started', { step_id: step.id, kind: 'script' });
   expect(await runScriptStep(dir, id, { ...step, interrupted: true }, pluginRoot)).toEqual({ status: 'done' });
   expect(fs.existsSync(path.join(cwd, 'ran-twice'))).toBe(false);
+}));
+
+const NOTE = JSON.stringify({ status: 'ok', note: 'Tell the operator this.' });
+const noteScript = (pluginRoot: string, lines: string[]) =>
+  fs.writeFileSync(path.join(pluginRoot, 'scripts/state-tmp-sweep.ts'), ["import fs from 'node:fs';", ...lines].join('\n'));
+const pendingNotes = (dir: string, id: string) => pendingNotePage(dir, id, 0).notes;
+
+test('what a script step tells the operator reaches the upgrade report', withDir(async cwd => {
+  const { dir, id, pluginRoot, step } = fixture(cwd);
+  noteScript(pluginRoot, [`console.log(process.argv[2] === '--check' ? 'OK' : ${JSON.stringify(NOTE)});`]);
+  expect(await runScriptStep(dir, id, step, pluginRoot)).toEqual({ status: 'done' });
+  expect(pendingNotes(dir, id)).toMatchObject([{ source: 'hermitd@1.4.52', step_id: step.id, text: 'Tell the operator this.' }]);
+}));
+
+test('a script that prints its note on every run is reported once, also after an interruption', withDir(async cwd => {
+  const { dir, id, pluginRoot, step } = fixture(cwd);
+  noteScript(pluginRoot, [`console.log(${JSON.stringify(NOTE)});`]);
+  // Stopped before the note was written: the check prints it again.
+  appendEvent(dir, id, 'step_started', { step_id: step.id, kind: 'script' });
+  expect(await runScriptStep(dir, id, { ...step, interrupted: true }, pluginRoot)).toEqual({ status: 'done' });
+  expect(pendingNotes(dir, id)).toHaveLength(1);
+  // Stopped after the note and before the ledger row.
+  fs.rmSync(ledgerPath(dir));
+  expect(await runScriptStep(dir, id, { ...step, interrupted: true }, pluginRoot)).toEqual({ status: 'done' });
+  expect(pendingNotes(dir, id)).toHaveLength(1);
+}));
+
+test('a refused script step reports no note', withDir(async cwd => {
+  const { dir, id, pluginRoot, step } = fixture(cwd);
+  noteScript(pluginRoot, ["console.log(JSON.stringify({ status: 'refused', note: 'Not done.' }));"]);
+  expect(await runScriptStep(dir, id, step, pluginRoot)).toEqual({ status: 'failed' });
+  expect(pendingNotes(dir, id)).toEqual([]);
+}));
+
+test('a note survives a failed check and is not repeated by the retry', withDir(async cwd => {
+  const { dir, id, pluginRoot, step } = fixture(cwd);
+  noteScript(pluginRoot, [
+    "if (process.argv[2] === '--check') console.log(fs.existsSync('fixed') ? 'OK' : 'FAIL');",
+    `else { console.log(fs.existsSync('changed') ? 'OK' : ${JSON.stringify(NOTE)}); fs.writeFileSync('changed', ''); }`,
+  ]);
+  expect(await runScriptStep(dir, id, step, pluginRoot)).toEqual({ status: 'failed' });
+  expect(pendingNotes(dir, id)).toHaveLength(1);
+  fs.writeFileSync(path.join(cwd, 'fixed'), '');
+  expect(await runScriptStep(dir, id, step, pluginRoot)).toEqual({ status: 'done' });
+  expect(pendingNotes(dir, id)).toHaveLength(1);
 }));
 
 test('a stale claim can be recovered, while a missing decision cannot be resumed', withDir(cwd => {

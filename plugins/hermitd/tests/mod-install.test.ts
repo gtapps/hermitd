@@ -165,6 +165,16 @@ describe('mod-install', () => {
     expect(JSON.parse((await runScript('mod-install.ts', { args: ['pin-existing'], env: r.env })).stdout)).toEqual({ status: 'ok', pinned: [], moved: [] });
   }));
 
+  test('pin-existing tells the operator which mods could not be reinstalled', withRig(async r => {
+    await install(r, ['weather', '--bundle-stdin']);
+    const db = r.db();
+    const records = db.records.map((p: any) => (p.id === 'weather@ada-bot-mods' ? { ...p, scope: 'project' } : p));
+    fs.writeFileSync(path.join(r.dir, 'stub.json'), JSON.stringify({ records, failInstall: true }));
+    const out = JSON.parse((await runScript('mod-install.ts', { args: ['pin-existing'], env: r.env })).stdout);
+    expect(out).toMatchObject({ status: 'ok', moved: [], failed: ['weather'] });
+    expect(out.note).toContain('weather');
+  }));
+
   test('mod-remove uninstalls it and drops its listing, command and pin, keeping the files', withRig(async r => {
     await install(r, ['weather', '--bundle-stdin', '--chat-command']);
     const out = JSON.parse((await runScript('mod-remove.ts', { args: ['weather'], env: r.env })).stdout);

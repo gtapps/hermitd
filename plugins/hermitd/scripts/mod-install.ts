@@ -320,9 +320,13 @@ function pinExisting(dir: string): void {
     if (moved.includes(name) && installProblem(list, `${name}@${market.name}`, scope, root, path.join(root, modKey(name)))) failed.push(name);
   }
   const reload = moved.length ? queueReload(dir) : undefined;
+  const broken = [...new Set(failed)];
   return printJson({
     status: 'ok', pinned, moved: moved.filter(name => !failed.includes(name)),
-    ...(failed.length ? { failed: [...new Set(failed)] } : {}), ...(stray ? { removed_stray_settings: true } : {}), ...(reload ? { reload } : {}),
+    ...(broken.length ? {
+      failed: broken,
+      note: `These mods could not be reinstalled and may not work: ${broken.join(', ')}. Their files are still there. Ask the agent to install them again.`,
+    } : {}), ...(stray ? { removed_stray_settings: true } : {}), ...(reload ? { reload } : {}),
   });
 }
 

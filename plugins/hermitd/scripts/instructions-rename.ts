@@ -21,7 +21,7 @@ try {
   const at = (name: string) => path.join(root, name);
   if (!fs.existsSync(at(OLD))) emitJson({ status: 'done' });
   if (fs.existsSync(at(NEW))) {
-    // The upgrade report has no way to carry a script step's message, so the agent gets a task to pass it on.
+    // A task and not a `note`, so it stays open until the operator was told.
     mutateTask(dir, 'open', undefined, {
       title: `Tell the operator: this agent has both ${NEW} and the older ${OLD}. It reads only ${NEW}, and the upgrade changed neither file, nor the permission rules that still name ${OLD}. They can move over what is still needed and remove ${OLD}.`,
       done: 'The operator was told', requester: 'agent', 'dedupe-key': 'upgrade:two-instruction-files',
