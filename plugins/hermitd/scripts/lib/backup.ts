@@ -484,7 +484,7 @@ const NEVER_COMMITTED = [
   '.claude.local/', '.claude/scheduled_tasks.lock', '.env', '.env.*', ...LOCAL_SETTINGS, `${WORKTREES}/`, `${STATE}/`,
 ];
 const HEADER = '# hermitd';
-// The header an earlier backup setup wrote in its place.
+// The header an earlier version wrote in its place.
 const OLD_HEADER = '# .hermit state is tracked here (backup: workspace mode)';
 
 /**
