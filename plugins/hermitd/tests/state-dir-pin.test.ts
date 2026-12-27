@@ -105,8 +105,8 @@ describe('state dir pin', () => {
     const worktree = path.join(own.dir, '.claude', 'worktrees', 'wt');
     writeConfig(worktree, { docker: block });
     const command = `.hermit/bin/hermitd-run settings-edit .hermit/config.json set docker '${JSON.stringify(block)}'`;
-    const asked = protectedMutation(command, worktree, () => ({ kind: 'unknown' }), 'default');
-    expect(asked).toEqual(protectedMutation(command, own.dir, () => ({ kind: 'unknown' }), 'default'));
+    const asked = protectedMutation(command, worktree, () => ({ kind: 'unknown' }));
+    expect(asked).toEqual(protectedMutation(command, own.dir, () => ({ kind: 'unknown' })));
     expect(asked).not.toBeNull();
   }));
 });

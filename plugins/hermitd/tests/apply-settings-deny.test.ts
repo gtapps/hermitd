@@ -9,9 +9,10 @@ afterAll(cleanup);
 
 const PATTERNS = JSON.parse(
   fs.readFileSync(path.join(PLUGIN_ROOT, 'state-templates', 'deny-patterns.json'), 'utf8'),
-) as { deny: string[]; ask: string[] };
+) as { deny: string[]; ask: string[]; hardened: string[] };
 const DENY = PATTERNS.deny;
 const ASK = PATTERNS.ask;
+const HARDENED = PATTERNS.hardened;
 const LEGACY_HARD_BLOCKS = [
   'Bash(npm publish*)',
   'Bash(git push --force*)',
@@ -56,7 +57,7 @@ describe('apply-settings.ts deny', () => {
     expect(JSON.stringify(settings)).not.toContain('Write(');
   });
 
-  test('deny hardened merges both arrays into deny and strips nothing', async () => {
+  test('deny hardened merges all three arrays into deny and strips nothing', async () => {
     const dir = freshDir();
     const file = seedSettings(dir, {
       permissions: { deny: ['Bash(operator-own*)'] },
@@ -66,7 +67,7 @@ describe('apply-settings.ts deny', () => {
     const settings = readSettings(file);
     const deny = settings.permissions.deny;
     for (const pattern of DENY) expect(deny).toContain(pattern);
-    for (const pattern of ASK) expect(deny).toContain(pattern);
+    for (const pattern of [...ASK, ...HARDENED]) expect(deny).toContain(pattern);
     expect(settings.permissions.ask).toBeUndefined();
     expect(deny).toContain('Bash(operator-own*)');
     for (const pattern of LEGACY_HARD_BLOCKS) expect(deny).toContain(pattern);
@@ -135,14 +136,14 @@ describe('apply-settings.ts deny', () => {
     expect(fs.readFileSync(virgin, 'utf8')).toBe(untouched);
   });
 
-  test('trust-workspace apply spellings are seeded asks, but check is not', () => {
+  test('trust-workspace apply spellings are refused under Hardened, but check is not', () => {
     const patterns = [
       'Bash(bun */scripts/trust-workspace.ts apply *)',
       'Bash(*.hermit/bin/hermitd-run trust-workspace apply*)',
       'Bash(hermitd run trust-workspace apply*)',
       'Bash(*/hermitd run trust-workspace apply*)',
     ];
-    expect(ASK.filter((pattern) => pattern.includes('trust-workspace'))).toEqual(patterns);
+    expect(HARDENED.filter((pattern) => pattern.includes('trust-workspace'))).toEqual(patterns);
     for (const [index, command] of [
       'bun /plugin/scripts/trust-workspace.ts check /root/.hermit /root/repo',
       '/root/.hermit/bin/hermitd-run trust-workspace check /root/.hermit /root/repo',
@@ -153,6 +154,33 @@ describe('apply-settings.ts deny', () => {
       expect(new RegExp(`^${glob}$`).test(command)).toBe(false);
       expect(new RegExp(`^${glob}$`).test(command.replace(' check ', ' apply '))).toBe(true);
     }
+  });
+
+  test('ask-retire removes only the rules the plugin seeded for its own files, once', async () => {
+    const seeded = seedSettings(freshDir(), { permissions: { ask: ['Bash(lab-deploy *)', ...HARDENED, ASK[0]], deny: [DENY[0]] } });
+    let r = await runScript('apply-settings.ts', { args: [seeded, 'ask-retire'] });
+    expect(JSON.parse(r.stdout)).toEqual({ removed: HARDENED });
+    expect(readSettings(seeded).permissions).toEqual({ ask: ['Bash(lab-deploy *)', ASK[0]], deny: [DENY[0]] });
+    const once = fs.readFileSync(seeded, 'utf8');
+    r = await runScript('apply-settings.ts', { args: [seeded, 'ask-retire'] });
+    expect(JSON.parse(r.stdout)).toEqual({ removed: [] });
+    expect(fs.readFileSync(seeded, 'utf8')).toBe(once);
+  });
+
+  test('ask-retire leaves a Hardened install as it is', async () => {
+    const file = seedSettings(freshDir(), {});
+    await runScript('apply-settings.ts', { args: [file, 'deny', 'hardened'] });
+    const before = fs.readFileSync(file, 'utf8');
+    expect(JSON.parse((await runScript('apply-settings.ts', { args: [file, 'ask-retire'] })).stdout)).toEqual({ removed: [] });
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
+  });
+
+  test('ask-add adds the rules named once, beside what is there', async () => {
+    const file = seedSettings(freshDir(), { permissions: { ask: ['Bash(lab-deploy *)'] } });
+    const add = async () => JSON.parse((await runScript('apply-settings.ts', { args: [file, 'ask-add', 'Edit(*.hermit/config.json)', 'Bash(lab-deploy *)'] })).stdout);
+    expect(await add()).toEqual({ added: ['Edit(*.hermit/config.json)'] });
+    expect(await add()).toEqual({ added: [] });
+    expect(readSettings(file).permissions.ask).toEqual(['Bash(lab-deploy *)', 'Edit(*.hermit/config.json)']);
   });
 
   test('deny ask-only skips and writes nothing on a virgin file', async () => {
@@ -189,12 +217,12 @@ describe('apply-settings.ts deny', () => {
 });
 
 
-test('message rewording asks for every spelling, leaving maintenance and reads alone', () => {
+test('Hardened refuses every spelling of message rewording, leaving maintenance and reads alone', () => {
   const spellings = [
     'bun /plugin/scripts/messages.ts', '/root/.hermit/bin/hermitd-run messages',
     'hermitd run messages', '/usr/bin/hermitd run messages',
   ];
-  const patterns = ASK.filter(pattern => pattern.includes('messages'));
+  const patterns = HARDENED.filter(pattern => pattern.includes('messages'));
   expect(patterns).toHaveLength(8);
   const matches = (command: string) => patterns.some(pattern => {
     const glob = pattern.slice(5, -1).replace(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*');

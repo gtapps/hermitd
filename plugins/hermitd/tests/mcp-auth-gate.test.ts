@@ -16,7 +16,7 @@ async function gate(event: string, prompt: string | null, entry: any = {}, origi
   fs.mkdirSync(hermit, { recursive: true });
   fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify(upgraded({ operator_profile: 'non-technical', channels: { custom: entry } })));
   const transcript = path.join(dir, 'turn.jsonl');
-  if (prompt !== null) fs.writeFileSync(transcript, [{ type: 'user', origin, ...opener, message: { content: prompt } }, ...(joined ? [joined] : [])].map(row => JSON.stringify(row)).join('\n') + '\n');
+  if (prompt !== null) fs.writeFileSync(transcript, [{ type: 'user', origin: origin === typed && prompt.startsWith('<channel') ? { kind: 'channel' } : origin, ...opener, message: { content: prompt } }, ...(joined ? [joined] : [])].map(row => JSON.stringify(row)).join('\n') + '\n');
   const result = await runScript('mcp-auth-gate.ts', {
     cwd: dir, env: { AGENT_DIR: hermit },
     stdin: JSON.stringify({ hook_event_name: event, transcript_path: transcript, cwd: dir }),
@@ -26,13 +26,13 @@ async function gate(event: string, prompt: string | null, entry: any = {}, origi
 }
 const channel = (user = 'a', chat = 'home') => `<channel source="custom" chat_id="${chat}" user_id="${user}">sign in</channel>`;
 
-test('binding gate permits admins and terminal, denies members, asks on unknown origin', async () => {
+test('binding gate permits admins and terminal, denies members, refuses an unknown origin', async () => {
   expect(await gate('PreToolUse', channel(), { operators: ['a'], allowed_users: ['a', 'b'] })).toBeNull();
   // Neither being first on the list nor writing in the home chat makes anyone an admin of a non-technical agent.
   for (const entry of [{ allowed_users: ['a', 'b'] }, { default_chat_id: 'home' }]) expect((await gate('PreToolUse', channel(), entry)).permissionDecision).toBe('deny');
   expect((await gate('PreToolUse', channel('b'), { allowed_users: ['a', 'b'] })).permissionDecision).toBe('deny');
   expect(await gate('PreToolUse', 'sign in')).toBeNull();
-  expect((await gate('PreToolUse', null)).permissionDecision).toBe('ask');
+  expect((await gate('PreToolUse', null)).permissionDecision).toBe('deny');
 });
 
 test('every chat or unproven origin gets the terminal-only reconnect instruction, never the link', async () => {
@@ -58,7 +58,7 @@ const WAKES: [any, string][] = [
 
 test('no wake can finish a sign-in without an approver, and none shows the link', async () => {
   for (const [origin, prompt] of WAKES) {
-    expect((await gate('PreToolUse', prompt, {}, origin)).permissionDecision).toBe('ask');
+    expect((await gate('PreToolUse', prompt, {}, origin)).permissionDecision).toBe('deny');
     expect((await gate('PostToolUse', prompt, {}, origin)).additionalContext).toContain('Do not show the sign-in link');
   }
 });
@@ -71,16 +71,16 @@ test('a wake or member joining a turn takes away what the turn proved', async ()
   const member: [any, string] = [{ kind: 'channel', server: 'custom' }, channel('b')];
   for (const [origin, prompt] of [...WAKES, member]) {
     const wake = queued(origin, prompt);
-    expect((await gate('PreToolUse', 'sign in', admins, typed, wake)).permissionDecision).toBe('ask');
+    expect((await gate('PreToolUse', 'sign in', admins, typed, wake)).permissionDecision).toBe('deny');
     expect((await gate('PostToolUse', 'sign in', admins, typed, wake)).additionalContext).toContain('Do not show the sign-in link');
-    expect((await gate('PreToolUse', channel(), admins, typed, wake)).permissionDecision).toBe('ask');
+    expect((await gate('PreToolUse', channel(), admins, typed, wake)).permissionDecision).toBe('deny');
     expect((await gate('PostToolUse', channel(), admins, typed, wake)).additionalContext).toContain('Do not show the sign-in link');
   }
 });
 
 test('a background session proves nobody typed, whatever its launch prompt is stamped', async () => {
   const bg = { sessionKind: 'bg', promptSource: 'typed' };
-  expect((await gate('PreToolUse', 'sign in', {}, typed, null, bg)).permissionDecision).toBe('ask');
+  expect((await gate('PreToolUse', 'sign in', {}, typed, null, bg)).permissionDecision).toBe('deny');
   expect((await gate('PostToolUse', 'sign in', {}, typed, null, bg)).additionalContext).toContain('Do not show the sign-in link');
 });
 
@@ -111,6 +111,6 @@ test('a fire or hand-back read as its chat still cannot finish a sign-in', async
     fs.writeFileSync(transcript, entries.map(row => JSON.stringify(row)).join('\n') + '\n');
     const result = await runScript('mcp-auth-gate.ts', { cwd: dir, env: { AGENT_DIR: hermit },
       stdin: JSON.stringify({ hook_event_name: 'PreToolUse', transcript_path: transcript, cwd: dir }) });
-    expect(`${name}: ${JSON.parse(result.stdout).hookSpecificOutput.permissionDecision}`).toBe(`${name}: ask`);
+    expect(`${name}: ${JSON.parse(result.stdout).hookSpecificOutput.permissionDecision}`).toBe(`${name}: deny`);
   }
 });

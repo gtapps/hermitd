@@ -14,10 +14,10 @@ export function main(payload: any): void {
     if (origin.kind === 'terminal' || (origin.kind === 'channel' && originMay(origin, 'mcp_login'))) return;
     process.stdout.write(JSON.stringify({ hookSpecificOutput: {
       hookEventName: 'PreToolUse',
-      permissionDecision: origin.kind === 'channel' ? 'deny' : 'ask',
+      permissionDecision: 'deny',
       permissionDecisionReason: origin.kind === 'channel'
         ? 'Only an admin may complete tool sign-in. Ask an admin to reconnect the tool.'
-        : 'Tool sign-in origin could not be proven. An approver must authorize binding this account.',
+        : `Nothing here shows who asked to connect this account, so the sign-in did not start. ${INSTRUCTION}`,
     } }) + '\n');
     return;
   }
@@ -31,7 +31,7 @@ export function main(payload: any): void {
 if (import.meta.main) runHook(main, () => {
   // Oversize input cannot establish either the event or the sender's authority.
   process.stdout.write(JSON.stringify({ hookSpecificOutput: {
-    hookEventName: 'PreToolUse', permissionDecision: 'ask',
-    permissionDecisionReason: 'Tool sign-in origin could not be proven: hook input too large.',
+    hookEventName: 'PreToolUse', permissionDecision: 'deny',
+    permissionDecisionReason: `This call is too large to show who asked for the sign-in, so it did not start. ${INSTRUCTION}`,
   } }) + '\n');
 });

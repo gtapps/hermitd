@@ -7,7 +7,7 @@ import { readJson } from './helpers/workdir';
 describe('static file checks', () => {
   test('deny-patterns.json', () => {
     const d = readJson(path.join(PLUGIN_ROOT, 'state-templates', 'deny-patterns.json'));
-    expect(Object.keys(d).sort()).toEqual(['ask', 'deny']);
+    expect(Object.keys(d).sort()).toEqual(['ask', 'deny', 'hardened']);
     expect(Array.isArray(d.deny)).toBe(true);
     expect(Array.isArray(d.ask)).toBe(true);
     // The INSTRUCTIONS.md redirect pair is deny, never ask: unlike the settings redirect

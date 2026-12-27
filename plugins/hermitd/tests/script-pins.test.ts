@@ -370,25 +370,28 @@ describe('settings gate on script-save', () => {
   /** A typed terminal turn: the operator's own. */
   const decide = (dir: string, command: string) => {
     const transcript = path.join(dir, 'transcript.jsonl');
-    fs.writeFileSync(transcript, JSON.stringify({ type: 'user', message: { content: 'save the gate' } }) + '\n');
+    fs.writeFileSync(transcript, JSON.stringify({ type: 'user', origin: { kind: 'human' }, message: { content: 'save the gate' } }) + '\n');
     return decideSettingsGate(
       { tool_name: 'Bash', tool_input: { command }, cwd: dir, permission_mode: 'auto', transcript_path: transcript }, { dir: hermit(dir) });
   };
+  const unknown = (dir: string, command: string) => decideSettingsGate(
+    { tool_name: 'Bash', tool_input: { command }, cwd: dir, permission_mode: 'auto' }, { dir: hermit(dir) });
 
-  test('saves and undo are silent from the terminal; approving unreviewed text asks', withDir(dir => {
+  test('everything is silent from the terminal; approving unreviewed text takes a right elsewhere', withDir(dir => {
     setup(dir);
     const run = '.hermit/bin/hermitd-run script-save';
     expect(decide(dir, `${run} gate gated --script-stdin <<'G'\n#!/bin/sh\necho SKIP\nG`)).toBeNull();
     expect(decide(dir, `${run} send custom --script-stdin <<'G'\n#!/bin/sh\ncat\nG`)).toBeNull();
     expect(decide(dir, `${run} review-commit tools/gate.sh --script-stdin <<'G'\nx\nG`)).toBeNull();
     expect(decide(dir, `${run} restore tools/gate.sh`)).toBeNull();
-    expect(decide(dir, `${run} approve tools/gate.sh`)).toMatchObject({ decision: 'ask', reason: expect.stringContaining('script-save approve tools/gate.sh') });
-    expect(decide(dir, `${run} pin-existing`)).toMatchObject({ decision: 'ask' });
-    expect(decide(dir, `${run} gate nope --script-stdin <<'G'\nx\nG`)).toMatchObject({ decision: 'ask' });
+    for (const rest of ['approve tools/gate.sh', 'pin-existing', `gate nope --script-stdin <<'G'\nx\nG`]) {
+      expect(decide(dir, `${run} ${rest}`)).toBeNull();
+      expect(unknown(dir, `${run} ${rest}`)).toMatchObject({ decision: 'deny', reason: expect.stringContaining(`script-save ${rest.split(' --')[0]}`) });
+    }
     expect(decide(dir, `cat <<'G'\n${run} approve tools/gate.sh\nG`)).toBeNull();
   }));
 
-  test('saving a doctor check is the operator\'s: silent from the terminal, asks from an unknown origin', withDir(dir => {
+  test('saving a doctor check is the operator\'s: silent from the terminal, refused from an unknown origin', withDir(dir => {
     setup(dir);
     const config = readJson(hermit(dir, 'config.json'));
     config.doctor = { checks: [{ id: 'export', script: 'tools/checks/export.sh' }] };
@@ -397,34 +400,30 @@ describe('settings gate on script-save', () => {
     pinFixtureScript(dir, 'tools/checks/export.sh', 'check');
     const save = `.hermit/bin/hermitd-run script-save check export --script-stdin <<'G'\n#!/bin/sh\necho OK\nG`;
     expect(decide(dir, save)).toBeNull();
-    const unknown = (command: string) => decideSettingsGate(
-      { tool_name: 'Bash', tool_input: { command }, cwd: dir, permission_mode: 'auto' }, { dir: hermit(dir) });
-    expect(unknown(save)).toMatchObject({ decision: 'ask', reason: expect.stringContaining('script-save check export') });
-    // Rolling a pinned check back follows the same owner; undoing an unreviewed change does not ask.
+    expect(unknown(dir, save)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('script-save check export') });
+    // Rolling a pinned check back follows the same owner; undoing an unreviewed change is open to anyone.
     const restore = '.hermit/bin/hermitd-run script-save restore tools/checks/export.sh';
-    expect(unknown(restore)).toMatchObject({ decision: 'ask' });
+    expect(unknown(dir, restore)).toMatchObject({ decision: 'deny' });
     write(dir, 'tools/checks/export.sh', '#!/bin/sh\necho WARN edited\n');
-    expect(unknown(restore)).toBeNull();
+    expect(unknown(dir, restore)).toBeNull();
   }));
 
-  test('rolling the approved text back follows the owner; undoing an unreviewed change does not ask', withDir(dir => {
+  test('rolling the approved text back follows the owner; undoing an unreviewed change is open to anyone', withDir(dir => {
     setup(dir);
-    const unknown = (command: string) => decideSettingsGate(
-      { tool_name: 'Bash', tool_input: { command }, cwd: dir, permission_mode: 'auto' }, { dir: hermit(dir) });
     const restore = '.hermit/bin/hermitd-run script-save restore tools/send.sh';
-    expect(unknown(restore)).toMatchObject({ decision: 'ask' });
+    expect(unknown(dir, restore)).toMatchObject({ decision: 'deny' });
     write(dir, 'tools/send.sh', '#!/bin/sh\ncat >> other.out\n');
-    expect(unknown(restore)).toBeNull();
+    expect(unknown(dir, restore)).toBeNull();
   }));
 
-  test('the pin state files ask on any write, removal or move', withDir(dir => {
+  test('the pin state files are refused outside the terminal on any write, removal or move', withDir(dir => {
     setup(dir);
-    expect(decide(dir, `echo '{}' > .hermit/state/script-pins.json`)).toMatchObject({ decision: 'ask' });
-    expect(decide(dir, 'rm .hermit/state/script-pins.json')).toMatchObject({ decision: 'ask' });
-    expect(decide(dir, 'mv .hermit/state/script-pins.json /tmp/x')).toMatchObject({ decision: 'ask' });
-    expect(decide(dir, 'rm -f .hermit/state/script-review-ticket.json')).toMatchObject({ decision: 'ask' });
+    expect(unknown(dir, `echo '{}' > .hermit/state/script-pins.json`)).toMatchObject({ decision: 'deny' });
+    expect(unknown(dir, 'rm .hermit/state/script-pins.json')).toMatchObject({ decision: 'deny' });
+    expect(unknown(dir, 'mv .hermit/state/script-pins.json /tmp/x')).toMatchObject({ decision: 'deny' });
+    expect(unknown(dir, 'rm -f .hermit/state/script-review-ticket.json')).toMatchObject({ decision: 'deny' });
     expect(decideSettingsGate({ tool_name: 'Write', tool_input: { file_path: hermit(dir, 'state', 'script-review-ticket.json') }, cwd: dir }, { dir: hermit(dir) }))
-      .toMatchObject({ decision: 'ask' });
+      .toMatchObject({ decision: 'deny' });
   }));
 });
 

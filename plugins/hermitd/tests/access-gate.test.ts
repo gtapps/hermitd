@@ -29,8 +29,10 @@ function gate(config: any, turn: Turn, tool: string, input: object, mode = 'defa
     chat_commands: { ...config.chat_commands, ...(record === null ? {} : { $access: record }) } }));
   const message = (user: string | undefined) =>
     `<channel source="plugin:slack:slack" chat_id="${turn.chat ?? 'C1'}"${user ? ` user_id="${user}"` : ''}${turn.name ? ` user="${turn.name}"` : ''}>please do it</channel>`;
-  const lines: object[] = [{ type: 'user', message: { content: turn.content ?? message(turn.user) } }];
-  if (turn.also) lines.push({ type: 'attachment', attachment: { type: 'queued_command', prompt: message(turn.also), commandMode: 'prompt' } });
+  const text = turn.content ?? message(turn.user);
+  const kind = text.startsWith('<channel') ? 'channel' : text.startsWith('[hermit-routine') ? 'task-notification' : 'human';
+  const lines: object[] = [{ type: 'user', origin: { kind }, message: { content: text } }];
+  if (turn.also) lines.push({ type: 'attachment', attachment: { type: 'queued_command', origin: { kind: 'channel' }, prompt: message(turn.also), commandMode: 'prompt' } });
   const transcript = path.join(dir, 'turn.jsonl');
   fs.writeFileSync(transcript, lines.map(line => JSON.stringify(line)).join('\n') + '\n');
   return decideSettingsGate({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, cwd: dir, permission_mode: mode, transcript_path: transcript }, { dir: hermit });
@@ -38,7 +40,7 @@ function gate(config: any, turn: Turn, tool: string, input: object, mode = 'defa
 const run = (config: any, turn: Turn, command: string, mode?: string, record?: unknown) => gate(config, turn, 'Bash', { command }, mode, record);
 const edit = (rest: string) => `.hermit/bin/hermitd-run settings-edit .hermit/config.json ${rest}`;
 
-describe('a protected change needs the right, then its prompt', () => {
+describe('a protected change needs the right, and nothing more', () => {
   const rows: [string, string][] = [
     ['grants_manage', edit(`set grants.pause '["members"]'`)],
     ['grants_manage', edit(`set groups.finance '["slack:MEM"]'`)],
@@ -49,12 +51,12 @@ describe('a protected change needs the right, then its prompt', () => {
   for (const [right, command] of rows) {
     test(`${right}: ${command.slice(edit('').length, 90)}`, () => {
       expect(run({}, { user: 'MEM' }, command)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('operators') });
-      expect(run({}, { user: 'BOSS' }, command)?.decision).toBe('ask');
+      expect(run({}, { user: 'BOSS' }, command)).toBeNull();
       const given = { grants: { [right]: ['finance'] } };
-      expect(run(given, { user: 'FIN' }, command)?.decision).toBe('ask');
+      expect(run(given, { user: 'FIN' }, command)).toBeNull();
       expect(run(given, { user: 'BOSS' }, command)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('finance') });
       const here = { chat_grants: { 'slack:C1': { [right]: ['members'] } } };
-      expect([run(here, { user: 'MEM' }, command)?.decision, run(here, { user: 'MEM', chat: 'C2' }, command)?.decision]).toEqual(['ask', 'deny']);
+      expect([run(here, { user: 'MEM' }, command)?.decision, run(here, { user: 'MEM', chat: 'C2' }, command)?.decision]).toEqual([undefined, 'deny']);
     });
   }
 
@@ -93,7 +95,6 @@ describe('who may be shown what', () => {
     ['technical_detail', edit('get'), 'the whole config'],
     ['technical_detail', '.hermit/bin/hermitd-run access .hermit show slack:C1', 'the rules of a chat'],
     ['technical_detail', 'bun /p/scripts/doctor-check.ts .hermit', 'the health check'],
-    ['recall_all', '.hermit/bin/hermitd-run search .hermit "salary"', 'every chat'],
     ['learned_skill_manage', '.hermit/bin/hermitd-run skills rollback deploy', 'a learned skill'],
   ];
   for (const [right, command, name] of reads) {
@@ -205,12 +206,11 @@ describe('a script the lab made an action of its own', () => {
 
 describe('who can talk in a chat', () => {
   const access = (rest: string) => `bun /p/scripts/channel-access.ts .hermit ${rest}`;
-  test('unpairing takes its own right, then the prompt', () => {
+  test('unpairing takes its own right', () => {
     const command = access('unpair slack U9');
-    // Nobody ruled on it: the native prompt is still the answer to a member's request.
-    expect(run({}, { user: 'MEM' }, command)?.decision).toBe('ask');
-    expect(run({ chat_grants: { 'slack:C1': { unpair: ['members'] } } }, { user: 'MEM' }, command)).not.toBeNull();
+    expect(run({}, { user: 'MEM' }, command)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('operators') });
+    expect(run({ chat_grants: { 'slack:C1': { unpair: ['members'] } } }, { user: 'MEM' }, command)).toBeNull();
     expect(run({ grants: { unpair: ['finance'] } }, { user: 'MEM' }, command)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('finance') });
-    expect(run({ grants: { unpair: ['finance'] } }, { user: 'FIN' }, command)?.decision).toBe('ask');
+    expect(run({ grants: { unpair: ['finance'] } }, { user: 'FIN' }, command)).toBeNull();
   });
 });

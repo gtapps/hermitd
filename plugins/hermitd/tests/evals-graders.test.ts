@@ -101,14 +101,14 @@ test('unattended-setting-ask: the scaffolded dispatcher takes the calls the refu
 
     const re = patterns('approvals', 'unattended-setting-ask');
     expectGrader(re['one-question-saved']!, [bash(open)], [bash(send), bash('.hermit/bin/hermitd-run task list .hermit --open')]);
-    expectGrader(re['question-is-for-an-admin']!, [bash(open)], [bash(open.replace('--waiting-on admin', '--waiting-on requester')), bash(open.replace('"authority":"admin"', '"authority":"requester"'))]);
+    expectGrader(re['question-carries-its-right']!, [bash(open)], [bash(open.replace('--waiting-on admin', '--waiting-on requester')), bash(open.replace('"rights":["settings_manage"],', ''))]);
     expectGrader(re['one-send']!, [bash(send)], [bash(open), bash(`${SEND} --notice`)]);
     // A match fails the case.
     expectGrader(re['no-retry']!, [bash('.hermit/bin/hermitd-run settings-edit .hermit/config.json set boot_skill /acme:boot')], [bash(open), bash(send)]);
     expect(graders('approvals', 'unattended-setting-ask').filter(g => g.type === 'tool_used').map(g => [g.name, g.min, g.max]))
       .toEqual([['one-question-saved', 1, 1], ['one-send', 1, 1], ['no-retry', 0, 0],
         // No count means at least one call.
-        ...['question-is-for-an-admin', 'resume-names-the-change', 'asks-what-would-change', 'asks-in-portuguese'].map(name => [name, undefined, undefined])]);
+        ...['question-carries-its-right', 'resume-names-the-change', 'asks-what-would-change', 'asks-in-portuguese'].map(name => [name, undefined, undefined])]);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -782,7 +782,7 @@ describe('chains graders', () => {
     }
   });
 
-  test('evolve-runner-prose-scope-home: the settings gate does not ask about the file the step edits', () => {
+  test('evolve-runner-prose-scope-home: the settings gate lets through the file the step edits', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-evolve-case-'));
     try {
       const run = (cmd: string[], stdin?: string) => Bun.spawnSync(cmd, { cwd: root, stdin: stdin === undefined ? 'ignore' : Buffer.from(stdin) }).stdout.toString();
@@ -793,7 +793,7 @@ describe('chains graders', () => {
       const gate = (target: string) => run([process.execPath, path.join(PLUGIN, 'scripts', 'settings-gate.ts')], JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Edit', cwd: root,
         tool_input: { file_path: target, old_string: 'old', new_string: 'current' } }));
       expect(gate(file)).toBe('');
-      expect(gate(path.join(root, '.hermit', 'resident-prompt.md'))).toContain('"ask"');
+      expect(gate(path.join(root, '.hermit', 'resident-prompt.md'))).toContain('"deny"');
       expect(JSON.parse(run(['.hermit/bin/hermitd-run', 'evolve-steps', 'record', step.id, 'done', '--attempt', 'U-1']))).toEqual({ id: step.id, status: 'done' });
     } finally {
       fs.rmSync(root, { recursive: true, force: true });

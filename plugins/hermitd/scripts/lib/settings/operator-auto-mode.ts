@@ -2,7 +2,7 @@ import path from 'node:path';
 import { isDict } from '../channel-config';
 import { sha256 } from '../hash';
 import { defaultConfigDir } from '../setup-token';
-import { automodeAllowEntry, AUTOMODE_ENV_ENTRIES, AUTOMODE_MOD_INSTALL_ALLOW_ENTRY, AUTOMODE_SCRIPT_SAVE_ALLOW_ENTRY, AUTOMODE_SOFT_DENY_ENTRY, AUTOMODE_WATCH_ALLOW_ENTRY } from './automode-entries';
+import { automodeAllowEntry, AUTOMODE_ENV_ENTRIES, AUTOMODE_MOD_INSTALL_ALLOW_ENTRY, AUTOMODE_SCRIPT_SAVE_ALLOW_ENTRY, AUTOMODE_SETTINGS_ALLOW_ENTRY, AUTOMODE_SOFT_DENY_ENTRY, AUTOMODE_WATCH_ALLOW_ENTRY } from './automode-entries';
 
 const PLUGIN_ROOT = path.resolve(import.meta.dirname, '../../..');
 export const LISTS = ['environment', 'allow', 'soft_deny', 'hard_deny'] as const;
@@ -10,7 +10,7 @@ export const LISTS = ['environment', 'allow', 'soft_deny', 'hard_deny'] as const
 export function generatedAutoMode(): Record<string, string[]> {
   return {
     soft_deny: ['$defaults', AUTOMODE_SOFT_DENY_ENTRY],
-    allow: ['$defaults', automodeAllowEntry(path.join(defaultConfigDir(), 'plugins'), PLUGIN_ROOT), AUTOMODE_WATCH_ALLOW_ENTRY, AUTOMODE_SCRIPT_SAVE_ALLOW_ENTRY, AUTOMODE_MOD_INSTALL_ALLOW_ENTRY],
+    allow: ['$defaults', automodeAllowEntry(path.join(defaultConfigDir(), 'plugins'), PLUGIN_ROOT), AUTOMODE_WATCH_ALLOW_ENTRY, AUTOMODE_SCRIPT_SAVE_ALLOW_ENTRY, AUTOMODE_MOD_INSTALL_ALLOW_ENTRY, AUTOMODE_SETTINGS_ALLOW_ENTRY],
     environment: ['$defaults', ...AUTOMODE_ENV_ENTRIES],
   };
 }

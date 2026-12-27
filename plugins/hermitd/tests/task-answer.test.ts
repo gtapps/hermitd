@@ -225,6 +225,37 @@ test('a block --option decision takes its decider from the wait type, in any cas
   } finally { f.cleanup(); }
 });
 
+test('a question that names rights is answered by someone who holds each of them, whoever else decides', () => {
+  const f = fixture(); try {
+    f.put('config.json', { chat_commands: { $access: 1 }, groups: { finance: ['discord:member'] },
+      grants: { decide: ['discord:requester'], settings_manage: ['operators', 'finance'], routes_manage: ['operators'] },
+      channels: { discord: { operators: ['admin'], allowed_users: ['admin', 'member', 'requester'] } } });
+    const ask = (rights: string[] | undefined, authority = 'chat') => f.openRecord({ purpose: 'input', authority, ...(rights && { rights }), generation: 1 }, { kind: false, 'dedupe-key': JSON.stringify([rights, authority]) }).id;
+    const one = ask(['settings_manage']);
+    // Deciding for the agent is not the right to change its settings.
+    expect(f.answer(one, 'yes', 'requester')).toMatchObject({ status: 'refused', reason: 'not_decider' });
+    expect(f.answer(one, 'yes', 'member')).toMatchObject({ status: 'match', id: one });
+    const both = ask(['settings_manage', 'routes_manage']);
+    expect(f.answer(both, 'yes', 'member')).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['operators'] });
+    expect(f.answer(both, 'yes', 'admin', { chat: 'discord:other' })).not.toMatchObject({ status: 'match' });
+    expect(f.answer(both)).toMatchObject({ status: 'match', id: both });
+    // A record from before the field keeps its decider.
+    expect(f.answer(ask(undefined), 'yes', 'requester')).toMatchObject({ status: 'match' });
+    // A right nobody in chat holds leaves the answer to the host.
+    const closed = ask(['agent_rules']);
+    expect(f.answer(closed)).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['host'] });
+    expect(mutateTask(f.dir, 'answer', closed, { local: true, reply: 'yes' }, '')).toMatchObject({ status: 'match' });
+  } finally { f.cleanup(); }
+});
+
+test('a question names one or two known rights, and only where a chat or the deciders answer it', () => {
+  const f = fixture(); try {
+    const ask = (rights: unknown, authority = 'admin') => () => f.openRecord({ purpose: 'input', authority, rights, generation: 1 }, { kind: false, requester: 'discord:requester' });
+    for (const rights of [[], 'settings_manage', ['anything'], ['settings_manage', 'routes_manage', 'grants_manage']]) expect(ask(rights)).toThrow('invalid_decision');
+    expect(ask(['settings_manage'], 'requester')).toThrow('invalid_decision');
+  } finally { f.cleanup(); }
+});
+
 // An admin decision on a task with a chat is asked on the admin route, so it is answered there too.
 function teamAdminQuestion(f: ReturnType<typeof fixture>) {
   const { id } = mutateTask(f.dir, 'open', undefined, { requester: 'discord:requester', title: 'Reorder tea', done: 'Ordered', conversation: 'discord:team' }, '') as { id: string };
@@ -260,7 +291,7 @@ test('being in the home or maintainer chat gives nobody the right to decide; a n
       f.put('config.json', upgraded({ operator_profile: profile, channels: { discord } }));
       const id = teamAdminQuestion(f);
       markAsked(f.dir, where, [id]);
-      for (const place of ['discord:team', where]) expect(answerFrom(f, id, place, 'admin')).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['operators'] });
+      for (const place of ['discord:team', where]) expect(answerFrom(f, id, place, 'admin')).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['host'] });
       f.put('config.json', upgraded({ operator_profile: profile, channels: { discord: { ...discord, operators: ['admin'] } } }));
       expect(answerFrom(f, id, where, 'admin')).toMatchObject({ status: 'match', id });
     }

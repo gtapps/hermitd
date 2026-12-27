@@ -65,7 +65,7 @@ test('disabled and reserved entries do not appear among enabled added commands',
 
 test('a refusal names groups or the host, never a person', () => {
   const line = (list: string[]) => chatCommandRefusal('pause', chatCommandAccess(lab({ groups: { support: [] }, grants: { pause: list } }), 'pause', member));
-  expect(line(['operators', 'support'])).toContain('it is open only to operators, support');
+  expect(line(['operators', 'support'])).toContain('it is open only to operators');
   expect(line([])).toContain('only the owner can do it, on the host');
   expect(line(['example:owner'])).toContain('it is open only to people the lab named');
   expect(line(['example:owner', 'support'])).not.toContain('example:owner');

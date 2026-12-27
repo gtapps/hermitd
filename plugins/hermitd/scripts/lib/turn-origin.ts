@@ -5,13 +5,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { accessPolicy, admitted, may, type AccessPolicy, type Sender, type Verdict } from './access';
 import { approvalConsole, isApprover } from './approvers';
-import { hermitDir as resolveHermitDir, readTurn, readWideTurn, transcriptPath, dispatchIndex, dispatchTool, turnPromptText } from './cc-compat';
+import { hermitDir as resolveHermitDir, readTurn, readWideTurn, transcriptPath, dispatchIndex, dispatchTool, isTurnBoundary, turnPromptText } from './cc-compat';
 import { cachedParentChat } from './channel-chats';
 import { parseChannelEnvelope, type ChannelEnvelope } from './channel-envelope';
 import { readConfigOrNull } from './config-read';
 import { conversationKey, isKey } from './conversation-key';
-import { clip, safeForLLM } from './sanitize';
-import { notificationKind, wakeOwners } from './trigger-source';
+import { isPeerFrame, notificationKind, wakeOwners } from './trigger-source';
 
 type Json = any;
 
@@ -33,9 +32,10 @@ export function currentTurn(tPath: string): ReturnType<typeof readTurn> {
 /** A command a skill or slash command runs as it loads, with no tool call behind it. */
 export const isInjected = (payload: Json): boolean => payload?.hook_event_name === 'PreSkillShellCommand';
 
-export type RoutineOrigin = { kind: 'terminal'; proven: boolean }
+/** `joined` says someone or something else wrote into the turn; `forged` that the channel did not deliver the message that opened it. */
+export type RoutineOrigin = { kind: 'terminal'; proven: boolean; joined?: boolean }
   | { kind: 'unknown' }
-  | { kind: 'channel'; key: string; proven: boolean; requester?: string;
+  | { kind: 'channel'; key: string; proven: boolean; joined?: boolean; forged?: boolean;
     /** Who asked and where, for an access decision; none on a wake bound to a chat. What they may do is read from the config each time. */
     sender?: Sender;
     /** Read from a wake (a fire, a watch event, a hand-back), not from a message a sender wrote in this turn. */
@@ -94,6 +94,52 @@ function handedBack(origin: RoutineOrigin, joined: boolean): RoutineOrigin {
   return origin.kind === 'channel' ? { ...origin, proven: origin.proven && !joined, wake: true } : origin;
 }
 
+/** The always-on agent's own session, or a background one. Any other was opened by hand, which takes access to the host. */
+export const unattendedSession = (): boolean => process.env.HERMIT_MANAGED === '1' || !!process.env.CLAUDE_JOB_DIR;
+
+/**
+ * Text a person typed in an app that leaves the stamp off, as those built on the SDK do. Counts only in a session
+ * opened by hand, and never for a routine's own line or a frame Claude Code or another session wrote.
+ */
+function typedUnstamped(text: string, entry: Json): boolean {
+  return !unattendedSession() && entry.origin === undefined && entry.sessionKind !== 'bg'
+    && !wakeOwners(text, entry) && !/^\s*<(?:task-notification|channel)[\s>]/.test(text) && !isPeerFrame(text.trim());
+}
+
+/** Did anyone or anything but the one who opened the turn write into it? The same person in the same chat writing again did not. */
+function joinedByOthers(lines: string[], prompt: TurnPrompt, env: ChannelEnvelope | null, config: Json): boolean {
+  if (!prompt.joined) return false;
+  for (const line of lines.slice(prompt.index + 1)) {
+    let entry: Json;
+    try { entry = JSON.parse(line); } catch { continue; }
+    if (entry.type === 'user' && isTurnBoundary(entry)) break;
+    const late = entry.attachment;
+    if (late?.type !== 'queued_command' || late.origin?.kind === 'human') continue;
+    const text = typeof late.prompt === 'string' ? late.prompt : '';
+    if (typedUnstamped(text, { ...late, sessionKind: entry.sessionKind })) continue;
+    const from = late.origin?.kind === 'channel' ? parseChannelEnvelope(text, config) : null;
+    if (!env || !from || from.verifiedUserId === null || (['sourceKey', 'chatId', 'thread', 'verifiedUserId'] as const).some(key => from[key] !== env[key])) return true;
+  }
+  return false;
+}
+
+/** Is this turn the text the always-on agent was started with? It is stamped as typed, but nobody typed it. */
+function isStartTurn(tPath: string, prompt: TurnPrompt, opener: Json): boolean {
+  let runtime: Json;
+  try { runtime = JSON.parse(fs.readFileSync(path.join(hermitDir(), 'state/runtime.json'), 'utf8')); } catch { return false; }
+  if (!isLaunchPrompt(prompt.text, runtime?.launch_prompt)) return false;
+  // The same text again after the first prompt since the launch is a person typing it.
+  const launchedAt = Date.parse(runtime.launched_at);
+  const openedAt = Date.parse(opener.timestamp);
+  return !readWideTurn(tPath).lines.some(line => {
+    try {
+      const entry = JSON.parse(line);
+      const at = Date.parse(entry.timestamp);
+      return entry.type === 'user' && !entry.isMeta && at >= launchedAt && at < openedAt;
+    } catch { return false; }
+  });
+}
+
 /**
  * The origin of the turn `prompt` opened. A channel envelope is its sender; a typed prompt
  * is the terminal; a wake is its routine's or watch's chat, unless the agent armed the
@@ -105,16 +151,18 @@ function handedBack(origin: RoutineOrigin, joined: boolean): RoutineOrigin {
  */
 function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: number, last = false): RoutineOrigin | null {
   if (!prompt.boundaryFound) return { kind: 'unknown' };
+  let opener: Json;
+  try { opener = JSON.parse(lines[prompt.index]); } catch {}
   const env = parseChannelEnvelope(prompt.text, config);
+  const joined = joinedByOthers(lines, prompt, env, config);
   if (env) {
     if (!admitted(config, env.sourceKey, env.userId)) return { kind: 'unknown' };
+    // Another session can post text that looks like a channel message.
+    const forged = opener?.origin?.kind !== 'channel';
     return { kind: 'channel', key: conversationKey(env.sourceKey, env.chatId, env.thread),
-      sender: { ...senderOf(env), alone: !prompt.joined },
-      // A display name is sender-chosen, so the ID that sent it rides along.
-      requester: env.userName ? clip(safeForLLM(env.userName).trim(), 100) : undefined,
-      proven: !prompt.joined };
+      sender: { ...senderOf(env), alone: !joined }, joined, forged, proven: !joined && !forged };
   }
-  if (prompt.typed) return { kind: 'terminal', proven: !prompt.joined };
+  if (prompt.typed || (opener && typedUnstamped(prompt.text, opener))) return { kind: 'terminal', proven: !joined, joined };
   const notice = notificationKind(prompt.text);
   const tool = notice && dispatchTool(lines, prompt);
   // A monitor the agent armed, when it reports or ends, may change what the turn that armed it may. Arming it again is not a hop.
@@ -128,8 +176,6 @@ function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: numbe
     const armed = request.boundaryFound ? originAt(lines, request, config, hops, last) ?? (last ? UNLINKED : null) : null;
     return armed && handedBack(armed.kind === 'channel' ? { ...armed, watched: true } : armed, prompt.joined);
   }
-  let opener: Json;
-  try { opener = JSON.parse(lines[prompt.index]); } catch {}
   const owners = wakeOwners(prompt.text, opener);
   // An event is from one of the plugin's own monitors only when the wider read finds no call that armed it either.
   if (notice === 'event' && !last) return null;
@@ -162,6 +208,7 @@ export function turnConversation(payload: Json): RoutineOrigin {
     const config = readConfigOrNull(hermitDir());
     // A dispatch older than the tail is looked for once more at the cap, as readTurn does for a boundary.
     const origin = originAt(lines, prompt, config, DISPATCH_HOPS);
+    if (origin?.kind === 'terminal' && origin.proven && isStartTurn(tPath, prompt, JSON.parse(lines[prompt.index]))) return UNLINKED;
     if (origin && !(origin.kind === 'channel' && origin.wake)) return origin;
     // So is the call that armed a wake's monitor; a failed second look keeps the first one's reading.
     const kept = () => origin ?? originAt(lines, prompt, config, DISPATCH_HOPS, true);
@@ -223,11 +270,7 @@ export function approvalTurn(payload: Json, dir = hermitDir()): ApprovalTurn {
       const console = approvalConsole(dir, config);
       // A peer can post a forged envelope; only a real channel delivery counts.
       const approver = origin?.kind === 'channel' && isApprover(console, envelope.sourceKey, envelope.userId);
-      // `approval_chats: "console"` keeps the prompt in the console's own top level; by
-      // default an approver's own message in any chat on the console's channel can raise it.
-      const admin = approver && (config?.approval_chats !== 'console'
-        || (!envelope.thread && envelope.chatId === console!.chat));
-      return { kind: admin && !background ? 'admin_chat' : 'other', channel: true, conversation };
+      return { kind: approver && !background ? 'admin_chat' : 'other', channel: true, conversation };
     }
     const runtime = JSON.parse(fs.readFileSync(path.join(dir, 'state/runtime.json'), 'utf8'));
     if (origin?.kind !== 'human' || background || isLaunchPrompt(text, runtime.launch_prompt)) return other;

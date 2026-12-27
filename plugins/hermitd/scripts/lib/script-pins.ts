@@ -5,8 +5,8 @@
 // folder, lib/mod-bundle.ts) run with no model and no permission check in the loop, so the
 // only review their text gets is when it is saved. A pin records the hash of the text that was reviewed: through the classifier
 // when `script-save` carried it in a Bash call, through a headless review when the file
-// changed by any other route (lib/script-review.ts), or through the native prompt when
-// the operator approved it. A gate whose file no longer matches its pin does not run
+// changed by any other route (lib/script-review.ts), or by `script-save approve`
+// from someone who may change scripts. A gate whose file no longer matches its pin does not run
 // until the new text is reviewed; a send script falls back to its approved text.
 //
 // State, all under `.hermit/state/`:

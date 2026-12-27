@@ -208,7 +208,7 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
         tool: typeof input.tool === 'string' ? input.tool : 'approval', source: input.source,
         taskCommand: '.hermit/bin/hermitd-run task', console: console?.key ?? null,
         // Only the console's channel has approvers, so a chat elsewhere is never told a go-ahead there can work.
-        anyChat: config.approval_chats !== 'console' && !!turn.conversation && parseKey(turn.conversation).source === console?.channel,
+        anyChat: !!turn.conversation && parseKey(turn.conversation).source === console?.channel,
       }) };
     } catch {
       return { decision: 'deny', reason: APPROVAL_CHECK_FAILED };

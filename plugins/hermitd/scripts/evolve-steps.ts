@@ -75,7 +75,7 @@ function mustAsk(argv: string[], project: string): boolean {
   if (['page-delivery', 'lab-access'].some(name => argv.join(' ') === `settings-edit .hermit/config.json migrate ${name}`)) return false;
   if (!file || path.resolve(project, file) !== path.join(project, '.hermit', 'config.json')) throw new Error('foreign_config_file');
   const command = ['.hermit/bin/hermitd-run', ...argv].map(quotedArg).join(' ');
-  return !!protectedMutation(command, project, () => ({ kind: 'unknown' }), '');
+  return !!protectedMutation(command, project, () => ({ kind: 'unknown' }));
 }
 
 export function scriptDisposition(project: string, step: PendingStep): 'script' | 'prose' {

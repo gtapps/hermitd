@@ -38,6 +38,18 @@ export function setupChanges(config: Json | null, proposal: Record<SetupKey, Rec
   }));
 }
 
+/** The config with those changes in it. */
+export function withSetup(config: Json, changes: SetupChange[]): Json {
+  const after = structuredClone(config);
+  for (const { path, after: value } of changes) {
+    const [key, name] = [path.slice(0, path.indexOf('.')), path.slice(path.indexOf('.') + 1)];
+    after[key] = { ...after[key] };
+    if (value === null) delete after[key][name];
+    else after[key][name] = value;
+  }
+  return after;
+}
+
 const canonical = (node: Json): Json => Array.isArray(node) ? node.map(canonical)
   : isPlainObject(node) ? Object.fromEntries(Object.keys(node).sort().map(key => [key, canonical(node[key])])) : node;
 
@@ -69,13 +81,7 @@ export function accessSetup(config: Json, { verb, digest, reuse, proposal: text 
   const changes = setupChanges(config, proposal);
   if (!changes.length) return { stop: { status: 'unchanged' } };
 
-  const after = structuredClone(config);
-  for (const { path, after: value } of changes) {
-    const [key, name] = [path.slice(0, path.indexOf('.')), path.slice(path.indexOf('.') + 1)];
-    after[key] = { ...after[key] };
-    if (value === null) delete after[key][name];
-    else after[key][name] = value;
-  }
+  const after = withSetup(config, changes);
   const prior = validate(config).errors;
   const errors = validate(after).errors.filter(error => !prior.includes(error));
   if (errors.length) return refuse('invalid_config', { errors });
