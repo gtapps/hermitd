@@ -201,6 +201,17 @@ remove `projects["<key>"]` from Claude Code's `.claude.json` state file and run
 
 Existing installs that hatched Hardened (or the older hardened extras) keep those five git/npm/`--no-verify` strings in `permissions.deny` until the operator edits `permissions.deny` by hand. `deny standard` is purely additive and never removes an existing deny, so no seeding path (hatch, docker-setup, evolve) can demote a Hardened install. Deny outranks every grant, so that is stricter than the default.
 
+### <a id="connected-tools"></a>Connected tools, checked by who asked
+
+A tool of an MCP server or a claude.ai connector is open to everyone who may ask the agent for work, until the lab names it in `grants`: `"mcp__erp__pay_invoice": ["finance"]` for one tool, `"mcp__erp__*": ["finance"]` for every tool of a server. From then on it is checked like a host command: whoever is listed gets it at once, anyone else is refused and told who can ask, and a routine or watch uses it only when the list names it. A subagent, a report that comes back later and a helper session follow the same rules as [above](#host-commands).
+
+- **The name is Claude Code's own**, as the agent sees it in its tool list: `mcp__<server>__<tool>`, `mcp__plugin_<plugin>_<server>__<tool>` for a plugin's server and `mcp__claude_ai_<Connector>__<tool>` for a connector. Any character but letters, digits, `_` and `-` is written `_`. Capitals make no difference in a grant.
+- **A tool's own entry beats its server's**, in the same place, and an entry for one chat beats one for the whole agent. A tool named only for one chat stays with operators everywhere else.
+- **Which tool, not what it is called with.** A limit on an amount belongs in the tool's own server.
+- **Two things a grant never closes:** the agent's own channel, which it needs to answer anyone, and signing a server in, which keeps its own right, `login:tools`.
+- **A renamed tool matches no grant**, so it is open again. The weekly doctor run looks up every name and reports the ones it cannot find.
+- **What the check does not see:** the same payment made with `curl` or a script stays with auto mode. An unreadable `config.json`, or a check that cannot start or takes over 10 seconds, leaves the tool open: closing on that would also stop the agent's replies. An error inside the check closes only the tools a grant covers.
+
 ### When a chat approval is enough
 
 Approving a result and gating a tool are two different things, and one action needs only one of them.

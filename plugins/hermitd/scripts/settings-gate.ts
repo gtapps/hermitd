@@ -36,7 +36,7 @@ import { channelStateDirs } from './lib/channel-config';
 import { BYPASS_KEY } from './lib/bypass-acceptance';
 import { accessScript } from './lib/plugin-access';
 import { isContainer } from './lib/container';
-import { hostRefusal, standingWorkRights } from './lib/host-commands';
+import { hostRefusal, standingWorkRights, type HostRefusal } from './lib/host-commands';
 import { isWatchKey } from './lib/watch-text';
 import { PROJECT_ENV_FILES } from './lib/project-env';
 import { clip, safeForLLM } from './lib/sanitize';
@@ -758,6 +758,10 @@ function unattendedRefusal(payload: Json, what: string, changes: Change[], turn:
     + (several ? 'Do not mention other chats or their events. ' : '')
     + `Make the change only in the turn where ${answered ? 'someone who holds this right says yes' : 'that yes is recorded on the host'}.`;
 }
+
+/** A refused host command or connected tool, in words: its own reason, or the one question that asks for it. */
+export const refusalText = (payload: Json, { rules, what, reason, standing }: HostRefusal, turn: RoutineOrigin): string =>
+  reason ?? unattendedRefusal(payload, what, [{ what, rights: rules }], turn) + (agentId(payload) == null ? standing ?? '' : '');
 
 /** Agent management scripts, and the typed commands (plus required flag, if any) that may run each. */
 const MANAGEMENT_COMMANDS: Record<string, Array<{ command: string; flag?: string }>> = {
@@ -1598,7 +1602,7 @@ function main(payload: any): void {
     }
     const host = hostRefusal(command, payload, origin);
     if (host) {
-      deny(host.reason ?? unattendedRefusal(payload, host.what, [{ what: host.what, rights: host.rules }], origin()) + (agentId(payload) == null ? host.standing ?? '' : ''));
+      deny(refusalText(payload, host, origin()));
       return;
     }
     changes.push(...commandChanges(command), ...protectedMutation(command, cwd, origin, settingsText) ?? []);

@@ -50,6 +50,13 @@ is unreachable fails closed to that file and never spills into the primary chat.
    JSON to stdout. It exits 0 unconditionally — on any internal failure the failing
    check reports `status: "fail"` in its own entry rather than crashing the report.
 
+   When the `tool-grants` row has `unchecked`, look up each name there: ToolSearch with `select:<name>`,
+   or for a name ending in `__*` a search for that server, unless your own tool list already shows it. Then pass
+   back the names you did not find, or none, and use only the report this prints from here on:
+   ```bash
+   bun ${CLAUDE_PLUGIN_ROOT}/scripts/doctor-check.ts .hermit --tools-missing [<name>…]
+   ```
+
 2. Parse the JSON. For each check in the report (one entry per id), emit one line using this format:
    - `✓ <id> — <detail>` when `status: ok`
    - `⚠ <id> — <detail>` when `status: warn`

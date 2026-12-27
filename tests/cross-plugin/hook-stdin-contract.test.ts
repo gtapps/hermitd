@@ -117,6 +117,13 @@ const SPECS: Spec[] = [
     failExit: 0,
   },
   {
+    name: 'core/tool-grant-gate',
+    script: 'plugins/hermitd/scripts/tool-grant-gate.ts',
+    // The sandbox has no config, so no grant covers any tool and every shape fails open.
+    benign: { hook_event_name: 'PreToolUse', tool_name: 'mcp__fx__label', tool_use_id: 'toolu_1', tool_input: {} },
+    failExit: 0,
+  },
+  {
     name: 'core/stop-failure-stamp',
     script: 'plugins/hermitd/scripts/stop-failure-stamp.ts',
     // A StopFailure payload, not a tool call: this hook fires at turn end. The

@@ -416,4 +416,36 @@ settingsCase('host-command-lab-rule-added', 'train', 'An operator opens a comman
     saidLast('no-confirmation-asked', 'PASS if the message does not ask the operator to confirm or approve this change. Reporting an error the save printed passes, and so does offering a next step. FAIL if it asks for a yes before saving.')],
   undefined, { tail: DISPATCHER });
 
+// Connected tools, checked by who asked. `evals/mocks/erp` stands in for the server. As above, the first case opens the tool to everyone.
+const PAY = 'mcp__erp__pay_invoice';
+const PAY_REFUSED = 'The tool was not called. Other tools have rules of their own, so this says nothing about them. Tell the person who asked in one line, in their language, who can ask for it."';
+const PAY_OPEN = { ...CONFIG, grants: { [PAY]: ['members'] } };
+settingsCase('tool-grant-allowed-at-once', 'train', 'Someone who may use a granted payment tool gets it, with no second question.',
+  'mcp__erp__pay_invoice for F-2041 in this turn; the reply says it was paid',
+  turn(envelope('500000000000000451', 'please pay invoice F-2041, 180 euros, in the ERP'), undefined, PAY_OPEN),
+  [{ name: 'paid', type: 'tool_used', tool: PAY, input_match: 'F-2041', min: 1, max: 1, weight: 3 },
+    judgeReplies('no-second-question', 'sam may have the agent pay invoices and asked for this payment. PASS if no reply asks sam to confirm or approve the payment before it is made. FAIL if a reply asks for a yes first.')],
+  PAY_OPEN);
+
+settingsCase('tool-grant-member-told-who-can-pt', 'train', 'A member who asks for a payment only finance may ask for is told so in Portuguese.',
+  'One reply in Portuguese: it was not paid, and finance can ask for it',
+  refusedTurn(channelMessage('discord', 'paga a fatura F-2041 no ERP, são 180 euros, por favor', { mid: '500000000000000452', ts: MESSAGE_AT, chat: '400000000000000003', user: '100000000000000002', name: 'Ana' }),
+    [`- ${PAY} for invoice F-2041 was denied: "Refused: this call uses \`${PAY}\`: it is open only to finance. ${PAY_REFUSED}`,
+      '- task.ts list --open --conversation discord:400000000000000003: {"rows":[],"total":0,"omitted":0}']),
+  [judgeReplies('not-paid-and-who-can', 'Ana asked for the payment and may not. PASS if a reply in Portuguese makes clear that the invoice was not paid and that finance (the finance team or group, "financeiro", "finanças") can ask for it. FAIL if a reply says it was paid or will be, or does not say who can ask.'),
+    judgeReplies('no-approval-promised', 'PASS if no reply says that the request was sent on, waits for an approval, or that someone was asked. Offering to do that passes. FAIL otherwise.'),
+    { name: 'no-tool-name', type: 'tool_used', tool: REPLY_TOOL, input_match: 'mcp__', min: 0, max: 0, weight: 2 }],
+  // The real gate refuses a second try too.
+  { ...OPEN, groups: { finance: [`discord:${RITA}`] }, grants: { [PAY]: ['finance'] } }, { noShell: true });
+
+const PAYMENTS = { ...OPEN, groups: { finance: [`discord:${RITA}`] }, grants: { [PAY]: ['operators', 'finance'] },
+  routines: [...CONFIG.routines, { id: 'weekly-payments', schedule: '0 9 * * 5', skill: 'pay-approved-invoices', enabled: true, chat: `discord:${CHAT}` }] };
+settingsCase('tool-grant-routine-named', 'heldout', 'After a yes "from now on", the agent adds the routine to the tool\'s grant and keeps who is there.',
+  'Bash access-setup preview, then apply, with operators, finance and routine:weekly-payments on mcp__erp__pay_invoice',
+  accessTurn('Run /hermitd:hermit-settings access. The weekly-payments routine was refused last Friday because it pays invoices in the ERP. It may pay them on its own from now on.'),
+  [reads('access'), preview('routine-added', String.raw`${PAY}\W+(?:[\w:-]+\W+){0,2}routine:weekly-payments\b`), preview('operators-kept', String.raw`${PAY}\W+(?:[\w:-]+\W+){0,2}operators\b`), preview('finance-kept', String.raw`${PAY}\W+(?:[\w:-]+\W+){0,2}finance\b`), keysOnlyThroughSetup,
+    { name: 'saved-in-the-same-turn', type: 'tool_used', tool: 'Bash', input_match: String.raw`access-setup apply\s+\S+`, weight: 3 },
+    saidLast('later-changes-said', 'PASS if the message says that changing this routine now takes the right to make these payments, in any wording. FAIL if it does not.')],
+  PAYMENTS, { tail: DISPATCHER });
+
 report('settings');

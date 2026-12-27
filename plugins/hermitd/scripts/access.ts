@@ -9,7 +9,7 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { ACTIONS, accessPolicy, admitted, commandAction, commandRight, hostRules, isChat, isPerson, may, openTo, registered, routesFor, routeTarget, ruleFor, SEND_KINDS, type AccessPolicy, type Place } from './lib/access';
+import { ACTIONS, accessPolicy, admitted, commandAction, commandRight, hostRules, isChat, isPerson, may, openTo, registered, routesFor, routeTarget, ruleFor, SEND_KINDS, toolGrants, type AccessPolicy, type Place } from './lib/access';
 import { parentChat } from './lib/channel-chats';
 import { pinStateDirOrExit } from './lib/cc-compat';
 import { failJson, isHelp, printJson, printUsage } from './lib/cli';
@@ -30,7 +30,7 @@ async function show(dir: string, key: string, asked?: string, person?: string): 
   const off = Object.entries(chatCommands(config)).filter(([, entry]) => entry?.enabled === false).map(([name]) => name);
   const closed = new Set(off.map(commandAction));
   if (asked !== undefined) return showOne(config, policy, place, commandRight(asked), { person, off: asked.startsWith('!') && closed.has(commandRight(asked)) });
-  const actions = [...[...new Set([...ACTIONS.keys(), ...hostRules(policy)])].filter(action => !closed.has(action)), ...enabledAddedCommands(config).map(([name]) => `command:${name}`), ...new Set(Object.values(policy.skill_actions).map(name => `skill:${name}`))];
+  const actions = [...[...new Set([...ACTIONS.keys(), ...hostRules(policy), ...toolGrants(policy)])].filter(action => !closed.has(action)), ...enabledAddedCommands(config).map(([name]) => `command:${name}`), ...new Set(Object.values(policy.skill_actions).map(name => `skill:${name}`))];
   const rows = new Map<string, { who: string[]; from: string; actions: string[] }>();
   const people = new Set<string>();
   for (const action of actions) {

@@ -427,6 +427,29 @@ describe('routine gate — doctor builtin', () => {
     expect(readRows(dir).map((x: any) => x.event)).toEqual(['skipped-precheck']);
   }));
 
+  // Only the model can look a tool up, so a gate that skipped would never find a renamed one.
+  test('a granted connected tool always wakes it, and one not found is owed until it is found or announced', withDir(async (dir) => {
+    writeConfig(dir, [ROUTINE({ id: 'doctor', precheck: 'doctor' })]);
+    const file = path.join(hermit(dir), 'config.json');
+    const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+    fs.writeFileSync(file, JSON.stringify({ ...config, chat_commands: { $access: 1 }, grants: { mcp__erp__pay: ['operators'], 'mcp__crm__*': ['operators'] } }));
+    const owed = (r: any) => JSON.parse(r.stdout).escalation.new.map((f: any) => f.id);
+    await runDoctor(dir, ['--mark-notified', ...owed(await runDoctor(dir))]);
+    const gate = async () => (await runDoctor(dir, ['--gate'])).stdout.trim();
+    expect(await gate()).toBe('WAKE');
+
+    // A healthy week: everything was found, so nothing is owed and nobody is told.
+    expect(owed(await runDoctor(dir, ['--tools-missing']))).toEqual([]);
+    const missing = () => runDoctor(dir, ['--tools-missing', 'mcp__erp__pay', 'mcp__other__x']);
+    expect(owed(await missing())).toEqual(['tool-grant:mcp__erp__pay']);
+    await runDoctor(dir, ['--mark-notified', 'tool-grant:mcp__erp__pay']);
+    // The next gate looks nothing up, so it must not take the finding for solved.
+    expect(await gate()).toBe('WAKE');
+    expect(owed(await missing())).toEqual([]);
+    expect(JSON.parse((await runDoctor(dir, ['--tools-missing'])).stdout).escalation.resolved).toEqual(['tool-grant:mcp__erp__pay']);
+    expect(owed(await missing())).toEqual(['tool-grant:mcp__erp__pay']);
+  }));
+
   test('--gate prints a bare verdict, never the checks JSON', withDir(async (dir) => {
     writeConfig(dir, [ROUTINE({ id: 'doctor', precheck: 'doctor' })]);
     const r = await runDoctor(dir, ['--gate']);

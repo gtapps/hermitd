@@ -31,7 +31,7 @@ After a refusal in chat, the agent offers once to save the step for someone who 
 
 ### Ask rules and grants
 
-Prefer a [grant](config-reference.md#access-and-delivery) to an ask rule for shell commands. `{"grants":{"Bash(terraform *)":["operators"]}}` lets the people you name have the agent run the command at once, and refuses everyone else with who may ask. It needs no button and works on every channel.
+Prefer a [grant](config-reference.md#access-and-delivery) to an ask rule for shell commands. `{"grants":{"Bash(terraform *)":["operators"]}}` lets the people you name have the agent run the command at once, and refuses everyone else with who may ask. It needs no button and works on every channel. A [connected tool](security.md#connected-tools) takes a grant the same way, by its name: `{"grants":{"mcp__erp__pay_invoice":["operators","finance"]}}`.
 
 An ask rule in `permissions.ask` stops for an answer on every use, whoever asks. **On a channel without Allow and Deny, a step with an ask rule never runs from chat.** Someone has to ask for it at the terminal or in the Claude app. For a client who only has the chat, use a grant. To stop a step asking, delete its `permissions.ask` entry on the host, or ask for it with the `security:permission-rules` right.
 
