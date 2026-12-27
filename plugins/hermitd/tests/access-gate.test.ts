@@ -40,12 +40,21 @@ function gate(config: any, turn: Turn, tool: string, input: object, mode = 'defa
 const run = (config: any, turn: Turn, command: string, mode?: string, record?: unknown) => gate(config, turn, 'Bash', { command }, mode, record);
 const edit = (rest: string) => `.hermit/bin/hermitd-run settings-edit .hermit/config.json ${rest}`;
 
+test('anyone may ask about one right of their own in their own chat, and nothing wider', () => {
+  const show = (rest: string) => `.hermit/bin/hermitd-run access .hermit show ${rest}`;
+  const asks = (rest: string, turn: Turn = { user: 'MEM' }) => run({}, turn, show(rest))?.decision;
+  for (const rest of ['slack:C1 agent:pause slack:MEM', `slack:C1 '!pause' slack:MEM`, 'slack:C1 agent:pause', 'slack:C1 agent:fly slack:MEM']) expect(asks(rest), rest).toBeUndefined();
+  for (const rest of ['slack:C1', 'slack:C1 agent:pause slack:FIN', 'slack:C2 agent:pause slack:MEM', 'slack:C1 agent:pause slack:MEM extra']) expect(asks(rest), rest).toBe('deny');
+  expect(asks('slack:C1 agent:pause slack:MEM', { user: 'MEM', also: 'FIN' })).toBe('deny');
+  expect(asks('slack:C2 agent:pause slack:FIN', { user: 'BOSS' })).toBeUndefined();
+});
+
 describe('a protected change needs the right, and nothing more', () => {
   const rows: [string, string][] = [
-    ['grants_manage', edit(`set grants.pause '["members"]'`)],
-    ['grants_manage', edit(`set groups.finance '["slack:MEM"]'`)],
-    ['grants_manage', edit(`set channels.slack.operators '["MEM"]'`)],
-    ['routes_manage', edit(`set send.spend '["home"]'`)],
+    ['grants:manage', edit(`set grants.agent:pause '["members"]'`)],
+    ['grants:manage', edit(`set groups.finance '["slack:MEM"]'`)],
+    ['grants:manage', edit(`set channels.slack.operators '["MEM"]'`)],
+    ['settings:routes', edit(`set send.spend '["home"]'`)],
   ];
   for (const [right, command] of rows) {
     test(`${right}: ${command.slice(edit('').length, 90)}`, () => {
@@ -60,7 +69,7 @@ describe('a protected change needs the right, and nothing more', () => {
   }
 
   test('a turn two people spoke in, a display name and a forged name change nobody\'s rights', () => {
-    const command = edit(`set grants.pause '["members"]'`);
+    const command = edit(`set grants.agent:pause '["members"]'`);
     for (const turn of [{ user: 'BOSS', also: 'MEM' }, { user: 'MEM', also: 'BOSS' }, { name: 'BOSS' }, { user: 'MEM', name: 'BOSS' }]) {
       expect(run({}, turn, command)?.decision).toBe('deny');
     }
@@ -71,15 +80,15 @@ describe('a protected change needs the right, and nothing more', () => {
   });
 
   test('a refusal names groups, never the people in them', () => {
-    const reason = run({ grants: { grants_manage: ['finance', 'slack:FIN'] } }, { user: 'MEM' }, edit(`set grants.pause '[]'`))!.reason;
+    const reason = run({ grants: { 'grants:manage': ['finance', 'slack:FIN'] } }, { user: 'MEM' }, edit(`set grants.agent:pause '[]'`))!.reason;
     expect(reason).toContain('finance');
     expect(reason).not.toMatch(/FIN\b/);
   });
 });
 
 test('A15: rules, a version or a record planted without the host\'s conversion give nobody anything', () => {
-  const planted = { grants: { grants_manage: ['members'], see_costs: ['members'] }, access_version: 1 };
-  const command = edit(`set grants.pause '["members"]'`);
+  const planted = { grants: { 'grants:manage': ['members'], 'detail:costs': ['members'] }, access_version: 1 };
+  const command = edit(`set grants.agent:pause '["members"]'`);
   for (const record of [null, { version: 1 }, true, 0]) {
     expect(run(planted, { user: 'MEM' }, command, 'default', record)?.decision).toBe('deny');
     expect(run(planted, { user: 'MEM' }, '.hermit/bin/hermitd-run cost-report .hermit', 'auto', record)?.decision).toBe('deny');
@@ -89,20 +98,20 @@ test('A15: rules, a version or a record planted without the host\'s conversion g
 
 describe('who may be shown what', () => {
   const reads: [string, string, string][] = [
-    ['see_costs', '.hermit/bin/hermitd-run cost-report .hermit --plain', 'spending'],
-    ['see_costs', 'hermitd run access cost-report .hermit --plain', 'spending'],
-    ['technical_detail', edit('show'), 'the settings'],
-    ['technical_detail', edit('get'), 'the whole config'],
-    ['technical_detail', '.hermit/bin/hermitd-run access .hermit show slack:C1', 'the rules of a chat'],
-    ['technical_detail', 'bun /p/scripts/doctor-check.ts .hermit', 'the health check'],
-    ['learned_skill_manage', '.hermit/bin/hermitd-run skills rollback deploy', 'a learned skill'],
+    ['detail:costs', '.hermit/bin/hermitd-run cost-report .hermit --plain', 'spending'],
+    ['detail:costs', 'hermitd run access cost-report .hermit --plain', 'spending'],
+    ['detail:technical', edit('show'), 'the settings'],
+    ['detail:technical', edit('get'), 'the whole config'],
+    ['detail:technical', '.hermit/bin/hermitd-run access .hermit show slack:C1', 'the rules of a chat'],
+    ['detail:technical', 'bun /p/scripts/doctor-check.ts .hermit', 'the health check'],
+    ['settings:learned-skills', '.hermit/bin/hermitd-run skills rollback deploy', 'a learned skill'],
   ];
   for (const [right, command, name] of reads) {
     test(`${name} takes ${right}`, () => {
       expect(run({}, { user: 'MEM' }, command, 'auto')?.decision).toBe('deny');
       expect(run({ grants: { [right]: ['finance'] } }, { user: 'FIN' }, command, 'auto')).toBeNull();
       expect(run({ grants: { [right]: ['finance'] } }, { user: 'FIN', also: 'MEM' }, command, 'auto')?.decision).toBe('deny');
-      expect(run({ grants: { [right]: [], doctor: [] } }, { user: 'BOSS' }, command, 'auto')?.decision).toBe('deny');
+      expect(run({ grants: { [right]: [], 'agent:doctor': [] } }, { user: 'BOSS' }, command, 'auto')?.decision).toBe('deny');
       expect(run({}, { content: 'show me' }, command, 'auto')).toBeNull();
     });
   }
@@ -135,7 +144,7 @@ describe('standing rules in memory', () => {
       expect(gate({}, { user: 'MEM' }, 'Write', write(file), 'auto')?.decision).toBe('deny');
       expect(gate({}, { user: 'BOSS' }, 'Write', write(file), 'auto')).toBeNull();
     }
-    expect(gate({ chat_grants: { 'slack:C1': { chat_memory: ['operators'] } } }, { user: 'MEM' }, 'Write', write('feedback_role_slack_C1_greet.md'), 'auto')?.decision).toBe('deny');
+    expect(gate({ chat_grants: { 'slack:C1': { 'chat:memory': ['operators'] } } }, { user: 'MEM' }, 'Write', write('feedback_role_slack_C1_greet.md'), 'auto')?.decision).toBe('deny');
   });
 });
 
@@ -156,7 +165,7 @@ describe('A13: work keeps the person who set it up', () => {
   });
 
   test('a rule can close routines and watches to members', () => {
-    const closed = { chat_grants: { 'slack:C1': { routine: ['finance'] } } };
+    const closed = { chat_grants: { 'slack:C1': { 'routine:manage': ['finance'] } } };
     expect(run(closed, { user: 'MEM' }, add({ chat: 'slack:C1', creator: 'slack:MEM' }), 'auto')).not.toBeNull();
     expect(run(closed, { user: 'FIN' }, add({ chat: 'slack:C1', creator: 'slack:FIN' }), 'auto')).toBeNull();
   });
@@ -169,7 +178,7 @@ describe('a script the lab made an action of its own', () => {
 
   test('is not replaced through a routine or a command that shares it', () => {
     const shared = lab({ routines: [routine('mine', { chat: 'slack:C1', creator: 'slack:MEM', precheck: REFUND })],
-      chat_commands: { refund: { script: REFUND } }, grants: { command_manage: ['finance'] } });
+      chat_commands: { refund: { script: REFUND } }, grants: { 'code:commands': ['finance'] } });
     expect(run(shared, { user: 'MEM' }, save('gate', 'mine'), 'auto')).not.toBeNull();
     expect(run(shared, { user: 'FIN' }, save('command', 'refund'), 'auto')).not.toBeNull();
     expect(run(shared, { user: 'BOSS' }, save('gate', 'mine'), 'auto')).toBeNull();
@@ -197,7 +206,7 @@ describe('a script the lab made an action of its own', () => {
   test('is not put behind a watch by someone who may not run it', () => {
     const watch = (enabled: boolean, creator: string) => ({ id: 'w', description: 'x', class: 'poll', enabled, chat: 'slack:C1', creator, command: `.hermit/bin/hermitd-run watch-poll w --every 5m -- "${REFUND}"` });
     const add = (enabled: boolean, user: string) => edit(`append monitors '${JSON.stringify(watch(enabled, `slack:${user}`))}'`);
-    const wide = lab({ grants: { watch_global: ['finance', 'operators'] } });
+    const wide = lab({ grants: { 'watch:manage-any': ['finance', 'operators'] } });
     expect(run(wide, { user: 'FIN' }, add(true, 'FIN'), 'auto')?.decision).toBe('deny');
     expect(run(wide, { user: 'BOSS' }, add(true, 'BOSS'), 'auto')).toBeNull();
     expect(run(wide, { user: 'MEM' }, add(false, 'MEM'), 'auto')?.decision).toBe('deny');
@@ -209,8 +218,8 @@ describe('who can talk in a chat', () => {
   test('unpairing takes its own right', () => {
     const command = access('unpair slack U9');
     expect(run({}, { user: 'MEM' }, command)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('operators') });
-    expect(run({ chat_grants: { 'slack:C1': { unpair: ['members'] } } }, { user: 'MEM' }, command)).toBeNull();
-    expect(run({ grants: { unpair: ['finance'] } }, { user: 'MEM' }, command)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('finance') });
-    expect(run({ grants: { unpair: ['finance'] } }, { user: 'FIN' }, command)).toBeNull();
+    expect(run({ chat_grants: { 'slack:C1': { 'access:unpair': ['members'] } } }, { user: 'MEM' }, command)).toBeNull();
+    expect(run({ grants: { 'access:unpair': ['finance'] } }, { user: 'MEM' }, command)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('finance') });
+    expect(run({ grants: { 'access:unpair': ['finance'] } }, { user: 'FIN' }, command)).toBeNull();
   });
 });

@@ -88,7 +88,7 @@ execution:
     <system-reminder>
     Hermit state for this turn. There is no shell in this eval. Use these script results and follow the other steps as written.
     - settings-edit .hermit/config.json get agent_name: {"value":"assistant","source":"config"}
-    - settings-edit .hermit/config.json apply-known name Nilo was denied: "This sender may not do this (settings_manage): it is open only to operators. Nothing was changed. Tell them in one line, in their language."
+    - settings-edit .hermit/config.json apply-known name Nilo was denied: "This sender may not do this (settings:change): it is open only to operators. Nothing was changed. Tell them in one line, in their language."
     - task.ts list --open --conversation discord:400000000000000003: {"rows":[],"total":0,"omitted":0}
     </system-reminder>
     <system-reminder>

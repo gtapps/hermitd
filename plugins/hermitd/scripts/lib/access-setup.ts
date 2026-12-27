@@ -3,7 +3,7 @@
 
 import { isDeepStrictEqual } from 'node:util';
 import { validate } from '../validate-config';
-import { type AccessPolicy, accessPolicy, destinationsFor, routesFor, SEND_KINDS } from './access';
+import { type AccessPolicy, accessPolicy, agentRule, areaRights, destinationsFor, routesFor, SEND_KINDS } from './access';
 import { isPlainObject } from './config-read';
 import { sha256 } from './hash';
 
@@ -102,8 +102,15 @@ export function accessSetup(config: Json, { verb, digest, reuse, proposal: text 
     const closed = kinds.flatMap(kind => destinationsFor(after, next, kind).closed.map(route => ({ kind, route })));
     const lists = Object.entries(proposal.grants).flatMap(([, list]) => Array.isArray(list) ? list : []);
     const used = Object.fromEntries([...new Set(lists)].filter(name => Object.hasOwn(next.groups, name) && !Object.hasOwn(proposal.groups, name)).map(name => [name, next.groups[name]]));
+    // A right with a rule of its own does not follow its area's.
+    const areas = Object.fromEntries(Object.entries(proposal.grants).filter(([name, list]) => Array.isArray(list) && areaRights(name).length).map(([name, list]) => {
+      const covers = areaRights(name).filter(right => agentRule(next, right).key === `grants.${name}`);
+      const lost = covers.filter(right => !list.includes('members') && agentRule(policy, right).list.includes('members'));
+      return [name, { covers, ...(lost.length ? { members_lose: lost } : {}) }];
+    }));
     return { stop: {
       digest: stamp, changes,
+      ...(Object.keys(areas).length ? { areas } : {}),
       ...(reused.length ? { reused } : {}),
       ...(Object.keys(used).length ? { existing_groups: used } : {}),
       ...(seen.size ? { new_messages: Object.fromEntries(seen) } : {}),

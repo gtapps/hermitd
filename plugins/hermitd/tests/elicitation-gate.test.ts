@@ -168,7 +168,7 @@ for (const [route, stale] of [
 test('post and failure hooks relay to the requester, or to the admin chat when the requester may not confirm', async () => {
   for (const [grants, authority, chat, requester] of [
     [{}, 'requester', 'discord:group', 'discord:sender'],
-    [{ tool_confirm: ['discord:admin'] }, 'admin', 'discord:maintainer', 'agent'],
+    [{ 'work:permission-prompt': ['discord:admin'] }, 'admin', 'discord:maintainer', 'agent'],
   ] as const) {
     const { run, cwd } = hookFixture(grants);
     const contexts = [];

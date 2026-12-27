@@ -19,7 +19,7 @@ const OLD_KEYS = ['approvals', 'approval_chat', 'unattended_prompts'];
 export type OneBehaviorReport = {
   was: 'personal' | 'team';
   /** Who a `team` agent let answer a permission prompt, or null when everyone who may write to the agent could. */
-  tool_confirm: string[] | null;
+  'work:permission-prompt': string[] | null;
   /** The agent refused every prompt, and still does through the lab's own settings file. */
   prompts_denied: boolean;
 };
@@ -40,10 +40,10 @@ export function convertAgentType(config: Json, dir: string): OneBehaviorReport {
   const team = config.approvals === 'team';
   const report: OneBehaviorReport = {
     was: team ? 'team' : 'personal',
-    tool_confirm: team ? pairedApprovers(config, dir) : null,
+    'work:permission-prompt': team ? pairedApprovers(config, dir) : null,
     prompts_denied: config.unattended_prompts === 'deny',
   };
-  if (team) config.grants = { ...config.grants, tool_confirm: report.tool_confirm };
+  if (team) config.grants = { ...config.grants, 'work:permission-prompt': report['work:permission-prompt'] };
   for (const key of OLD_KEYS) delete config[key];
   return report;
 }

@@ -110,10 +110,10 @@ test.serial('who may ask for spending and where spending is sent are separate ch
   const person = (user: string) => ({ source: 'discord', conversation: 'discord:C1', chatId: 'C1', parent: { status: 'none' as const }, user, verified: user, alone: true });
   const people = { groups: { finance: ['discord:FIN'] } };
   for (const granted of [false, true]) for (const routed of [false, true]) {
-    const config = lab({ ...people, ...(granted && { grants: { see_costs: ['operators', 'finance'] } }), ...(routed && { send: { spend: ['finance'] } }) });
+    const config = lab({ ...people, ...(granted && { grants: { 'detail:costs': ['operators', 'finance'] } }), ...(routed && { send: { spend: ['finance'] } }) });
     // FIN is not a reader of C8, and everyone in C8 reads what arrives there.
-    expect(may(config, accessPolicy(config), person('FIN'), 'see_costs').allowed).toBe(granted);
-    expect(may(config, accessPolicy(config), person('READER'), 'see_costs').allowed).toBe(false);
+    expect(may(config, accessPolicy(config), person('FIN'), 'detail:costs').allowed).toBe(granted);
+    expect(may(config, accessPolicy(config), person('READER'), 'detail:costs').allowed).toBe(false);
     expect((await notice({ maintainer: { text: '$5' }, kind: 'spend' })).sent).toEqual(routed ? [['C8', '$5']] : []);
   }
 });
@@ -401,7 +401,7 @@ describe('the lab chat', () => {
     expect(find('discord:C5')).toEqual(['quarry team']);
     lab({ discord: { shared_chats: ['C9'] } });
     expect(find('discord:C5')).toEqual(['quarry lab', 'quarry team']);
-    lab({ chat_grants: { 'discord:C5': { recall_all: ['members'] } } });
+    lab({ chat_grants: { 'discord:C5': { 'search:everything': ['members'] } } });
     expect(find('discord:C5')).toEqual(everything);
   });
 
@@ -476,7 +476,7 @@ describe('every surface shows a question only where it was asked', () => {
         configFor(asked, reader);
         for (const [surface, text] of Object.entries(await surfaces(reader, reader))) {
           const where = `${surface} read by ${readerName}`;
-          // The page is the lab's own: chats find it only through `recall_all`.
+          // The page is the lab's own: chats find it only through `search:everything`.
           if (surface === 'weekly_page') { if (state === 'closed') expect(text, where).toContain('SECRETQ first question?'); continue; }
           if (reader === null || reader !== asked) expect(text.match(/.{0,60}SECRET.{0,40}/)?.[0] ?? null, where).toBeNull();
           if (reader === 'C5' && ['brief', 'search', 'task_list'].includes(surface)) expect(text, where).toContain('Repaint the harbour sign');
@@ -538,9 +538,9 @@ describe('every surface shows a question only where it was asked', () => {
     expect(taskView(dir, ['discord:C5'])(readTasks(dir)[0]!)!.body).not.toMatch(/Waiting again; next/);
   });
 
-  // `recall_all` and sharing a chat do what they say: they include admin questions.
+  // `search:everything` and sharing a chat do what they say: they include admin questions.
   test.serial('a chat that may recall everything finds everything, admin questions included', async () => {
-    const all = { chat_grants: { 'discord:C5': { recall_all: ['members'] } } };
+    const all = { chat_grants: { 'discord:C5': { 'search:everything': ['members'] } } };
     for (const asked of ['C8', null]) for (const state of STATES) {
       for (const name of ['tasks', 'compiled', 'state']) { fs.rmSync(path.join(dir, name), { recursive: true, force: true }); fs.mkdirSync(path.join(dir, name)); }
       seed(asked, state);

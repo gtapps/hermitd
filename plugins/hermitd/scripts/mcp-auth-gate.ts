@@ -11,7 +11,7 @@ export function main(payload: any): void {
   const wake = turn.kind !== 'unknown' && (!turn.proven || (turn.kind === 'channel' && turn.wake === true));
   const origin = wake ? { kind: 'unknown' as const } : turn;
   if (payload.hook_event_name === 'PreToolUse') {
-    if (origin.kind === 'terminal' || (origin.kind === 'channel' && originMay(origin, 'mcp_login'))) return;
+    if (origin.kind === 'terminal' || (origin.kind === 'channel' && originMay(origin, 'login:tools'))) return;
     process.stdout.write(JSON.stringify({ hookSpecificOutput: {
       hookEventName: 'PreToolUse',
       permissionDecision: 'deny',

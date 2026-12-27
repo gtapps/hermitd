@@ -110,7 +110,7 @@ describe('channel-status-responder', () => {
       }
       expect(stub.requests[0].body.text).toContain('DM report');
       expect(stub.requests[0].body.text).not.toContain('Loja');
-      // Admin questions are asked in the lab chat, so it counts the one that came up in the loja chat, as does the home chat, which kept recall_all.
+      // Admin questions are asked in the lab chat, so it counts the one that came up in the loja chat, as does the home chat, which kept search:everything.
       expect(stub.requests[0].body.text).toContain('1 waiting on admin.');
       expect(stub.requests[3].body.text).toContain('1 waiting on admin.');
       expect(stub.requests[1].body.text).toContain('Loja question');

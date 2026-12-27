@@ -46,7 +46,7 @@ function formContext(dir: string, payload: any, question: Extract<PendingQuestio
     authority = 'admin';
     who = 'Ask the terminal operator. Record the answer with task answer --local.';
     owner = 'operator';
-  } else if (requester && isKey(requester) && origin.kind === 'channel' && verdictOf(origin, 'tool_confirm')?.allowed) {
+  } else if (requester && isKey(requester) && origin.kind === 'channel' && verdictOf(origin, 'work:permission-prompt')?.allowed) {
     authority = 'requester';
     chat = origin.key;
     who = `Ask the requester in ${chat}. Record their answer with task answer --chat and --user.`;

@@ -58,7 +58,7 @@ describe('the saved model and effort follow !model and !effort', () => {
       expect(gate(edit(write), [from('GUEST')])).toStartWith('deny: This sender may not do this');
       expect(gate(edit(write), [from('OWNER')])).not.toStartWith('deny');
       expect(gate(edit(write), [terminal])).not.toStartWith('deny');
-      expect(gate(edit(write), [from('GUEST')], lab({ grants: { model: ['members'], effort: ['members'] } }))).not.toStartWith('deny');
+      expect(gate(edit(write), [from('GUEST')], lab({ grants: { 'session:model': ['members'], 'session:effort': ['members'] } }))).not.toStartWith('deny');
     });
   }
 
@@ -68,13 +68,13 @@ describe('the saved model and effort follow !model and !effort', () => {
   });
 
   test('reading either, or writing another setting, is not that change', () => {
-    for (const rest of ['get model', 'show', 'set timezone UTC']) expect(gate(edit(rest), [from('GUEST')])).not.toContain('(model)');
+    for (const rest of ['get model', 'show', 'set timezone UTC']) expect(gate(edit(rest), [from('GUEST')])).not.toContain('(session:model)');
   });
 });
 
 test('a queued harness command takes the right of the chat command it does', () => {
   const queue = (rest: string) => `.hermit/bin/hermitd-run harness-request ${rest}`;
-  for (const [rest, action] of [['/model haiku', 'model'], ['"/effort" low', 'effort'], ['/clear --then /model haiku', 'clear'], ['/permission-mode auto', 'permission-mode']]) {
+  for (const [rest, action] of [['/model haiku', 'session:model'], ['"/effort" low', 'session:effort'], ['/clear --then /model haiku', 'session:clear'], ['/permission-mode auto', 'security:permission-mode']]) {
     expect(gate(queue(rest), [from('GUEST')]), rest).toContain(`(${action})`);
     expect(gate(queue(rest), [terminal]), rest).toBe('silent');
   }
@@ -112,7 +112,7 @@ describe('a lab script runs only for whoever its action is open to', () => {
   });
 
   test('turning on a saved watch or routine that runs the script takes the right to that action, and turning one off does not', () => {
-    const watch = (enabled: boolean) => lab({ groups: { support: ['slack:HELPER'], ops: ['slack:HELPER', 'slack:GUEST'] }, grants: { 'skill:refund': ['support'], watch_global: ['ops'] },
+    const watch = (enabled: boolean) => lab({ groups: { support: ['slack:HELPER'], ops: ['slack:HELPER', 'slack:GUEST'] }, grants: { 'skill:refund': ['support'], 'watch:manage-any': ['ops'] },
       monitors: [{ id: 'late', description: 'Late refunds', command: `.hermit/bin/hermitd-run watch-poll late --every 5m -- ${REFUND} 12`, enabled }] });
     for (const on of ['set monitors.0.enabled true', 'unset monitors.0.enabled', 'toggle monitors.0.enabled']) expect(gate(edit(on), [from('GUEST')], watch(false)), on).toContain('(skill:refund)');
     expect(gate(edit('set monitors.0.enabled true'), [from('HELPER')], watch(false))).toBe('silent');
@@ -169,7 +169,7 @@ describe('access run', () => {
 
 describe('a request that waited is checked again', () => {
   const sender = (user: string): Sender => ({ source: 'slack', conversation: 'slack:C1', chatId: 'C1', parent: { status: 'none' }, user, verified: user, alone: true });
-  const granted = lab({ grants: { effort: ['support'], cancel: ['support'], 'permission-mode': ['support'] } });
+  const granted = lab({ grants: { 'session:effort': ['support'], 'agent:cancel': ['support'], 'security:permission-mode': ['support'] } });
   const runtime = (hermit: string, extra: object) => fs.writeFileSync(path.join(hermit, 'state/runtime.json'), JSON.stringify({ version: 1, cc_session_id: 'resident', ...extra }));
 
   for (const [source, commands] of [['chat', [{ command: '/effort', arg: 'low' }]], ['cancel', []]] as const) {

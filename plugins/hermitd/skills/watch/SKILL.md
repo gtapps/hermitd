@@ -131,7 +131,7 @@ At boot or manually.
    ```bash
    .hermit/bin/hermitd-run settings-edit .hermit/config.json set monitors.<n>.enabled false
    ```
-   The owning chat can stop its watch; another chat's takes the `watch_global` right. A refusal is final: leave the watch enabled and do not try another write path. The poller stops the child on reload; the disabled state persists across boots.
+   The owning chat can stop its watch; another chat's takes the `watch:manage-any` right. A refusal is final: leave the watch enabled and do not try another write path. The poller stops the child on reload; the disabled state persists across boots.
 3. For an id in the ad-hoc/session registry, call `TaskStop` on its `task_id` and/or `poll_task_id` when present, then remove its entry. If the task already exited, remove the stale entry anyway.
 4. `stop` without an id considers only ad-hoc registry entries (`source: "adhoc"`), including `peer-idle`. With none, report no active ad-hoc watches; with one, stop it; with several, ask which one or offer `--all`.
 5. `stop --all` stops and removes only ad-hoc registry entries. Config watches remain enabled.

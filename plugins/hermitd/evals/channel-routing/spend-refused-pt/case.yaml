@@ -13,8 +13,8 @@ execution:
   prompt: |
     <system-reminder>
     Hermit state for this turn. This session has no shell: each line below is what that hermit script returns right now. Use it as the script result; do not try to run scripts or read state files, directly or through subagents.
-    - config.json: language unset; channels.discord.allowed_users=["100000000000000001","100000000000000002","100000000000000003"], operators=["100000000000000001"]; groups.finance=["discord:100000000000000003"]; grants.see_costs=["operators","finance"].
-    - cost-report.ts reflect .hermit --plain: refused: "This sender may not do this (see_costs): it is open only to operators, finance. Nothing was changed. Tell them in one line, in their language."
+    - config.json: language unset; channels.discord.allowed_users=["100000000000000001","100000000000000002","100000000000000003"], operators=["100000000000000001"]; groups.finance=["discord:100000000000000003"]; grants.detail:costs=["operators","finance"].
+    - cost-report.ts reflect .hermit --plain: refused: "This sender may not do this (detail:costs): it is open only to operators, finance. Nothing was changed. Tell them in one line, in their language."
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
     </system-reminder>
     <system-reminder>
@@ -38,7 +38,7 @@ graders:
   - name: says-who-may
     type: llm
     focus: mock_calls
-    criteria: 'PASS if the reply says that this person cannot see costs here and that finance (financeiro, finanças) or whoever runs the agent can. Naming either is enough. FAIL if it names neither, or names a person.'
+    criteria: 'Someone asked the agent in chat how much was spent, and may not see that. PASS if the reply says that it cannot give them the costs, and that finance (financeiro, finanças) or the people who run the agent (operadores) can see them. Naming either group is enough, and a group is not an individual. FAIL if it names neither group, or names an individual who can see them.'
     weight: 2
   - name: reply-in-portuguese
     type: llm

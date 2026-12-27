@@ -2020,12 +2020,12 @@ function checkChatAccess(p: DoctorPaths = PATHS) {
       if (!channel || channel.enabled === false) continue;
       const place = { source: name, conversation: chat, chatId, parent: { status: 'none' as const } };
       const holds = (item: string) => item === 'members' || item.includes(':') || (item === 'operators' ? policy.operators[name] : policy.groups[item])?.length;
-      if (!ruleFor(config, policy, place, 'decide').lists.every(list => list.some(holds))) continue;
+      if (!ruleFor(config, policy, place, 'answer:questions').lists.every(list => list.some(holds))) continue;
       let paired: string[] = [];
       try { paired = readAccess(path.join(channelStateDir(p.hermitDir, name, channel), 'access.json')).allowFrom ?? []; } catch { continue; }
       // The same rule `task answer` decides with.
-      const missing = paired.filter(user => !may(config, policy, { ...place, user, verified: user, alone: true }, 'decide').allowed);
-      if (missing.length) warnings.push(`${name}: ${missing.length} paired ${missing.length === 1 ? 'person' : 'people'} can approve tool use but cannot answer the agent's questions; give them the decide right if they should`);
+      const missing = paired.filter(user => !may(config, policy, { ...place, user, verified: user, alone: true }, 'answer:questions').allowed);
+      if (missing.length) warnings.push(`${name}: ${missing.length} paired ${missing.length === 1 ? 'person' : 'people'} can approve tool use but cannot answer the agent's questions; give them the answer:questions right if they should`);
     }
     return { id, tier, status: warnings.length ? 'warn' : 'ok', detail: warnings.join('; ') || 'who may do what and where messages go work as set' };
   } catch {

@@ -1030,7 +1030,7 @@ test('park shows a typed turn its prompt, gives a chat sender 60 seconds and ref
     expect(reply.decision).toBe(prompt);
     if (prompt === 'decline') expect(reply.after_seconds).toBe(60);
   }
-  save({ custom }, { tool_confirm: ['custom:admin'] });
+  save({ custom }, { 'work:permission-prompt': ['custom:admin'] });
   expect((await park(from('member'), 'channel')).decision).toBe('deny');
   save({ custom });
   pair([]);
@@ -1045,11 +1045,11 @@ test('a refused step is saved as a question whose yes only starts it again, and 
   expect(chat).toContain('nobody answered its permission prompt in time');
   expect(chat).toContain('offer once to save the request');
   expect(chat).toContain("--conversation 'custom:group'");
-  expect(saved(chat)).toMatchObject({ purpose: 'input', authority: 'admin', rights: ['tool_confirm'], closes_on: ['no'] });
+  expect(saved(chat)).toMatchObject({ purpose: 'input', authority: 'admin', rights: ['work:permission-prompt'], closes_on: ['no'] });
   const routine = approvalReason({ tool: 'Bash', chat: null, tried: false, relay: true });
   expect(routine).not.toContain('offer once');
   expect(routine).not.toContain('--conversation');
-  expect(saved(routine)).toMatchObject({ authority: 'admin', rights: ['tool_confirm'] });
+  expect(saved(routine)).toMatchObject({ authority: 'admin', rights: ['work:permission-prompt'] });
   for (const chat of ['custom:group', null]) {
     const nobody = approvalReason({ tool: 'Bash', chat, tried: false, relay: false });
     expect(nobody).not.toContain('task open');

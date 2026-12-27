@@ -18,6 +18,7 @@ import { allocateTaskShares, BY_TASK_RETENTION_DAYS, computeIndex, readCostIndex
 import { resolveHermitNowMs, todayYMD } from './time';
 import { collectToolUseIds, costLogPath, transcriptDirFor } from './cc-compat';
 import { accessPolicy, admitted, decidesHere, isActionName, isPerson, may, mayChange, type Sender } from './access';
+import { currentRight } from './renamed-rights';
 import { cachedParentChat, cachedThreadParent } from './channel-chats';
 import { appendEvent, respondedEvent } from './proposals/event';
 import { REVIEW_CALLS } from './learned-skills';
@@ -168,7 +169,8 @@ const validRights = ({ rights, authority }: Record<string, unknown>): boolean =>
 export function decodeDecision(value: string): Decision {
   const decision = JSON.parse(value);
   // Written by older versions, until the upgrade rewrites it (`migrateApprovers`). One unreadable record hides all the others.
-  if (decision?.authority === 'approver') Object.assign(decision, { authority: 'admin', rights: ['tool_confirm'] });
+  if (decision?.authority === 'approver') Object.assign(decision, { authority: 'admin', rights: ['work:permission-prompt'] });
+  if (Array.isArray(decision?.rights)) decision.rights = decision.rights.map(currentRight);
   if (!decision || !['consent', 'input', 'result'].includes(decision.purpose)
     || !['admin', 'requester', 'chat'].includes(decision.authority)
     || !Number.isInteger(decision.generation) || decision.generation < 1
@@ -504,11 +506,11 @@ function decider(dir: string, record: Task, flags: TaskFlags, decision: Decision
     return held.find(verdict => !verdict.allowed) ?? held[0];
   }
   // Whoever decides for the whole agent also answers a question put to one chat or person.
-  const agent = can(record.kind === 'proposal' ? 'offer_agent' : 'decide');
+  const agent = can(record.kind === 'proposal' ? 'answer:proposals-any' : 'answer:questions');
   if (agent.allowed || decision.authority === 'admin') return agent;
-  if (decision.authority === 'requester') return { ...no, allowed: (record.requester === user || record.requester === `${sender.source}:${user}`) && can('task_own').allowed };
+  if (decision.authority === 'requester') return { ...no, allowed: (record.requester === user || record.requester === `${sender.source}:${user}`) && can('work:own-task').allowed };
   if (record.conversation !== chat) return no;
-  return record.kind === 'proposal' ? can('offer_chat') : { ...no, allowed: admitted(config, sender.source, user) };
+  return record.kind === 'proposal' ? can('answer:proposals') : { ...no, allowed: admitted(config, sender.source, user) };
 }
 const canDecide = (...args: Parameters<typeof decider>): boolean => decider(...args).allowed;
 
@@ -779,7 +781,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       const conversation = flag(flags, 'conversation') ?? null;
       // Work a person asked for in chat, so their right to ask is checked where it is recorded.
       if (isPerson(requester) && conversation !== null && isKey(conversation) && parseKey(conversation).source === parseKey(requester).source) {
-        requireAction(dir, conversation, requester.slice(requester.indexOf(':') + 1), senderParent, 'work');
+        requireAction(dir, conversation, requester.slice(requester.indexOf(':') + 1), senderParent, 'work:ask');
       }
       const dedupe = flag(flags, 'dedupe-key') ?? null;
       // `once` (in-process callers only) treats any record with the key, closed included, as already asked.
@@ -859,7 +861,7 @@ export function mutateTask(dir: string, verb: string, id: string | undefined, fl
       const muteOnly = verb === 'note' && !input.trim() && 'muted' in flags && Object.keys(flags).every(k => k === 'muted' || k === 'actor');
       if (record.status !== 'open' && !muteOnly) throw new Error('not_open');
       if (['close', 'cancel', 'note'].includes(verb) && flags.local !== true && namesSender(flags)) {
-        requireAction(dir, required(flags, 'chat'), required(flags, 'user'), senderParent, 'task_own');
+        requireAction(dir, required(flags, 'chat'), required(flags, 'user'), senderParent, 'work:own-task');
       }
       const decision = pendingDecision(record);
       // An agent-requested task is guarded only while its decision is pending; once
@@ -1167,19 +1169,23 @@ export function migrateWaitingOn(dir: string): { status: 'ok'; migrated: number 
   } finally { releaseLock(lock); }
 }
 
-// One-time rewrite of approval questions that only a paired approver could answer.
+// One-time rewrite of approval questions that only a paired approver could answer, and of the names rights had.
 export function migrateApprovers(dir: string): { status: 'ok'; migrated: number } {
   const lock = path.join(dir, 'state', 'tasks.lock');
   fs.mkdirSync(path.dirname(lock), { recursive: true });
   if (!acquireLockWithWait(lock, 2000)) throw new Error('lock_unavailable');
   try {
-    const old = readTasks(dir).filter(record => record.decision !== null && JSON.parse(record.decision).authority === 'approver');
+    const old = readTasks(dir).flatMap(record => {
+      const { authority, rights } = record.decision === null ? {} : JSON.parse(record.decision);
+      const approver = authority === 'approver';
+      return approver || (Array.isArray(rights) && rights.some(right => currentRight(right) !== right)) ? [{ record, approver }] : [];
+    });
     const budget = readDeliveryBudget(dir);
-    for (const record of old) {
+    for (const { record, approver } of old) {
       const decision = decodeDecision(record.decision!);
       const key = `${record.id}:${decision.generation}`;
       // It was asked in the record's own chat, and is still answered there.
-      if (record.conversation && budget[key]?.delivered && !budget[key].asked && !recordDecisionAttempts(dir, [key], resolveHermitNowMs(), false, [record.conversation])) throw new Error('lock_unavailable');
+      if (approver && record.conversation && budget[key]?.delivered && !budget[key].asked && !recordDecisionAttempts(dir, [key], resolveHermitNowMs(), false, [record.conversation])) throw new Error('lock_unavailable');
       record.decision = JSON.stringify(decision);
       if (record.waiting_on === 'approver') record.waiting_on = 'admin';
       writeFileAtomic(path.join(dir, 'tasks', record.id + '.md'), encodeTask(record));

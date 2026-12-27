@@ -82,9 +82,9 @@ test('a typed turn keeps its prompt, a subagent\'s too', async () => {
 test('a chat turn waits 60 seconds only when its sender may confirm and a channel can deliver the prompt', async () => {
   for (const [settings, paired, waits] of [
     [{}, ['admin'], [60_000]],
-    [{ grants: { tool_confirm: ['custom:member'] } }, ['admin'], [60_000]],
-    [{ grants: { tool_confirm: ['custom:admin'] } }, ['admin'], []],
-    [{ grants: { tool_confirm: [] } }, ['admin'], []],
+    [{ grants: { 'work:permission-prompt': ['custom:member'] } }, ['admin'], [60_000]],
+    [{ grants: { 'work:permission-prompt': ['custom:admin'] } }, ['admin'], []],
+    [{ grants: { 'work:permission-prompt': [] } }, ['admin'], []],
     [{}, [], []],
   ] as const) {
     const f = fixture(settings, [...paired]);

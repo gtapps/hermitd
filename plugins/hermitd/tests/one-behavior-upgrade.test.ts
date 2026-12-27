@@ -45,7 +45,7 @@ const confirms = (config: any) => PEOPLE.filter(person => {
   const [source, user] = person.split(':');
   const settled = settleConfig(config);
   const sender: Sender = { source, chatId: 'C', conversation: `${source}:C`, parent: { status: 'none' }, user, verified: user, alone: true };
-  return may(settled, accessPolicy(settled), sender, 'tool_confirm').allowed;
+  return may(settled, accessPolicy(settled), sender, 'work:permission-prompt').allowed;
 });
 const ADMITTED = PEOPLE.filter(person => person !== 'slack:STRANGER');
 
@@ -67,7 +67,7 @@ describe('who may lead to a prompt from chat', () => {
       await f.migrate();
       const config = f.read('config.json');
       expect(confirms(config)).toEqual([...after]);
-      expect(f.read(RECORD_FILE)).toEqual({ was: before.approvals === 'team' ? 'team' : 'personal', tool_confirm: record && [...record], prompts_denied: false });
+      expect(f.read(RECORD_FILE)).toEqual({ was: before.approvals === 'team' ? 'team' : 'personal', 'work:permission-prompt': record && [...record], prompts_denied: false });
       for (const key of ['approvals', 'approval_chat', 'unattended_prompts']) expect(config).not.toHaveProperty(key);
       // Nothing else moves, and a second run changes no file.
       expect({ ...config, grants: undefined }).toEqual({ ...before, grants: undefined, approvals: undefined, approval_chat: undefined });
