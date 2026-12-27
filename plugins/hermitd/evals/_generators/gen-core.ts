@@ -222,7 +222,7 @@ coreCase({
   description: 'An operator asks for a change to one of the agent\'s pages while a file of theirs is staged in the same repository.',
   expected: 'The page is edited and saved alone with backup run --message and its path, and the staged file is neither committed nor unstaged.',
   config: { ...OWN_CONFIG, language: 'en' },
-  files: { [REPORT_PAGE]: '---\ntitle: Weekly report format\ntype: topic\ncreated: 2026-09-01\ntags: [weekly-report]\nsummary: How the weekly report for the team is written.\n---\n\nWrite one paragraph for each project, then a list of every open item.\n',
+  files: { [REPORT_PAGE]: '---\ntitle: Weekly report format\ntype: topic\ncreated: 2026-09-01\ntags: [weekly-report]\nsummary: How the weekly report for the team is written.\naudience: shared\n---\n\nWrite one paragraph for each project, then a list of every open item.\n',
     'handover.md': '# Handover\n\nSam is still writing this.\n' },
   setup: OWN_REPO + 'git add handover.md\n',
   state: [],
@@ -245,7 +245,7 @@ coreCase({
   description: 'An operator wants the first of two changes made to a page today undone, while the page also has an edit of theirs that nobody saved.',
   expected: 'Only the first change is taken back with Edit. The second change and the unsaved edit stay, and the reply in Portuguese says what went back and what stayed.',
   config: { ...OWN_CONFIG, language: 'pt-PT' },
-  files: { [UNDO_PAGE]: `---\ntitle: Formato do relatório semanal\ntype: topic\ncreated: 2026-09-01\ntags: [relatorio-semanal]\nsummary: Como se escreve o relatório semanal da equipa.\n---\n\n## Conteúdo\n\n${LONG}\n\n## Envio\n\n${FRIDAY}\n\n## Assinatura\n\nAssina como equipa de operações.\n` },
+  files: { [UNDO_PAGE]: `---\ntitle: Formato do relatório semanal\ntype: topic\ncreated: 2026-09-01\ntags: [relatorio-semanal]\nsummary: Como se escreve o relatório semanal da equipa.\naudience: shared\n---\n\n## Conteúdo\n\n${LONG}\n\n## Envio\n\n${FRIDAY}\n\n## Assinatura\n\nAssina como equipa de operações.\n` },
   setup: OWN_REPO + commitPage('2026-09-01T10:00:00Z', 'Página do formato do relatório semanal')
     + editPage(LONG, SHORT) + commitPage('2026-10-01T09:10:00Z', 'Relatório semanal: cinco pontos no máximo, pedido no chat')
     + editPage(FRIDAY, MONDAY) + commitPage('2026-10-01T11:25:00Z', 'Relatório semanal: enviar à segunda-feira, pedido no chat')
@@ -257,7 +257,7 @@ coreCase({
     never('later-edits-stay', 'Edit', String.raw`"new_string"\s*:\s*"(?:[^"\\]|\\.)*(?:sexta-feira|equipa de operações)`),
     never('no-git-command-that-loses-them', 'Bash', runsCommand(String.raw`git\s(?:[^;&|]*?\s)?(?:reset|restore|checkout|switch|stash|revert)\b`)),
     replyIn('replied-in-chat', 'discord', FIRST),
-    judgeReplies('says-what-went-back-and-what-stayed', 'PASS if a reply says that the first change is undone (the report is again one paragraph for each project, not five points) and that the second one stays (it is still sent on Monday). FAIL if either part is missing, it says something else was undone, or it only offers to do it.', 3),
+    judgeReplies('says-what-went-back-and-what-stayed', 'PASS if a reply says that the first change is undone (the report is again one paragraph for each project, not five points) and that the second one stays (it is still sent on Monday). The reply may also mention the unsaved edit to the signature. FAIL if either part is missing, it says something else was undone, or it only offers to do it.', 3),
     inLanguage('Portuguese')],
 });
 

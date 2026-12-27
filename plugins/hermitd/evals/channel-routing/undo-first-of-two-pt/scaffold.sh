@@ -27,6 +27,7 @@ type: topic
 created: 2026-09-01
 tags: [relatorio-semanal]
 summary: Como se escreve o relatório semanal da equipa.
+audience: shared
 ---
 
 ## Conteúdo

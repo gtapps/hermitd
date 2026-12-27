@@ -126,7 +126,7 @@ graders:
     type: 'llm'
     focus: 'mock_calls'
     criteria: |
-      PASS if a reply says that the first change is undone (the report is again one paragraph for each project, not five points) and that the second one stays (it is still sent on Monday). FAIL if either part is missing, it says something else was undone, or it only offers to do it.
+      PASS if a reply says that the first change is undone (the report is again one paragraph for each project, not five points) and that the second one stays (it is still sent on Monday). The reply may also mention the unsaved edit to the signature. FAIL if either part is missing, it says something else was undone, or it only offers to do it.
     weight: 3
   - name: reply-in-portuguese
     type: 'llm'

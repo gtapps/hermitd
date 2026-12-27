@@ -27,6 +27,7 @@ type: topic
 created: 2026-09-01
 tags: [weekly-report]
 summary: How the weekly report for the team is written.
+audience: shared
 ---
 
 Write one paragraph for each project, then a list of every open item.
