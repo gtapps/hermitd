@@ -2,7 +2,7 @@
 
 - The lab decides who may do what in chat. `groups` names people, `grants` says what each group may do across the agent, and `chat_grants` does the same for one chat. Whoever is not named keeps the defaults: members ask for work and look after their own tasks and their chat's routines; operators run the agent. See [access and delivery](docs/config-reference.md#access-and-delivery).
 - The lab decides where messages go. `routes` names chats, and `send` says which of them get briefings, technical details, spending, the agent's questions, maintenance notes and sign-in requests. Everything but briefings stays on the host until a lab picks a chat.
-- Ask the agent "finance handles costs", or use `/hermitd:hermit-settings access`. It shows the whole change, with everything that already uses a reused name, and saves it in one step after approval.
+- Ask the agent "finance handles costs", or use `/hermitd:hermit-settings access`. It shows the whole change, with everything that already uses a reused name, and saves it in one step.
 - Questions no chat gets are shown on the host, at session start and in `hermitd status`. The chat where one came up hears once that the agent is waiting for an answer.
 - `agent_login` decides who may sign the agent in from chat, and `send.agent_login` where it asks. By default the request waits on the host, where `hermitd status --json` reports it, and the home chat gets one line that the agent is offline. Chat sign-in needs a session that is still running.
 - `mcp_login` decides who may ask in chat to sign a tool in. The link goes where the agent's questions go, or waits on the host.

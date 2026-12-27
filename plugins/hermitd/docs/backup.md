@@ -174,4 +174,4 @@ Run `hermitd doctor` for the `backup` check, or `hermitd run backup status` for 
 
 ## Configuration
 
-See the [`backup` section of the config reference](config-reference.md#backup). Asking for a `backup` change in chat raises Claude Code's native permission prompt, because a remote decides where a copy of the agent goes.
+See the [`backup` section of the config reference](config-reference.md#backup). A `backup` change asked for in chat takes the `settings_manage` right, because a remote decides where a copy of the agent goes.

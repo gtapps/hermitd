@@ -41,7 +41,7 @@ A routine can name its own script as `precheck`. The script prints `SKIP`, `WAKE
 
 ### Recipe: doctor checks
 
-List your own check scripts under `doctor.checks` in `.hermit/config.json`, then save each script with `.hermit/bin/hermitd-run script-save check <id> --script-stdin` and the script in one quoted heredoc. Adding an entry raises the native prompt and saving its script is the operator's, because a doctor check runs unattended.
+List your own check scripts under `doctor.checks` in `.hermit/config.json`, then save each script with `.hermit/bin/hermitd-run script-save check <id> --script-stdin` and the script in one quoted heredoc. From chat, adding an entry takes the `script_manage` right and saving its script is the operator's, because a doctor check runs unattended.
 
 ```json
 "doctor": { "checks": [
@@ -89,7 +89,7 @@ Add the watch to `.hermit/config.json`:
 ]
 ```
 
-The watch monitor applies config edits live. Watch commands run on the host, outside the sandbox, at plugin trust. Adding the entry, and later editing the script, raise Claude Code's permission prompt ([Settings from chat](config-reference.md#settings-from-chat)). `/hermitd:watch status` shows the watch, and `.hermit/state/watch-monitor.runtime.json` shows its restarts. With `inotifywait` installed, `inotifywait -m -q -e close_write,moved_to .hermit/tasks` can replace the polling loop. Pipe its output into your sync and the log, never to stdout.
+The watch monitor applies config edits live. Watch commands run on the host, outside the sandbox, at plugin trust. From chat, adding the entry and later editing the script take the `watch_global` right ([Settings from chat](config-reference.md#settings-from-chat)). `/hermitd:watch status` shows the watch, and `.hermit/state/watch-monitor.runtime.json` shows its restarts. With `inotifywait` installed, `inotifywait -m -q -e close_write,moved_to .hermit/tasks` can replace the polling loop. Pipe its output into your sync and the log, never to stdout.
 
 ---
 
