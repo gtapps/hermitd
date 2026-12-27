@@ -5,6 +5,9 @@ import { isHelp, printUsage } from './lib/cli';
 import { sha256 } from './lib/hash';
 import { writeFileAtomic } from './lib/md-write';
 import { parseDuration } from './lib/time';
+import { watchEntries } from './lib/script-pins';
+import { watchHold } from './lib/script-review';
+import { readConfigOrNull } from './lib/config-read';
 import { DEFAULT_GATE_TIMEOUT_S, validatePrecheckTimeout } from './lib/routines/gate';
 import { clip } from './lib/sanitize';
 
@@ -154,7 +157,17 @@ async function observe(): Promise<{ value?: string; failure?: string }> {
   });
 }
 
+/** The saved watch this runs for, set by the watch monitor. */
+const saved = process.env.HERMIT_WATCH;
+/** Whether its command or the script it starts changed since a review passed them. The monitor then has it reviewed. */
+function held(): boolean {
+  const dir = path.join(root, '.hermit');
+  const entry = saved && watchEntries(readConfigOrNull(dir)).find(watch => watch.id === saved);
+  return !!entry && watchHold(dir, entry.id, entry.command) !== null;
+}
+
 while (!stopping) {
+  if (held()) break;
   const observation = await observe();
   if (stopping) break;
   if (observation.failure !== undefined) {

@@ -1108,7 +1108,14 @@ describe('watch mutations', () => {
     ['other chat add', append(watch('new', { chat: 'discord:999' })), '555', 'primary', false],
     ['command edit', 'set monitors.0.command echo', '100', 'primary', false],
     ['whole array', "set monitors '[]'", '100', 'primary', false],
-    ['member enable', 'set monitors.2.enabled true', '555', 'member', true],
+    ['member enable', 'set monitors.2.enabled true', '555', 'member', false],
+    ['member add', append(watch('new', { chat: 'discord:555', creator: 'discord:member' })), '555', 'member', false],
+    ['member stdin add', stdinAppend(watch('new', { chat: 'discord:555', creator: 'discord:member' })), '555', 'member', false],
+    ['member add for another chat', append(watch('new', { chat: 'discord:999' })), '555', 'member', true],
+    ['member add for no chat', append(watch('new')), '555', 'member', true],
+    ['member enable from another chat', 'set monitors.2.enabled true', '999', 'member', true],
+    ['member non-shape add', append(watch('new', { chat: 'discord:555', creator: 'discord:member', command: 'echo ready' })), '555', 'member', true],
+    ['member command edit', 'set monitors.1.command echo', '555', 'member', true],
     ['chained write', 'set monitors.0.enabled false && echo ok', '100', 'primary', false],
   ];
   for (const [label, rest, chat, sender, expected] of cases) {
@@ -1144,7 +1151,7 @@ describe('watch mutations', () => {
     expect(await refused('unset monitors.1')).toBe(false);
     expect(await refused(append(watch('new', { enabled: false, chat: 'discord:555', creator: 'discord:member' })))).toBe(false);
     expect(await refused('set monitors.3.enabled false')).toBe(true);
-    expect(await refused('set monitors.2.enabled true')).toBe(true);
+    expect(await refused('set monitors.2.enabled true')).toBe(false);
     // A watch with no chat takes the right to change any watch, wherever they ask.
     expect(await refused('set monitors.0.enabled false', 'primary')).toBe(false);
     expect(await refused('set monitors.0.enabled false', 'member', '100')).toBe(true);
@@ -1175,10 +1182,34 @@ describe('watch mutations', () => {
     expect(await refused('555', 'unset monitors.1')).toBe(false);
     expect(await refused('555', append(watch('new', { enabled: false, chat: 'discord:555', creator: 'discord:member' })))).toBe(false);
     expect(await refused('555', 'set monitors.2.enabled true', 'primary')).toBe(false);
-    // Enabling stays with a primary sender; other chats' threads and unknown threads ask.
-    expect(await refused('555', 'set monitors.2.enabled true')).toBe(true);
+    // Other chats' threads and unknown threads are refused.
+    expect(await refused('555', 'set monitors.2.enabled true')).toBe(false);
     expect(await refused('777', 'set monitors.1.enabled false')).toBe(true);
     expect(await refused(null, 'set monitors.1.enabled false')).toBe(true);
+  });
+
+  test('a member\'s own watch change chained to another command is told to run alone, not that operators decide', async () => {
+    const dir = fixture({
+      channels: { discord: { default_chat_id: '100', allowed_users: ['primary', 'member'], operators: ['primary'] } },
+      monitors: entries,
+    });
+    const transcript = path.join(dir, 'watch.jsonl');
+    writeTurn(transcript, '<channel source="discord" chat_id="555" user_id="member">watch this</channel>');
+    const reason = async (command: string) => {
+      const input = JSON.parse(payload({ dir, tool: 'Bash', permission_mode: 'auto', input: { command } }));
+      input.transcript_path = transcript;
+      const { stdout } = await runGate(JSON.stringify(input), dir);
+      return stdout ? JSON.parse(stdout).hookSpecificOutput.permissionDecisionReason : '';
+    };
+    const own = watch('new', { chat: 'discord:555', creator: 'discord:member' });
+    const call = '.hermit/bin/hermitd-run settings-edit .hermit/config.json';
+    for (const chained of [`mkdir -p x && ${call} ${append(own)}`, `${call} ${append(own)} && echo ok`, `${call} ${stdinAppend(own, '\necho ok')}`,
+      `cat x; ${call} set monitors.2.enabled true`]) {
+      expect(await reason(chained)).toContain('Run this change on its own');
+    }
+    const other = watch('new', { chat: 'discord:999' });
+    expect(await reason(`mkdir -p x && ${call} ${append(other)}`)).toContain('watch_global');
+    expect(await reason('.hermit/bin/hermitd-run script-save approve watch:group')).toContain('watch_global');
   });
 
   test('direct script form follows the same watch rules', async () => {

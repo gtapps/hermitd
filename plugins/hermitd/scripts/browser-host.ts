@@ -6,6 +6,8 @@ import path from 'node:path';
 import { isContainer } from './lib/container';
 import { linkHost, linkReach, linkRoute } from './lib/browser-link';
 import { isHelp, readJson } from './lib/cli';
+import { commitPin } from './lib/script-pins';
+import { watchKey, watchText } from './lib/watch-text';
 import { readSettledConfig } from './lib/config-read';
 import { GOOGLE_CHROME_KEY_URL, GOOGLE_CHROME_KEYRING, GOOGLE_CHROME_LIST, googleChromeAptLine } from './lib/browser-pins';
 import { APPARMOR_PROFILE_FILE, BROWSER_PACKAGE_COMMANDS, appArmorProfileMissing, expectedAppArmorProfile, systemChromePath, browserDataDir, browserDeployment, browserHostPlatform, browserImageProbe, browserRuntimeMode, installedBrowser } from './lib/browser-runtime';
@@ -252,6 +254,8 @@ export async function setupBrowserHost(project = process.cwd(), options: HostOpt
     const index = monitors.findIndex((entry: any) => entry?.id === HANDBACK_MONITOR.id);
     const entry = { ...monitors[index], ...HANDBACK_MONITOR };
     if (index >= 0 && Bun.deepEquals(monitors[index], entry)) return;
+    // Its text ships with hermitd, so no review reads it.
+    commitPin(dir, watchKey(entry.id), watchText(dir, entry.command), 'watch');
     await set('monitors', index >= 0 ? monitors.map((current: any, i: number) => i === index ? entry : current) : [...monitors, entry]);
   };
   /** Publishes one container port on the host's loopback and recreates the container. */

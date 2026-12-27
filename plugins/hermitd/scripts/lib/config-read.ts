@@ -91,8 +91,8 @@ export const TABLE: Record<string, Spec> = {
   unattended_prompts: str('ask', { enum: ['ask', 'deny'] }),
   notices: shape({ prompt_waiting: bool(true) }),
   routine_max_lateness_minutes: count(60, 1, 1440),
-  // Headless review of a changed gate or send script (lib/script-review.ts).
-  script_review: shape({ enabled: bool(true), model: str(null), timeout_s: num(120, { range: [10, 240] }) }),
+  // Headless review of a changed gate or send script, and of a watch (lib/script-review.ts).
+  script_review: shape({ enabled: bool(true), watches: bool(true), model: str(null), timeout_s: num(120, { range: [10, 240] }) }),
   routines: arr,
   monitors: arr,
   chat_commands: map,

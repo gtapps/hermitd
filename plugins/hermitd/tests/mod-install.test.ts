@@ -14,7 +14,7 @@ import path from 'node:path';
 import { runScript, PLUGIN_ROOT } from './helpers/run';
 import { setupWorkdir } from './helpers/workdir';
 import { checkMod, reviewMod } from '../scripts/lib/mod-pins';
-import { commitPin, pinState, readPins, readScript } from '../scripts/lib/script-pins';
+import { commitPin, pinState, readPins, readScript, writeTicket } from '../scripts/lib/script-pins';
 import { decideSettingsGate } from '../scripts/settings-gate';
 
 const hermit = (dir: string, ...p: string[]) => path.join(dir, '.hermit', ...p);
@@ -130,7 +130,7 @@ describe('mod-install', () => {
     const commit = (text: string) => runScript('mod-install.ts', { args: ['review-commit', 'weather', '--bundle-stdin'], stdin: text, env: r.env }).then(o => JSON.parse(o.stdout));
     expect(await commit(edited)).toEqual({ error: 'no_review_open' });
     const { hash } = pinState(hermit(r.dir), key);
-    fs.writeFileSync(hermit(r.dir, 'state', 'script-review-ticket.json'), JSON.stringify({ path: key, hash, kind: 'mod', expires_at: new Date(Date.now() + 60_000).toISOString() }));
+    writeTicket(hermit(r.dir), { path: key, hash: hash!, kind: 'mod', expires_at: new Date(Date.now() + 60_000).toISOString() });
     expect(await commit(bundle())).toEqual({ error: 'content_mismatch' });
     // A reviewer that drops the closing header marker still saves the same files.
     expect(await commit(edited.replaceAll(' ===\n', '\n'))).toEqual({ status: 'saved', path: key, reload: 'mod_not_loaded' });
@@ -290,7 +290,7 @@ test('doctor counts mods and command scripts, and names a mod key before hermitd
   const { checkScriptPins, resolvePaths } = await import('../scripts/doctor-check');
   const paths = resolvePaths(hermit(r.dir), PLUGIN_ROOT);
   await install(r, ['weather', '--bundle-stdin']);
-  expect(checkScriptPins(paths)).toEqual({ id: 'script-pins', status: 'ok', detail: 'script-pins: 0 gate, 0 send, 0 command, 0 check, 0 skill, 1 mod; all match their reviewed text' });
+  expect(checkScriptPins(paths)).toEqual({ id: 'script-pins', status: 'ok', detail: 'script-pins: 0 gate, 0 send, 0 command, 0 check, 0 skill, 0 watch, 1 mod; all match their reviewed text' });
   fs.appendFileSync(path.join(r.dir, '.claude/mods/weather/hooks/register.ts'), '// edited\n');
   const settings = path.join(r.dir, '.claude', 'settings.local.json');
   fs.writeFileSync(settings, JSON.stringify({ enabledPlugins: { 'weather@ada-bot-mods': true, 'hermitd@hermitd': true } }));

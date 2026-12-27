@@ -15,14 +15,14 @@ const GIT_OPTIONS = /^git(?: -[Cc] (?:'[^']*'|"[^"]*"|\S+)| --[\w-]+(?:=\S+)?)+ 
 /** A heredoc's text, which is data for the command that opens it. */
 const HEREDOC = /(<<-?\s*(['"]?)(\w+)\2[^\n]*\n)[\s\S]*?(?:^|\n)[ \t]*\3(?=[\s;&|)]|$)/g;
 
-/** One simple command with its wrappers gone and its program spelled as a bare name. */
-function plain(command: string): string {
+/** One simple command with its wrappers gone and its program spelled as a bare name, unless `asWritten`. */
+function plain(command: string, asWritten: boolean): string {
   let text = command.trim().replace(/\s+/g, ' ');
   for (let before = ''; before !== text;) {
     before = text;
     text = text.replace(PREFIX, '').replace(WRAPPER, '');
   }
-  return text.replace(/^\S+/, word => word.replace(/["'\\]/g, '').replace(/^.*\//, ''));
+  return asWritten ? text : text.replace(/^\S+/, word => word.replace(/["'\\]/g, '').replace(/^.*\//, ''));
 }
 
 /** Where the substitution opened just before `start` ends: at its `)`, or at the next backtick. */
@@ -37,15 +37,15 @@ function substitutionEnd(line: string, start: number, backtick: boolean): number
   return at;
 }
 
-/** The simple commands a shell line runs, those in substitutions and subshells included. */
-export function commandsIn(text: string): string[] {
+/** The simple commands a shell line runs, those in substitutions and subshells included. `asWritten` keeps each program's path. */
+export function commandsIn(text: string, asWritten = false): string[] {
   const line = text.replace(HEREDOC, '$1');
   const found: string[] = [];
   let current = '';
   let quote = '';
   let depth = 0;
   const end = () => {
-    const command = plain(current);
+    const command = plain(current, asWritten);
     if (command) found.push(command);
     // git's own options do not hide its verb. Claude Code's rules miss that spelling, and `sudo`.
     if (GIT_OPTIONS.test(command)) found.push(command.replace(GIT_OPTIONS, 'git '));
@@ -63,7 +63,7 @@ export function commandsIn(text: string): string[] {
       const stop = substitutionEnd(line, start, ch === '`');
       const inner = line.slice(start, stop);
       // `$((...))` is a sum: only the substitutions in it run anything.
-      found.push(...commandsIn(ch === '$' && inner.startsWith('(') && inner.endsWith(')') ? `echo "${inner}"` : inner));
+      found.push(...commandsIn(ch === '$' && inner.startsWith('(') && inner.endsWith(')') ? `echo "${inner}"` : inner, asWritten));
       current += line.slice(i, stop + 1);
       i = stop;
     } else if (ch === '"') {

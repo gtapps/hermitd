@@ -5,7 +5,10 @@ import { createInterface } from 'node:readline';
 import { readConfigOrNull } from './lib/config-read';
 import { writeFileAtomic } from './lib/md-write';
 import { collectTree } from './lib/proc';
+import { reviewedLately } from './lib/script-pins';
+import { watchHold } from './lib/script-review';
 import { createWatchEvents } from './lib/watch-events';
+import { watchKey } from './lib/watch-text';
 
 interface WatchConfig { id: string; description: string; command: string; enabled: boolean; chat?: unknown }
 interface Watch {
@@ -19,6 +22,9 @@ interface Watch {
   nextStart: number;
   lastError: number | null;
   stopping: boolean;
+  /** When it was first found held, and why, while its text waits for a review or was refused by one. */
+  heldAt: number | null;
+  held: 'refused' | 'unreviewed' | null;
 }
 
 const hermitDir = path.resolve(process.argv[2] ?? '.hermit');
@@ -36,6 +42,9 @@ const pollMs = timing('POLL', 1000);
 const initialBackoff = timing('BACKOFF', 5000);
 const maxBackoff = timing('MAX_BACKOFF', 300000);
 const healthyMs = timing('HEALTHY', 600000);
+/** The command that saves a watch reviews it itself and reports in that turn, so this one waits for it first. */
+const reviewDelay = timing('REVIEW_DELAY', 5000);
+let reviewing = false;
 const watches = new Map<string, Watch>();
 /** Chat of each watch in config whose event files may exist, kept in the runtime file across restarts. */
 let chats = new Map<string, unknown>();
@@ -65,13 +74,52 @@ function saveRuntime(): void {
       restarts: w.restarts,
       last_exit_code: w.lastExit,
       last_stderr_line: w.stderr,
+      ...w.held && { held: w.held },
     })),
     chats: Object.fromEntries(chats),
     updated_at: new Date().toISOString(),
   }) + '\n');
 }
 
+/** Whether the watch must wait: its command, or the script it starts, is not the text a review passed. */
+function isHeld(w: Watch): boolean {
+  const hold = watchHold(hermitDir, w.config.id, w.config.command);
+  const held = hold && (hold.state === 'blocked' ? 'refused' : 'unreviewed');
+  if (held !== w.held) {
+    w.held = held;
+    w.heldAt = held && (w.heldAt ?? Date.now());
+    saveRuntime();
+  }
+  if (!hold || held === 'refused') return held !== null;
+  if (!reviewing && Date.now() - w.heldAt! >= reviewDelay && !reviewedLately(hold.entry, hold.hash, new Date())) review(w, hold.entry?.retry?.hash !== hold.hash);
+  return true;
+}
+
+/** Review a held watch in its own process, one at a time, so the others keep running. A pass starts it at the next poll. */
+function review(w: Watch, first: boolean): void {
+  reviewing = true;
+  const child = spawn(process.execPath, [path.join(import.meta.dir, 'script-save.ts'), 'review', watchKey(w.config.id)], {
+    cwd: projectRoot, env: { ...process.env, AGENT_DIR: hermitDir }, stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  let out = '';
+  child.stdout.on('data', chunk => { out += chunk; });
+  child.on('error', () => { reviewing = false; });
+  child.on('close', () => {
+    reviewing = false;
+    if (stopping || w.stopping) return;
+    let status = 'unreviewed';
+    try { status = JSON.parse(out).status; } catch { /* It ended with no answer. */ }
+    // A review with no verdict is told once per text, not on every hourly retry.
+    if (status === 'passed' || (status !== 'refused' && !first)) return;
+    const text = `WATCH_EVENT [hermit-watch:${w.config.id}] held: ${status}`;
+    events.add(w.config.id, w.config.description, () => text, text);
+  });
+  child.unref();
+}
+
 function start(w: Watch): void {
+  if (isHeld(w)) { w.nextStart = Date.now() + reviewDelay; return; }
+  if (w.started) w.restarts++;
   const command = w.config.command
     .replaceAll('${CLAUDE_PLUGIN_ROOT}', pluginRoot)
     .replaceAll('${CLAUDE_PROJECT_DIR}', projectRoot);
@@ -80,7 +128,7 @@ function start(w: Watch): void {
   // always describe the same run.
   let stderrLine: string | null = null;
   const child = spawn('bash', ['-c', command], {
-    cwd: projectRoot, env: process.env, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd: projectRoot, env: { ...process.env, HERMIT_WATCH: w.config.id }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   w.child = child;
   const stdout = createInterface({ input: child.stdout! });
@@ -96,7 +144,9 @@ function start(w: Watch): void {
     w.child = null;
     w.lastExit = code;
     w.stderr = stderrLine;
-    if (!w.stopping && !stopping) {
+    // One that stopped because its text changed waits for the review, which is no failure.
+    if (!w.stopping && !stopping && isHeld(w)) w.nextStart = 0;
+    else if (!w.stopping && !stopping) {
       const now = Date.now();
       if (now - w.started >= healthyMs) {
         w.delay = initialBackoff;
@@ -193,7 +243,7 @@ async function reconcile(): Promise<void> {
     if (watches.has(id)) continue;
     const w: Watch = {
       config, child: null, started: 0, restarts: 0, lastExit: null,
-      stderr: null, delay: initialBackoff, nextStart: 0, lastError: null, stopping: false,
+      stderr: null, delay: initialBackoff, nextStart: 0, lastError: null, stopping: false, heldAt: null, held: null,
     };
     watches.set(id, w);
     start(w);
@@ -208,10 +258,7 @@ while (!stopping) {
   if (owner !== null && process.ppid !== owner) { stopping = true; break; }
   await reconcile();
   for (const w of watches.values()) {
-    if (!stopping && !w.child && Date.now() >= w.nextStart) {
-      w.restarts++;
-      start(w);
-    }
+    if (!stopping && !w.child && Date.now() >= w.nextStart) start(w);
   }
   if (!stopping) await Bun.sleep(pollMs);
 }

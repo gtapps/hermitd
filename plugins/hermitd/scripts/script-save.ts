@@ -9,10 +9,12 @@
 //   script-save review-commit <path> --script-stdin   pin a reviewed file (the headless review only)
 //   script-save restore <path>                        undo the last change, one step
 //   script-save approve <path>                        pin the file as it is, unreviewed
-//   script-save pin-existing                          pin every configured script not pinned yet
+//   script-save pin-existing [watches]                pin every configured script not pinned yet, or the watches alone
+//   script-save review watch:<id>                     review a watch (the watch monitor only)
+//   script-save review-guard                          PreToolUse hook of a watch's review: only its save runs
 //
 // The script text travels in the Bash call (a quoted heredoc) so the auto-mode classifier
-// reviews it before it is saved. `approve` and `pin-existing` skip that review, so the
+// reviews it before it is saved. A watch goes by `watch:<id>`; its command is in config. `approve` and `pin-existing` skip that review, so the
 // settings gate wants someone who may change scripts.
 
 import { isConverted } from './lib/access';
@@ -29,8 +31,9 @@ import { isKey } from './lib/conversation-key';
 import { RESERVED_BANG_NAMES } from './lib/harness-command';
 import { modNameOf } from './lib/mod-bundle';
 import {
-  adoptConfiguredScripts, clearTicket, commitPin, configuredScripts, doctorChecks, pinConfiguredScripts, pinKey, pinState, readScript, readTicket, restorePin, sameScript, writeScript, writeTicket, type PinKind,
+  adoptConfiguredScripts, clearTicket, commitPin, configuredScripts, doctorChecks, pinConfiguredScripts, pinKey, pinState, readScript, readTicket, restorePin, sameScript, watchEntries, writeScript, writeTicket, type PinKind,
 } from './lib/script-pins';
+import { isWatchKey, parseWatchText, watchKey } from './lib/watch-text';
 
 type Json = any;
 
@@ -38,6 +41,7 @@ const dir = resolveHermitDir();
 const root = path.dirname(path.resolve(dir));
 
 function keyOf(configured: unknown): string {
+  if (typeof configured === 'string' && isWatchKey(configured)) return configured;
   const key = typeof configured === 'string' && configured.trim() ? pinKey(dir, configured) : null;
   if (!key) exitError('path_outside_project');
   return key!;
@@ -101,12 +105,18 @@ const USAGE = [
   'script-save review-commit <path> --script-stdin   used by the automatic review',
   'script-save restore <path>   undo the last change',
   'script-save approve <path>   accept the file as it is',
-  'script-save pin-existing   accept every configured script not accepted yet',
+  'script-save pin-existing [watches]   accept every configured script not accepted yet, or the watches alone',
 ];
 
 async function main(argv: string[]) {
   if (argv.some(isHelp)) return printUsage(USAGE);
   const [sub, arg] = argv;
+  if (sub === 'review-guard') {
+    const { isWatchSave } = await import('./lib/script-review');
+    if (isWatchSave(await (await import('./lib/hook-input')).readHookInput())) return;
+    console.error('Only the one save command runs in this review.');
+    process.exit(2);
+  }
   const config = readSettledConfig(dir);
   // A plugin sender is never pinned, so refuse it before adoption can create the store.
   if (sub === 'send' && pluginScriptPath(config.channels?.[arg]?.send_script) !== null) return exitError('plugin_send_script');
@@ -133,17 +143,17 @@ async function main(argv: string[]) {
     }
     case 'review-commit': {
       const key = keyOf(arg);
-      const ticket = readTicket(dir);
+      const ticket = readTicket(dir, key);
       if (!ticket || ticket.path !== key) return exitError('no_review_open');
       const text = await readStdinIfFlagged(argv, '--script-stdin');
       const reject = (reason: string) => { writeTicket(dir, { ...ticket, failed: reason }); return exitError(reason); };
       const { hash } = pinState(dir, key);
       if (hash !== ticket.hash) return reject('file_changed_during_review');
       const disk = readScript(dir, key);
-      if (disk === null || !sameScript(text, disk)) return reject('content_mismatch');
+      if (disk === null || !sameScript(text, isWatchKey(key) ? parseWatchText(disk).command : disk)) return reject('content_mismatch');
       // The file's own bytes are pinned, not the heredoc's, so the pin matches what runs.
       commitPin(dir, key, disk, ticket.kind, { stage: ticket.kind === 'send' });
-      clearTicket(dir);
+      clearTicket(dir, key);
       return printJson({ status: 'saved', path: key });
     }
     case 'restore': {
@@ -170,8 +180,16 @@ async function main(argv: string[]) {
       }
       return printJson({ status: 'approved', path: key });
     }
+    case 'review': {
+      const { reviewWatch } = await import('./lib/script-review');
+      const watch = watchEntries(config).find(entry => watchKey(entry.id) === arg);
+      return watch ? printJson({ status: await reviewWatch(dir, watch.id) }) : exitError('unknown_watch');
+    }
     case 'pin-existing': {
-      const { pinned, missing } = pinConfiguredScripts(dir, config);
+      if (arg !== undefined && arg !== 'watches') return exitError('unknown_kind');
+      const { pinned, missing } = pinConfiguredScripts(dir, config, arg === 'watches' ? 'watch' : undefined);
+      const { markWatchesAdopted } = await import('./lib/script-review');
+      markWatchesAdopted(dir);
       return printJson({ status: 'ok', pinned, ...(missing.length ? { missing } : {}) });
     }
     default:

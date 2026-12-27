@@ -89,7 +89,7 @@ Add the watch to `.hermit/config.json`:
 ]
 ```
 
-The watch monitor applies config edits live. Watch commands run on the host, outside the sandbox, at plugin trust. From chat, adding the entry and later editing the script take the `watch_global` right ([Settings from chat](config-reference.md#settings-from-chat)). `/hermitd:watch status` shows the watch, and `.hermit/state/watch-monitor.runtime.json` shows its restarts. With `inotifywait` installed, `inotifywait -m -q -e close_write,moved_to .hermit/tasks` can replace the polling loop. Pipe its output into your sync and the log, never to stdout.
+The watch monitor applies config edits live. Watch commands run on the host, outside the sandbox, at plugin trust. A [review](security.md#script-pins) reads the command and `tools/task-events.sh` before the first run and again when either changes; `tools/task-sync.sh` is not checked. From chat, adding this entry, which belongs to no chat, and later editing the script take the `watch_global` right ([Settings from chat](config-reference.md#settings-from-chat)). `/hermitd:watch status` shows the watch, and `.hermit/state/watch-monitor.runtime.json` shows its restarts. With `inotifywait` installed, `inotifywait -m -q -e close_write,moved_to .hermit/tasks` can replace the polling loop. Pipe its output into your sync and the log, never to stdout.
 
 ---
 

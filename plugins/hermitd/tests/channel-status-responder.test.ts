@@ -721,10 +721,12 @@ describe('!scheduled', () => {
       { id: 'off', description: 'Disabled watch', command: 'watch-poll off -- echo off', enabled: false, chat: 'telegram:12345' },
       { id: 'flagged', description: 'Flag in check', command: 'watch-poll flagged -- "tool --every 2h"', enabled: true },
       { id: 'stream', description: 'Log errors', command: 'tail -f app.log', enabled: true },
+      { id: 'held', description: 'Refused watch', command: 'tail -f held.log', enabled: true },
       { id: 'other-watch', description: 'Other chat', command: 'watch-poll other -- secret', chat: 'telegram:other' },
     ] });
     try {
       write(hermit(wd.dir, 'state', 'pause.json'), JSON.stringify({ paused: true, reason: 'operator' }));
+      write(hermit(wd.dir, 'state', 'watch-monitor.runtime.json'), JSON.stringify({ watches: [{ id: 'held', held: 'refused' }, { id: 'stream' }] }));
       seedDecisions(wd, [
         { status: 'pending', key: 'watch-enable:deploy', chat: 'telegram:12345' },
         { status: 'pending', key: 'watch-enable:off', chat: 'telegram:other' },
@@ -739,6 +741,7 @@ describe('!scheduled', () => {
       expect(text).toContain('disabled: 0 12   1 (Europe/Lisbon); off');
       expect(text).toContain('flagged: Flag in check; every 5m; on; check: "tool --every 2h"');
       expect(text).toContain('stream: Log errors; on; command: tail -f app.log');
+      expect(text).toContain('held: Refused watch; off; command: tail -f held.log');
       expect(text).toContain('disk: Disk usage; every 2m; on; check: df -h');
       expect(text).toContain("deploy: Deploy finishes; every 5m; waiting for an admin's yes; check: bin/deploy");
       expect(text).toContain('off: Disabled watch; every 5m; off; check: echo off');

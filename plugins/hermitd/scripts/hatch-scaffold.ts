@@ -33,6 +33,7 @@ import path from 'node:path';
 import { localISOStamp } from './lib/time';
 import { exitError } from './lib/cli';
 import { seedTemplateManifest } from './lib/pristine-baseline';
+import { markWatchesAdopted } from './lib/script-review';
 
 const PLUGIN_ROOT = process.env.CLAUDE_PLUGIN_ROOT || path.resolve(import.meta.dir, '..');
 const TEMPLATES = path.join(PLUGIN_ROOT, 'state-templates');
@@ -122,8 +123,12 @@ seedIfAbsent(path.join(hermit, 'knowledge-schema.md'), () =>
 seedIfAbsent(path.join(hermit, 'state', 'alert-state.json'), () =>
   copy(path.join(TEMPLATES, 'alert-state.json.template'), path.join(hermit, 'state', 'alert-state.json')),
 );
-// An empty pin store marks an agent born with script pins (lib/script-pins.ts adoptConfiguredScripts).
-seedIfAbsent(path.join(hermit, 'state', 'script-pins.json'), () => fs.writeFileSync(path.join(hermit, 'state', 'script-pins.json'), '{}\n'));
+// An empty pin store marks an agent born with script pins (lib/script-pins.ts adoptConfiguredScripts), whose watches
+// are all new, so none of them runs before a review (lib/script-review.ts watchHold).
+seedIfAbsent(path.join(hermit, 'state', 'script-pins.json'), () => {
+  fs.writeFileSync(path.join(hermit, 'state', 'script-pins.json'), '{}\n');
+  markWatchesAdopted(hermit);
+});
 seedIfAbsent(path.join(hermit, 'state', 'reflection-state.json'), () => {
   const reflectionState = {
     last_reflection: null,
