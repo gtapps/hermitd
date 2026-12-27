@@ -2,10 +2,13 @@ import { expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildPlan } from '../scripts/evolve-plan';
-import { nextStep, pendingStepWork, recordStep } from '../scripts/evolve-steps';
+import { nextStep, pendingStepWork, recordStep, runScriptStep } from '../scripts/evolve-steps';
 import { upgradeRun } from '../scripts/upgrade-run';
 import { mint, readReceipt } from '../scripts/lib/upgrade-attempt';
 import { readLedger } from '../scripts/lib/upgrade-ledger';
+import { lockPath } from '../scripts/lib/backup';
+import { acquireLock, releaseLock } from '../scripts/lib/lockfile';
+import { mutateTask, readTasks } from '../scripts/lib/tasks';
 import { hermit, withDir } from './helpers/workdir';
 
 function fixture(cwd: string, prose = '') {
@@ -85,6 +88,26 @@ test('an upgrade run twice asks once whose folder it is, and never when a backup
     }
     expect(readReceipt(dir, id).filter(event => event.event === 'deferred')).toHaveLength(1);
   }
+}));
+
+test('an upgrade step that meets a running backup asks to retry, and the retry sets the folder up', withDir(async cwd => {
+  const step = '1. [script] Prepare the folder.\n   run: backup adopt --upgrade\n   verify: backup adopt --upgrade\n\n';
+  const { dir, id, root, list } = fixture(cwd, step);
+  fs.writeFileSync(path.join(root, 'scripts/backup.ts'), `process.argv.splice(1, 1, ${JSON.stringify(path.resolve(import.meta.dir, '../scripts/backup.ts'))}); await import(process.argv[1]).then(m => m.main());`);
+  fs.writeFileSync(path.join(dir, 'config.json'), '{"_hermit_versions":{"hermitd":"1.0.0"},"backup":{"folder":"agent"}}');
+  Bun.spawnSync(['git', 'init', '-q', cwd]);
+  const settings = path.join(cwd, '.claude/settings.json');
+  const lock = lockPath(dir);
+  expect(acquireLock(lock, 60_000)).toBe(true);
+  await upgradeRun(dir, id, 'full', root, list);
+  const [task] = readTasks(dir);
+  expect(task).toMatchObject({ status: 'open', waiting_on: 'admin' });
+  expect(fs.existsSync(settings)).toBe(false);
+  releaseLock(lock);
+  mutateTask(dir, 'answer', task.id, { local: true, reply: 'Retry' }, '');
+  const [pending] = pendingStepWork(dir, buildPlan({ hermitDir: dir, pluginRoot: root, pluginListJsonPath: list }), root);
+  expect(await runScriptStep(dir, id, pending, root)).toEqual({ status: 'done' });
+  expect(JSON.parse(fs.readFileSync(settings, 'utf8')).worktree.bgIsolation).toBe('none');
 }));
 
 test('full stops at the first prose instruction', withDir(async cwd => {

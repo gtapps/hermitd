@@ -424,7 +424,8 @@ function doAdopt(agent: Agent, upgrade: boolean): Json {
   if (upgrade && config?.backup?.enabled !== true) return { status: 'skipped', reason: 'turned_off' };
   const ours = config?.backup?.folder === 'agent' && repo !== 'inside_project';
   if (!ours && !upgrade) return { status: 'skipped', reason: repo };
-  if (!lock(hermitDir)) return { status: 'waiting', reason: 'locked' };
+  // `blocked` fails the upgrade step, so the operator is asked to retry it.
+  if (!lock(hermitDir)) return { status: upgrade ? 'blocked' : 'waiting', reason: 'locked' };
 
   const status = beginStatus(hermitDir);
   const waiting = (reason: string, detail = status.last_error) => {
