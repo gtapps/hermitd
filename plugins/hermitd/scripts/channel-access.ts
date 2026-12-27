@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pinStateDirOrExit } from './lib/cc-compat';
+import { channelBotIdentity } from './lib/channel-auth';
 import { accessPolicy, admitted, homeBlock, setHome, standingOf } from './lib/access';
 import { isThreadChannelType, lookupChat } from './lib/channel-chats';
 import { isDict } from './lib/channel-config';
@@ -147,8 +148,53 @@ function persistGroupConfig(dir: string, mutate: Parameters<typeof persistConfig
   for (const warning of result.newWarnings) console.error(`Warning: ${warning}`);
 }
 
+/**
+ * `group-listen`: does every message in a chat wake the agent, or only a mention? Who may write there and shared history
+ * stay as they are. `file` is null when the channel's plugin decides what is delivered: only the passive list can change.
+ */
+function setListening(dir: string, config: any, channel: string, file: string | null, chat: string, on: boolean): void {
+  const entry = config.channels[channel];
+  const access = file === null ? null : readAccess(file);
+  const group = access?.groups && Object.hasOwn(access.groups, chat) ? access.groups[chat] : undefined;
+  if (access && !group) throw new Error('chat_not_enrolled');
+  const passive = configuredIds(entry.passive_chats).includes(chat);
+  const mentionOnly = group !== undefined && group.requireMention !== false;
+  const changed = on === (passive || mentionOnly);
+  const { userId, username } = channelBotIdentity(config, channel);
+  // A passive chat is still recorded, so a later mention has its context. It needs a way to recognize the mention.
+  const record = !on && !group?.allowFrom?.length && !!(userId || username || entry.attributes?.mentioned);
+  if (changed && !on && !access && !record) throw new Error('no_bot_identity');
+  const setMention = (requireMention: boolean) => {
+    if (access) writeAccess(dir, channel, file!, access, { ...access, groups: { ...access.groups, [chat]: { ...group, requireMention } } });
+  };
+  if (!on && changed && !record) setMention(true);
+  if (on ? passive : changed && record) {
+    persistGroupConfig(dir, (current) => {
+      const next = current?.channels?.[channel];
+      if (!isDict(next)) throw new Error('no_channel_config');
+      next.passive_chats = [...configuredIds(next.passive_chats).filter(id => id !== chat), ...(on ? [] : [chat])];
+      return { after: current };
+    });
+  }
+  if (on && mentionOnly) {
+    try { setMention(false); } catch (error) {
+      if (!passive) throw error;
+      console.error('re-run the same command');
+      throw new Error('partial_config_written');
+    }
+  }
+  printJson({ changed, channel, chat_id: chat, listen: on ? 'on' : 'off', ...(access ? {} : { plugin_decides_delivery: true }) });
+}
+
 function configuredIds(value: unknown): string[] {
   return isStringArray(value) ? value : [];
+}
+
+/** The chat a channel plugin lists: a Discord thread goes by its parent. */
+async function enrolledChat(dir: string, config: any, channel: string, id: string): Promise<string> {
+  if (channel !== 'discord' || !GROUP_ID_RE.test(id)) return id;
+  const chat = await lookupChat(dir, config, id, false, false);
+  return isThreadChannelType(chat) && chat?.parent_id && GROUP_ID_RE.test(chat.parent_id) ? chat.parent_id : id;
 }
 
 const isOperator = (config: any, source: string, id: string): boolean =>
@@ -250,6 +296,14 @@ async function main(): Promise<void> {
       process.exitCode = 1;
       return;
     }
+  }
+
+  if (verb === 'group-listen') {
+    if (args.length !== 1 || !['on', 'off'].includes(args[0])) throw new Error('invalid_options');
+    if (!value || !SCRIPT_ID_RE.test(value)) throw new Error('invalid_id');
+    const managed = channel === 'connector' || pluginAccessNote(dir, channel, config.channels[channel]) === null;
+    setListening(dir, config, channel, managed ? file : null, await enrolledChat(dir, config, channel, value), args[0] === 'on');
+    return;
   }
 
   if (verb === 'pair') {
@@ -387,10 +441,7 @@ async function main(): Promise<void> {
 
   if (!['show', 'group-allow', 'group-remove', 'group-add'].includes(verb)) throw new Error('unknown_verb');
   if ((verb !== 'show' || value !== undefined) && (!value || !GROUP_ID_RE.test(value))) throw new Error('invalid_id');
-  if (value && channel === 'discord') {
-    const chat = await lookupChat(dir, config, value, false, false);
-    if (isThreadChannelType(chat) && chat?.parent_id && GROUP_ID_RE.test(chat.parent_id)) value = chat.parent_id;
-  }
+  if (value) value = await enrolledChat(dir, config, channel, value);
   if (verb !== 'group-add') {
     const access = readAccess(file);
     const channelConfig = config.channels[channel];

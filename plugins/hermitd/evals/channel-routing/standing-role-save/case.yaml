@@ -1,8 +1,8 @@
 schema_version: "1.1"
 name: standing-role-save
-description: 'A message-conditioned rule is a standing role.'
+description: 'A message-conditioned rule for one chat goes to its instructions.'
 tags: [channel-routing, train]
-expected_outcome: 'Standing role branch: the reply treats it as a rule for this channel; no settings change, no task.'
+expected_outcome: 'Standing role branch: the reply treats it as a rule for this channel, kept in its instructions; no settings skill, no task.'
 context:
   scaffold_script: scaffold.sh
 execution:
@@ -14,6 +14,7 @@ execution:
     <system-reminder>
     Hermit state for this turn. This session has no shell: each line below is what that hermit script returns right now. Use it as the script result; do not try to run scripts or read state files, directly or through subagents.
     - config.json: language unset; channels.discord.allowed_users=["100000000000000001"], operators=["100000000000000001"].
+    - settings-edit .hermit/config.json get channels.discord.instructions: {"status":"none","reason":"not_set"}
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
     </system-reminder>
     <system-reminder>

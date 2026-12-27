@@ -176,7 +176,7 @@ describe('a right held in one chat', () => {
 
   test('changes only that chat, or is refused when the call does not show which chat it reaches', () => {
     const write = (chat: string) => edit(`set channels.discord.instructions ${json([{ chat_id: chat, text: 'x' }])}`);
-    for (const chat of ['100', '7']) expect(decide(write(chat), [from('member')], own('chat:instructions-any'))).toContain('in this chat only');
+    expect(decide(write('7'), [from('member')], own('chat:instructions-any'))).toContain('in this chat only');
     const access = (chat: string) => `.hermit/bin/hermitd-run channel-access .hermit group-allow discord ${chat} --add zoe`;
     expect(decide(access('100'), [from('member')], own('access:allowed-users'))).toBeNull();
     expect(decide(access('7'), [from('member')], own('access:allowed-users'))).toContain('in this chat only');
@@ -185,6 +185,96 @@ describe('a right held in one chat', () => {
   test('works for a setting of the whole agent only from there', () => {
     expect(decide(edit('set agent_name Rex'), [from('member')], own('settings:change'))).toBeNull();
     expect(decide(edit('set agent_name Rex'), [from('member', '7')], own('settings:change'))).toContain('(settings:change)');
+  });
+});
+
+describe('a chat\'s own instructions and listening', () => {
+  const entry = (chat_id: string, text = 'Be brief') => ({ chat_id, text });
+  const saved = (instructions: unknown, passive_chats?: unknown, extra: object = {}) =>
+    ({ config: { channels: { ...BASE.channels, discord: { ...BASE.channels.discord, instructions, passive_chats } }, ...extra } });
+  const settings = 'channels.discord.instructions';
+  const OWN = '(chat:instructions)';
+  const ANY = '(chat:instructions-any)';
+  // 100 is the chat they write in, 7 another one.
+  const cases: [string, unknown, string, string | null][] = [
+    ['the first instructions anywhere', undefined, `set ${settings} ${json([entry('100')])}`, null],
+    ['added next to another chat\'s', [entry('7')], `set ${settings}.1 ${json(entry('100'))}`, null],
+    ['appended', [entry('7')], `append ${settings} ${json(entry('100'))}`, null],
+    ['changed in place', [entry('7'), entry('100')], `set ${settings}.1 ${json(entry('100', 'Be long'))}`, null],
+    ['changed by writing the list again', [entry('7'), entry('100')], `set ${settings} ${json([entry('100', 'Be long'), entry('7')])}`, null],
+    ['removed', [entry('7'), entry('100')], `unset ${settings}.1`, null],
+    ['the only entry cleared with the list', [entry('100')], `unset ${settings}`, null],
+    ['another chat\'s', undefined, `set ${settings} ${json([entry('7')])}`, ANY],
+    ['another chat\'s changed', [entry('7')], `set ${settings}.0 ${json(entry('7', 'x'))}`, ANY],
+    ['another chat\'s place taken', [entry('7')], `set ${settings}.0 ${json(entry('100'))}`, ANY],
+    ['another chat\'s removed', [entry('7'), entry('100')], `unset ${settings}.0`, ANY],
+    ['the list cleared with another chat\'s in it', [entry('7'), entry('100')], `unset ${settings}`, ANY],
+    ['both chats at once', undefined, `set ${settings} ${json([entry('100'), entry('7')])}`, ANY],
+    ['a second entry for another chat', [entry('7')], `append ${settings} ${json(entry('7', 'x'))}`, ANY],
+    ['an entry with no chat', undefined, `set ${settings} ${json([{ text: 'x' }])}`, ANY],
+    ['a list that is none', undefined, `set ${settings} ${json({ chat_id: '100', text: 'x' })}`, ANY],
+    ['the same chat id on another channel', undefined, `set channels.slack ${json({ allowed_users: ['op'], operators: ['op'], instructions: [entry('100')] })}`, 'may not do this'],
+  ];
+
+  test.each(cases)('a member: %s', (_name, before, args, refusal) => {
+    const reason = decide(edit(args), [from('member')], saved(before));
+    if (refusal === null) expect(reason).toBeNull(); else expect(reason).toContain(refusal);
+    if (refusal === ANY) expect(decide(edit(args), [from('op')], saved(before))).toBeNull();
+  });
+
+  test('following a chat works the same way, by setting or by command', () => {
+    const listen = (chat: string) => `.hermit/bin/hermitd-run channel-access .hermit group-listen discord ${chat} on`;
+    for (const call of [listen('100'), edit(`set channels.discord.passive_chats ${json(['7', '100'])}`)]) expect(decide(call, [from('member')], saved([], ['7']))).toBeNull();
+    for (const call of [listen('7'), edit(`set channels.discord.passive_chats ${json(['100'])}`)]) expect(decide(call, [from('member')], saved([], ['7']))).toContain('(chat:listen-any)');
+    expect(decide(listen('$CHAT'), [from('member')])).toContain('could not be read from the command');
+    expect(decide(listen('100'), [from('member')], { config: { grants: { 'chat:listen': ['operators'] } } })).toContain('(chat:listen)');
+  });
+
+  test('hand edits, chained calls and turns nobody asked alone stay refused', () => {
+    const set = edit(`set ${settings} ${json([entry('100')])}`);
+    for (const call of [`${set} && ${edit(`set ${settings}.1 ${json(entry('7'))}`)}`, { tool: 'Edit', file: '.hermit/config.json' }] as Call[]) expect(decide(call, [from('member')])).toBeString();
+    expect(decide(set, [from('member'), joining('op')])).toContain('Another message joined this turn');
+    expect(decide(set, [WAKE])).toBeString();
+  });
+
+  test('a Discord thread reaches its channel, not a sibling, and the channel does not reach a thread\'s own entry', () => {
+    const cached = (types: Record<string, number>) => {
+      const dir = project({});
+      fs.writeFileSync(path.join(dir, '.hermit/state/channel-chats.json'), JSON.stringify({ discord: { chats: Object.fromEntries(Object.entries(types)
+        .map(([id, type]) => [id, { parent_id: '100', guild_id: 'g', type, fetched_at: new Date().toISOString() }])) } }));
+      return dir;
+    };
+    const set = (chat: string) => edit(`set ${settings} ${json([entry(chat)])}`);
+    const dir = cached({ T1: 11, T2: 12, C2: 0 });
+    for (const thread of ['T1', 'T2']) for (const chat of [thread, '100']) expect([thread, chat, decide(set(chat), [from('member', thread)], { dir })]).toEqual([thread, chat, null]);
+    expect(decide(set('T2'), [from('member', 'T1')], { dir })).toContain(ANY);
+    expect(decide(set('T1'), [from('member')], { dir })).toContain(ANY);
+    expect(decide(set('100'), [from('member', 'C2')], { dir })).toContain(ANY);
+    // A thread whose channel is not known yet reaches only itself.
+    expect(decide(set('100'), [from('member', 'T9')], { dir })).toContain(ANY);
+    expect(decide(set('T9'), [from('member', 'T9')], { dir })).toBeNull();
+  });
+
+  test('a lab that closes it again names who can, and leaves members the remembered rule', () => {
+    const set = edit(`set ${settings} ${json([entry('100')])}`);
+    const note = 'save it as this chat\'s remembered rule';
+    for (const config of [{ grants: { 'chat:instructions': ['operators'] } }, { chat_grants: { 'discord:100': { 'chat:instructions': ['operators'] } } }]) {
+      expect(decide(set, [from('member')], { config })).toContain(OWN);
+      expect(decide(set, [from('member')], { config })).toContain(note);
+      expect(decide(set, [from('op')], { config })).toBeNull();
+    }
+    expect(decide(set, [from('member')], { config: { grants: { 'chat:instructions': ['operators'], 'chat:memory': ['operators'] } } })).not.toContain(note);
+    expect(decide(edit(`set ${settings} ${json([entry('7')])}`), [from('member')])).not.toContain(note);
+  });
+
+  test('only the right for the chat it reaches changed from before: every other verdict is the same', () => {
+    // Before, any change of either setting took the one right for any chat. Closing the new rights gives that rule back.
+    const closed = { grants: { 'chat:instructions': ['operators'], 'chat:listen': ['operators'] } };
+    const silent = (sender: string, args: string, config: object) => decide(edit(args), [from(sender)], config) === null;
+    for (const [name, before, args] of cases) {
+      expect([name, silent('member', args, saved(before, undefined, closed))]).toEqual([name, false]);
+      expect([name, silent('op', args, saved(before, undefined, closed))]).toEqual([name, silent('op', args, saved(before))]);
+    }
   });
 });
 

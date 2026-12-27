@@ -33,7 +33,7 @@ export const ACTIONS: ReadonlyMap<string, Default> = new Map([
   ...area('agent', 'restart', 'members'),
   ...area('agent', 'pause stop resume snooze cancel doctor release-browser', 'operators'),
   ...area('session', 'clear compact model effort advisor context mcp reload-plugins', 'operators'),
-  ...area('chat', 'help mute unmute status scheduled memory', 'members'),
+  ...area('chat', 'help mute unmute status scheduled memory instructions listen', 'members'),
   ...area('chat', 'instructions-any listen-any', 'operators'),
   ...area('work', 'ask steer own-task chat-task permission-prompt', 'members'),
   ...area('answer', 'proposals', 'members'),
@@ -339,21 +339,29 @@ export function may(config: Json, policy: AccessPolicy, actor: Actor, action: st
 /** Rights over one chat's own setting. Held for one chat only, they change no setting: nothing shows which chat a write reaches. */
 export const ONE_CHAT_RIGHTS: ReadonlySet<string> = new Set(['chat:instructions-any', 'chat:listen-any', 'access:share-history']);
 
+/** For these the gate does see which chat a change reaches: the right for the chat someone writes in, by the one for any chat. */
+export const OWN_CHAT_RIGHTS: ReadonlyMap<string, string> = new Map([['chat:instructions-any', 'chat:instructions'], ['chat:listen-any', 'chat:listen']]);
+
 /** Is one of `chats` neither this chat nor the one it is a thread of? */
 const reachesPast = ({ conversation, parent }: Pick<Place, 'conversation' | 'parent'>, chats: string[]): boolean =>
   chats.some(chat => !coversChat(chat, conversation) && !('key' in parent && coversChat(chat, parent.key)));
 
+/** The right a change takes from here: one over this chat only does not cover a change that reaches another. */
+const rightFor = (action: string, wide: boolean): string => (wide && [...OWN_CHAT_RIGHTS].find(([, own]) => own === action)?.[0]) || action;
+
 /** `may`, for a change of settings: a right over one chat's own setting has to be held for the whole agent, and so has any right when a chat the change `reaches` is not this one. */
 export function mayChange(config: Json, policy: AccessPolicy, actor: Sender, action: string, reaches: string[] = []): Verdict {
+  const wide = reachesPast(actor, reaches);
+  action = rightFor(action, wide);
   const here = may(config, policy, actor, action);
-  return here.allowed && (reachesPast(actor, reaches) || ONE_CHAT_RIGHTS.has(action)) ? may(config, { ...policy, chat_grants: {} }, actor, action) : here;
+  return here.allowed && (wide || ONE_CHAT_RIGHTS.has(action)) ? may(config, { ...policy, chat_grants: {} }, actor, action) : here;
 }
 
 /** Does one person on this chat's channel hold every one of `actions` there, to change a setting? `reaches` as in `mayChange`. */
 export function heldOn(config: Json, policy: AccessPolicy, place: Place, actions: string[], reaches: string[] = []): boolean {
   const wide = reachesPast(place, reaches);
   const agentWide = { ...policy, chat_grants: {} };
-  const lists = actions.flatMap(action => [...ruleFor(config, policy, place, action).lists,
+  const lists = actions.map(action => rightFor(action, wide)).flatMap(action => [...ruleFor(config, policy, place, action).lists,
     ...(wide || ONE_CHAT_RIGHTS.has(action) ? ruleFor(config, agentWide, place, action).lists : [])]);
   if (lists.every(list => list.includes('members'))) return true;
   const start = `${place.source}:`;

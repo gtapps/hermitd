@@ -5,7 +5,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { accessPolicy, accessProblems, ACTIONS, areaRights, CLOSED_ACTIONS, isActionName, may, newlyHeld, type Sender } from '../scripts/lib/access';
+import { accessPolicy, accessProblems, ACTIONS, areaRights, CLOSED_ACTIONS, isActionName, may, mayChange, newlyHeld, type Sender } from '../scripts/lib/access';
 import { isBashRule } from '../scripts/lib/bash-rules';
 import { currentRight, RENAMED_RIGHTS, renameRights } from '../scripts/lib/renamed-rights';
 import { decodeTask, mutateTask } from '../scripts/lib/tasks';
@@ -60,6 +60,11 @@ describe('area:*', () => {
   });
 });
 
+test('a question about one chat takes the right for any chat when it is answered in another', () => {
+  const yes = (user: string, chat: string, right: string) => mayChange(base(), accessPolicy(base()), at(user, chat), right, ['slack:C1']).allowed;
+  for (const right of ['chat:instructions', 'chat:listen']) expect([yes('MEM', 'C1', right), yes('MEM', 'C2', right), yes('OP', 'C2', right)]).toEqual([true, false, true]);
+});
+
 /** Who had each right by default under its old name. */
 const OLD_DEFAULTS: Record<string, string> = {
   members: 'help mute unmute restart status scheduled work steer task_own task_chat routine watch offer_chat chat_memory tool_confirm',
@@ -70,10 +75,13 @@ const OLD_DEFAULTS: Record<string, string> = {
 };
 
 describe('names from before', () => {
+  // These also became a right over one's own chat, which members hold by default. A lab's saved list still applies to it.
+  const OWN = new Map([['chat_instructions', 'chat:instructions'], ['chat_behavior', 'chat:listen']]);
+
   test('each has a new one with the same default, and together they are every right', () => {
     const old = Object.entries(OLD_DEFAULTS).flatMap(([who, names]) => names.split(' ').map(name => [name, who]));
     expect(old.map(([name]) => name).sort()).toEqual([...RENAMED_RIGHTS.keys()].sort());
-    for (const [name, who] of old) for (const right of RENAMED_RIGHTS.get(name)!) expect([right, ACTIONS.get(right)]).toEqual([right, who as any]);
+    for (const [name, who] of old) for (const right of RENAMED_RIGHTS.get(name)!) expect([right, ACTIONS.get(right)]).toEqual([right, (OWN.get(name) === right ? 'members' : who) as any]);
     expect([...RENAMED_RIGHTS.values()].flat().sort()).toEqual([...rights].sort());
   });
 

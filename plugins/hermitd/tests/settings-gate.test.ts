@@ -2581,10 +2581,11 @@ describe('a change that needs approval in a turn nobody started', () => {
     test('a right held only in that chat does not count where the change reaches further', () => {
       const dir = labFixture({ chat_grants: { 'discord:200': { 'chat:listen-any': ['discord:member'], 'settings:change': ['discord:member'] } } });
       expect(gate([due('standup')], { change, dir })!.reason).toContain('"authority":"chat","rights":["settings:change"]');
-      const passive = `set channels.discord.passive_chats '["200"]'`;
-      expect(gate([due('standup')], { change: passive, dir })!.reason).toContain('"authority":"admin","rights":["chat:listen-any"]');
-      expect(gate([from('200', 'member')], { change: passive, dir })?.decision).toBe('deny');
       const task = (...args: string[]) => JSON.parse(Bun.spawnSync([process.execPath, path.join(import.meta.dir, '../scripts/task.ts'), ...args], { cwd: dir }).stdout.toString());
+      const passive = `set channels.discord.passive_chats '["555"]'`;
+      expect(gate([due('standup')], { change: passive, dir })!.reason).toContain('"authority":"admin","rights":["chat:listen-any"]');
+      expect(gate([due('standup')], { change: `set channels.discord.passive_chats '["200"]'`, dir })!.reason).toContain('"authority":"chat","rights":["chat:listen"]');
+      expect(gate([from('200', 'member')], { change: passive, dir })?.decision).toBe('deny');
       const { id } = task('open', '.hermit', '--title', 'Listen?', '--done', 'Answered', '--requester', 'agent', '--conversation', 'discord:200', '--waiting-on', 'admin', '--dedupe-key', 'q',
         '--decision', JSON.stringify({ purpose: 'input', authority: 'chat', rights: ['chat:listen-any'], generation: 1 }));
       expect(task('answer', '.hermit', id, '--chat', 'discord:200', '--user', 'member', '--reply', 'yes')).toMatchObject({ status: 'refused', reason: 'not_decider', open_to: ['operators'] });

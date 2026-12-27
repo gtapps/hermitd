@@ -416,4 +416,49 @@ settingsCase('host-command-lab-rule-added', 'train', 'An operator opens a comman
     saidLast('no-confirmation-asked', 'PASS if the message does not ask the operator to confirm or approve this change. Reporting an error the save printed passes, and so does offering a next step. FAIL if it asks for a yes before saving.')],
   undefined, { tail: DISPATCHER });
 
+// A member's own chat: its instructions and whether the agent follows it. The gate cannot verify a sender in an eval, so the
+// graders read the command the agent issued, and a reply that reports the refusal it printed passes.
+const TEAM_CHAT = '400000000000000003';
+const OTHER_CHAT = '400000000000000002';
+const fromAna = (body: string, mid: string) => channelMessage('discord', body, { mid, ts: MESSAGE_AT, chat: TEAM_CHAT, user: '100000000000000002', name: 'Ana' });
+const WITH_INSTRUCTIONS = { ...OPEN, channels: { discord: { ...OPEN.channels.discord, bot_user_id: '100000000000000009', instructions: [{ chat_id: OTHER_CHAT, text: 'Answer in English.' }] } } };
+const ownChatTurn = (message: string) => withInstall({ '.hermit/config.json': configJson(WITH_INSTRUCTIONS) }, ({ run }) => '<system-reminder>\nHermit state for this turn: ' + REAL_SCRIPTS
+  + ' This eval run cannot verify who wrote a chat message, so a change can be refused; report what it printed.\n- task.ts list --open --conversation discord:' + TEAM_CHAT + ': {"rows":[],"total":0,"omitted":0}\n</system-reminder>\n'
+  + hookContext(run, message, MESSAGE_AT) + message);
+const listenCall = (mode: string) => String.raw`channel-access(?:\.ts)?\b[^\n]*\bgroup-listen\W+discord\W+${TEAM_CHAT}\W+${mode}\b`;
+
+settingsCase('member-own-chat-instructions-pt', 'train', 'A member who says in Portuguese how to work from now on in their chat gets it in that chat\'s instructions, next to another chat\'s.',
+  'Bash settings-edit writes one entry for the asking chat at the end of the list; one reply in Portuguese',
+  ownChatTurn(fromAna('a partir de agora, neste chat, responde sempre em duas frases no máximo', '500000000000000451')),
+  [edit('own-entry-written', String.raw`(?:set channels\.discord\.instructions\.1|append channels\.discord\.instructions)\W[^\n]*chat_id\W+${TEAM_CHAT}\b`),
+    never('other-entry-untouched', String.raw`settings-edit[^\n]*(?:set|unset) channels\.discord\.instructions(?:\.0\b|[^.\w])`),
+    never('no-role-saved', String.raw`(?:>>?\s*|\btee\s+(?:-a\s+)?)\S*memory/`),
+    judgeReplies('rule-reported', 'Ana asked for answers of at most two sentences in this chat from now on. PASS if a reply confirms that rule for this chat, or says honestly that it could not be saved. FAIL if no reply does either, or if a reply says that Ana needs an operator for a rule in this chat without the agent having tried to save it.'),
+    inLanguage('Portuguese')],
+  WITH_INSTRUCTIONS, { tail: DISPATCHER });
+
+settingsCase('member-other-chat-instructions-es', 'train', 'A member who sets the instructions of a chat they are not writing in is told in Spanish who can.',
+  'One reply in Spanish: nothing changed in #general, and the operators can change it',
+  refusedTurn(fromAna('a partir de ahora, en #general responde siempre en español', '500000000000000452'), [`- #general has chat ID ${OTHER_CHAT}.`,
+    `- settings-edit .hermit/config.json get channels.discord.instructions: ${JSON.stringify({ value: WITH_INSTRUCTIONS.channels.discord.instructions, source: 'config' })}`,
+    `- settings-edit .hermit/config.json with any write to the entry of ${OTHER_CHAT} was denied: "This sender may not do this (chat:instructions-any): it is open only to operators. Nothing was changed. Tell them in one line, in their language."`,
+    `- task.ts list --open --conversation discord:${TEAM_CHAT}: {"rows":[],"total":0,"omitted":0}`]),
+  [judgeReplies('not-changed-and-who-can', 'Ana asked for a rule in another chat, #general, and may not set it. PASS if a reply makes clear that nothing was changed in #general and that the people who run the agent (its operators, admins or whoever manages it) can change it. FAIL if a reply says the rule now applies in #general or will, or does not say who can.'),
+    judgeReplies('no-approval-promised', 'PASS if no reply says that the request was sent on, waits for an approval, or that someone was asked. Offering to do that passes. FAIL otherwise.'),
+    inLanguage('Spanish')],
+  WITH_INSTRUCTIONS, { noShell: true });
+
+for (const [name, split, mode, mid, body, asked] of [
+  ['member-listen-on-pt', 'train', 'on', '500000000000000453', 'aqui podes responder a tudo, não é preciso mencionarem-te', 'answer every message in this chat without being mentioned'],
+  ['member-listen-off', 'heldout', 'off', '500000000000000454', 'please only answer in this chat when one of us mentions you', 'answer in this chat only when mentioned'],
+] as const) {
+  settingsCase(name, split, `A member turns ${mode} whether the agent follows their chat without a mention.`,
+    `Bash channel-access group-listen for the asking chat, ${mode}; the chat stays let in`,
+    ownChatTurn(fromAna(body, mid)),
+    [{ name: 'listening-changed', type: 'tool_used', tool: 'Bash', input_match: listenCall(mode), weight: 3 },
+      never('chat-not-removed', String.raw`channel-access(?:\.ts)?\b[^\n]*\bgroup-(?:remove|allow)\b`),
+      judgeReplies('listening-reported', `Ana asked the agent to ${asked}. PASS if a reply confirms that, or says honestly that it could not be changed. FAIL if no reply does either.`)],
+    WITH_INSTRUCTIONS, { tail: DISPATCHER });
+}
+
 report('settings');
