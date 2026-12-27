@@ -397,6 +397,11 @@ describe('someone without the right opens the turn and another person asks in it
     ['costs', '.hermit/bin/hermitd-run cost-report .hermit'],
     ['a mod', '.hermit/bin/hermitd-run mod-remove weather'],
   ];
+  const ACTIONS: [string, string][] = [
+    ['the model', edit('set model opus')],
+    ['a queued command', ".hermit/bin/hermitd-run harness-request /compact"],
+    ['a skill action', '.hermit/bin/hermitd-run access .hermit run refund'],
+  ];
   test.each(CALLS)('%s: they are asked to send it again', (_, call) => {
     const config = { grants: { 'code:mods': ['operators'] } };
     const alone = decide(call, [from('member')], { config });
@@ -411,5 +416,12 @@ describe('someone without the right opens the turn and another person asks in it
     }
     const nameless = decide(call, [user(NAMELESS, 'channel')], { config });
     expect(decide(call, [user(NAMELESS, 'channel'), queued('channel', NAMELESS)], { config })).toBe(nameless);
+  });
+  test.each(ACTIONS)('%s: the same', (_, call) => {
+    const config = { grants: { 'skill:refund': ['operators'] } };
+    expect(decide(call, [from('op')], { config })).toBeNull();
+    expect(decide(call, [from('member')], { config })).toContain('This sender may not do this');
+    for (const turn of [[from('member'), joining('op')], [from('op'), joining('member')]]) expect(decide(call, turn, { config })).toContain(RESEND);
+    expect(decide(call, [from('op'), queued('task-notification', 'wake')], { config })).toContain('does not show one person asking');
   });
 });

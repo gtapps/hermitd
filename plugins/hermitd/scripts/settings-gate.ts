@@ -379,6 +379,7 @@ function actionRefusal(command: string, settingsText: string, origin: () => Rout
   for (const action of wanted) {
     // The agent's own upkeep may change the model or effort; a lab's script always needs a person.
     if (o.kind === 'terminal' && (o.proven || (!action.startsWith('skill:') && !joined()))) continue;
+    if (othersWrote(o)) return NOT_ALONE;
     if (o.kind === 'channel' && o.sender && !o.wake && o.proven) {
       const { allowed, who } = may(config, policy, o.sender, action);
       if (allowed) continue;

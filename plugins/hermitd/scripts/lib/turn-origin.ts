@@ -31,7 +31,7 @@ export function currentTurn(tPath: string): ReturnType<typeof readTurn> {
 /** A command a skill or slash command runs as it loads, with no tool call behind it. */
 export const isInjected = (payload: Json): boolean => payload?.hook_event_name === 'PreSkillShellCommand';
 
-/** What else wrote into a turn: `message` when another person did through a channel, `other` for a wake or anything else that shows nobody. */
+/** What else wrote into a turn: `message` for a channel message from another person, or from the same one in another chat, where they may hold other rights; `other` for a wake or anything else that shows nobody. */
 type Joined = 'message' | 'other' | false;
 
 /** `joined` says someone or something else wrote into the turn; `forged` that the channel did not deliver the message that opened it. */
@@ -72,7 +72,7 @@ export function originMay(o: RoutineOrigin, action: string): boolean {
   return o.kind === 'terminal' || verdictOf(o, action)?.allowed === true;
 }
 
-/** Did another person write into a turn someone's message opened? Either may be the one asking, so what the first may do explains no refusal. */
+/** Did another message join a turn someone's message opened? Either may be the request, so what the first sender may do explains no refusal. */
 export const othersWrote = (o: RoutineOrigin): boolean => o.kind === 'channel' && !o.wake && o.joined === 'message';
 
 /**
