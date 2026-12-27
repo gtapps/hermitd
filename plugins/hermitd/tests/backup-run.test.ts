@@ -192,9 +192,11 @@ describe('backup run', () => {
     const f = fixture();
     const rels = ['a/b/c/tracked', 'docs/node_modules/pkg/index.js', 'docs/draft.tmp'];
     for (const rel of rels) write(f.root, rel, 'one\n');
-    git(f.root, 'add', '-f', ...rels);
+    write(f.root, 'a/b/c/gone', 'one\n');
+    git(f.root, 'add', '-f', ...rels, 'a/b/c/gone');
     git(f.root, 'commit', '-q', '-m', 'earlier');
     git(f.root, 'init', '-q', 'a/b/c');
+    fs.rmSync(path.join(f.root, 'a/b/c/gone'));
     for (const rel of [...rels, 'a/b/c/work', 'docs/node_modules/pkg/new.js', 'docs/kept.md']) write(f.root, rel, 'two\n');
 
     await run(f);
@@ -350,7 +352,15 @@ describe('backup run', () => {
     expect(JSON.parse((await run(f, 'run', ['--message', 'x', 'page.md', 'staged.md'])).stdout)).toMatchObject({ result: 'error', last_error: expect.stringContaining('not today') });
     expect(git(f.root, 'rev-parse', 'HEAD')).toBe(head);
     expect(git(f.root, 'show', ':staged.md')).toBe('x\n');
-    expect(git(f.root, 'diff', '--cached', '--name-only').trim()).toBe('staged.md');
+
+    // Back to the saved text on disk, so there is nothing to commit.
+    const saved = fs.readFileSync(path.join(f.root, 'README.md'), 'utf-8');
+    write(f.root, 'README.md', 'staged\n');
+    git(f.root, 'add', 'README.md');
+    write(f.root, 'README.md', saved);
+    expect(JSON.parse((await run(f, 'run', ['--message', 'x', 'README.md'])).stdout)).toMatchObject({ result: 'nothing_to_commit' });
+    expect(git(f.root, 'show', ':README.md')).toBe('staged\n');
+    expect(git(f.root, 'diff', '--cached', '--name-only').trim().split('\n')).toEqual(['README.md', 'staged.md']);
   });
 
   test('a name that looks like an option never turns into a save of the whole folder', async () => {
@@ -398,6 +408,7 @@ describe('backup run', () => {
 
   test('never pushes to a remote that belongs to a project repository in the folder', async () => {
     const f = fixture({ remote: 'git@github.com:acme/app.git' });
+    git(f.root, 'init', '-q', 'projects/group/team');
     git(f.root, 'init', '-q', 'projects/group/team/app');
     git(path.join(f.root, 'projects/group/team/app'), 'remote', 'add', 'origin', 'https://github.com/acme/app');
     await run(f, 'run', [], { HERMIT_BACKUP_TOKEN: 'made-up' });

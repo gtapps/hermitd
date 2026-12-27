@@ -218,8 +218,11 @@ describe('backup adopt --upgrade', () => {
     a.write('.hermit/state/backup-status.json', '{"version":1,"push":"ok"}');
     // Twice: what is left after the first try must not read as a folder someone chose to save whole.
     for (let i = 0; i < 2; i++) expect(await a.upgrade()).toMatchObject({ status: 'skipped', reason: 'undecided' });
-    expect(await a.run('status')).toMatchObject({ old_mirror: a.mirror, repo: 'undecided', remote_not_pushed: true, push: 'disabled' });
+    expect(await a.run('status')).toMatchObject({ old_mirror: a.mirror, repo: 'undecided', remote_not_pushed: true, mirror_remote: true, push: 'disabled' });
     expect(fs.existsSync(path.join(a.mirror, '.git'))).toBe(true);
+    // The remote is still the old copy's when that folder is gone.
+    fs.renameSync(a.mirror, `${a.mirror}-moved`);
+    expect(await a.run('status')).toMatchObject({ mirror_remote: true });
     await a.answer('shared');
     await a.upgrade();
     expect(a.config().backup).toEqual({ enabled: true, remote: '/srv/mirror.git', folder: 'shared' });
@@ -230,7 +233,8 @@ describe('backup adopt --upgrade', () => {
     off.write('.hermit/state/backup-status.json', '{"version":1}');
     const remote = agent('tracked', { backup: { enabled: false, remote: '/srv/x.git' } });
     const alone = agent('tracked', { backup: { enabled: false } });
-    for (const a of [off, remote, alone]) {
+    const mirror = agent('tracked', { backup: { enabled: false, mode: 'mirror' } });
+    for (const a of [off, remote, alone, mirror]) {
       expect(await a.upgrade()).toMatchObject({ status: 'skipped', reason: 'turned_off' });
       expect(a.config().backup.enabled).toBe(false);
       expect(a.copies()).toEqual([]);

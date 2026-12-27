@@ -16,7 +16,7 @@ Help me keep a copy of my hermitd agent in a private Git repository, using https
 |---|---|---|
 | Everything in the agent's folder, also files you put there: `.hermit/`, `.claude/`, `CLAUDE.md`, `tools/`, notes, the Docker files | yes | yes |
 | Claude Code's memory for the folder | yes, in `.hermit/memory-mirror/` | yes, in `claude-memory/` |
-| `.hermit/tasks/`, `proposals/`, `sessions/`, `raw/`, `helper-reports/`, and what else `.gitignore` lists | only if you remove the line from `.gitignore` | yes |
+| `.hermit/tasks/`, `proposals/`, `sessions/`, `raw/`, `helper-reports/`, and what else `.gitignore` lists | only if you remove the line from `.gitignore`, or added the file to Git yourself | yes |
 | `.hermit/state/`, `.env*`, `.claude.local/`, the local settings files, other files that look like a secret | never | yes |
 | Files over 10 MB | no | yes, up to 100 MB. In `.hermit/`, `.claude/` and `.claude.local/`, any size |
 | Dependencies and caches (`node_modules`, `.venv`, `venv`, `__pycache__`, `.cache` and similar) | no | no |
@@ -181,7 +181,7 @@ Run `hermitd doctor` for the `backup` check, or `hermitd run backup status` for 
 
 **One file or a few:** copy them out of the newest private copy, with the agent stopped. Never edit a file inside a copy: copies share unchanged files, so an edit changes every day at once.
 
-**A lost folder, on the same machine:** copy everything except `claude-memory/` from the newest private copy to the old path, clone the projects again, and `claude-memory/` to the folder `hermitd run memory-dir` prints. Then follow from step 4.
+**A lost folder, on the same machine:** copy everything except `claude-memory/` (`claude-memory-copy/` when the folder has a `claude-memory/` of its own) from the newest private copy to the old path, clone the projects again, and copy that memory to the folder `hermitd run memory-dir` prints. Then follow from step 4.
 
 **On a new machine, from the remote:**
 

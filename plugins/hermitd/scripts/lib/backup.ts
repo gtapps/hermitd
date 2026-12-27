@@ -219,7 +219,7 @@ export function childRepoDirs(root: string): string[] {
       const childRel = rel ? `${rel}/${e.name}` : e.name;
       if (!e.isDirectory() || e.name === '.git' || LEFTOVER_DIRS.includes(e.name) || childRel === WORKTREES || childRel === STATE) continue;
       const childAbs = path.join(dir, e.name);
-      if (fs.existsSync(path.join(childAbs, '.git'))) { found.push(childRel); continue; }
+      if (fs.existsSync(path.join(childAbs, '.git'))) found.push(childRel);
       walk(childAbs, childRel);
     }
   };
@@ -301,8 +301,8 @@ export function changedPaths(root: string, only: string[] = []): string[] {
   const res = git(root, ['--literal-pathspecs', 'status', '--porcelain=v1', '-z', '-uall', '--no-renames', '--', ...only]);
   // Taken for an empty list, a failure would let everything past the screen.
   if (!res.ok) throw new Error(res.stderr || 'git status failed');
-  // A deletion has no content to scan.
-  return res.stdout.split('\0').filter(entry => /[AMT?]/.test(entry.slice(0, 2))).map(entry => entry.slice(3));
+  // A deletion has no content to scan, and is left out only where a repository of its own took the file over.
+  return res.stdout.split('\0').filter(entry => /[AMT?]/.test(entry.slice(0, 2)) || nestedRepo(root, entry.slice(3))).map(entry => entry.slice(3));
 }
 
 export function identity(agentName: string): [key: string, value: string][] {
@@ -547,7 +547,8 @@ export function writeGitignore(root: string, template: string): void {
     lines = [...lines, ...template.trim().split('\n')];
   }
   const present = new Set(lines.map(ruleOf));
-  const repos = childRepoDirs(root).filter(dir => !(present.has('/projects/') && dir.startsWith('projects/')));
+  const repos = childRepoDirs(root).filter((dir, _, all) => !(present.has('/projects/') && dir.startsWith('projects/'))
+    && !all.some(outer => dir.startsWith(`${outer}/`)));
   const missing = [...NEVER_COMMITTED, ...repos.map(dir => `${dir}/`)].filter(line => !present.has(line));
   while (missing.length && lines.at(-1)?.trim() === '') lines.pop();
   lines.push(...missing.map(line => Buffer.from(line).toString('latin1')));

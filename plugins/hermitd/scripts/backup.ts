@@ -166,6 +166,14 @@ const excludes = (refused: RefusedPath[]): string[] => refused.map(r => r.path.i
  * Commit only `paths`. What someone staged elsewhere stays staged, and every other change stays as it is.
  */
 function commitPaths(root: string, config: Json, status: Json, subject: string, paths: string[]): boolean {
+  // Put back when nothing is committed: someone may have staged another version of these paths.
+  const index = path.resolve(root, git(root, ['rev-parse', '--git-path', 'index']).stdout.trim());
+  const before = fs.existsSync(index) ? fs.readFileSync(index) : null;
+  const notCommitted = (message?: string): boolean => {
+    if (before) writeFileAtomic(index, before);
+    else fs.rmSync(index, { force: true });
+    return message === undefined || fail(status, 'error', message);
+  };
   status.last_result = 'nothing-to-commit';
   const refused = scanRefusedPaths(root, changedPaths(root, paths));
   for (const rel of paths) {
@@ -175,20 +183,15 @@ function commitPaths(root: string, config: Json, status: Json, subject: string, 
   }
   status.refused = refused.slice(0, REFUSED_CAP);
   const specs = ['--', ...paths.map(rel => `:(literal)${rel}`), ...excludes(refused)];
-  // Put back when the commit is refused: someone may have staged another version of these paths.
-  const index = path.resolve(root, git(root, ['rev-parse', '--git-path', 'index']).stdout.trim());
-  const before = fs.existsSync(index) ? fs.readFileSync(index) : null;
   const added = git(root, ['add', '-A', '--ignore-errors', ...specs]);
   // An ignored path fails the add and the others are still staged: save those, and say what git said.
   if (!added.ok) status.last_error = safe(added.stderr || 'git add failed').slice(0, 200);
-  const input = git(root, ['diff', '--cached', '--name-only', '--no-renames', '-z', ...specs]).stdout;
-  if (!input) return added.ok || fail(status, 'error', status.last_error);
+  const { ok, stdout: input, stderr } = git(root, ['diff', '--cached', '--name-only', '--no-renames', '-z', ...specs]);
+  if (!input) return notCommitted(ok ? status.last_error ?? undefined : safe(stderr || 'git diff failed').slice(0, 200));
   const listed = ['--pathspec-from-file=-', '--pathspec-file-nul'];
   const res = git(root, ['--literal-pathspecs', ...commitArgs(config, [subject]), ...listed], { input });
   if (res.ok) return committed(root, status);
-  if (before) writeFileAtomic(index, before);
-  else fs.rmSync(index, { force: true });
-  return fail(status, 'error', safe(res.stderr || res.stdout || 'commit failed').slice(0, 200));
+  return notCommitted(safe(res.stderr || res.stdout || 'commit failed').slice(0, 200));
 }
 
 /**
@@ -393,8 +396,8 @@ function doCarryOver({ hermitDir, root }: Agent): Json {
     // `true` was only ever someone's choice, and it committed this whole folder each night.
     if (repoState(root, 'agent') === 'own') edit('set', 'backup.folder', 'agent');
   }
-  // An old setup template wrote `false`, always beside a mode. Alone, after a run or with a remote, someone turned it off.
-  if (backup.enabled === false && 'mode' in backup && !backup.remote && !readBackupStatus(hermitDir)) edit('unset', 'backup.enabled');
+  // An old setup template wrote `false`, always beside this mode. Alone, after a run or with a remote, someone turned it off.
+  if (backup.enabled === false && backup.mode === 'workspace' && !backup.remote && !readBackupStatus(hermitDir)) edit('unset', 'backup.enabled');
   if ('mode' in backup) edit('unset', 'backup.mode');
   return { status };
 }
@@ -480,6 +483,8 @@ function doStatus({ hermitDir, root, configDir }: Agent): Json {
       + 'Never check out, reset or copy back a whole folder, or a whole file that changed since. '
       + 'When two changes cannot be told apart, say so and ask what should stay. Then save the file and say what went back and what stayed.',
     ...(config?.backup?.remote && repo !== 'own' ? { remote_not_pushed: true } : {}),
+    // It received the old separate copy, and must not get the whole folder because someone says whose folder this is.
+    ...(config?.backup?.remote && readConfigRaw(hermitDir)?.backup?.mode === 'mirror' ? { mirror_remote: true } : {}),
     ...(envNames.length ? { env_names: envNames } : {}),
     ...(fs.existsSync(path.join(oldMirror, '.git')) ? { old_mirror: oldMirror } : {}),
   };
