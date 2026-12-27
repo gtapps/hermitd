@@ -13,8 +13,9 @@ import { readSeedPatterns } from './lib/settings/seed-patterns';
 type Json = any;
 
 const PLUGIN_ROOT = process.env.CLAUDE_PLUGIN_ROOT || path.resolve(import.meta.dir, '..');
-const CONFIG_REFERENCE_URL =
-  'https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/config-reference.md';
+const DOCS_URL = 'https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs';
+const CONFIG_REFERENCE_URL = `${DOCS_URL}/config-reference.md`;
+const BACKUP_URL = `${DOCS_URL}/backup.md`;
 
 const DEPLOYMENTS = ['docker', 'tmux', 'interactive'];
 const WORKTREE_MARKER = '# >>> hermitd';
@@ -32,7 +33,6 @@ export interface Observed {
   stateDir: boolean;
   config: Json | null;
   hatchOptions: Json | null;
-  gitignore: boolean;
   worktreeinclude: boolean;
   settingsFile: string | null;
   gitRepo: boolean;
@@ -64,7 +64,6 @@ export function observe(root: string, browserReady = () => browserHostPrerequisi
     config,
     hatchOptions,
     standardDenyRules: Array.isArray(deny) && standardDeny.length > 0 && standardDeny.every(rule => deny.includes(rule)),
-    gitignore: has(path.join(root, '.gitignore'), '.hermit'),
     worktreeinclude: has(path.join(root, '.worktreeinclude'), WORKTREE_MARKER),
     settingsFile,
     gitRepo: exists(path.join(root, '.git')),
@@ -134,7 +133,6 @@ export function finalData(o: Observed, deployment: string, quick = false): Json 
     } } : {}),
     // A missing git repo is not reported: existing projects legitimately vary.
     observed: {
-      gitignore: o.gitignore,
       worktreeinclude: o.worktreeinclude,
       permissions_file: o.settingsFile,
       missing_bin_scripts: expectedBin.filter(b => !o.binScripts.includes(b)),
@@ -151,7 +149,7 @@ export function finalData(o: Observed, deployment: string, quick = false): Json 
       { run: '/hermitd:hermit-update', purpose: 'update_plugins' },
       { run: '/hermitd:hermit-restart', purpose: 'restart_agent' },
       { run: '/hermit-doctor', purpose: 'troubleshoot' },
-      { run: 'hermitd run backup setup', purpose: 'back_up_state_to_git', from: 'terminal' },
+      { run: 'hermitd run backup status', purpose: 'keep_a_copy_off_this_machine', reference: BACKUP_URL, from: 'terminal' },
     ],
   };
 }

@@ -10,6 +10,7 @@ import { PLUGIN_ROOT, walkFiles } from './helpers/run';
 
 const RAW_READERS: Record<string, string> = {
   'scripts/lib/config-read.ts': 'defines the raw read',
+  'scripts/backup.ts': 'removes old keys from the raw file through settings-edit',
   'scripts/rc-server.ts': 'validates explicit auth_mode before defaults can mask an unsupported value',
   'scripts/hermitd-stop.ts': 'patches always_on onto the raw file; settles its own read view',
   'scripts/hermitd-start.ts': 'patches always_on and the doctor schedule onto the raw file; needs the parse-failure signal',

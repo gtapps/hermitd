@@ -8,7 +8,8 @@ import { readJson } from './lib/cli';
 
 /**
  * PostToolUse hook — keep a hermit-created skill or agent private to this
- * install when the operator chose gitignored hatch outputs.
+ * install when the agent works inside someone's project and the operator chose
+ * gitignored hatch outputs. In the agent's own repository its skills are saved.
  *
  * The always-on hermit sometimes writes `.claude/skills/<name>/SKILL.md` or
  * `.claude/agents/<name>.md` directly (routine-bound authoring, or a conversational
@@ -120,6 +121,10 @@ async function main() {
 
   const hatchOptions = readJson(path.join(hermit, 'state', 'hatch-options.json'));
   if (hatchOptions?.target !== 'local') process.exit(0);
+
+  // Loaded only here, since most Edit and Write calls exit above.
+  const { repoState } = await import('./lib/backup');
+  if (repoState(projectRoot) === 'own') process.exit(0);
 
   const refs = gitRefs(projectRoot);
   if (!refs) process.exit(0);

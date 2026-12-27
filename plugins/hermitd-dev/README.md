@@ -18,7 +18,7 @@ Strict git-safety hook for any Claude Code agent — blocks force-push, `--no-ve
 
 ```
 # Install
-claude plugin install hermitd-dev --marketplace gtapps/hermitd --scope local
+claude plugin install hermitd-dev --marketplace gtapps/hermitd --scope project
 
 # Boot Claude Code and run the setup wizard
 /hermitd-dev:hatch
@@ -46,8 +46,8 @@ Two hooks, hatch, and three generic development skills.
 ### 1. Install
 
 ```bash
-cd /path/to/your/project
-claude plugin install hermitd-dev --marketplace gtapps/hermitd --scope local
+cd /path/to/your/agent   # the agent's own folder; clone projects into projects/<name>/
+claude plugin install hermitd-dev --marketplace gtapps/hermitd --scope project
 ```
 
 ### 2. Initialize
@@ -73,7 +73,7 @@ Boots the hermit in a tmux session — sessions, routines, heartbeat, and the le
 ### Upgrading
 
 ```bash
-claude plugin update hermitd-dev@hermitd --scope local
+claude plugin update hermitd-dev@hermitd --scope project
 /hermitd:hermit-evolve
 /hermitd-dev:hatch
 ```

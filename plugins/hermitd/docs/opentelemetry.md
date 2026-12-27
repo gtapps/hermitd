@@ -58,7 +58,7 @@ When the same name is already set in the environment that runs `hermitd-start`, 
 OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer your-token
 ```
 
-The value that wins is copied into `.hermit/state/claude-settings.overlay.json`, the `--settings` file the resident launches with. Treat the overlay as sensitive. Even when the original secret lives in `.env`, the resolved header can enter [backup history](backup.md#what-gets-refused). Check who can read the destination before enabling export.
+The value that wins is copied into `.hermit/state/claude-settings.overlay.json`, the `--settings` file the resident launches with. Treat the overlay as sensitive. Even when the original secret lives in `.env`, the resolved header enters the nightly [private copy](backup.md#the-private-copy) on this machine. It never goes in Git.
 
 Claude Code ignores these exporter variables in a repository's `.claude/settings.json` and `.claude/settings.local.json`, so those files cannot turn the export on. The paths that work are the process environment and a `--settings` file, which is what the launch overlay is. See [Administrator configuration](https://code.claude.com/docs/en/monitoring-usage#administrator-configuration).
 

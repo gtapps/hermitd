@@ -42,7 +42,7 @@ For each new week, the operator archives the old notes first, then the reviewed 
 
 ## Start Anywhere
 
-An existing codebase, an empty folder for a personal assistant, a research project: `/hermitd:hatch` adapts to whatever it finds. The wizard scans your folder, asks a few questions, and generates an `INSTRUCTIONS.md` that shapes how your agent works for you.
+A coding agent, a personal assistant, a research agent: start each in a new folder of its own, which becomes its [Git repository](backup.md). Clone the projects it works on into `projects/<name>/`. `/hermitd:hatch` scans the folder, asks a few questions, and generates an `INSTRUCTIONS.md` that shapes how your agent works for you.
 
 That's the first customization lever, and for most people it's the only one they need.
 
@@ -280,7 +280,7 @@ Declare renamed or removed names and changed output with one `**Leftover check:*
 
 Use prose for work that needs the operator's judgment or interpretation of their files. Declare its writable operator files on an indented `touches:` line, as project-relative paths or globs separated by spaces or commas. A prose step without `touches:` leaves operator files unchanged. An entry with no `touches:` line and no `[script]` item is treated as written before this grammar: its prose steps record the operator files they change without a scope check.
 
-A deterministic core migration uses an unindented numbered or bulleted `[script]` item with one `run:` and one `verify:` line. Both commands take literal arguments and run without a shell or a model. The verbs are `settings-edit`, `state-tmp-sweep`, `manifest-seed`, `messages`, `task`, `script-save`, `mod-install` and `instructions-rename`. Make the effect idempotent and make verification distinguish a completed step from a pending one. Recovery checks `verify:` before repeating an interrupted effect. A write covered by the settings ask list runs as prose. A sibling plugin's tagged item also runs as prose.
+A deterministic core migration uses an unindented numbered or bulleted `[script]` item with one `run:` and one `verify:` line. Both commands take literal arguments and run without a shell or a model. The verbs are `settings-edit`, `state-tmp-sweep`, `manifest-seed`, `messages`, `task`, `script-save`, `mod-install`, `instructions-rename` and `backup`. Make the effect idempotent and make verification distinguish a completed step from a pending one. Recovery checks `verify:` before repeating an interrupted effect. A write covered by the settings ask list runs as prose. A sibling plugin's tagged item also runs as prose.
 
 An instruction's id is `<plugin>@<version>#<ordinal>`, counted from one across the version's Upgrade Instructions sections. Consecutive prose items share an id. Each tagged item and each marker gets its own. Keep released instruction text and order stable because the ledger uses the id and its text hash. Include the information each instruction needs in its own version entry.
 

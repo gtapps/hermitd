@@ -1,69 +1,67 @@
 #!/usr/bin/env bun
 /**
- * Scheduled git snapshot of this hermit's own state — commit, and optionally push
- * to an operator-configured private remote. Model-free by design: the watchdog's
- * step 0e spawns `run` detached when the cron says a window is due, so a backup
- * costs no tokens and keeps working when the session is rate-limited, wedged, or
- * logged out. The doctor's `backup` check is the only path back into a model turn.
+ * Keeps the agent's files in its own Git repository, and a private local copy of its state
+ * and secrets. Model-free by design: the watchdog's step 0e spawns `run` detached when the
+ * cron says a window is due, so a backup costs no tokens and keeps working when the session
+ * is rate-limited, wedged, or logged out. The doctor's `backup` check is the only path back
+ * into a model turn.
  *
- *   bun scripts/backup.ts run       # commit (+push); prints the run's digest object
- *   bun scripts/backup.ts setup     # terminal-only wizard; writes config.backup
+ *   bun scripts/backup.ts run       # private copy, commit (+push); prints the run's digest object
+ *   bun scripts/backup.ts adopt     # make this folder the agent's own repository
  *   bun scripts/backup.ts status    # print the last run's digest object
  *
- * `run` and `status` exit 0 whatever the backup's own result (a failed run is a
- * recorded result, not a script failure); only a crash prints {"error"} and exits 1.
+ * All exit 0 whatever the backup's own result (a failed run is a recorded result, not a
+ * script failure); only a crash prints {"error"} and exits 1.
  *
- * What this never does, in any mode: pull, fetch, rebase, merge, reset, force-push,
- * --no-verify, or rewrite the repo's remote config. A backup that mutates the live
- * tree is a new failure class; divergence is reported for the operator to resolve.
+ * What this never does: pull, fetch, rebase, merge, reset --hard, force-push, --no-verify, or
+ * rewrite the repo's remote config. A backup that mutates the live tree is a new failure
+ * class; divergence is reported for the operator to resolve.
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
-import readline from 'node:readline/promises';
 import { spawnSync } from 'node:child_process';
 import { acquireLock, releaseLock } from './lib/lockfile';
-import { readConfigOrNull, readSettledConfig, agentNameFromConfig } from './lib/config-read';
+import { readConfigOrNull, readConfigRaw, readSettledConfig, agentNameFromConfig } from './lib/config-read';
 import { readRuntimeJson } from './lib/runtime';
-import { flagValue, isHelp, printJson, printUsage, exitError } from './lib/cli';
+import { flagValue, isHelp, printJson, printUsage, exitError, readJson, snakeToken } from './lib/cli';
+import { writeFileAtomic } from './lib/md-write';
 import { defaultConfigDir } from './lib/setup-token';
 import { safe } from './lib/sanitize';
 import { utcISOStamp } from './lib/time';
-import { validateCronSchedule } from './validate-config';
 import {
-  BACKUP_MANIFEST,
   CRED_HELPER_ARGS,
-  LOCAL_ONLY,
+  STATE,
   type Json,
   type RefusedPath,
+  changedPaths,
   childRepoDirs,
   currentBranch,
-  treeUnsafe,
-  formatStatus,
-  statusDigest,
   git,
-  hasWorkspaceMarker,
   hostRepoRemotes,
+  identity,
   identityArgs,
-  ignoreLocalOnly,
   lockPath,
-  mirrorDir,
   normalizeRemote,
   pushEnv,
   readBackupStatus,
+  repoState,
   resolveToken,
-  rewriteGitignoreForWorkspace,
   scanRefusedPaths,
+  statusDigest,
   syncMemoryMirror,
-  syncMirror,
   toPushUrl,
+  trackedLocalOnly,
+  treeUnsafe,
   untrackLocalOnly,
-  writeBackupSchedule,
   writeBackupStatus,
+  writeGitignore,
 } from './lib/backup';
-import { SETTINGS_MIRROR, syncSettingsMirror } from './lib/settings-mirror';
+import { syncSettingsMirror } from './lib/settings-mirror';
+import { mirrorDir, takeSnapshot } from './lib/snapshot';
 
 const HERMIT_DIR = '.hermit';
+const CONFIG = `${HERMIT_DIR}/config.json`;
 // A first push of a repo carrying raw/ binaries can run for many minutes; the lock
 // window has to clear that, because lockfile treats an old mtime as stale even when
 // the holder is alive. Mutual exclusion proper is evaluateBackupDue's lockHeld gate.
@@ -73,206 +71,187 @@ const REFUSED_CAP = 50;
 
 const GITIGNORE_TEMPLATE = path.join(import.meta.dir, '..', 'state-templates', 'GITIGNORE-APPEND.txt');
 
-function resolveRoot(): { hermitDir: string; root: string } {
-  const hermitDir = path.resolve(HERMIT_DIR);
-  return { hermitDir, root: fs.realpathSync(path.resolve(hermitDir, '..')) };
-}
+/** The agent's folder, its state folder and the Claude config folder every verb works on. */
+interface Agent { hermitDir: string; root: string; configDir: string }
 
 /**
  * The watchdog spawns us before it adopts the session's stamped config dir, and a
- * host timer carries none at all — so resolve it here or the memory mirror and the
- * mirror repo land under the wrong key.
+ * host timer carries none at all, so resolve it here or the memory and the private
+ * copy land under the wrong key.
  */
-function adoptConfigDir(): string {
+function resolveAgent(): Agent {
+  const hermitDir = path.resolve(HERMIT_DIR);
   const runtime = readRuntimeJson();
   if (runtime && typeof runtime.config_dir === 'string' && runtime.config_dir) {
     process.env.CLAUDE_CONFIG_DIR = runtime.config_dir;
   }
-  return defaultConfigDir();
+  return { hermitDir, root: fs.realpathSync(path.resolve(hermitDir, '..')), configDir: defaultConfigDir() };
 }
 
 function nowStamp(): string { return utcISOStamp(); }
 
 // ---------------------------------------------------------------------------
+// Shared by run and adopt
+// ---------------------------------------------------------------------------
+
+/** A clone has no state folder yet. */
+function lock(hermitDir: string): boolean {
+  const file = lockPath(hermitDir);
+  if (!fs.existsSync(path.dirname(file))) fs.mkdirSync(path.dirname(file));
+  return acquireLock(file, LOCK_STALE_MS);
+}
+
+function beginStatus(hermitDir: string): Json {
+  const status: Json = { ...readBackupStatus(hermitDir), version: 1, last_attempt_at: nowStamp(), last_error: null };
+  status.first_attempt_at ??= status.last_attempt_at;
+  return status;
+}
+
+function fail(status: Json, result: string, message: string): false {
+  status.last_result = result;
+  status.last_error = message;
+  return false;
+}
+
+/** The private copy. Records its outcome in `status`; false when there is no new copy. */
+function privateCopy({ root, configDir }: Agent, status: Json): boolean {
+  const copy = takeSnapshot(root, configDir);
+  if ('error' in copy) return fail(status, 'error', `private copy failed: ${safe(copy.error).slice(0, 200)}`);
+  status.snapshot_at = copy.at;
+  status.copy_skipped = copy.skipped.slice(0, REFUSED_CAP);
+  return true;
+}
+
+/** Saving the deletion of config.json would make this no longer the agent's own repository. */
+function hasConfig(root: string, status: Json): boolean {
+  return readConfigOrNull(path.join(root, HERMIT_DIR)) !== null
+    || fail(status, 'no-config', `${CONFIG} is missing or is not valid JSON`);
+}
+
+/** Why nothing may be committed now, or true. */
+function canCommit(root: string, status: Json): boolean {
+  if (!hasConfig(root, status)) return false;
+  const unsafe = treeUnsafe(root);
+  if (unsafe) return fail(status, 'unsafe-tree', unsafe);
+  // Never fold an operator's staged work into a backup commit: `git commit` takes
+  // the whole index, not just what we added.
+  if (hasStaged(root)) {
+    return fail(status, 'dirty-index', 'index has staged changes; commit or unstage them first');
+  }
+  return true;
+}
+
+const hasStaged = (root: string): boolean => !git(root, ['diff', '--cached', '--quiet']).ok;
+const tracksState = (root: string): boolean => Boolean(trackedLocalOnly(root, [STATE]).stdout);
+
+/**
+ * Commit what changed in the agent's own repository. The caller holds the lock and has
+ * checked canCommit. On failure the index goes back to HEAD, which it equalled before:
+ * left staged, every later night would stop at `dirty-index`.
+ */
+function commitChanges({ hermitDir, root, configDir }: Agent, config: Json, status: Json, subject: string): boolean {
+  const undo = (message: string): false => {
+    git(root, ['reset', '-q']);
+    return fail(status, 'error', safe(message).slice(0, 200));
+  };
+  const commit = (...messages: string[]): boolean => {
+    // A repo hook can reject it. Recorded, never bypassed: --no-verify is exactly
+    // what the hardened profile denies, and a backup is not the place to win
+    // that argument.
+    const res = git(root, [...identityArgs(agentNameFromConfig(config)), 'commit', '-q', ...messages.flatMap(m => ['-m', m])]);
+    if (!res.ok) return undo(res.stderr || res.stdout || 'commit failed');
+    status.last_result = 'committed';
+    status.last_commit = git(root, ['rev-parse', 'HEAD']).stdout.trim() || null;
+    status.last_commit_at = nowStamp();
+    return true;
+  };
+  status.last_result = 'nothing-to-commit';
+
+  if (tracksState(root)) {
+    const res = untrackLocalOnly(root, [STATE]);
+    if (!res.ok) return undo(res.stderr || 'untracking live state failed');
+    if (!commit('Stop keeping live state in Git', [
+      `${STATE}/ stays on disk and is no longer tracked.`,
+      'Do not revert this commit or check out an earlier version of the whole folder: both',
+      'overwrite or delete the live state.',
+    ].join('\n'))) return false;
+    status.state_untracked_at ??= nowStamp();
+  }
+
+  syncMemoryMirror(hermitDir, configDir, root, config?.backup?.include ?? []);
+  syncSettingsMirror(path.join(root, HERMIT_DIR), root);
+
+  const { candidates, newIn } = changedPaths(root);
+  const refused: RefusedPath[] = scanRefusedPaths(root, candidates);
+  for (const rel of childRepoDirs(root)) {
+    if (!refused.some(r => r.path === rel)) refused.push({ path: rel, reason: 'nested-repo' });
+  }
+  status.refused = refused.slice(0, REFUSED_CAP);
+
+  // `-u .` reaches every tracked file, deleted ones included; a new file is added only in
+  // the agent's own paths.
+  // A name that is not UTF-8 lost bytes in decoding, so a wildcard stands in for them.
+  const excludes = refused.map(r => r.path.includes('\uFFFD')
+    ? `:(exclude)${r.path.replace(/[\\*?[]/g, '\\$&').replace(/\uFFFD+/g, '*')}`
+    : `:(exclude,literal)${r.path}`);
+  const adds = [['-u', '--', '.'], ...(newIn.length ? [['-A', '--', ...newIn.map(p => `:(literal)${p}`)]] : [])]
+    .map(args => git(root, ['add', '--ignore-errors', ...args, ...excludes]));
+  // An add that staged nothing *and* failed is a silent no-backup: reporting
+  // it as nothing-to-commit would keep doctor green.
+  const failed = adds.find(res => !res.ok);
+  if (failed && !hasStaged(root)) return undo(failed.stderr || 'git add failed');
+
+  // After the add, so it also drops a file written since the scan and a tracked copy
+  // that an exclude above kept.
+  const untracked = untrackLocalOnly(root);
+  if (!untracked.ok) return undo(untracked.stderr || 'untracking local files failed');
+
+  return !hasStaged(root) || commit(subject);
+}
+
+// ---------------------------------------------------------------------------
 // run
 // ---------------------------------------------------------------------------
 
-interface RunOutcome { status: Json; }
-
-function doRun(hermitDir: string, root: string, configDir: string, quiet = false): RunOutcome | null {
+function doRun(agent: Agent, message: string | undefined): Json {
+  const { hermitDir, root } = agent;
   const config = readSettledConfig(hermitDir);
-  const backup: Json = config?.backup ?? {};
-  if (backup.enabled !== true) {
-    if (!quiet) printJson({ status: 'skip', reason: 'not_configured' });
-    return null;
-  }
+  if (config?.backup?.enabled !== true) return { status: 'skip', reason: 'turned_off' };
+  const repo = repoState(root);
+  if (message !== undefined && repo !== 'own') return { status: 'skip', reason: repo };
+  if (!lock(hermitDir)) return { status: 'skip', reason: 'locked' };
 
-  if (!acquireLock(lockPath(hermitDir), LOCK_STALE_MS)) {
-    if (!quiet) printJson({ status: 'skip', reason: 'locked' });
-    return null;
-  }
-
-  const status: Json = readBackupStatus(hermitDir) ?? { version: 1 };
-  status.version = 1;
-  status.mode = backup.mode ?? 'workspace';
-  status.last_attempt_at = nowStamp();
-  status.last_error = null;
-
+  const before = readBackupStatus(hermitDir);
+  const status = beginStatus(hermitDir);
   try {
-    const mirror = backup.mode === 'mirror';
-    const repo = mirror ? mirrorDir(configDir, root) : root;
-
-    if (mirror) {
-      fs.mkdirSync(repo, { recursive: true });
-      if (!fs.existsSync(path.join(repo, '.git'))) {
-        git(repo, ['init', '-q', '-b', 'main']);
-        if (backup.remote) git(repo, ['remote', 'add', 'origin', backup.remote]);
+    if (message !== undefined) {
+      if (canCommit(root, status) && (!tracksState(root) || privateCopy(agent, status))) {
+        commitChanges(agent, config, status, message);
       }
-    } else {
-      const top = git(repo, ['rev-parse', '--show-toplevel']);
-      if (!top.ok || fs.realpathSync(top.stdout.trim() || '/') !== root) {
-        return fail(status, 'error', 'workspace is not a git repository (run `backup setup`)');
-      }
-      if (git(repo, ['check-ignore', '-q', `${HERMIT_DIR}/state`]).ok) {
-        // hatch re-appends its ignore lines per-line and silently in quick mode,
-        // so a re-hatch after setup would quietly stop backing up state. Repair it
-        // when our marker says workspace mode owns this file; otherwise say so.
-        if (hasWorkspaceMarker(root)) {
-          rewriteGitignoreForWorkspace(root, fs.readFileSync(GITIGNORE_TEMPLATE, 'utf-8'));
-          status.note = 'gitignore-repaired';
-        } else {
-          return fail(status, 'error', 'hermit state is gitignored (run `backup setup`)');
-        }
-      }
+      // The nightly run's own result stays what doctor reads.
+      const { snapshot_at, copy_skipped, state_untracked_at, last_commit, last_commit_at } = status;
+      writeBackupStatus(hermitDir, { ...before, version: 1, snapshot_at, copy_skipped, state_untracked_at, last_commit, last_commit_at });
+      return statusDigest(status);
     }
 
-    const unsafe = treeUnsafe(repo);
-    if (unsafe) return fail(status, 'unsafe-tree', unsafe);
-
-    // Never fold an operator's staged work into a backup commit: `git commit` takes
-    // the whole index, not just what we added.
-    if (!git(repo, ['diff', '--cached', '--quiet']).ok) {
-      return fail(status, 'dirty-index', 'index has staged changes; commit or unstage them first');
+    status.last_result = 'copied';
+    const copied = privateCopy(agent, status);
+    const copyError = status.last_error;
+    // Untracking live state without a fresh copy of it is the one commit that must wait.
+    if (repo === 'own' && (copied || !tracksState(root)) && canCommit(root, status)
+      && commitChanges(agent, config, status, `Save the agent's files ${nowStamp().slice(0, 16)}Z`)) {
+      doPush(root, config.backup, status);
+      if (copied && ['disabled', 'ok'].includes(status.push)) status.last_success_at = nowStamp();
     }
-
-    if (!mirror && hasWorkspaceMarker(root)) ignoreLocalOnly(root);
-
-    const include = Array.isArray(backup.include) ? backup.include : [];
-    if (!mirror) {
-      syncMemoryMirror(path.join(root, HERMIT_DIR), configDir, root, include);
-      syncSettingsMirror(path.join(root, HERMIT_DIR), root);
-    }
-
-    const candidates = mirror ? walkManifest(root) : porcelainCandidates(repo);
-    const refused: RefusedPath[] = scanRefusedPaths(root, candidates);
-    for (const rel of childRepoDirs(root)) {
-      if (!refused.some(r => r.path === rel)) refused.push({ path: rel, reason: 'nested-repo' });
-    }
-
-    // Mirror mode copies the manifest first (it replaces the mirror's copy of the
-    // hermit dir wholesale), then lays the memory and settings mirrors inside it, since
-    // the reverse order would wipe them on the way in.
-    if (mirror) {
-      syncMirror(root, repo, refused);
-      syncMemoryMirror(path.join(repo, HERMIT_DIR), configDir, root, include);
-      syncSettingsMirror(path.join(repo, HERMIT_DIR), root);
-      // The memory mirror lands inside the mirror repo, after the scan above could
-      // see it — workspace mode catches it in `git status`, mirror mode only here.
-      // docs/backup.md promises the same refusal table in both modes, and an
-      // over-95MB transcript committed once breaks every later push permanently.
-      refused.push(...scanRefusedPaths(repo, walkManifest(repo, [`${HERMIT_DIR}/memory-mirror`, `${HERMIT_DIR}/${SETTINGS_MIRROR}`])));
-    }
-
-    // `.` in both modes: filtering to entries that still exist would leave a
-    // deleted manifest entry (or a whole removed subtree) tracked forever, since
-    // `git add -A` only stages a deletion the pathspec still reaches.
-    const excludes = refused.map(r => `:(exclude,literal)${r.path}`);
-    const added = git(repo, ['add', '-A', '--ignore-errors', '--', '.', ...excludes]);
-    // An add that staged nothing *and* failed is a silent no-backup: reporting
-    // it as nothing-to-commit would stamp last_success_at and keep doctor green.
-    if (!added.ok && git(repo, ['diff', '--cached', '--quiet']).ok) {
-      return fail(status, 'error', safe(added.stderr).slice(0, 200) || 'git add failed');
-    }
-
-    // After the add, so it also drops a file written since the scan and a tracked copy
-    // that an exclude above kept.
-    const untracked = untrackLocalOnly(repo, root);
-    if (!untracked.ok) return fail(status, 'error', safe(untracked.stderr).slice(0, 200) || 'untracking local files failed');
-
-    const agent = agentNameFromConfig(config);
-    if (git(repo, ['diff', '--cached', '--quiet']).ok) {
-      status.last_result = 'nothing-to-commit';
-    } else {
-      const subject = `hermit backup ${nowStamp().slice(0, 16)}Z`;
-      const body = `mode: ${status.mode}\nfiles scanned: ${candidates.length}\nrefused: ${refused.length}`;
-      const commit = git(repo, [...identityArgs(agent), 'commit', '-q', '-m', subject, '-m', body]);
-      if (!commit.ok) {
-        // A repo hook rejected it. Recorded, never bypassed: --no-verify is exactly
-        // what the hardened profile denies, and a backup is not the place to win
-        // that argument.
-        return fail(status, 'error', safe(commit.stderr).slice(0, 200) || 'commit failed');
-      }
-      status.last_result = 'committed';
-      status.last_commit = git(repo, ['rev-parse', 'HEAD']).stdout.trim() || null;
-      status.last_commit_at = nowStamp();
-    }
-    status.refused = refused.slice(0, REFUSED_CAP);
-
-    doPush(repo, root, backup, status);
-    writeBackupStatus(hermitDir, status);
-    if (!quiet) printJson(statusDigest(status, backup));
-    return { status };
+    if (repo !== 'own' && copied) status.last_success_at = nowStamp();
+    status.last_error ??= copyError;
   } catch (e: any) {
-    return fail(status, 'error', safe(e?.message ?? e).slice(0, 200));
+    fail(status, 'error', safe(e?.message ?? e).slice(0, 200));
   } finally {
     releaseLock(lockPath(hermitDir));
   }
-
-  function fail(s: Json, result: string, message: string): RunOutcome {
-    s.last_result = result;
-    s.last_error = message;
-    writeBackupStatus(hermitDir, s);
-    if (!quiet) printJson(statusDigest(s, backup));
-    return { status: s };
-  }
-}
-
-/** Added/modified/untracked paths. Deletions are staged by `add -A` but carry no content to scan. */
-function porcelainCandidates(repo: string): string[] {
-  const res = git(repo, ['status', '--porcelain=v1', '-z', '-uall', '--no-renames']);
-  if (!res.ok) return [];
-  const out: string[] = [];
-  for (const entry of res.stdout.split('\0')) {
-    if (entry.length < 4) continue;
-    const xy = entry.slice(0, 2);
-    const rel = entry.slice(3);
-    if (!rel) continue;
-    if (/[AM?]/.test(xy)) out.push(rel);
-  }
-  return out;
-}
-
-/** Every file under `entries`, as paths relative to `root`. */
-function walkManifest(root: string, entries: string[] = BACKUP_MANIFEST): string[] {
-  const out: string[] = [];
-  const walk = (rel: string) => {
-    const abs = path.join(root, rel);
-    let children: fs.Dirent[];
-    try { children = fs.readdirSync(abs, { withFileTypes: true }); } catch { return; }
-    for (const e of children) {
-      const childRel = `${rel}/${e.name}`;
-      if (e.name === '.git' || LOCAL_ONLY.includes(childRel)) continue;
-      if (e.isDirectory()) walk(childRel);
-      else if (e.isFile()) out.push(childRel);
-    }
-  };
-  for (const entry of entries) {
-    const abs = path.join(root, entry);
-    if (!fs.existsSync(abs)) continue;
-    if (fs.statSync(abs).isDirectory()) walk(entry);
-    else out.push(entry);
-  }
-  return out;
+  writeBackupStatus(hermitDir, status);
+  return statusDigest(status);
 }
 
 function failPush(status: Json, message: string): void {
@@ -281,12 +260,9 @@ function failPush(status: Json, message: string): void {
   status.last_push_error = message;
 }
 
-function doPush(repo: string, root: string, backup: Json, status: Json): void {
+function doPush(root: string, backup: Json, status: Json): void {
   if (!backup.remote || backup.push !== true) {
     status.push = 'disabled';
-    if (status.last_result === 'committed' || status.last_result === 'nothing-to-commit') {
-      status.last_success_at = nowStamp();
-    }
     return;
   }
   const target = toPushUrl(backup.remote);
@@ -294,7 +270,11 @@ function doPush(repo: string, root: string, backup: Json, status: Json): void {
     failPush(status, `unusable remote "${safe(backup.remote)}"`);
     return;
   }
-  const branch = currentBranch(repo);
+  if (hostRepoRemotes(root).has(normalizeRemote(backup.remote) ?? '')) {
+    failPush(status, 'backup.remote belongs to a project repository; use a private repository of its own');
+    return;
+  }
+  const branch = currentBranch(root);
   if (!branch) {
     failPush(status, 'no current branch');
     return;
@@ -303,14 +283,14 @@ function doPush(repo: string, root: string, backup: Json, status: Json): void {
 
   let res;
   if (target.kind === 'local') {
-    res = git(repo, ['push', '--porcelain', target.url, refspec], { timeoutMs: PUSH_TIMEOUT_MS });
+    res = git(root, ['push', '--porcelain', target.url, refspec], { timeoutMs: PUSH_TIMEOUT_MS });
   } else {
     const token = resolveToken(root);
     if (!token) {
       failPush(status, 'no token (HERMIT_BACKUP_TOKEN, GH_TOKEN, or .env)');
       return;
     }
-    res = git(repo, [...CRED_HELPER_ARGS, 'push', '--porcelain', target.url, refspec],
+    res = git(root, [...CRED_HELPER_ARGS, 'push', '--porcelain', target.url, refspec],
       { env: pushEnv(token), timeoutMs: PUSH_TIMEOUT_MS });
   }
 
@@ -319,7 +299,6 @@ function doPush(repo: string, root: string, backup: Json, status: Json): void {
     status.last_push_at = nowStamp();
     status.consecutive_push_failures = 0;
     status.last_push_error = null;
-    status.last_success_at = nowStamp();
     return;
   }
   const combined = `${res.stdout}\n${res.stderr}`;
@@ -328,7 +307,7 @@ function doPush(repo: string, root: string, backup: Json, status: Json): void {
     // Deliberately terminal: reconciling means pulling or forcing, and a backup
     // job must do neither to a live workspace.
     status.push = 'diverged';
-    status.last_push_error = 'remote has commits this hermit lacks — reconcile manually (docs/backup.md)';
+    status.last_push_error = 'remote has commits this agent lacks: reconcile manually (docs/backup.md)';
   } else {
     status.push = 'failed';
     status.last_push_error = safe(res.stderr).slice(0, 200) || 'push failed';
@@ -336,204 +315,147 @@ function doPush(repo: string, root: string, backup: Json, status: Json): void {
 }
 
 // ---------------------------------------------------------------------------
-// setup
+// adopt
 // ---------------------------------------------------------------------------
 
-async function doSetup(hermitDir: string, root: string, configDir: string, argv: string[]): Promise<number> {
-  if (!readConfigOrNull(hermitDir)) {
-    process.stderr.write(`backup setup: no ${HERMIT_DIR}/config.json here — run this from the hermit's project root\n`);
-    return 1;
-  }
-  const yes = argv.includes('--yes');
-  const tty = Boolean(process.stdin.isTTY);
-  const rl = tty ? readline.createInterface({ input: process.stdin, output: process.stdout }) : null;
-  const ask = async (question: string, fallback: string): Promise<string> => {
-    if (!rl) return fallback;
-    const answer = (await rl.question(`${question} [${fallback || 'none'}]: `)).trim();
-    return answer || fallback;
+// The lines component-privacy.ts wrote while this folder was not the agent's own repository.
+const HIDDEN_COMPONENT_RE = /^\.claude\/(?:skills\/[^/]+\/|agents\/[^/]+\.md)$/;
+
+/** Let git see the agent's own skills again. Returns the paths that were hidden. */
+function unhideComponents(root: string): string[] {
+  const file = path.resolve(root, git(root, ['rev-parse', '--git-path', 'info/exclude']).stdout.trim());
+  if (!fs.existsSync(file)) return [];
+  const lines = fs.readFileSync(file, 'utf-8').split('\n');
+  const hidden = lines.filter(line => HIDDEN_COMPONENT_RE.test(line.trim()));
+  if (hidden.length) writeFileAtomic(file, lines.filter(line => !hidden.includes(line)).join('\n'));
+  return hidden.map(line => line.trim());
+}
+
+/** A helper's worktree starts from the last local commit, not the last pushed one. */
+function setWorktreeBase(root: string): void {
+  const file = path.join(root, '.claude', 'settings.json');
+  const local = readJson(path.join(root, '.claude', 'settings.local.json'));
+  const settings = fs.existsSync(file) ? readJson(file) : {};
+  if (!settings || settings.worktree?.baseRef || local?.worktree?.baseRef) return;
+  settings.worktree = { ...settings.worktree, baseRef: 'head' };
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  // Through a link, so a shared file stays shared.
+  writeFileAtomic(fs.existsSync(file) ? fs.realpathSync(file) : file, JSON.stringify(settings, null, 2) + '\n');
+}
+
+/** Upgrade only: settings an older version wrote that nobody chose, or that no longer exist. */
+function dropOldSettings(hermitDir: string): void {
+  const file = path.join(hermitDir, 'config.json');
+  const backup = readConfigRaw(hermitDir)?.backup;
+  if (!backup) return;
+  const unset = (key: string) => {
+    const res = spawnSync(process.execPath, [path.join(import.meta.dir, 'settings-edit.ts'), file, 'unset', key], { encoding: 'utf-8' });
+    if (res.status !== 0) throw new Error(`could not remove ${key}: ${safe(res.stdout).slice(0, 200)}`);
+  };
+  if ('mode' in backup) unset('backup.mode');
+  // An old setup template wrote `false`. After a run or with a remote, someone turned it off.
+  if (backup.enabled === false && !backup.remote && !readBackupStatus(hermitDir)) unset('backup.enabled');
+}
+
+function doAdopt(agent: Agent, ifTracked: boolean): Json {
+  const { hermitDir, root } = agent;
+  if (ifTracked) dropOldSettings(hermitDir);
+  const config = readSettledConfig(hermitDir);
+  const repo = repoState(root);
+  if (ifTracked && config?.backup?.enabled !== true) return { status: 'skipped', reason: 'turned_off' };
+  if (!ifTracked && repo === 'inside_project') return { status: 'skipped', reason: repo };
+  if (!lock(hermitDir)) return { status: 'waiting', reason: 'locked' };
+
+  const status = beginStatus(hermitDir);
+  const waiting = (reason: string, detail = status.last_error) => {
+    status.last_result ??= 'error';
+    status.last_error = detail;
+    return { status: 'waiting', reason, detail };
   };
   try {
-    let mode = flagValue(argv, '--mode') ?? (tty ? await ask('Backup mode (workspace/mirror)', 'workspace') : 'workspace');
-    if (mode !== 'workspace' && mode !== 'mirror') {
-      process.stderr.write(`backup setup: --mode must be workspace or mirror, got "${mode}"\n`);
-      return 2;
+    if (ifTracked && repo !== 'own') {
+      if (!privateCopy(agent, status)) return waiting('private_copy_failed');
+      status.last_result = 'copied';
+      status.last_success_at = nowStamp();
+      return { status: 'skipped', reason: repo, snapshot_at: status.snapshot_at };
     }
+    if (!(repo === 'no_git' ? hasConfig(root, status) : canCommit(root, status))) return waiting(snakeToken(status.last_result));
+    if (scanRefusedPaths(root, [CONFIG]).length) {
+      return waiting('config_has_credential', `${CONFIG} holds what looks like a credential; move it to .env`);
+    }
+    if (!privateCopy(agent, status)) return waiting('private_copy_failed');
 
-    if (mode === 'workspace' && !git(root, ['rev-parse', '--is-inside-work-tree']).ok) {
-      const answer = yes || !tty ? 'y' : (await ask(`No git repository at ${root}. Initialize one? (y/n)`, 'y'));
-      if (answer.toLowerCase().startsWith('y')) {
-        git(root, ['init', '-q', '-b', 'main']);
-      } else {
-        mode = 'mirror';
-        process.stdout.write('Using mirror mode: hermit state is copied to a separate repo instead.\n');
-      }
+    if (repo === 'no_git') {
+      const init = git(root, ['init', '-q', '-b', 'main']);
+      if (!init.ok) return waiting('git_init_failed', safe(init.stderr).slice(0, 200));
     }
+    writeGitignore(root, fs.readFileSync(GITIGNORE_TEMPLATE, 'utf-8'));
+    const unhidden = unhideComponents(root);
+    // For the commits the agent or an operator makes here by hand.
+    for (const [key, value] of identity(agentNameFromConfig(config))) {
+      if (!git(root, ['config', key]).stdout.trim()) git(root, ['config', key, value]);
+    }
+    setWorktreeBase(root);
 
-    const schedule = flagValue(argv, '--schedule') ?? (tty ? await ask('Schedule (5-field cron)', '0 3 * * *') : '0 3 * * *');
-    const cronErr = validateCronSchedule(schedule);
-    if (cronErr) {
-      process.stderr.write(`backup setup: invalid --schedule "${schedule}" — ${cronErr}\n`);
-      return 2;
+    if (!commitChanges(agent, config, status, "Save the agent's files")) return waiting('commit_failed');
+    if (repoState(root) !== 'own') {
+      const rule = git(root, ['check-ignore', '-v', '--', CONFIG]).stdout.trim();
+      return waiting('config_ignored', `${CONFIG} is still ignored: ${safe(rule).slice(0, 200)}`);
     }
-    const tz = readSettledConfig(hermitDir)?.timezone ?? 'machine local time';
-    process.stdout.write(`Backups will fire on "${schedule}" in ${tz}.\n`);
-
-    const existingOrigin = git(root, ['remote', 'get-url', 'origin']).stdout.trim();
-    let remoteFlag = flagValue(argv, '--remote');
-    if (remoteFlag === undefined) {
-      if (!tty) { process.stderr.write('backup setup: --remote is required when stdin is not a terminal (pass "" for commit-only)\n'); return 2; }
-      remoteFlag = await ask('Push to remote (blank = commit only)', mode === 'workspace' ? existingOrigin : '');
-    }
-    const remote = remoteFlag.trim();
-
-    if (remote) {
-      const target = toPushUrl(remote);
-      if (!target) {
-        process.stderr.write(`backup setup: "${remote}" is not a pushable remote — use https://, git@host:path, ssh://, file:// or an absolute path\n`);
-        return 2;
-      }
-      const forbidden = hostRepoRemotes(root, mode);
-      const normalized = normalizeRemote(remote);
-      if (normalized && forbidden.has(normalized)) {
-        process.stderr.write(mode === 'mirror'
-          ? `backup setup: "${remote}" is this workspace's own remote — mirror mode exists to keep hermit state off it; use --mode workspace instead\n`
-          : `backup setup: "${remote}" belongs to a project repository under this workspace; back up to a dedicated private repo\n`);
-        return 2;
-      }
-      // No --exit-code: a brand-new empty backup repo is the normal case, and it
-      // answers with an empty ref list. Only unreachable or unauthorized fails.
-      let probe;
-      if (target.kind === 'local') {
-        probe = git(root, ['ls-remote', target.url], { timeoutMs: PUSH_TIMEOUT_MS });
-      } else {
-        const token = resolveToken(root);
-        if (!token) {
-          process.stderr.write('backup setup: set HERMIT_BACKUP_TOKEN (or GH_TOKEN), or add HERMIT_BACKUP_TOKEN= to the project .env\n');
-          return 2;
-        }
-        probe = git(root, [...CRED_HELPER_ARGS, 'ls-remote', target.url],
-          { env: pushEnv(token), timeoutMs: PUSH_TIMEOUT_MS });
-      }
-      if (!probe.ok) {
-        process.stderr.write(`backup setup: cannot reach ${remote} — ${safe(probe.stderr).slice(0, 200)}\n`);
-        return 2;
-      }
-    }
-
-    const repo = mode === 'mirror' ? mirrorDir(configDir, root) : root;
-    if (mode === 'mirror') {
-      fs.mkdirSync(repo, { recursive: true });
-      if (!fs.existsSync(path.join(repo, '.git'))) git(repo, ['init', '-q', '-b', 'main']);
-    }
-    // Remote config is the operator's: we only fill in a missing origin so their own
-    // `git log origin/...` works. The push itself always uses an explicit URL, so a
-    // manual `git push` on this box keeps whatever auth it had.
-    if (remote && !git(repo, ['remote', 'get-url', 'origin']).ok) {
-      git(repo, ['remote', 'add', 'origin', remote]);
-    }
-
-    if (mode === 'workspace') {
-      const counts = rewriteGitignoreForWorkspace(root, fs.readFileSync(GITIGNORE_TEMPLATE, 'utf-8'));
-      process.stdout.write(`.gitignore: stopped ignoring ${counts.removed} hermit path(s), added ${counts.added} guard line(s).\n`);
-    }
-
-    const envFiles = [
-      { file: 'config.json', fate: 'will be committed', keys: Object.keys(readConfigOrNull(hermitDir)?.env ?? {}) },
-      { fate: 'may be committed, unless git ignores it or it is in a nested repository,', ...linkedSettingsEnv(root, mode) },
-    ].filter(e => e.keys.length);
-    if (envFiles.length) {
-      process.stdout.write('\n');
-      for (const e of envFiles) process.stdout.write(`${e.file} ${e.fate} and it defines env vars: ${e.keys.join(', ')}.\n`);
-      process.stdout.write('Credentials belong in .env (refused by the backup), not in config.env.\n');
-      if (!yes && tty) {
-        const go = await ask('Continue? (y/n)', 'y');
-        if (!go.toLowerCase().startsWith('y')) { process.stdout.write('Aborted; nothing was written.\n'); return 1; }
-      }
-    }
-
-    // One validated object, one audit entry: settings-edit validates the whole
-    // config before writing, so a rejected block leaves config.json untouched.
-    const block = JSON.stringify({
-      enabled: true, mode, schedule, remote: remote || null,
-      push: !argv.includes('--no-push'), include: [],
-    });
-    const res = spawnSync(process.execPath, [
-      path.join(import.meta.dir, 'settings-edit.ts'), path.join(hermitDir, 'config.json'), 'set', 'backup', block,
-    ], { encoding: 'utf-8' });
-    if (res.status !== 0) {
-      process.stderr.write(`backup setup: settings-edit rejected the block — ${safe(res.stdout).slice(0, 300)}\n`);
-      return 1;
-    }
-
-    const seeded = readBackupStatus(hermitDir) ?? { version: 1 };
-    seeded.configured_at = nowStamp();
-    writeBackupStatus(hermitDir, seeded);
-    // Seed the cursor at now so the next watchdog tick does not immediately re-fire
-    // the run we are about to do here.
-    writeBackupSchedule(hermitDir, { version: 1, last_consumed_mark: new Date(Math.floor(Date.now() / 60000) * 60000).toISOString() });
-
-    process.stdout.write('\nRunning the first backup now...\n');
-    const outcome = doRun(hermitDir, root, configDir, true);
-    if (outcome) process.stdout.write(formatStatus(outcome.status, { mode }) + '\n');
-    if (remote && toPushUrl(remote)?.kind === 'https') {
-      process.stdout.write('\nPushes read HERMIT_BACKUP_TOKEN (or GH_TOKEN) from the environment the watchdog runs in;\n');
-      process.stdout.write('on a host timer that environment is bare, so put it in the project .env. See docs/backup.md.\n');
-    }
-    return 0;
+    status.last_success_at = nowStamp();
+    return {
+      status: status.last_result === 'committed' ? 'adopted' : 'unchanged',
+      ...(status.last_result === 'committed' ? { commit: status.last_commit } : {}),
+      ...(unhidden.length ? { unhidden } : {}),
+      ...(status.refused.length ? { refused: status.refused } : {}),
+    };
+  } catch (e: any) {
+    return waiting('error', safe(e?.message ?? e).slice(0, 200));
   } finally {
-    rl?.close();
+    writeBackupStatus(hermitDir, status);
+    releaseLock(lockPath(hermitDir));
   }
-}
-
-/**
- * The backup refuses settings.local.json by name. When that file is a link, the project
- * file it points to can still be backed up under its own name, so setup names its env keys.
- */
-function linkedSettingsEnv(root: string, mode: string): { file: string; keys: string[] } {
-  const none = { file: '', keys: [] };
-  try {
-    const link = path.join(root, '.claude', 'settings.local.json');
-    if (!fs.lstatSync(link).isSymbolicLink()) return none;
-    const file = path.relative(fs.realpathSync(root), fs.realpathSync(link)).split(path.sep).join('/');
-    const covered = mode === 'mirror' ? BACKUP_MANIFEST.some(e => file === e || file.startsWith(`${e}/`)) : !file.startsWith('../');
-    if (!covered || scanRefusedPaths(root, [file]).length) return none;
-    return { file, keys: Object.keys(JSON.parse(fs.readFileSync(link, 'utf-8'))?.env ?? {}) };
-  } catch { return none; } // absent is normal
 }
 
 // ---------------------------------------------------------------------------
 
+function doStatus({ hermitDir, root, configDir }: Agent): Json {
+  // Names only: config.json is committed, so whoever says yes to that should know them.
+  const config = readSettledConfig(hermitDir);
+  const envNames = Object.keys(config?.env ?? {});
+  const oldMirror = mirrorDir(configDir, root);
+  return {
+    ...statusDigest(readBackupStatus(hermitDir)),
+    enabled: config?.backup?.enabled === true,
+    repo: repoState(root),
+    ...(envNames.length ? { env_names: envNames } : {}),
+    ...(fs.existsSync(path.join(oldMirror, '.git')) ? { old_mirror: oldMirror } : {}),
+  };
+}
+
 const USAGE = [
-  'backup [run]   commit the agent state, and push it when that is set up',
-  "backup setup [--mode workspace|mirror] [--schedule '<cron>'] [--remote '<url>'] [--no-push] [--yes]   without a terminal --remote is required; \"\" means no remote",
+  'backup [run]   private copy, then commit the agent\'s files, and push them when a remote is set',
+  "backup run --message '<text>'   commit the agent's files now, with this subject",
+  'backup adopt [--if-tracked]   make this folder the agent\'s own Git repository; with the flag, only bring one that already is up to date',
   'backup status   the last backup',
 ];
 
-async function main(): Promise<void> {
-  if (process.argv.slice(2).some(isHelp)) { printUsage(USAGE); return; }
-  const verb = process.argv[2] ?? 'run';
-  const { hermitDir, root } = resolveRoot();
-  const configDir = adoptConfigDir();
-
+function main(): void {
+  const args = process.argv.slice(2);
+  if (args.some(isHelp)) { printUsage(USAGE); return; }
+  const verb = args[0] ?? 'run';
   if (verb === 'run') {
-    doRun(hermitDir, root, configDir);
-    process.exit(0);
-  }
-  if (verb === 'status') {
-    const config = readSettledConfig(hermitDir);
-    printJson(statusDigest(readBackupStatus(hermitDir), config?.backup ?? {}));
-    process.exit(0);
-  }
-  if (verb === 'setup') {
-    process.exit(await doSetup(hermitDir, root, configDir, process.argv.slice(3)));
-  }
-  exitError();
+    const message = flagValue(args, '--message');
+    if (args.includes('--message') && !message?.trim()) exitError();
+    printJson(doRun(resolveAgent(), message));
+  } else if (verb === 'adopt') printJson(doAdopt(resolveAgent(), args.includes('--if-tracked')));
+  else if (verb === 'status') printJson(doStatus(resolveAgent()));
+  else exitError();
 }
 
 if (import.meta.main) {
-  main().catch((e) => {
-    if (process.argv[2] === 'setup') process.stderr.write(`backup: ${safe(e?.message ?? e)}\n`);
-    else printJson({ error: `backup_failed:${safe(e?.message ?? e)}` });
+  try { main(); } catch (e: any) {
+    printJson({ error: `backup_failed:${safe(e?.message ?? e)}` });
     process.exit(1);
-  });
+  }
 }

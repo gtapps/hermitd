@@ -16,7 +16,7 @@ afterAll(cleanup);
 const HOUR = 3600_000;
 const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString();
 
-function fixture(backup: any, status?: any, schedule?: any) {
+function fixture(backup: any, status?: any, schedule: any = { version: 1, last_consumed_mark: iso(5 * 60_000) }) {
   const dir = freshDir();
   const hermit = path.join(dir, '.hermit');
   fs.mkdirSync(path.join(hermit, 'state'), { recursive: true });
@@ -27,20 +27,34 @@ function fixture(backup: any, status?: any, schedule?: any) {
 }
 
 // Hourly, so "two missed windows" is reachable without faking the clock.
-const HOURLY = { enabled: true, mode: 'workspace', schedule: '0 * * * *', remote: '/srv/x.git', push: true, include: [] };
+const HOURLY = { enabled: true, schedule: '0 * * * *', remote: '/srv/x.git', push: true, include: [] };
 
 describe('doctor: backup', () => {
-  test('not configured is ok, and says where to configure it', () => {
-    const r = fixture({ enabled: false, mode: 'workspace', schedule: '0 3 * * *', remote: null, push: true, include: [] });
+  test('turned off is ok, and says so', () => {
+    const r = fixture({ enabled: false, schedule: '0 3 * * *', remote: null, push: true, include: [] });
     expect(r.status).toBe('ok');
-    expect(r.detail).toContain('not configured');
-    expect(r.detail).toContain('backup setup');
+    expect(r.detail).toContain('turned off');
   });
 
   test('configured but not yet run is ok while the first window is still ahead', () => {
-    const r = fixture(HOURLY, { version: 1, configured_at: iso(5 * 60_000) });
+    const r = fixture(HOURLY, { version: 1, first_attempt_at: iso(5 * 60_000) });
     expect(r.status).toBe('ok');
     expect(r.detail).toContain('first run pending');
+  });
+
+  test('without a watchdog there is no nightly run to miss', () => {
+    expect(fixture(undefined, undefined, null)).toMatchObject({ status: 'ok', detail: expect.stringContaining('starts with the always-on agent') });
+    expect(fixture(HOURLY, { version: 1, last_success_at: iso(500 * HOUR) }, null).status).toBe('ok');
+  });
+
+  test('a folder that is not the agent\'s own repository says so', () => {
+    const r = fixture(HOURLY, { version: 1, last_success_at: iso(10 * 60_000) });
+    expect(r.detail).toContain('private copy only (docs/backup.md)');
+  });
+
+  test('paths the private copy could not read are a warning', () => {
+    const r = fixture(HOURLY, { version: 1, last_success_at: iso(10 * 60_000), push: 'ok', copy_skipped: ['.hermit/raw/x'] });
+    expect(r).toMatchObject({ status: 'warn', detail: expect.stringContaining('first .hermit/raw/x') });
   });
 
   test('a recent success is ok and reports its age', () => {
@@ -72,12 +86,12 @@ describe('doctor: backup', () => {
     });
     expect(r.status).toBe('warn');
     expect(r.detail).toContain('two scheduled runs missed');
-    expect(r.detail).toContain('backup setup');
+    expect(r.detail).toContain('backup run');
     expect(r.detail).toContain('dirty-index');
   });
 
   test('configured long ago with no run at all warns', () => {
-    const r = fixture(HOURLY, { version: 1, configured_at: iso(5 * HOUR) });
+    const r = fixture(HOURLY, { version: 1, first_attempt_at: iso(5 * HOUR) });
     expect(r.status).toBe('warn');
     expect(r.detail).toContain('never succeeded');
   });
@@ -89,7 +103,7 @@ describe('doctor: backup', () => {
     });
     expect(r.status).toBe('warn');
     expect(r.detail).toContain('docs/backup.md');
-    expect(r.detail).not.toContain('backup setup');
+    expect(r.detail).not.toContain('backup run');
   });
 
   test('three consecutive push failures warn with the last error', () => {
@@ -99,7 +113,7 @@ describe('doctor: backup', () => {
     });
     expect(r.status).toBe('warn');
     expect(r.detail).toContain('push failing');
-    expect(r.detail).toContain('backup setup');
+    expect(r.detail).toContain('backup run');
     expect(r.detail).toContain('could not read Username');
   });
 

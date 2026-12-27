@@ -131,9 +131,7 @@
     "redact_operator_text": true
   },
   "backup": {
-    "_note": "Scheduled git snapshot of this hermit's own state. Inert until you run `hermitd run backup setup` from a terminal.",
-    "enabled": false,
-    "mode": "workspace",
+    "enabled": true,
     "schedule": "0 3 * * *",
     "remote": null,
     "push": true,

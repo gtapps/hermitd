@@ -1,10 +1,9 @@
-// Pure helpers + git wrappers for the scheduled state backup (scripts/backup.ts).
+// Helpers and git wrappers for keeping an agent's files in its own repository (scripts/backup.ts).
 //
-// Nothing here does I/O at import time, and nothing here spawns backup.ts — the
-// watchdog owns the trigger (step 0e), this file owns the decisions. The four
-// git verbs a backup must never run (pull/fetch/rebase/merge/reset, push --force,
-// --no-verify) appear nowhere in this file or its caller: a backup that rewrites
-// the live tree is a new failure class, and divergence is the operator's call.
+// Nothing here does I/O at import time, and nothing here spawns backup.ts: the watchdog
+// owns the nightly trigger. A backup never runs pull, fetch, rebase, merge, reset --hard,
+// push --force or --no-verify: it must not rewrite the live folder, and a remote that has
+// moved on is the operator's call.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,6 +14,7 @@ import { lockHeld } from './lockfile';
 import { scanCredentials } from './sanitize';
 import { transcriptPathKey } from './cc-compat';
 import { readJson, snakeToken } from './cli';
+import { defaultConfigDir } from './setup-token';
 import { writeFileAtomic } from './md-write';
 
 export type Json = any;
@@ -27,14 +27,15 @@ const WINDOW_MS = 24 * 60 * 60 * 1000;
 export const CONTENT_SCAN_CAP = 512 * 1024;
 export const TOO_LARGE_BYTES = 95 * 1024 * 1024;
 
-// Copied into the mirror repo in `mirror` mode. Workspace mode commits the repo
-// root instead, so this list is mirror-only.
-export const BACKUP_MANIFEST = ['.hermit', '.claude', 'CLAUDE.md', 'CLAUDE.local.md'];
+/** The agent's own files, from the project root. A new file elsewhere is left to whoever made it. */
+const OWN_PATHS = [
+  '.hermit', '.claude', 'CLAUDE.md', '.gitignore', '.worktreeinclude', '.mcp.json',
+  'Dockerfile.hermit', 'docker-compose.hermit.yml', 'docker-compose.override.yml', 'docker-entrypoint.hermit.sh',
+];
 
-// The .gitignore marker that says workspace-mode backup owns this file. Contains
-// the literal `.hermit` on purpose: hatch-report probes for that
-// substring to decide whether the gitignore is configured at all.
-export const WORKSPACE_MARKER = '# .hermit state is tracked here (backup: workspace mode)';
+export function ownPaths(root: string): string[] {
+  return [...OWN_PATHS, ...fs.readdirSync(root).filter(name => /^docker-.+\.hermit-local\.sh$/.test(name))];
+}
 
 // Refusal screen, not a secret boundary — see docs/backup.md. Filename shapes
 // only: `*TOKEN*`-style content globs were removed from deny-patterns.json as
@@ -53,52 +54,48 @@ export const SECRET_NAME_RES: RegExp[] = [
 const LOCAL_SETTINGS = [
   '.claude/settings.local.json',
   '.hermit/claude-settings.json',
-  '.hermit/state/claude-settings.overlay.json',
 ];
 // Helper checkouts, each with its own copy of local files. Their commits already
 // live in the repo.
-const WORKTREES = '.claude/worktrees';
-/** Never tracked by a backup, in either mode. */
-export const LOCAL_ONLY = [...LOCAL_SETTINGS, WORKTREES];
-const LOCAL_ONLY_IGNORES = [...LOCAL_SETTINGS, `${WORKTREES}/`];
+export const WORKTREES = '.claude/worktrees';
+// Live state. A worktree or an older commit that carried it would stand in for the running agent's own.
+export const STATE = '.hermit/state';
+const LOCAL_FOLDERS: Record<string, string> = { [path.posix.basename(WORKTREES)]: 'worktree', [path.posix.basename(STATE)]: 'live-state' };
+/** Never tracked by a backup, whatever .gitignore says. */
+const LOCAL_ONLY = [...LOCAL_SETTINGS, WORKTREES, STATE];
+
+/** Claude Code's transcripts and prompt history, when its config folder is inside the agent's: they hold every chat. */
+function chatHistory(root: string): string[] {
+  try {
+    const dir = path.relative(fs.realpathSync(root), fs.realpathSync(defaultConfigDir())).split(path.sep).join('/');
+    return dir && !dir.startsWith('..') && !path.isAbsolute(dir) ? [`${dir}/projects`, `${dir}/history.jsonl`] : [];
+  } catch { return []; }
+}
 
 /**
  * LOCAL_ONLY plus the names git sees when `.claude` or `.hermit` links to another folder
- * inside the project. Only the folder is resolved: a settings file that is itself a link
- * may point at an ordinary project file, which stays tracked.
+ * inside the project, or when a local-only folder is itself such a link. A settings file that
+ * is itself a link may point at an ordinary project file, which stays tracked.
  */
-function localOnlyPaths(root: string): string[] {
-  const out = new Set(LOCAL_ONLY);
-  for (const rel of LOCAL_ONLY) {
+function localOnlyPaths(root: string, rels = [...LOCAL_ONLY, ...chatHistory(root)]): string[] {
+  const out = new Set(rels);
+  const add = (abs: string) => {
+    const real = path.relative(fs.realpathSync(root), abs);
+    if (real && !real.startsWith('..')) out.add(real.split(path.sep).join('/'));
+  };
+  for (const rel of rels) {
     try {
-      const dir = fs.realpathSync(path.join(root, path.dirname(rel)));
-      const real = path.relative(fs.realpathSync(root), path.join(dir, path.basename(rel)));
-      if (!real.startsWith('../')) out.add(real.split(path.sep).join('/'));
-    } catch { /* folder absent */ }
+      const file = path.join(root, rel);
+      add(path.join(fs.realpathSync(path.dirname(file)), path.basename(rel)));
+      if (fs.statSync(file).isDirectory()) add(fs.realpathSync(file));
+    } catch { /* absent */ }
   }
   return [...out];
 }
 
-// The operator's verbatim DM log. docs/security.md states it is never committed;
-// backup honors that in every mode regardless of the gitignore.
-const DREAM_RUN_RE = /(?:^|\/)\.hermit\/state\/dream(?:\/|$)/;
-// Raw text from the sources a watch follows; the files only serve the running agent.
-const WATCH_EVENTS_RE = /(?:^|\/)\.hermit\/state\/watch-events(?:\/|$)/;
-const CHANNEL_LOG_RE = /^channel-log\.sqlite(-wal|-shm)?$/;
-
-// Transient or self-referential, and excluded for the same reason: committing
-// them makes every run produce a diff even when nothing else changed, so the
-// history stops meaning "hermit state moved". A lock is held during our own
-// `git add`; the backup's status and cursor are rewritten by the run itself.
-// Neither is needed to restore. Lock takeover markers and atomic-write temps are
-// suffixed, not prefixed (`.foo.lock.steal.<ino>.<mtime>`, `<file>.<pid>.tmp`),
-// so both shapes are matched on the tail rather than the head. The bypass notice marker is
-// about this machine: restored on another one, it would silence that machine's notice.
-const TRANSIENT_RE = /(\.lock$|\.lock\.|\.\d+\.tmp$|^backup-status\.json$|^backup-schedule\.json$|^bypass-unaccepted-notified$)/;
-// The harness command queue is moment-scoped and session-bound: a restored entry
-// would name a session that no longer exists.
-const QUEUE_DIR_RE = /^harness-(?:queue|inflight|outcomes)$/;
-const UPGRADE_COPY_RE = /(?:^|\/)\.hermit\/state\/upgrade\/(?:attempts\/)?[^/]+\/(?:before|last|violations)(?:\/|$)/;
+// Lock takeover markers and atomic-write temps are suffixed, not prefixed
+// (`.foo.lock.steal.<ino>.<mtime>`, `<file>.<pid>.tmp`), so both match on the tail.
+const TRANSIENT_RE = /(\.lock$|\.lock\.|\.\d+\.tmp$)/;
 const REPORT_COPY_RE = /(?:^|\/)\.hermit\/helper-reports\/(?:[a-z0-9]{10}\.files|\.staging-[^/]+)\//;
 
 export interface RefusedPath { path: string; reason: string; }
@@ -107,25 +104,26 @@ export interface RefusedPath { path: string; reason: string; }
 export function scanRefusedPaths(root: string, relPaths: string[]): RefusedPath[] {
   const out: RefusedPath[] = [];
   const localOnly = localOnlyPaths(root);
-  const worktrees = new Set<string>();
+  const chats = chatHistory(root);
+  const folders = new Set<string>();
   for (const rel of relPaths) {
     const local = localOnly.find(p => rel === p || rel.startsWith(`${p}/`));
-    if (local && path.posix.basename(local) === path.posix.basename(WORKTREES)) {
+    // Only a folder holds more paths; under another name it is what a linked one points to.
+    const folder = local && (chats.includes(local) ? 'chat-history' : LOCAL_FOLDERS[path.posix.basename(local)] ?? (rel === local ? undefined : 'live-state'));
+    if (folder) {
       // One entry for the whole folder: each refusal becomes a git argument.
-      if (!worktrees.has(local)) out.push({ path: local, reason: 'worktree' });
-      worktrees.add(local);
+      if (!folders.has(local)) out.push({ path: local, reason: folder });
+      folders.add(local);
       continue;
     }
     if (local) { out.push({ path: rel, reason: 'local-settings' }); continue; }
+    // Not UTF-8: the decoded name opens no file, so its content cannot be checked.
+    if (rel.includes('\uFFFD')) { out.push({ path: rel, reason: 'unreadable-name' }); continue; }
     const segments = rel.split('/');
     const base = segments[segments.length - 1] ?? '';
     if (segments.includes('.claude.local')) { out.push({ path: rel, reason: 'secret-filename' }); continue; }
     if (REPORT_COPY_RE.test(rel)) { out.push({ path: rel, reason: 'report-attachment' }); continue; }
-    if (DREAM_RUN_RE.test(rel)) { out.push({ path: rel, reason: 'dream-run' }); continue; }
-    if (WATCH_EVENTS_RE.test(rel)) { out.push({ path: rel, reason: 'watch-events' }); continue; }
-    if (UPGRADE_COPY_RE.test(rel)) { out.push({ path: rel, reason: 'upgrade-copy' }); continue; }
-    if (CHANNEL_LOG_RE.test(base)) { out.push({ path: rel, reason: 'channel-log' }); continue; }
-    if (TRANSIENT_RE.test(base) || segments.some(s => QUEUE_DIR_RE.test(s))) { out.push({ path: rel, reason: 'transient' }); continue; }
+    if (TRANSIENT_RE.test(base)) { out.push({ path: rel, reason: 'transient' }); continue; }
     if (SECRET_NAME_RES.some(re => re.test(base))) { out.push({ path: rel, reason: 'secret-filename' }); continue; }
 
     let size = -1;
@@ -198,12 +196,8 @@ export function childRepoDirs(root: string): string[] {
   return found;
 }
 
-/**
- * Remotes the backup must never push to: the enclosing project repo, any child
- * repo, and — in mirror mode — the workspace repo itself (pushing hermit state to
- * the project's own remote is exactly what mirror mode exists to avoid).
- */
-export function hostRepoRemotes(root: string, mode: string): Set<string> {
+/** Remotes the backup must never push to: the enclosing project repo and any child repo. */
+export function hostRepoRemotes(root: string): Set<string> {
   const out = new Set<string>();
   const collect = (dir: string) => {
     const res = git(dir, ['remote', '-v']);
@@ -220,7 +214,6 @@ export function hostRepoRemotes(root: string, mode: string): Set<string> {
     if (top.ok && top.stdout.trim()) collect(top.stdout.trim());
   }
   for (const rel of childRepoDirs(root)) collect(path.join(root, rel));
-  if (mode === 'mirror') collect(root);
   return out;
 }
 
@@ -245,20 +238,66 @@ export function git(repoDir: string, args: string[], opts: { env?: NodeJS.Proces
   }
 }
 
+export type RepoState = 'own' | 'undecided' | 'inside_project' | 'no_git';
+
+/** Whose repository the agent's folder is in: its own once it tracks the agent's config. */
+export function repoState(root: string): RepoState {
+  // Any owner: git calls a parent repository of another user "not a repository".
+  const top = git(root, ['-c', 'safe.directory=*', 'rev-parse', '--show-toplevel']);
+  if (!top.ok || !top.stdout.trim()) return 'no_git';
+  if (fs.realpathSync(top.stdout.trim()) !== fs.realpathSync(root)) return 'inside_project';
+  return git(root, ['ls-files', '--', '.hermit/config.json']).stdout ? 'own' : 'undecided';
+}
+
 /**
- * Drop `root`'s local-only paths from the index and leave the files on disk. Not
- * `git rm --cached`: that silently skips entries outside a sparse checkout. Names travel
- * in git's quoted form, because decoding raw ones would corrupt any that is not UTF-8.
+ * `root`'s local-only paths in the index, in git's quoted form: decoding raw names would
+ * corrupt any that is not UTF-8.
  */
-export function untrackLocalOnly(repo: string, root: string): GitResult {
-  const tracked = git(repo, ['-c', 'core.quotePath=true', '--literal-pathspecs', 'ls-files', '--', ...localOnlyPaths(root)]);
+export function trackedLocalOnly(root: string, rels?: string[]): GitResult {
+  return git(root, ['-c', 'core.quotePath=true', '--literal-pathspecs', 'ls-files', '--', ...localOnlyPaths(root, rels)]);
+}
+
+/**
+ * Drop those paths from the index and leave the files on disk. Not `git rm --cached`: that
+ * silently skips entries outside a sparse checkout.
+ */
+export function untrackLocalOnly(root: string, rels?: string[]): GitResult {
+  const tracked = trackedLocalOnly(root, rels);
   if (!tracked.ok || !tracked.stdout) return tracked;
-  return git(repo, ['update-index', '--force-remove', '--stdin'], { input: tracked.stdout });
+  return git(root, ['update-index', '--force-remove', '--stdin'], { input: tracked.stdout });
+}
+
+/** Paths git would add (new or changed) and the own paths that hold the new ones. */
+export function changedPaths(root: string): { candidates: string[]; newIn: string[] } {
+  const own = ownPaths(root);
+  // git names a linked folder's files by where they really are.
+  try {
+    const real = path.relative(fs.realpathSync(root), fs.realpathSync(path.join(root, '.claude'))).split(path.sep).join('/');
+    if (real && !real.startsWith('../')) own.push(real);
+  } catch { /* absent */ }
+  const res = git(root, ['status', '--porcelain=v1', '-z', '-uall', '--no-renames']);
+  const candidates: string[] = [];
+  const newIn = new Set<string>();
+  for (const entry of res.ok ? res.stdout.split('\0') : []) {
+    const rel = entry.slice(3);
+    if (!rel) continue;
+    if (entry.startsWith('??')) {
+      const owner = own.find(p => rel === p || rel.startsWith(`${p}/`));
+      if (!owner) continue;
+      newIn.add(owner);
+    } else if (!/[AMT]/.test(entry.slice(0, 2))) continue; // a deletion has no content to scan
+    candidates.push(rel);
+  }
+  return { candidates, newIn: [...newIn] };
+}
+
+export function identity(agentName: string): [key: string, value: string][] {
+  const name = (agentName || 'hermit').replace(/[^\p{L}\p{M}\p{N}_ .-]\p{M}*/gu, '') || 'hermit';
+  return [['user.name', name], ['user.email', `${name.replace(/\s+/g, '-')}@hermit.local`]];
 }
 
 export function identityArgs(agentName: string): string[] {
-  const name = (agentName || 'hermit').replace(/[^\p{L}\p{M}\p{N}_ .-]\p{M}*/gu, '') || 'hermit';
-  return ['-c', `user.name=${name}`, '-c', `user.email=${name.replace(/\s+/g, '-')}@hermit.local`, '-c', 'commit.gpgsign=false'];
+  return [...identity(agentName).flatMap(([key, value]) => ['-c', `${key}=${value}`]), '-c', 'commit.gpgsign=false'];
 }
 
 /**
@@ -326,10 +365,6 @@ export function currentBranch(repoDir: string): string | null {
 // Paths and state
 // ---------------------------------------------------------------------------
 
-export function mirrorDir(configDir: string, root: string): string {
-  return path.join(configDir, 'hermit-backups', transcriptPathKey(root));
-}
-
 export function schedulePath(hermitDir: string): string {
   return path.join(hermitDir, 'state', 'backup-schedule.json');
 }
@@ -344,8 +379,7 @@ export function lockPath(hermitDir: string): string {
 
 // writeFileAtomic is per-PID tmp + rename: a shared tmp name lets two writers
 // truncate the same fd and publish a zero-length file (lib/runtime.ts explains
-// the same reasoning). The mkdir is ours — state/ may not exist yet on a fresh
-// mirror repo.
+// the same reasoning).
 function writeJsonAtomic(p: string, data: Json): void {
   fs.mkdirSync(path.dirname(p), { recursive: true });
   writeFileAtomic(p, JSON.stringify(data, null, 2) + '\n');
@@ -428,189 +462,100 @@ export function evaluateBackupDue(config: Json, hermitDir: string, now: Date): b
 /**
  * Mirror the CC-owned auto-memory into the backed-up tree. It lives outside every
  * workspace (`<configDir>/projects/<key>/`), so a repo-only backup would miss the
- * most valuable state. `destDir` is the workspace hermit dir in workspace mode and
- * the mirror repo in mirror mode — mirror mode never writes into the workspace.
+ * most valuable state.
  */
-export function syncMemoryMirror(destDir: string, configDir: string, root: string, include: string[]): void {
+// Modification times are kept, so the private copy can link what did not change.
+export function syncMemoryMirror(hermitDir: string, configDir: string, root: string, include: string[]): void {
   const src = path.join(configDir, 'projects', transcriptPathKey(root));
-  const dest = path.join(destDir, 'memory-mirror');
+  const dest = path.join(hermitDir, 'memory-mirror');
   fs.rmSync(dest, { recursive: true, force: true });
   const memSrc = path.join(src, 'memory');
   if (fs.existsSync(memSrc)) {
     fs.mkdirSync(dest, { recursive: true });
-    fs.cpSync(memSrc, path.join(dest, 'memory'), { recursive: true, dereference: false });
+    fs.cpSync(memSrc, path.join(dest, 'memory'), { recursive: true, dereference: false, preserveTimestamps: true });
   }
   if (include.includes('transcripts') && fs.existsSync(src)) {
     fs.mkdirSync(dest, { recursive: true });
     for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
       if (entry.isFile() && entry.name.endsWith('.jsonl')) {
-        fs.copyFileSync(path.join(src, entry.name), path.join(dest, entry.name));
+        const copy = path.join(dest, entry.name);
+        fs.copyFileSync(path.join(src, entry.name), copy);
+        const { atime, mtime } = fs.statSync(path.join(src, entry.name));
+        fs.utimesSync(copy, atime, mtime);
       }
     }
   }
 }
 
-/** Copy the manifest into the mirror repo, pruning refused paths and nested repos. */
-export function syncMirror(root: string, mirror: string, refused: RefusedPath[]): void {
-  const refusedAbs = new Set(refused.map(r => path.join(root, r.path)));
-  for (const entry of BACKUP_MANIFEST) {
-    const src = path.join(root, entry);
-    const dest = path.join(mirror, entry);
-    fs.rmSync(dest, { recursive: true, force: true });
-    if (!fs.existsSync(src)) continue;
-    fs.cpSync(src, dest, {
-      recursive: true,
-      dereference: false,
-      filter: (from) => {
-        const relative = path.relative(root, from).split(path.sep).join('/');
-        if (refusedAbs.has(from) || LOCAL_ONLY.includes(relative) || DREAM_RUN_RE.test(relative) || WATCH_EVENTS_RE.test(relative) || UPGRADE_COPY_RE.test(relative)) return false;
-        const base = path.basename(from);
-        if (base === '.git' || CHANNEL_LOG_RE.test(base) || TRANSIENT_RE.test(base) || QUEUE_DIR_RE.test(base)) return false;
-        try { if (fs.statSync(from).isDirectory() && fs.existsSync(path.join(from, '.git'))) return false; } catch { /* ignore */ }
-        return true;
-      },
-    });
-  }
-}
-
 // ---------------------------------------------------------------------------
-// .gitignore (workspace mode)
+// .gitignore
 // ---------------------------------------------------------------------------
 
-/**
- * Lines the template ignores that workspace-mode backup must keep ignoring.
- * The local settings files are here for the same reason as `.claude.local/`:
- * they carry the operator's `env` values, so un-ignoring them would let any
- * `git add -A` commit live tokens.
- */
-const GITIGNORE_KEEP = new Set([
-  '.claude/scheduled_tasks.lock',
-  '.claude.local/',
-  ...LOCAL_ONLY_IGNORES,
+// Ignored by the template until agents got their own repository. Now saved in Git.
+const NOW_COMMITTED = new Set([
+  '.hermit/config.json', '.hermit/TASKS.md', '.hermit/compiled/', '.hermit/INSTRUCTIONS.md', '.hermit/resident-prompt.md',
+  '.hermit/helper-prompt.md', '.hermit/HEARTBEAT.md', '.hermit/knowledge-schema.md', '.hermit/dashboard-render.ts',
 ]);
 
-const GITIGNORE_ALWAYS = [
-  '.claude.local/',
-  '.claude/scheduled_tasks.lock',
-  '.env',
-  '.env.*',
-  ...LOCAL_ONLY_IGNORES,
-  '.hermit/state/channel-log.sqlite*',
-  '.hermit/state/dream/',
-  '.hermit/state/watch-events/',
-  '.hermit/state/upgrade/attempts/*/before/',
-  '.hermit/state/upgrade/attempts/*/last/',
-  '.hermit/state/upgrade/attempts/*/violations/',
+const NEVER_COMMITTED = [
+  '.claude.local/', '.claude/scheduled_tasks.lock', '.env', '.env.*', ...LOCAL_SETTINGS, `${WORKTREES}/`, `${STATE}/`,
 ];
+const HEADER = '# hermitd';
+// The header an earlier version wrote in its place.
+const OLD_HEADER = '# .hermit state is tracked here (backup: workspace mode)';
 
 /**
- * Only a missing file counts as empty. Git treats one it cannot read as having no rules,
- * so going on would commit what it ignores.
+ * Bring .gitignore in line with an agent that has its own repository. A file with no hermitd
+ * lines gets the template. In any other, the lab's own lines stay, byte for byte: only the
+ * lines for files that are now saved go, and only never-committed lines are added.
+ * A linked file is left alone, since other projects may share it; the screen still refuses the paths.
  */
-function readGitignore(root: string, encoding: 'utf-8' | 'latin1'): string {
-  try {
-    return fs.readFileSync(path.join(root, '.gitignore'), encoding);
-  } catch (e: any) {
-    if (e?.code === 'ENOENT') return '';
-    throw e;
-  }
-}
-
-export function hasWorkspaceMarker(root: string): boolean {
-  return readGitignore(root, 'utf-8').includes(WORKSPACE_MARKER);
-}
-
-/**
- * Add the local-only lines to a .gitignore an earlier setup wrote. Append-only: a
- * full rewrite would undo ignore lines the operator added since, and decoding the file
- * would corrupt any that is not UTF-8. A symlinked file is left alone, since it may be
- * shared with other projects; the screen still refuses the paths.
- */
-export function ignoreLocalOnly(root: string): void {
+export function writeGitignore(root: string, template: string): void {
   const target = path.join(root, '.gitignore');
-  if (fs.lstatSync(target).isSymbolicLink()) return;
-  const text = fs.readFileSync(target, 'utf-8');
-  const present = new Set(text.split('\n').map(l => l.trim()));
-  const missing = LOCAL_ONLY_IGNORES.filter(l => !present.has(l));
-  if (missing.length) fs.appendFileSync(target, `${!text || text.endsWith('\n') ? '' : '\n'}${missing.join('\n')}\n`);
-}
-
-/**
- * Stop ignoring hermit state so workspace mode can commit it, while keeping every
- * secret-bearing line. Idempotent: the marker replaces the template's header, and
- * hatch skips its gitignore step when it sees that marker.
- */
-export function rewriteGitignoreForWorkspace(root: string, templateText: string): { removed: number; added: number } {
-  const sandboxIdx = templateText.indexOf('# Claude Code sandbox');
-  const hermitPart = sandboxIdx === -1 ? templateText : templateText.slice(0, sandboxIdx);
-  const remove = new Set(
-    hermitPart.split('\n').map(l => l.trim())
-      .filter(l => l && !l.startsWith('#') && !GITIGNORE_KEEP.has(l)),
-  );
-
-  // latin1 maps each byte to one character, so a kept rule is written back byte for byte.
+  // latin1 maps each byte to one character, so a kept rule is written back unchanged.
   // Lines are decoded as UTF-8 only to compare them.
-  const ruleOf = (line: string) => Buffer.from(line, 'latin1').toString('utf-8').trim();
-  const text = readGitignore(root, 'latin1');
-  const lines = text ? text.split('\n') : [];
-
-  let removed = 0;
-  const kept: string[] = [];
-  for (const line of lines) {
-    const t = ruleOf(line);
-    if (remove.has(t)) { removed += 1; continue; }
-    if (t === '# hermitd') { kept.push(WORKSPACE_MARKER); continue; }
-    kept.push(line);
+  let text = '';
+  try {
+    if (fs.lstatSync(target).isSymbolicLink()) return;
+    text = fs.readFileSync(target, 'latin1');
+  } catch (e: any) {
+    // Git treats a file it cannot read as having no rules, so going on would save what it ignores.
+    if (e?.code !== 'ENOENT') throw e;
   }
-  if (!kept.some(l => ruleOf(l) === WORKSPACE_MARKER)) {
-    if (kept.length && kept[kept.length - 1].trim() !== '') kept.push('');
-    kept.push(WORKSPACE_MARKER);
+  const ruleOf = (line: string) => Buffer.from(line, 'latin1').toString('utf-8').replace(/^\uFEFF/, '').trim();
+  let lines = text.split('\n');
+  if (lines.some(line => /^(?:#\s*)?\/?\.hermit(?:\/|\s|$)/.test(ruleOf(line)) || ruleOf(line) === HEADER)) {
+    lines = lines.filter(line => !NOW_COMMITTED.has(ruleOf(line))).map(line => ruleOf(line) === OLD_HEADER ? HEADER : line);
+  } else {
+    lines = [...lines, ...template.trim().split('\n')];
   }
-
-  const present = new Set(kept.map(ruleOf));
-  let added = 0;
-  for (const want of [...GITIGNORE_ALWAYS, ...childRepoDirs(root).map(d => `${d}/`)]) {
-    if (present.has(want)) continue;
-    kept.push(Buffer.from(want).toString('latin1'));
-    present.add(want);
-    added += 1;
-  }
-
-  const out = kept.join('\n').replace(/\n{3,}/g, '\n\n').replace(/\n*$/, '\n');
-  writeFileAtomic(path.join(root, '.gitignore'), Buffer.from(out, 'latin1'));
-  return { removed, added };
+  const present = new Set(lines.map(ruleOf));
+  const repos = childRepoDirs(root).filter(dir => !(present.has('/projects/') && dir.startsWith('projects/')));
+  const missing = [...NEVER_COMMITTED, ...repos.map(dir => `${dir}/`)].filter(line => !present.has(line));
+  while (missing.length && lines.at(-1)?.trim() === '') lines.pop();
+  lines.push(...missing.map(line => Buffer.from(line).toString('latin1')));
+  const out = lines.join('\n').replace(/^\n+/, '').replace(/\n*$/, '\n');
+  if (out !== text) writeFileAtomic(target, Buffer.from(out, 'latin1'));
 }
 
 // ---------------------------------------------------------------------------
 // Reporting
 // ---------------------------------------------------------------------------
 
-/** The `run`/`status` stdout object: the last run's digest, bounded like formatStatus. */
-export function statusDigest(status: Json, backup: Json): Json {
+/** The `run`/`status` stdout object: a bounded digest of the last run. */
+export function statusDigest(status: Json): Json {
   if (!status) return { status: 'none', reason: 'no_run_recorded' };
   const refused = Array.isArray(status.refused) ? status.refused : [];
   return {
     result: snakeToken(status.last_result ?? 'unknown'),
-    mode: backup?.mode ?? status.mode ?? 'workspace',
     last_attempt_at: status.last_attempt_at ?? null,
     last_success_at: status.last_success_at ?? null,
+    snapshot_at: status.snapshot_at ?? null,
     push: status.push ?? 'disabled',
     ...(status.last_push_error ? { push_error: status.last_push_error } : {}),
     ...(refused.length ? { refused: refused.length, first_refused: { path: refused[0].path, reason: snakeToken(refused[0].reason) } } : {}),
+    ...(status.copy_skipped?.length ? { copy_skipped: status.copy_skipped.length, first_copy_skipped: status.copy_skipped[0] } : {}),
+    ...(status.state_untracked_at ? { state_untracked_at: status.state_untracked_at } : {}),
     ...(status.last_error ? { last_error: status.last_error } : {}),
   };
-}
-
-export function formatStatus(status: Json, backup: Json): string {
-  if (!status) return 'backup: no run recorded yet';
-  const lines = [
-    `backup: ${status.last_result ?? 'unknown'} (${backup?.mode ?? status.mode ?? 'workspace'} mode)`,
-    `  last attempt: ${status.last_attempt_at ?? 'never'}`,
-    `  last success: ${status.last_success_at ?? 'never'}`,
-    `  push: ${status.push ?? 'disabled'}${status.last_push_error ? ` — ${status.last_push_error}` : ''}`,
-  ];
-  const refused = Array.isArray(status.refused) ? status.refused : [];
-  if (refused.length) lines.push(`  refused: ${refused.length} path(s), first: ${refused[0].path} (${refused[0].reason})`);
-  if (status.last_error) lines.push(`  error: ${status.last_error}`);
-  return lines.join('\n');
 }

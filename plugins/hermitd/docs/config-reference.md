@@ -455,12 +455,11 @@ Modify with `/hermit-settings`. Validated by `validate-config.ts`. Manual export
 
 ## `backup`
 
-Scheduled git snapshot of the hermit's own state, driven by the watchdog tick with no model turn. Default **off**: it needs a destination and a credential the plugin cannot supply, which is the documented exception to the research-preview default-on rule. Full guide in [`docs/backup.md`](backup.md).
+Saves the agent's files in its own Git repository and keeps a private local copy of its state and secrets, driven by the watchdog tick with no model turn. On by default. Where the folder is not the agent's own repository, only the private copy is made. Full guide in [`docs/backup.md`](backup.md).
 
 ```json
 "backup": {
-  "enabled": false,
-  "mode": "workspace",
+  "enabled": true,
   "schedule": "0 3 * * *",
   "remote": null,
   "push": true,
@@ -470,18 +469,17 @@ Scheduled git snapshot of the hermit's own state, driven by the watchdog tick wi
 
 | Key | Meaning |
 |---|---|
-| `enabled` | Master switch. Off until `backup setup` runs. |
-| `mode` | `workspace` commits the project repo itself (dedicated hermit repos); `mirror` copies the hermit's files into a separate repo under the Claude config dir, leaving a host project repo untouched. |
+| `enabled` | `false` stops the commits and the private copy. |
 | `schedule` | 5-field cron, evaluated in `timezone`. Plain cron semantics: windows missed during downtime are skipped, never caught up, and there is no retry between windows. |
-| `remote` | Push destination. `https://`, `git@host:path`, `ssh://` (converted to https — the Docker image has no ssh client), `file://`, or an absolute path. `null` means commit locally only. |
-| `push` | Whether to push at all. `false` keeps snapshots on the box. |
-| `include` | Optional extras. Only `"transcripts"` is recognized; auto-memory is always included. |
+| `remote` | Where to push. `https://`, `git@host:path`, `ssh://` (converted to https, because the Docker image has no ssh client), `file://`, or an absolute path. `null` means nothing leaves the machine. |
+| `push` | `false` keeps commits on the machine even with a remote. |
+| `include` | Optional extras. Only `"transcripts"` is recognized. Auto-memory is always included. |
 
-The backup never runs `pull`, `fetch`, `rebase`, `merge`, `reset`, `push --force` or `--no-verify`, and never edits the repository's remote configuration — the push target is passed as an explicit URL each time. A diverged remote is reported for you to reconcile, never resolved automatically.
+The backup never runs `pull`, `fetch`, `rebase`, `merge`, `reset --hard`, `push --force` or `--no-verify`, and never edits the repository's remote configuration. A diverged remote is reported for you to reconcile.
 
-Secret-shaped paths, local settings files, helper worktrees, the channel log, oversized files and nested repositories are refused per path; see [`docs/backup.md`](backup.md) for the list and its limits. Push credentials come from `HERMIT_BACKUP_TOKEN`, then `GH_TOKEN`, then a `HERMIT_BACKUP_TOKEN=` line in the project-root `.env` — never from `config.json`.
+Live state, secret-shaped paths, local settings files, helper worktrees, oversized files and nested repositories are refused per path; see [`docs/backup.md`](backup.md#what-gets-refused) for the list and its limits. Push credentials come from `HERMIT_BACKUP_TOKEN`, then `GH_TOKEN`, then a `HERMIT_BACKUP_TOKEN=` line in the project-root `.env`, never from `config.json`.
 
-Configure with `hermitd run backup setup` from a terminal. Every `backup.*` key is on the settings gate's ask list (a write raises the native permission prompt), and setup itself is not reachable from chat: a remote set from content the hermit merely read would be a standing exfiltration path.
+Every `backup.*` key is on the settings gate's ask list: a write from chat raises the native permission prompt, because a remote decides where a copy of the agent goes.
 
 ---
 

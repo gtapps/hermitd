@@ -71,6 +71,13 @@ describe('component-privacy', () => {
     expect(excludeText(path.join(dir, '.git'))).toContain('.claude/skills/x/');
   }));
 
+  test('in the agent\'s own repository a new skill is not hidden', withGitDir(async (dir) => {
+    setTarget(dir, 'local');
+    commitTrackedFile(dir, '.hermit/config.json', '{}\n');
+    await run(writePayload(dir, '.claude/skills/x/SKILL.md'), dir);
+    expect(excludeText(path.join(dir, '.git'))).not.toContain('.claude/skills/x/');
+  }));
+
   test('idempotent — second write adds no duplicate line', withGitDir(async (dir) => {
     setTarget(dir, 'local');
     const payload = writePayload(dir, '.claude/skills/x/SKILL.md');

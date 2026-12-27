@@ -1,6 +1,8 @@
 {
   "deny": [
     "Edit(*.hermit/tasks/**)",
+    "Bash(git clean *)",
+    "Bash(git * clean -*)",
     "Bash(rm -rf *)",
     "Bash(rm -fr *)",
     "Bash(rm -r -f *)",

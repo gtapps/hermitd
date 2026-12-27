@@ -18,6 +18,10 @@ The client's other teams usually own these, and they can take weeks to arrive. R
 
 Let the agent draft beside the person before it acts alone, as in the [weekly report](build-your-agent.md#weekly-client-report). Why ask early: [Don't let infrastructure slow down your agent build](https://claude.com/resources/articles/dont-let-infrastructure-slow-down-your-agent-build).
 
+## One repository per client agent
+
+Each agent's folder is [its own Git repository](backup.md): its instructions, skills, knowledge and settings, saved each night. Give each client's agent its own private repository and never share one between clients. Set [`backup.remote`](backup.md#a-copy-off-the-machine) when the client agrees to a copy off the machine. What several clients share goes in a plugin, as below.
+
 ## 1. Package your customizations as a plugin
 
 Put your skills, subagents, hooks and MCP servers in one or more Claude Code plugins. See [Building a Reusable Agent Plugin](build-your-agent.md#building-a-reusable-agent-plugin) for how a plugin layers on hermitd core, and [Plugins](https://code.claude.com/docs/en/plugins) for the format. Add [evals](extension-contract.md#evals) so you can prove a release works before clients get it.
