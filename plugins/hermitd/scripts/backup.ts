@@ -421,10 +421,12 @@ function doAdopt(agent: Agent, ifTracked: boolean): Json {
 
 function doStatus({ hermitDir, root, configDir }: Agent): Json {
   // Names only: config.json is committed, so whoever says yes to that should know them.
-  const envNames = Object.keys(readSettledConfig(hermitDir)?.env ?? {});
+  const config = readSettledConfig(hermitDir);
+  const envNames = Object.keys(config?.env ?? {});
   const oldMirror = mirrorDir(configDir, root);
   return {
     ...statusDigest(readBackupStatus(hermitDir)),
+    enabled: config?.backup?.enabled === true,
     repo: repoState(root),
     ...(envNames.length ? { env_names: envNames } : {}),
     ...(fs.existsSync(path.join(oldMirror, '.git')) ? { old_mirror: oldMirror } : {}),

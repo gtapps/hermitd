@@ -47,15 +47,18 @@ export function takeSnapshot(
   root: string, configDir: string, { now = new Date(), freeBytes }: { now?: Date; freeBytes?: number } = {},
 ): SnapshotResult {
   const dir = snapshotsDir(configDir, root);
-  // An agent folder can hold the config folder itself.
-  const skipFiles = new Set([path.dirname(dir), path.join(configDir, '.credentials.json')].map(p => path.resolve(p)));
+  // An agent folder can hold the config folder itself, or a link to it, so both sides are real paths.
+  const realConfig = fs.existsSync(configDir) ? fs.realpathSync(configDir) : path.resolve(configDir);
+  const skipFiles = new Set(['hermit-backups', '.credentials.json'].map(name => path.join(realConfig, name)));
   const entries: Entry[] = [];
   const skipped: string[] = [];
 
-  const walk = (src: string, rel: string, follow = false) => {
-    if (SKIP_NAMES.has(path.basename(src)) || SKIP_PATHS.has(rel) || skipFiles.has(path.resolve(src))) return;
+  const walk = (from: string, rel: string, follow = false) => {
+    if (SKIP_NAMES.has(path.basename(rel)) || SKIP_PATHS.has(rel)) return;
     try {
-      const stat = follow ? fs.statSync(src) : fs.lstatSync(src);
+      const src = follow ? fs.realpathSync(from) : from;
+      if (skipFiles.has(src)) return;
+      const stat = fs.lstatSync(src);
       if (stat.isDirectory()) {
         const names = fs.readdirSync(src);
         entries.push({ src, rel, stat });

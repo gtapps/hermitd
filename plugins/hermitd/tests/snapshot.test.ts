@@ -158,3 +158,16 @@ test('a linked state folder is copied, and a link in an earlier copy never share
   a.take(new Date(NOW.getTime() + DAY));
   expect(fs.statSync(a.latest('.hermit/data/log.jsonl')).ino).not.toBe(fs.statSync(path.join(outside, 'log.jsonl')).ino);
 });
+
+test('a .claude that links to the Claude config folder brings in neither earlier copies nor the login', () => {
+  const a = agent();
+  fs.writeFileSync(path.join(a.configDir, '.credentials.json'), '{"made":"up"}');
+  fs.writeFileSync(path.join(a.configDir, 'marker'), 'x');
+  fs.symlinkSync(a.configDir, path.join(a.root, '.claude'));
+  for (let day = 0; day < 4; day++) a.take(new Date(NOW.getTime() + day * DAY));
+  expect(a.names()).toHaveLength(4);
+  const inside = fs.readdirSync(a.latest('.claude'));
+  expect(inside).toContain('marker');
+  expect(inside).not.toContain('hermit-backups');
+  expect(inside).not.toContain('.credentials.json');
+});

@@ -358,6 +358,9 @@ describe('backup run', () => {
     const res = await run(f);
     expect(res.exitCode).toBe(0);
     expect(fs.existsSync(path.join(f.hermit, 'state', 'backup-status.json'))).toBe(false);
+    // The upgrade note reads this before it says anything is saved.
+    expect(JSON.parse((await run(f, 'status')).stdout)).toMatchObject({ enabled: false, repo: 'own' });
+    expect(JSON.parse((await run(fixture(), 'status')).stdout).enabled).toBe(true);
   });
 });
 
