@@ -22,7 +22,7 @@ For creating or revising a chat command, use `/hermitd:chat-commands`. Manage wh
 
 If this skill was invoked from a channel-arrived message (the inbound prompt contains a `<channel source="...">` tag), reply via that channel's reply tool. Otherwise emit to conversation.
 
-Everyday settings apply through `settings-edit`. A static list in `scripts/settings-gate.ts` protects trust, disclosure, credentials, executable configuration, and existing guarded settings with Claude Code's native permission prompt. Protected writes ask in either direction. Parent replacements ask only when protected content changes; routine containers keep their existing precheck comparison. A No is the operator's answer: never retry or route around it, and never edit `config.json` directly. The channel plugin delivers the prompt to the operator's DM or the terminal pane.
+Anyone may ask for an everyday setting. Those about trust, where messages go, what runs and credentials take a right, which `scripts/settings-gate.ts` checks when you save: never decide it from a name or a chat. The person's own request is their yes: read the old value, save, then say what changed, what it was before and how to undo it. Ask first only when the request is unclear, or when the change sends data out or opens it to more people in a way they did not say. A refusal saved nothing and says who can do it: tell them in plain words and go on, never through another command or by editing `config.json`.
 
 On a channel-tagged turn, every free-form `Ask:` prompt in this skill is delivered via the reply tool instead of waiting on terminal input — the branch proceeds as an over-channel exchange (ask, then act on the reply when it arrives), the same as any other channel conversation. **Never call `AskUserQuestion` on a channel-tagged turn** — it renders in the terminal, invisible to a remote operator. The one bounded ask in this skill (`quality-gate`) additionally queues a durable task input decision per `channel-responder` § Channel-safe ask bridge (schema: [channel-responder/questions.md](../channel-responder/questions.md)), so it survives compaction or a session restart; any free-form question that outlives the exchange also belongs to a task.
 
@@ -34,7 +34,7 @@ On a channel-tagged turn, every free-form `Ask:` prompt in this skill is deliver
 /hermitd:hermit-settings language       — set preferred language
 /hermitd:hermit-settings messages       : reword a fixed notice (watchdog, status, budget, login)
 /hermitd:hermit-settings rules          : view or change approval rules, or stop a repeated permission prompt
-/hermitd:hermit-settings voice          : edit how the hermit talks (style: everyday; custom prose: native permission prompt)
+/hermitd:hermit-settings voice          : edit how the hermit talks (a built-in style, or custom prose)
 /hermitd:hermit-settings timezone       — set timezone
 /hermitd:hermit-settings escalation     — set escalation threshold
 /hermitd:hermit-settings channels       — configure channels

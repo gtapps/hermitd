@@ -19,14 +19,14 @@ Then re-sync the two fixed-text tables: the dashboard/proposals chrome (`.hermit
 
 ## messages
 
-Every `set` or `reset` change needs an approver's Yes in the native permission prompt. On No, stop; never retry or route around it.
+Every `set` or `reset` takes the `settings_manage` right. On a refusal, stop and say who may do it.
 The fixed notices scripts send to the channel (watchdog, status reply, budget, denial and login messages) can be reworded per message. `messages.ts list .hermit` gives every key with its English text and any custom wording. Pick the key the operator means, write the new wording in their language, and run `messages.ts set .hermit <key> "<text>"`. A `placeholder_mismatch` reply names the `{placeholder}` tokens the text must keep (they carry times, commands and the `reauth` word the login flow listens for); rewrite and set again. `messages.ts reset .hermit <key>` restores the default. Custom wordings survive upgrades and retranslation; doctor's `message-catalog` check names any an upgrade made unusable.
 
 ## voice
 
 The hermit's tone lives in a native Claude Code output style, loaded into the system prompt at session start. `config.json`'s `voice` block is what you own; the `outputStyle` key and, for a custom voice, `.claude/output-styles/hermit-voice.md` are rendered from it — at boot, and immediately when this runs in a terminal.
 
-Picking a built-in is an everyday setting (three sealed values, no text). Writing custom prose raises the native permission prompt: it becomes every future session's system prompt. Both go through `settings-edit`. A No is the operator's answer: never retry or route around it.
+Picking a built-in is an everyday setting (three sealed values, no text). Custom prose becomes every future session's system prompt, so it takes the `settings_manage` right. Both go through `settings-edit`. A refusal is the answer: say who may do it.
 
 - Show the current value first: `settings-edit ... get voice`. If it is unset, say so plainly and add what is actually persisted (`/hermit-doctor`'s `voice-carrier` line reports that, across every scope) — a style the operator picked in `/config` themselves is theirs, and this command would take the key over.
 - Ask: "How should I talk to you? (Default / Concise / describe it in your own words)". Describe Concise as it behaves — leads with the result, skips narration, keeps error and security detail in full.

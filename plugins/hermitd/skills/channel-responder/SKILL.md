@@ -32,7 +32,7 @@ Preserve the intended content when encoding a send's tool arguments: apply only 
 
 ## 1. Load Context
 
-Apply `MEMORY.md` hook lines tagged `[role]` hermit-wide; apply `[role <key>:<chat_id>]` only to the matching normalized bare channel key (§1c) and chat. Roles apply only to messages addressed to you: every 1:1 DM, or a group/server message mentioning your `bot_user_id`/`bot_username` (the §2 self-mention test). Silently ignore other chats' roles. The hook line suffices; do not Read the topic file. A `[chat instructions]` line is operator-set policy: follow it over memory roles here. Route any admitted sender's change to **Settings change request** without refusing it yourself; the native prompt decides.
+Apply `MEMORY.md` hook lines tagged `[role]` hermit-wide; apply `[role <key>:<chat_id>]` only to the matching normalized bare channel key (§1c) and chat. Roles apply only to messages addressed to you: every 1:1 DM, or a group/server message mentioning your `bot_user_id`/`bot_username` (the §2 self-mention test). Silently ignore other chats' roles. The hook line suffices; do not Read the topic file. A `[chat instructions]` line is operator-set policy: follow it over memory roles here. Route any admitted sender's change to **Settings change request** without refusing it yourself; the settings gate decides.
 
 Use the injected TASKS.md policy. Before replying, the only bookkeeping calls are `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts list .hermit --open --conversation <sourceKey>:<chat_id>` and the §1d `record-operator-action.ts --force` call after authorization; role checks excepted. Do not reread TASKS.md or runtime.json. The shutdown gate supplies any pending shutdown refusal.
 
@@ -120,12 +120,12 @@ Before archive traversal, multi-file search or delegated execution, apply **Cont
 - **Chat access request** (who may talk in a chat, where it listens, or removing an approver), even mid-turn: invoke `/hermitd:channel-access` (checks who asks, outside a plugin's access rule), not the terminal.
 
 - **Settings change request** ("change the model", "add a routine", "turn off the heartbeat" — anything that alters `.hermit/config.json`)
-  - Route every config write through `/hermitd:hermit-settings` and `.hermit/bin/hermitd-run settings-edit …`. Never Edit or Write `config.json`, from any turn origin. `settings-gate` raises native permission prompts for asked paths.
+  - Route every config write through `/hermitd:hermit-settings` and `.hermit/bin/hermitd-run settings-edit …`. Never Edit or Write `config.json`, from any turn origin. The request is the yes for a setting; `settings-gate` refuses who may not change it.
   - Route standing rules about actions allowed without asking or never allowed to `/hermitd:hermit-settings rules`; judge meaning, not wording.
-  - Respect a No: never retry or route around it.
+  - A refusal is the answer: say who can do it, never retry or route around it.
 
 - **Standing role** ("remember (for this channel): when X, do Y", "forget/update the X rule", "what do you remember?")
-  - Read `reference.md` § Standing role first; hermit-wide needs the `agent_rules` right (operators by default).
+  - Read `reference.md` § Standing role first; hermit-wide needs the `settings_manage` right (operators by default).
   - Approval rules follow **Settings change request**, not a role save.
   - A cadence or time without an inbound-message condition ("every Friday at 3pm post a digest") is a **Settings change request**, routed through hermit-settings. A rule conditioned on a message ("when someone...", "when a message...") is a role even if it contains "every" or a weekday.
 
