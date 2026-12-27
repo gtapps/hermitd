@@ -8,7 +8,6 @@
 // settings UI covers presentation the validator has no business knowing about,
 // so making either the owner would drag one module's concerns into the other.
 
-export const ESCALATION = ['conservative', 'balanced', 'autonomous'] as const;
 export const QUALITY_GATE_TIER = ['budget', 'balanced', 'quality'] as const;
 export const ROUTINE_MODEL = ['opus', 'sonnet', 'haiku'] as const;
 // The Agent tool's per-call `effort` values.

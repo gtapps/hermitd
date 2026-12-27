@@ -4,7 +4,6 @@
   "language": null,
   "timezone": null,
   "tmux_session_name": "hermit-{project_name}",
-  "escalation": "balanced",
   "voice": {
     "style": null,
     "prose": null

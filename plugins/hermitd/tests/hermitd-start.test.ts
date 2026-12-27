@@ -1899,7 +1899,7 @@ describe('negative paths', () => {
   test('invalid JSON in config.json settles to defaults', () => {
     fs.writeFileSync('.hermit/config.json', '{bad json');
     const config = loadConfig();
-    expect(config.escalation).toBe('balanced');
+    expect(config.permission_mode).toBe('auto');
     expect(config.model).toBe('sonnet');
   });
 

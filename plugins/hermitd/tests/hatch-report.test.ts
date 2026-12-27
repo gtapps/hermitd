@@ -40,7 +40,7 @@ function hatched(o: HatchedOpts = {}): string {
     fs.writeFileSync(path.join(hermit, 'bin', b), '#!/bin/sh\n');
   }
   fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify({
-    agent_name: 'Atlas', language: 'en', timezone: 'UTC', escalation: 'balanced',
+    agent_name: 'Atlas', language: 'en', timezone: 'UTC',
     permission_mode: 'auto', push_notifications: true,
     channels: {}, routines: [{ id: 'weekly-review', enabled: true }],
     scheduled_checks: [], heartbeat: { enabled: false },

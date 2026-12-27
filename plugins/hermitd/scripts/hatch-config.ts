@@ -105,7 +105,7 @@ function assembleConfig(existing: Json, exists: boolean): { after: Json; priorEr
   // --- scalar overlay (present-by-hasOwn, both modes) ---
   const SCALAR_KEYS = [
     'agent_name', 'language', 'timezone',
-    'escalation', 'remote', 'permission_mode', 'chrome',
+    'remote', 'permission_mode', 'chrome',
   ];
   for (const key of SCALAR_KEYS) {
     if (Object.hasOwn(answers, key)) config[key] = answers[key];

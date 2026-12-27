@@ -62,7 +62,7 @@ describe('hatch-config.ts', () => {
         boot_skill: '/hermitd-dev:dev-boot',
       },
       agent_name: 'Aria', language: 'en', timezone: 'Europe/London',
-      escalation: 'balanced', remote: true, permission_mode: 'auto',
+      remote: true, permission_mode: 'auto',
       routines: { enabled: true, morning_time: '08:30', evening_time: '22:30' },
       channels: { discord: { enabled: true, allowed_users: ['12345'] } },
     };
@@ -74,7 +74,7 @@ describe('hatch-config.ts', () => {
       ...template,
       tmux_session_name: 'hermit-my-project',
       agent_name: 'Aria', language: 'en', timezone: 'Europe/London',
-      escalation: 'balanced', remote: true, permission_mode: 'auto',
+      remote: true, permission_mode: 'auto',
       _hermit_versions: { 'hermitd': CORE_VERSION },
       chat_commands: { $access: 1 },
       routines: [

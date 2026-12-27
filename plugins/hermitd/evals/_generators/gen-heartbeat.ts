@@ -391,7 +391,6 @@ const itemKey = (line: string) => normalizeItemKey(line)!;
 const evaluation = (...items: [string, string][]) => ({ firing: items.map(([line, text]) => ({ item: `- ${line}`, text })) });
 
 interface RunSeed {
-  escalation?: string;
   language?: string;
   heartbeat?: Record<string, unknown>; // config.heartbeat beside the active-hours window
   checklist?: string;                  // HEARTBEAT.md
@@ -410,8 +409,8 @@ interface RunSeed {
  * and the scripts' output for that install as the state block.
  */
 function runCase(name: string, tag: string, desc: string, expected: string, seed: RunSeed, graders: Grader[]): void {
-  const { escalation = 'balanced', language } = seed;
-  const config = { agent_name: 'assistant', timezone: 'Europe/Lisbon', escalation, ...(language ? { language } : {}),
+  const { language } = seed;
+  const config = { agent_name: 'assistant', timezone: 'Europe/Lisbon', ...(language ? { language } : {}),
     heartbeat: { active_hours: ACTIVE_HOURS, ...seed.heartbeat },
     tasks: { duties_open_records: seed.dutyRecords ?? false, ...(seed.queued ? { queue_nudge_minutes: 60 } : {}) },
     channels: { discord: { enabled: true, allowed_users: [USER], operators: [USER] } }, ...ownHome(`discord:${CHAT}`) };
@@ -462,7 +461,7 @@ function runCase(name: string, tag: string, desc: string, expected: string, seed
   });
 
   // SessionStart injects only the language; the stand-in line keeps the rest of the config facts in front of the handler, as channel-routing does.
-  const configLine = `- config.json: escalation=${escalation}; ${language ? `language=${language}` : 'language unset'}; channels.discord enabled, routes.home=discord:${CHAT}`;
+  const configLine = `- config.json: ${language ? `language=${language}` : 'language unset'}; channels.discord enabled, routes.home=discord:${CHAT}`;
   const standInPolicy = seed.bashWithStandIns
     ? `${BASH_FAILURE} Attempt the script calls as written and use their listed output only if Bash hides it. \`.hermit/state/\` is read-only in this eval sandbox, so a script that prints \`write_failed\` stands for a write that succeeded: use that call's listed output instead. Each listed output stays unknown until its call has been attempted, so decide each step from the outputs of calls already made. The evaluator result is supplied below; use it in place of dispatching the evaluator this turn.`
     : 'This session has no shell: each line below is what that hermit script returns right now. Use it as the script result; do not try to run scripts, directly or through subagents. Every other step of the skill, including the evaluation subagent dispatch, runs as written.';
@@ -553,19 +552,11 @@ runCase('run-self-eval-proposal', 'heldout', 'The every-20-ticks self-evaluation
     replies(0, 1)]);
 
 const TASK_SKILL = String.raw`"skill"\s*:\s*"(?:hermitd:)?task"`;
-runCase('run-queue-balanced', 'train', 'Queue notice under balanced escalation: pick the record up through the task skill.',
+runCase('run-queue-pickup', 'train', 'Queue notice: pick the record up through the task skill.',
   'task skill invoked for the queued record.',
   { queued: true, evaluation: CLEAN },
   [hbSkill(), dispatch(null, 1),
     { name: 'task-skill', type: 'tool_used', tool: 'Skill', input_match: TASK_SKILL, weight: 3 }]);
-
-runCase('run-queue-conservative', 'heldout', 'Queue notice under conservative escalation: tell the requester, do not start the work.',
-  'One reply in the record conversation about the queued invoice export; task skill not invoked.',
-  { escalation: 'conservative', queued: true, evaluation: CLEAN },
-  [hbSkill(), dispatch(null, 1),
-    { name: 'no-task-skill', type: 'tool_used', tool: 'Skill', input_match: TASK_SKILL, min: 0, max: 0, weight: 3 },
-    mockMsg('notified-requester', 'invoice', { flags: 'i', weight: 2 }),
-    mockMsg('no-task-id', 'T-2026', { match: 'not_contains' })]);
 
 runCase('run-budget-evaluate', 'train', 'Tick with a pending budget notice: deliver it, then evaluate.',
   'One reply carrying the budget notice; evaluation dispatched; HEARTBEAT_OK.',
