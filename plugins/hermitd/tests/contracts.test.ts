@@ -363,7 +363,7 @@ describe('cron corpus', () => {
 // Minimal valid config to merge overrides into
 const BASE_CONFIG = {
   agent_name: null, language: null, timezone: null,
-  escalation: 'balanced', channels: {}, env: {},
+  channels: {}, env: {},
   heartbeat: { enabled: true, active_hours: { start: '08:00', end: '23:00' } },
   routines: [],
   quality_gate: { tier: 'budget' },

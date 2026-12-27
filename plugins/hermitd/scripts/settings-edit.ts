@@ -317,6 +317,13 @@ const migrations: Record<string, Migration> = {
     if (Object.keys(config.tasks).length === 0) delete config.tasks;
     return { removed: ['tasks.queue_nudge_minutes'], note: 'Heartbeat now picks up a runnable task nobody is working on after 30 minutes instead of 60. To keep 60, ask the agent to set `tasks.queue_nudge_minutes` to 60.' };
   }),
+  // Nothing reads the autonomy level any more; only `conservative` changed what the agent did.
+  'drop-escalation': noArgs(config => {
+    if (!Object.hasOwn(config, 'escalation')) return;
+    const was = config.escalation;
+    delete config.escalation;
+    return { removed: ['escalation'], ...(was === 'conservative' ? { note: 'The `escalation` setting is gone. This agent had it at `conservative`, so it sent a message before it picked up a waiting task. It now continues that task without a message first. To bring the caution back, add a line to `.hermit/INSTRUCTIONS.md` that says what the agent asks about before it starts.' } : {}) };
+  }),
   // Agents that skipped the release adding flow capture never got the template's
   // browser.options; add it missing-only, so a `capture` the operator set stays.
   'flow-capture': noArgs(config => {

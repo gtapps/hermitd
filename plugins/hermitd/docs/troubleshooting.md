@@ -149,7 +149,7 @@ After a survivor-blocked stop the shutdown gate keeps the channel silent, becaus
 
 - Ask for open resident tasks. A runnable record must have `owner: resident`, no result, no `waiting_on` value and no open `helper:<id>` record.
 - Close/cancel returns the next runnable record immediately. For unattended pickup, check heartbeat liveness and `tasks.queue_nudge_minutes` (default 30).
-- Conservative escalation notifies the requester; balanced and autonomous escalation continue work in that turn.
+- Heartbeat continues the record in the turn that carries the notice. If `INSTRUCTIONS.md` tells the agent to ask first, it asks.
 - A notice already acknowledged for the current record state does not repeat. Changing the result revision changes its acknowledgement token.
 
 ## Morning Brief Not Sending

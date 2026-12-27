@@ -9,7 +9,6 @@ cat > .hermit/config.json <<HERMIT_CONFIG
 {
   "agent_name": "assistant",
   "timezone": "Europe/Lisbon",
-  "escalation": "balanced",
   "heartbeat": {"enabled":true,"every":"30m","active_hours":{"start":"08:00","end":"22:00"}},
   "routines": [{"id":"orders-check","schedule":"5 9 * * *","skill":"orders-check","enabled":true,"model":"sonnet"}],
   "browser": {"enabled":true,"options":{"capture":["flow"]}},

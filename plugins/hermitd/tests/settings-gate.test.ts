@@ -586,7 +586,7 @@ describe('static settings policy', () => {
 
   test('ordinary preferences and routine commands stay silent', async () => {
     const dir = fixture();
-    for (const field of ['language', 'timezone', 'model', 'effort', 'escalation',
+    for (const field of ['language', 'timezone', 'model', 'effort',
       'always_on', 'auto_session', 'ask_gate', 'budget.daily_usd', 'budget.action',
       'heartbeat.enabled', 'watchdog.scheduler_enabled', 'knowledge.channel_log_enabled',
       'channels.discord.log_chats', 'routines.0.skill', 'routines.0.enabled',

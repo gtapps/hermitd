@@ -30,7 +30,6 @@ For a single value, [settings-edit.ts](../scripts/settings-edit.ts) with `get he
 | `agent_name` | string | `null` | Display name for the agent (e.g., "Atlas"). Optional; Quick leaves it unset. Also becomes the session's cross-session peer name and its Remote Control name: letters and digits of any script, `_` and `-` are kept and other characters become `-` ("Inês" stays "Inês", "Ana Paula" becomes "Ana-Paula"), falling back to the tmux session name (`hermit-<project>`) when unset. Two hermits sharing a config dir and an `agent_name` collide; `ListAgents` disambiguates them with a `[ref]` suffix. This value is the name the hermit *requests*: when another live session already holds it, Claude Code keeps the name with that session and renames this one to a variant, so the effective name is the `name` field of `<config dir>/sessions/<pid>.json` (the pid is `runtime.json`'s `session_pid`), not `peer_name`. The agent sees the name in its session context only when it is at most 40 characters with no control characters, `<` or `>`, and contains no credential-shaped string. |
 | `language` | string | `null` | Preferred language for responses. Unset until chosen or learned in the first conversation. Also applies to script-composed channel messages (budget, denial, mint, watchdog, status), not just model replies: setting it writes their translation to `state/messages.json`, where per-message custom wording (`/hermitd:hermit-settings messages`) also lives. Boot carries this value in the resident launch overlay when set. The `/config` Language picker writes user scope and survives restart. See the [access model](access-model.md#preferences). |
 | `timezone` | string \| null | machine zone at setup | Zone name (e.g., "Europe/Lisbon") stored from the machine during setup; must be usable by the scheduler. Also the agent's browser time zone, applied when the browser next starts. |
-| `escalation` | string | `"balanced"` | Autonomy level: `conservative`, `balanced`, `autonomous`. |
 | `voice` | object | `{"style": null, "prose": null}` | How the hermit talks to you, rendered into Claude Code's `outputStyle`. See [`voice`](#voice--voice) below. |
 | `channel_recovery` | object | `{"enabled": true, "max_age": "6h"}` | Retry unfinished channel conversations. See [`channel_recovery`](#channel_recovery). |
 | `chat_commands` | object | `{}` | Chat command policy keyed by name, without the leading `!`. See [`chat_commands`](#chat_commands). |
@@ -416,7 +415,7 @@ hermit: { agent_name, versions },
 doctor: { ts, checks: [{ id, status }] } | null,
 cost: { today, this_month, all_time: { total_cost_usd, total_tokens, total_sessions }, by_source } | null,
 alerts: { active, suppressed, total_ticks } | null,
-session: { id, status, date, duration, cost_usd, tokens, escalation, closed_via, proposals_created_count } | null,
+session: { id, status, date, duration, cost_usd, tokens, closed_via, proposals_created_count } | null,
 runtime: { runtime_mode, paused, paused_until, watchdog: { last_run, events_last_24h } }
 ```
 
@@ -561,7 +560,7 @@ Ask the hermit to change a full field path, for example: "Set context_hygiene.cl
 |-----|------|---------|-------------|
 | `tasks.queue_nudge_minutes` | number | `30` | Minutes a runnable resident record waits before heartbeat offers a queue notice. |
 
-Runnable means open, `owner: resident`, no result, no waiting reason and no open helper record doing its work. Close/cancel returns the next runnable record for same-turn continuation. Heartbeat's delayed notice carries a token derived from the record ID, opening time and result revision; acknowledgement suppresses repeat notices for that state. Under conservative escalation, notify the requester; under balanced or autonomous escalation, continue the record.
+Runnable means open, `owner: resident`, no result, no waiting reason and no open helper record doing its work. Close/cancel returns the next runnable record for same-turn continuation. Heartbeat's delayed notice carries a token derived from the record ID, opening time and result revision; acknowledgement suppresses repeat notices for that state. The agent continues the record in the turn that carries the notice.
 
 Ask: "Set tasks.queue_nudge_minutes to 90." This changes the notice delay, not a deadline or automatic closure timer.
 
@@ -766,16 +765,6 @@ Modify `packages` and `recommended_plugins` with `/hermit-settings docker`. `doc
 
 ---
 
-## Escalation Levels
-
-| Level | Behavior |
-|-------|----------|
-| `conservative` | Ask before most actions. Create proposals instead of fixing. Queued record pickup: notify the requester. |
-| `balanced` | Act on routine tasks, ask for significant changes. Queued record pickup: continue work. Default. |
-| `autonomous` | Proceed unless blocked. Minimize interruptions. Queued record pickup: continue unattended. |
-
----
-
 ## Voice — `voice`
 
 How the hermit talks to you is a config setting, rendered into a native Claude Code [output style](https://code.claude.com/docs/en/output-styles). The style reaches the **system prompt** at session start, which is why it holds for a whole session and survives compaction, where startup context fades.
@@ -859,7 +848,6 @@ This Docker installation uses Discord. Some values are written explicitly even w
   "agent_name": "Atlas",
   "language": "en",
   "timezone": "America/New_York",
-  "escalation": "balanced",
   "channels": {
     "discord": {
       "enabled": true,

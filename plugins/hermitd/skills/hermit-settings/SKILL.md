@@ -36,7 +36,6 @@ On a channel-tagged turn, every free-form `Ask:` prompt in this skill is deliver
 /hermitd:hermit-settings rules          : view or change approval rules, or stop a repeated permission prompt
 /hermitd:hermit-settings voice          : edit how the hermit talks (a built-in style, or custom prose)
 /hermitd:hermit-settings timezone       — set timezone
-/hermitd:hermit-settings escalation     — set escalation threshold
 /hermitd:hermit-settings channels       — configure channels
 /hermitd:hermit-settings access         : who may do what, and where messages go
 /hermitd:hermit-settings remote          — toggle remote control
@@ -104,7 +103,7 @@ Compose the summary from its JSON: per area (`identity`, `operational`, `artifac
 
 **Scalar and enum arguments, one shape.**
 
-These arguments each write one value: `name`, `timezone`, `escalation`, `remote`, `chrome`, `browser`, `browser-default`, `browser-use-when-fetch-fails`, `browser-inactivity-timeout`, `browser-viewport`, `browser-temporary-links`, `browser-link-url`, `browser-saved-logins`, `browser-software-webgl`, `browser-executable-path`, `browser-chrome`, `browser-engine`, `browser-engine-path`, `browser-default-args`, `transcription`, `transcription-echo`, `auth-mode`, `model`, `delegation-model`, `delegation-effort`, `boot-skill`, `permissions`, `push-notifications`, `prompt-waiting-notice`, `skills-learning`, `skills-notify`, `reflection`, `artifact-dashboard`, `page-delivery`, `artifact-backend`.
+These arguments each write one value: `name`, `timezone`, `remote`, `chrome`, `browser`, `browser-default`, `browser-use-when-fetch-fails`, `browser-inactivity-timeout`, `browser-viewport`, `browser-temporary-links`, `browser-link-url`, `browser-saved-logins`, `browser-software-webgl`, `browser-executable-path`, `browser-chrome`, `browser-engine`, `browser-engine-path`, `browser-default-args`, `transcription`, `transcription-echo`, `auth-mode`, `model`, `delegation-model`, `delegation-effort`, `boot-skill`, `permissions`, `push-notifications`, `prompt-waiting-notice`, `skills-learning`, `skills-notify`, `reflection`, `artifact-dashboard`, `page-delivery`, `artifact-backend`.
 
 With a value, write it with
 

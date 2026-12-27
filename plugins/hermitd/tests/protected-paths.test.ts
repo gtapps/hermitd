@@ -5,7 +5,7 @@ import { ACTIONS } from '../scripts/lib/access';
 
 // Settings with no protected path at or under them. A new top-level setting belongs here or in PROTECTED_PATHS.
 const OPEN_KEYS = [
-  '_hermit_versions', 'language', 'timezone', 'escalation', 'model', 'effort', 'delegation',
+  '_hermit_versions', 'language', 'timezone', 'model', 'effort', 'delegation',
   'tmux_session_name', 'auto_session', 'always_on', 'push_notifications', 'ask_gate', 'worktree_gate',
   'channel_mcp_gate', 'notices', 'routine_max_lateness_minutes', 'routines', 'scheduled_checks', 'tasks',
   'heartbeat', 'quality_gate', 'knowledge', 'watchdog', 'budget', 'channel_recovery', 'context_hygiene',
