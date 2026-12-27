@@ -121,7 +121,7 @@ describe('doctor: backup', () => {
       }
     });
 
-    test('windows that never fired do not count: backups turned off, or a schedule that ran less often', () => {
+    test('windows from before the schedule became more frequent do not count', () => {
       const { hermit, config, tick, check } = ticking(Date.now());
       const schedule = path.join(hermit, 'state', 'backup-schedule.json');
       const long = prevHourBoundary(30);
@@ -129,10 +129,18 @@ describe('doctor: backup', () => {
       fs.rmSync(schedule);
       tick(long - 60_000);
       expect(tick(long)).toBe(true);
-      config.backup.schedule = '0 0 1 1 *';
+      // Half a year away, so it cannot fire today.
+      config.backup.schedule = `0 0 1 ${(new Date().getUTCMonth() + 6) % 12 + 1} *`;
       tick(Date.now());
       config.backup.schedule = HOURLY.schedule;
       expect(check()).toMatchObject({ status: 'ok', detail: expect.stringContaining('first run pending') });
+    });
+
+    test('a schedule too sparse to judge by its windows still warns after two runs', () => {
+      const monthly = { ...HOURLY, schedule: '0 3 1 * *' };
+      const after = (fired: number) => fixture(monthly, undefined, { version: 1, last_consumed_mark: iso(5 * 60_000), fired });
+      expect(after(1)).toMatchObject({ status: 'ok', detail: expect.stringContaining('first run pending') });
+      expect(after(2)).toMatchObject({ status: 'warn', detail: expect.stringContaining('no run recorded') });
     });
 
     test('an agent restored without its backup state files starts over', () => {
