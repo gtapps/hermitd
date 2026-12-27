@@ -231,7 +231,7 @@ export function childRepoDirs(root: string): string[] {
 export function hostRepoRemotes(root: string): Set<string> {
   const out = new Set<string>();
   const remotesOf = (dir: string) => git(dir, ['remote', '-v']).stdout.split('\n')
-    .map(line => normalizeRemote(line.split(/\s+/)[1] ?? '')).filter(remote => remote !== null);
+    .map(line => normalizeRemote(line.match(/\t(.*) \((?:fetch|push)\)/)?.[1] ?? '')).filter(remote => remote !== null);
   const collect = (dir: string) => { for (const remote of remotesOf(dir)) out.add(remote); };
   const parent = path.dirname(root);
   if (parent !== root) {

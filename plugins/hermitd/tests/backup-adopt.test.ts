@@ -225,7 +225,10 @@ describe('backup adopt --upgrade', () => {
     expect(await a.run('status')).toMatchObject({ mirror_remote: true });
     await a.answer('shared');
     await a.upgrade();
-    expect(a.config().backup).toEqual({ enabled: true, remote: '/srv/mirror.git', folder: 'shared' });
+    expect(a.config().backup.mode).toBe('mirror');
+    a.write('.hermit/config.json', JSON.stringify({ backup: { enabled: true, mode: 'mirror', folder: 'shared' } }));
+    await a.upgrade();
+    expect(a.config().backup).toEqual({ enabled: true, folder: 'shared' });
   });
 
   test('a backup someone turned off stays off, and the value an old setup wrote goes', async () => {
@@ -234,12 +237,15 @@ describe('backup adopt --upgrade', () => {
     const remote = agent('tracked', { backup: { enabled: false, remote: '/srv/x.git' } });
     const alone = agent('tracked', { backup: { enabled: false } });
     const mirror = agent('tracked', { backup: { enabled: false, mode: 'mirror' } });
-    for (const a of [off, remote, alone, mirror]) {
+    const mirrorRemote = agent('tracked', { backup: { enabled: false, mode: 'mirror', remote: '/srv/x.git' } });
+    for (const a of [off, remote, alone, mirror, mirrorRemote]) {
       expect(await a.upgrade()).toMatchObject({ status: 'skipped', reason: 'turned_off' });
       expect(a.config().backup.enabled).toBe(false);
       expect(a.copies()).toEqual([]);
       expect(a.subjects()).toEqual(['earlier']);
     }
+    // Turned on again later, its remote is still known as the old copy's.
+    expect(await mirrorRemote.run('status')).toMatchObject({ mirror_remote: true });
 
     const template = agent('tracked', { backup: { enabled: false, mode: 'workspace', remote: null } });
     expect(await template.upgrade()).toMatchObject({ status: 'skipped', reason: 'undecided' });

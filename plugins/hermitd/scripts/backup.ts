@@ -272,7 +272,7 @@ function doRun(agent: Agent, message: string | undefined, paths: string[]): Json
     const known = own || hasConfig(root, status);
     status.last_error ??= copyError;
     if (message === undefined) {
-      if (saved) doPush(root, config.backup, status);
+      if (saved) doPush(agent, config.backup, status);
       if (!own) Object.assign(status, { push: 'disabled', consecutive_push_failures: 0, last_push_error: null });
       if (copied && known && (!own || (saved && ['disabled', 'ok'].includes(status.push)))) status.last_success_at = nowStamp();
     }
@@ -296,9 +296,16 @@ function failPush(status: Json, message: string): void {
   status.last_push_error = message;
 }
 
-function doPush(root: string, backup: Json, status: Json): void {
+/** The remote of the old separate copy, which must not get the whole folder because someone says whose folder this is. */
+const isMirrorRemote = (hermitDir: string, backup: Json): boolean => Boolean(backup?.remote) && readConfigRaw(hermitDir)?.backup?.mode === 'mirror';
+
+function doPush({ hermitDir, root }: Agent, backup: Json, status: Json): void {
   if (!backup.remote || backup.push !== true) {
     status.push = 'disabled';
+    return;
+  }
+  if (isMirrorRemote(hermitDir, backup)) {
+    failPush(status, 'backup.remote belongs to the old separate copy; unset it or set a new empty one, then unset backup.mode');
     return;
   }
   const target = toPushUrl(backup.remote);
@@ -390,9 +397,10 @@ function doCarryOver({ hermitDir, root }: Agent): Json {
     if (res.status !== 0) throw new Error(`could not ${args.join(' ')}: ${safe(res.stdout).slice(0, 200)}`);
     status = 'changed';
   };
+  // Kept until someone says whose folder it is: with no mode, this would read as `workspace` on the next try.
+  // With a remote, kept until that is settled: it holds the old separate copy, and doPush goes by this.
+  if (backup.mode === 'mirror' && (backup.remote || (backup.enabled === true && !backup.folder))) return { status };
   if (backup.enabled === true && !backup.folder) {
-    // Kept until someone says whose folder it is: with no mode, this would read as `workspace` on the next try.
-    if (backup.mode === 'mirror') return { status };
     // `true` was only ever someone's choice, and it committed this whole folder each night.
     if (repoState(root, 'agent') === 'own') edit('set', 'backup.folder', 'agent');
   }
@@ -483,8 +491,7 @@ function doStatus({ hermitDir, root, configDir }: Agent): Json {
       + 'Never check out, reset or copy back a whole folder, or a whole file that changed since. '
       + 'When two changes cannot be told apart, say so and ask what should stay. Then save the file and say what went back and what stayed.',
     ...(config?.backup?.remote && repo !== 'own' ? { remote_not_pushed: true } : {}),
-    // It received the old separate copy, and must not get the whole folder because someone says whose folder this is.
-    ...(config?.backup?.remote && readConfigRaw(hermitDir)?.backup?.mode === 'mirror' ? { mirror_remote: true } : {}),
+    ...(isMirrorRemote(hermitDir, config?.backup) ? { mirror_remote: true } : {}),
     ...(envNames.length ? { env_names: envNames } : {}),
     ...(fs.existsSync(path.join(oldMirror, '.git')) ? { old_mirror: oldMirror } : {}),
   };

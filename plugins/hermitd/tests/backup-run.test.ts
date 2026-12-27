@@ -415,6 +415,31 @@ describe('backup run', () => {
     expect(status(f)).toMatchObject({ last_result: 'committed', push: 'failed', last_push_error: expect.stringContaining('project repository') });
   });
 
+  test('a project remote with a space in its path is refused too', async () => {
+    const f = fixture();
+    const project = path.join(path.dirname(f.bare), 'My Project.git');
+    fs.renameSync(f.bare, project);
+    write(f.root, '.hermit/config.json', JSON.stringify({ backup: { folder: 'agent', remote: project } }));
+    git(f.root, 'init', '-q', 'projects/app');
+    git(path.join(f.root, 'projects/app'), 'remote', 'add', 'origin', project);
+    await run(f);
+    expect(status(f)).toMatchObject({ last_result: 'committed', push: 'failed', last_push_error: expect.stringContaining('project repository') });
+    expect(git(project, '--git-dir=.', 'for-each-ref')).toBe('');
+  });
+
+  test('never pushes to the remote of an old separate copy, until it is settled', async () => {
+    const f = fixture();
+    const save = (backup: any) => write(f.root, '.hermit/config.json', JSON.stringify({ backup: { folder: 'agent', remote: f.bare, ...backup } }));
+    save({ mode: 'mirror' });
+    await run(f, 'carry-over');
+    await run(f);
+    expect(status(f)).toMatchObject({ last_result: 'committed', push: 'failed', last_push_error: expect.stringContaining('old separate copy') });
+    expect(git(f.bare, '--git-dir=.', 'for-each-ref')).toBe('');
+    save({});
+    await run(f);
+    expect(status(f).push).toBe('ok');
+  });
+
   test('pushes to the remote the agent\'s own repository already has, whoever else has it', async () => {
     const f = fixture();
     git(f.root, 'remote', 'add', 'origin', f.bare);
