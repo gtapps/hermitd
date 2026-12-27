@@ -35,6 +35,33 @@ test('offline runs deterministic scripts and finalizes once', withDir(async cwd 
   expect(readReceipt(dir, id)).toEqual(receipt);
 }));
 
+test('an own repository gets a commit on each side of the upgrade, and a refused one never blocks it', withDir(async cwd => {
+  const { dir, id, root, list } = fixture(cwd);
+  const git = (...args: string[]) => {
+    const res = Bun.spawnSync(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd });
+    expect(res.exitCode).toBe(0);
+    return res.stdout.toString().trim();
+  };
+  git('init', '-q', '-b', 'main');
+  git('add', '.hermit/config.json');
+  git('commit', '-q', '-m', 'first');
+  fs.writeFileSync(path.join(dir, 'INSTRUCTIONS.md'), 'be kind\n');
+  // A long list of refused files is still a good save.
+  fs.mkdirSync(path.join(dir, 'raw'), { recursive: true });
+  for (let i = 0; i < 30; i++) fs.writeFileSync(path.join(dir, 'raw', `${'long-name-'.repeat(5)}${i}.pem`), 'k');
+  expect(await upgradeRun(dir, id, 'offline', root, list)).toMatchObject({ state: 'finalized' });
+  expect(git('log', '--pretty=%s').split('\n')).toEqual(['Upgrade from 1.0.0 to 1.0.1', 'Before the upgrade from 1.0.0 to 1.0.1', 'first']);
+  expect(git('show', '--name-only', '--pretty=format:', 'HEAD')).toContain('.hermit/config.json');
+  expect(readReceipt(dir, id).some(event => event.source === 'backup')).toBe(false);
+
+  fs.writeFileSync(path.join(cwd, 'wip.md'), 'mine\n');
+  git('add', 'wip.md');
+  fs.writeFileSync(path.join(root, '.claude-plugin/plugin.json'), '{"version":"1.0.2"}');
+  const { attempt_id: next } = mint(dir, { source: 'evolve' });
+  expect(await upgradeRun(dir, next, 'offline', root, list)).toMatchObject({ state: 'finalized' });
+  expect(readReceipt(dir, next).filter(event => event.source === 'backup')).toMatchObject([{ event: 'note', text: expect.stringContaining('staged changes') }]);
+}));
+
 test('full stops at the first prose instruction', withDir(async cwd => {
   const { dir, id, root, list } = fixture(cwd, '- Review the customized prompt.\n');
   expect(await upgradeRun(dir, id, 'full', root, list)).toMatchObject({

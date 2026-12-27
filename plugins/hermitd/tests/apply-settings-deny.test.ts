@@ -33,6 +33,11 @@ function readSettings(file: string): any {
 }
 
 describe('apply-settings.ts deny', () => {
+  test('git clean is refused at once, never asked about', () => {
+    expect(DENY.filter(rule => rule.includes('clean'))).toEqual(['Bash(git clean *)', 'Bash(git * clean -*)']);
+    expect(ASK.filter(rule => rule.includes('clean'))).toEqual([]);
+  });
+
   test('deny standard seeds deny + ask and removes nothing — a Hardened install keeps its hard blocks', async () => {
     const dir = freshDir();
     const file = seedSettings(dir, {

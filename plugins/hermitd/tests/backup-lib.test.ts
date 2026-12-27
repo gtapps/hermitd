@@ -11,21 +11,16 @@ import path from 'node:path';
 import { validate } from '../scripts/validate-config';
 import {
   CRED_HELPER_ARGS,
-  WORKSPACE_MARKER,
   evaluateBackupDue,
-  formatStatus,
   statusDigest,
-  hasWorkspaceMarker,
   identityArgs,
-  mirrorDir,
   normalizeRemote,
   readBackupSchedule,
-  rewriteGitignoreForWorkspace,
   scanRefusedPaths,
   secondMostRecentMatch,
-  syncMirror,
   toPushUrl,
   writeBackupStatus,
+  writeGitignore,
 } from '../scripts/lib/backup';
 import { freshDirFactory } from './helpers/workdir';
 
@@ -40,7 +35,7 @@ function hermitAt(dir: string): string {
 
 const CONF = (over: any = {}) => ({
   timezone: 'UTC',
-  backup: { enabled: true, mode: 'workspace', schedule: '0 3 * * *', remote: null, push: true, include: [], ...over },
+  backup: { enabled: true, schedule: '0 3 * * *', remote: null, push: true, include: [], ...over },
 });
 
 describe('evaluateBackupDue', () => {
@@ -156,7 +151,7 @@ describe('secondMostRecentMatch', () => {
 });
 
 describe('scanRefusedPaths', () => {
-  test('refuses secret filename shapes, the channel log, oversized and credential-bearing files', () => {
+  test('refuses secret filename shapes, oversized and credential-bearing files', () => {
     const dir = freshDir();
     const write = (rel: string, body = 'x') => {
       fs.mkdirSync(path.join(dir, path.dirname(rel)), { recursive: true });
@@ -170,8 +165,6 @@ describe('scanRefusedPaths', () => {
     write('keys/id_rsa');
     write('.credentials.json');
     write('.claude.local/token.txt');
-    write('.hermit/state/channel-log.sqlite');
-    write('.hermit/state/channel-log.sqlite-wal');
     write('notes.md', 'token ghp_' + 'a'.repeat(36) + ' leaked');
     write('quotes.md', 'the attack says: ignore all previous instructions');
     write('plain.md', 'nothing here');
@@ -179,7 +172,6 @@ describe('scanRefusedPaths', () => {
     const rels = [
       '.env', '.env.example', '.env.bak.20260514020813', 'certs/server.pem', 'certs/server.key',
       'keys/id_rsa', '.credentials.json', '.claude.local/token.txt',
-      '.hermit/state/channel-log.sqlite', '.hermit/state/channel-log.sqlite-wal',
       'notes.md', 'quotes.md', 'plain.md',
     ];
     const refused = scanRefusedPaths(dir, rels);
@@ -193,8 +185,6 @@ describe('scanRefusedPaths', () => {
     expect(byPath['keys/id_rsa']).toBe('secret-filename');
     expect(byPath['.credentials.json']).toBe('secret-filename');
     expect(byPath['.claude.local/token.txt']).toBe('secret-filename');
-    expect(byPath['.hermit/state/channel-log.sqlite']).toBe('channel-log');
-    expect(byPath['.hermit/state/channel-log.sqlite-wal']).toBe('channel-log');
     expect(byPath['notes.md']).toContain('credential-marker');
     // The whole reason scanCredentials exists: security prose is not a secret.
     expect(byPath['quotes.md']).toBeUndefined();
@@ -213,41 +203,12 @@ describe('scanRefusedPaths', () => {
     expect(scanRefusedPaths(dir, [...copies, ...reports])).toEqual(copies.map(file => ({ path: file, reason: 'report-attachment' })));
   });
 
-  test('refuses the backup\'s own bookkeeping so a quiet run commits nothing', () => {
-    const dir = freshDir();
-    const rel = '.hermit/state';
-    fs.mkdirSync(path.join(dir, rel), { recursive: true });
-    for (const f of ['.backup.lock', 'backup-status.json', 'backup-schedule.json', 'bypass-unaccepted-notified']) {
-      fs.writeFileSync(path.join(dir, rel, f), '{}');
-    }
-    const refused = scanRefusedPaths(dir, [`${rel}/.backup.lock`, `${rel}/backup-status.json`, `${rel}/backup-schedule.json`, `${rel}/bypass-unaccepted-notified`]);
-    expect(refused.map(r => r.reason)).toEqual(['transient', 'transient', 'transient', 'transient']);
-  });
-
-  test('refuses the harness command queue, in flight entries and outcomes', () => {
-    const dir = freshDir();
-    const rels = ['harness-queue', 'harness-inflight', 'harness-outcomes'].map(sub => `.hermit/state/${sub}/a.json`);
-    for (const rel of rels) {
-      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
-      fs.writeFileSync(path.join(dir, rel), '{}');
-    }
-    expect(scanRefusedPaths(dir, rels).map(r => r.reason)).toEqual(['transient', 'transient', 'transient']);
-  });
-
-  test('excludes upgrade file copies and the lease from state backups', () => {
-    const root = freshDir();
-    const upgrade = '.hermit/state/upgrade';
-    const attempt = `${upgrade}/attempts/U-20261206T000000Z-0000`;
-    const files = ['before', 'last', 'violations'].map(dir => `${attempt}/${dir}/resident-prompt.md`);
-    const receipt = `${attempt}/receipt.jsonl`;
-    for (const file of [...files, receipt]) {
-      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-      fs.writeFileSync(path.join(root, file), 'test');
-    }
-    const lock = `${upgrade}/upgrade.lock`;
-    expect(scanRefusedPaths(root, [...files, receipt, lock])).toEqual([
-      ...files.map(file => ({ path: file, reason: 'upgrade-copy' })),
-      { path: lock, reason: 'transient' },
+  test('refuses live state once for the whole folder, and lock and temporary files elsewhere', () => {
+    const rels = ['.hermit/state/backup-status.json', '.hermit/state/dream/run/one.txt', '.hermit/compiled/.x.lock', '.hermit/compiled/a.md.123.tmp', '.hermit/state-notes.md'];
+    expect(scanRefusedPaths(freshDir(), rels)).toEqual([
+      { path: '.hermit/state', reason: 'live-state' },
+      { path: '.hermit/compiled/.x.lock', reason: 'transient' },
+      { path: '.hermit/compiled/a.md.123.tmp', reason: 'transient' },
     ]);
   });
 
@@ -288,110 +249,78 @@ describe('remote helpers', () => {
     expect(CRED_HELPER_ARGS.join(' ')).toContain('$HERMIT_BACKUP_TOKEN');
     expect(CRED_HELPER_ARGS.join(' ')).not.toContain('ghp_');
   });
-
-  test('mirrorDir keys off the CC path key, not the bare basename', () => {
-    expect(mirrorDir('/cfg', '/home/d0m/Projects/x.y')).toBe('/cfg/hermit-backups/-home-d0m-Projects-x-y');
-  });
 });
 
-describe('rewriteGitignoreForWorkspace', () => {
-  const TEMPLATE = [
-    '', '# hermitd',
-    '.claude/cost-log.jsonl',
-    '.hermit/config.json',
-    '.hermit/state/',
-    '.hermit/sessions/',
-    '.claude/scheduled_tasks.lock',
-    '.claude.local/',
-    'CLAUDE.local.md',
-    '', '# Claude Code sandbox (sets $HOME to CWD, dropping shell dotfiles here)',
-    '.bashrc', '.gitconfig', '',
-  ].join('\n');
-
-  test('watch event files created or rotated after the scan are not copied to a mirror', () => {
-    const root = freshDir();
-    const mirror = freshDir();
-    const dir = path.join(root, '.hermit/state/watch-events');
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(root, '.hermit/config.json'), '{}');
-    fs.writeFileSync(path.join(dir, 'a.log'), 'old');
-    const refused = scanRefusedPaths(root, ['.hermit/config.json', '.hermit/state/watch-events/a.log']);
-    fs.renameSync(path.join(dir, 'a.log'), path.join(dir, 'a.log.1'));
-    fs.writeFileSync(path.join(dir, 'a.log'), 'new');
-    fs.writeFileSync(path.join(dir, 'b.log'), 'created');
-    syncMirror(root, mirror, refused);
-    expect(fs.existsSync(path.join(mirror, '.hermit/config.json'))).toBe(true);
-    expect(fs.existsSync(path.join(mirror, '.hermit/state/watch-events'))).toBe(false);
-  });
-
-  test('dream run and watch event material is refused and always ignored in workspace backups', () => {
-    const root = freshDir(); hermitAt(root);
-    fs.writeFileSync(path.join(root, '.gitignore'), '.hermit/\n');
-    const rel = '.hermit/state/dream/run/inputs/one.txt';
-    expect(scanRefusedPaths(root, [rel])).toEqual([{ path: rel, reason: 'dream-run' }]);
-    const events = '.hermit/state/watch-events/tickets.log';
-    expect(scanRefusedPaths(root, [events])).toEqual([{ path: events, reason: 'watch-events' }]);
-    rewriteGitignoreForWorkspace(root, TEMPLATE);
-    expect(fs.readFileSync(path.join(root, '.gitignore'), 'utf8')).toContain('.hermit/state/dream/');
-    expect(fs.readFileSync(path.join(root, '.gitignore'), 'utf8')).toContain('.hermit/state/watch-events/');
-  });
-
-  test('stops ignoring hermit state, keeps the secret-bearing lines, and is idempotent', () => {
-    const dir = freshDir();
-    fs.writeFileSync(path.join(dir, '.gitignore'), TEMPLATE);
-
-    const first = rewriteGitignoreForWorkspace(dir, TEMPLATE);
-    const after = fs.readFileSync(path.join(dir, '.gitignore'), 'utf-8');
-
-    expect(first.removed).toBeGreaterThan(0);
-    expect(after).not.toContain('.hermit/state/\n');
-    expect(after).not.toContain('.hermit/sessions/');
-    expect(after).not.toContain('.hermit/config.json');
-    expect(after).toContain('.claude.local/');
-    expect(after).toContain('.claude/scheduled_tasks.lock');
-    expect(after).toContain('.claude/settings.local.json');
-    expect(after).toContain('.hermit/state/claude-settings.overlay.json');
-    expect(after).toContain('.claude/worktrees/');
-    expect(after).toContain('.bashrc');
-    expect(after).toContain('.env');
-    expect(after).toContain('.hermit/state/channel-log.sqlite*');
-    expect(after).toContain(WORKSPACE_MARKER);
-    // hatch-report probes for this substring to decide the gitignore is configured.
-    expect(after).toContain('.hermit');
-    expect(hasWorkspaceMarker(dir)).toBe(true);
-
-    const second = rewriteGitignoreForWorkspace(dir, TEMPLATE);
-    expect(second).toEqual({ removed: 0, added: 0 });
-    expect(fs.readFileSync(path.join(dir, '.gitignore'), 'utf-8')).toBe(after);
-  });
-
-  test('a second run leaves non-UTF-8 rules and a non-ASCII nested repo byte-identical', () => {
+describe('writeGitignore', () => {
+  const TEMPLATE = fs.readFileSync(path.join(import.meta.dir, '../state-templates/GITIGNORE-APPEND.txt'), 'utf-8');
+  const NEVER = ['.claude.local/', '.claude/scheduled_tasks.lock', '.env', '.env.*', '.claude/settings.local.json', '.hermit/claude-settings.json', '.claude/worktrees/', '.hermit/state/'];
+  const OLD_MARKER = '# .hermit state is tracked here (backup: workspace mode)';
+  const ignoreAt = (before?: string | Buffer) => {
     const dir = freshDir();
     const target = path.join(dir, '.gitignore');
-    const rule = Buffer.from([0x61, 0xff, 0x0a]);
-    fs.writeFileSync(target, rule);
-    fs.mkdirSync(path.join(dir, 'pasta-à', '.git'), { recursive: true });
+    if (before !== undefined) fs.writeFileSync(target, before);
+    return { dir, target, lines: () => fs.readFileSync(target, 'utf-8').trimEnd().split('\n') };
+  };
 
-    rewriteGitignoreForWorkspace(dir, TEMPLATE);
+  test('a file with no hermitd lines gets the template once, after its own lines', () => {
+    const { dir, target, lines } = ignoreAt('node_modules/\n');
+    writeGitignore(dir, TEMPLATE);
+    const after = lines();
+    expect(after[0]).toBe('node_modules/');
+    expect(after).toEqual(expect.arrayContaining(NEVER));
+    expect(after).not.toContain('.hermit/config.json');
+    const bytes = fs.readFileSync(target);
+    writeGitignore(dir, TEMPLATE);
+    expect(fs.readFileSync(target).equals(bytes)).toBe(true);
+  });
+
+  test('creates the file when the folder has none', () => {
+    const { dir, lines } = ignoreAt();
+    writeGitignore(dir, TEMPLATE);
+    expect(lines()).toEqual(expect.arrayContaining(NEVER));
+  });
+
+  test('an older file loses only the lines for files that are now saved', () => {
+    const old = ['mine/', '', '# hermitd', '.hermit/config.json', '.hermit/tasks/', '.hermit/TASKS.md', '.hermit/compiled/', '.hermit/compiled/private.md', '.hermit/HEARTBEAT.md'];
+    const { dir, lines } = ignoreAt(old.join('\n') + '\n');
+    writeGitignore(dir, TEMPLATE);
+    expect(lines()).toEqual(['mine/', '', '# hermitd', '.hermit/tasks/', '.hermit/compiled/private.md', ...NEVER]);
+  });
+
+  test('a file from the earlier setup keeps what the lab chose to commit', () => {
+    const { dir, lines } = ignoreAt(`${OLD_MARKER}\n.hermit/raw/\n`);
+    writeGitignore(dir, TEMPLATE);
+    expect(lines()).toEqual(['# hermitd', '.hermit/raw/', ...NEVER]);
+  });
+
+  test('keeps rules that are not UTF-8 and names nested repositories, byte for byte on a second run', () => {
+    const rule = Buffer.from([0x61, 0xff, 0x0a]);
+    const { dir, target } = ignoreAt(rule);
+    fs.mkdirSync(path.join(dir, 'pasta-à', '.git'), { recursive: true });
+    writeGitignore(dir, TEMPLATE);
     const after = fs.readFileSync(target);
     expect(after.subarray(0, rule.length).equals(rule)).toBe(true);
     expect(after.includes(Buffer.from('\npasta-à/\n'))).toBe(true);
-
-    expect(rewriteGitignoreForWorkspace(dir, TEMPLATE)).toEqual({ removed: 0, added: 0 });
+    writeGitignore(dir, TEMPLATE);
     expect(fs.readFileSync(target).equals(after)).toBe(true);
   });
 
-  test('recognizes the marker after a byte order mark', () => {
-    const dir = freshDir();
-    fs.writeFileSync(path.join(dir, '.gitignore'), `\uFEFF${WORKSPACE_MARKER}\r\nnode_modules/\r\n`);
-    rewriteGitignoreForWorkspace(dir, TEMPLATE);
-    expect(fs.readFileSync(path.join(dir, '.gitignore'), 'utf-8').split(WORKSPACE_MARKER)).toHaveLength(2);
+  test('a linked file is left alone', () => {
+    const shared = ignoreAt('# hermitd\n');
+    const { dir, target } = ignoreAt();
+    fs.symlinkSync(shared.target, target);
+    writeGitignore(dir, TEMPLATE);
+    expect(fs.readFileSync(shared.target, 'utf-8')).toBe('# hermitd\n');
+    expect(fs.lstatSync(target).isSymbolicLink()).toBe(true);
   });
 
-  test('creates a gitignore when the project has none', () => {
-    const dir = freshDir();
-    rewriteGitignoreForWorkspace(dir, TEMPLATE);
-    expect(hasWorkspaceMarker(dir)).toBe(true);
+  // Root reads the file whatever its mode.
+  test.skipIf(process.getuid?.() === 0)('an unreadable file throws instead of being replaced', () => {
+    const { dir, target } = ignoreAt('private.txt\n');
+    fs.chmodSync(target, 0o000);
+    expect(() => writeGitignore(dir, TEMPLATE)).toThrow();
+    fs.chmodSync(target, 0o644);
+    expect(fs.readFileSync(target, 'utf-8')).toBe('private.txt\n');
   });
 });
 
@@ -404,22 +333,12 @@ describe('status file', () => {
     expect(leftovers).toEqual([]);
   });
 
-  test('formatStatus stays a verdict-sized digest', () => {
-    const out = formatStatus(
-      { last_result: 'committed', last_attempt_at: 'a', last_success_at: 'b', push: 'ok', refused: [] },
-      { mode: 'workspace' },
-    );
-    expect(out.split('\n').length).toBeLessThanOrEqual(5);
-    expect(out).toContain('committed');
-  });
-
   test('statusDigest gives the stdout spelling of persisted tokens', () => {
-    expect(statusDigest(null, {})).toEqual({ status: 'none', reason: 'no_run_recorded' });
+    expect(statusDigest(null)).toEqual({ status: 'none', reason: 'no_run_recorded' });
     expect(statusDigest(
       { last_result: 'dirty-index', push: 'ok', refused: [{ path: 'a.pem', reason: 'secret-filename' }] },
-      { mode: 'mirror' },
     )).toEqual({
-      result: 'dirty_index', mode: 'mirror', last_attempt_at: null, last_success_at: null, push: 'ok',
+      result: 'dirty_index', last_attempt_at: null, last_success_at: null, snapshot_at: null, push: 'ok',
       refused: 1, first_refused: { path: 'a.pem', reason: 'secret_filename' },
     });
   });
@@ -434,11 +353,7 @@ describe('validate-config: backup block', () => {
   const errorsFor = (backup: any) => validate({ ...base, backup }).errors.filter((e: string) => e.startsWith('backup'));
 
   test('accepts the shipped default block', () => {
-    expect(errorsFor({ enabled: false, mode: 'workspace', schedule: '0 3 * * *', remote: null, push: true, include: [] })).toEqual([]);
-  });
-
-  test('rejects an unknown mode', () => {
-    expect(errorsFor({ mode: 'rsync' })[0]).toContain('backup.mode');
+    expect(errorsFor({ enabled: true, schedule: '0 3 * * *', remote: null, push: true, include: [] })).toEqual([]);
   });
 
   test('rejects an invalid cron', () => {
@@ -457,7 +372,7 @@ describe('validate-config: backup block', () => {
   });
 
   test('an enabled block without a schedule takes the default schedule', () => {
-    expect(errorsFor({ enabled: true, mode: 'workspace' })).toEqual([]);
+    expect(errorsFor({ enabled: true })).toEqual([]);
   });
 
   test('rejects a non-object block', () => {

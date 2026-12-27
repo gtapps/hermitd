@@ -2,7 +2,7 @@ import path from 'node:path';
 import { refreshDockerSnapshots } from './render-docker-templates';
 import { applyEvolve, buildPlan, recordPlan, reconcileFinalize } from './evolve-plan';
 import { finalize } from './evolve-finalize';
-import { pendingStepWork, recordStep, runScriptStep } from './evolve-steps';
+import { execute, pendingStepWork, recordStep, runScriptStep } from './evolve-steps';
 import { hermitDir } from './lib/cc-compat';
 import { emitJson, exitError, failJson } from './lib/cli';
 import { appendEvent, join, readReceipt, runnerEnd, summary, withLock } from './lib/upgrade-attempt';
@@ -26,6 +26,20 @@ export function upgradeRun(dir: string, id: string, context: UpgradeContext, plu
     if (end === 'finalized' || end === 'no_work') return result(0, false, 'finalized');
 
     const plan = buildPlan({ hermitDir: dir, pluginRoot, pluginListJsonPath });
+    // One commit on each side of the upgrade, so an operator can see what it changed. Never blocks it.
+    const save = async (message: string) => {
+      const saved = await execute(dir, ownRoot, ['backup', 'run', '--message', message]);
+      let error: string | undefined;
+      try { const out = JSON.parse(saved.output); error = out.last_error ?? out.error; } catch { error = 'backup_failed'; }
+      if (error && !readReceipt(dir, id).some(event => event.event === 'note' && event.source === 'backup')) appendEvent(dir, id, 'note', {
+        source: 'backup', operator_action: false, host_command: false,
+        text: `The agent's files were not saved in Git around this upgrade: ${error}. The nightly run tries again.`,
+      });
+    };
+    const versions = `from ${plan.from} to ${plan.to}`;
+    const saveBefore = async () => {
+      if (!readReceipt(dir, id).some(event => event.event === 'apply')) await save(`Before the upgrade ${versions}`);
+    };
     if (context !== 'pre-build' && reconcileFinalize(dir, id, pluginRoot, plan)) {
       return result(0, false, plan.blocked ? 'blocked' : 'finalized');
     }
@@ -43,6 +57,7 @@ export function upgradeRun(dir: string, id: string, context: UpgradeContext, plu
         if (plan.docker_entrypoint && plan.docker_entrypoint.class !== 'unmodified') {
           appendEvent(dir, id, 'deploy_pending', { reason: 'entrypoint_customized', detail: plan.docker_entrypoint.class });
         } else if (plan.docker_entrypoint) {
+          await saveBefore();
           const applied = applyEvolve(dir, pluginRoot, pluginListJsonPath, plan, 'entrypoint');
           appendEvent(dir, id, 'apply', { ...applied, only: 'entrypoint' });
         }
@@ -57,6 +72,7 @@ export function upgradeRun(dir: string, id: string, context: UpgradeContext, plu
     if (!plan.up_to_date) {
       receipt = readReceipt(dir, id);
       if (!receipt.some(event => event.event === 'apply' && event.only !== 'entrypoint')) {
+        await saveBefore();
         const applied = applyEvolve(dir, pluginRoot, pluginListJsonPath, plan);
         appendEvent(dir, id, 'apply', { ...applied });
       }
@@ -106,6 +122,7 @@ export function upgradeRun(dir: string, id: string, context: UpgradeContext, plu
       }
     }
     const finalized = finalizeRun();
+    if (finalized.ok) await save(`Upgrade ${versions}`);
     return result(0, false, finalized.ok ? 'finalized' : 'blocked');
   }, { attemptId: id, refreshMs: 30_000 });
 }

@@ -55,7 +55,7 @@ import { auditMessages, isEnglish, readMessagesFile } from './lib/messages';
 import { readJson, writeStdout } from './lib/cli';
 import { cmpSemver } from './lib/semver';
 import { modLoadedForResident, pendingPurpose } from './lib/harness-mod';
-import { secondMostRecentMatch } from './lib/backup';
+import { repoState, secondMostRecentMatch } from './lib/backup';
 import { credproxyDir, proxyAnswers, readProxyInfo } from './lib/credproxy-env';
 import { findResident, residentInOtherPidNamespace } from './lib/session-registry';
 import { bootMismatch } from './lib/monitor-health';
@@ -2817,47 +2817,49 @@ function checkBackup(p: DoctorPaths = PATHS) {
     const config = readSettledConfig(p.hermitDir) as any;
     const backup = config?.backup ?? {};
     if (backup.enabled !== true) {
-      return { id, status: 'ok', detail: 'backup: not configured (opt-in from a terminal: .hermit/bin/hermitd-run backup setup)' };
+      return { id, status: 'ok', detail: 'backup: turned off (backup.enabled)' };
     }
 
     const status = readJson(path.join(p.hermitDir, 'state', 'backup-status.json')) as any;
     const schedule = readJson(path.join(p.hermitDir, 'state', 'backup-schedule.json')) as any;
-    const mode = backup.mode ?? 'workspace';
+    const only = repoState(path.dirname(p.hermitDir)) === 'own' ? '' : ', private copy only (docs/backup.md)';
+    // Its first watchdog tick writes the schedule, so without one nothing runs at night here.
+    if (!schedule && !status) return { id, status: 'ok', detail: `backup: the nightly run starts with the always-on agent${only}` };
 
     const prev2 = secondMostRecentMatch(
       String(backup.schedule ?? ''), typeof config?.timezone === 'string' ? config.timezone : null, new Date(),
     );
 
     const successMs = status?.last_success_at ? Date.parse(status.last_success_at) : NaN;
-    const anchorMs = Date.parse(status?.configured_at ?? schedule?.last_consumed_mark ?? '');
+    const anchorMs = Date.parse(status?.first_attempt_at ?? schedule?.last_consumed_mark ?? '');
     const pushBroken = backup.remote && backup.push === true
       && (status?.push === 'diverged' || (status?.consecutive_push_failures ?? 0) >= 3);
 
     // A schedule that fires less often than the lookback covers can't be judged
     // on missed windows; report the age and let the push state speak.
-    if (prev2 && !pushBroken) {
+    if (schedule && prev2 && !pushBroken) {
       const missed = Number.isFinite(successMs)
         ? successMs < prev2.getTime()
         : !(Number.isFinite(anchorMs) && anchorMs > prev2.getTime());
       if (missed) {
         const what = status?.last_result ? `${status.last_result}${status.last_error ? `: ${status.last_error}` : ''}` : 'no run recorded';
         const since = Number.isFinite(successMs) ? `last success ${Math.round((Date.now() - successMs) / 3600000)}h ago` : 'never succeeded';
-        return { id, status: 'warn', detail: `backup: two scheduled runs missed; ${since} (${what}). Run .hermit/bin/hermitd-run backup setup (docs/backup.md)` };
+        return { id, status: 'warn', detail: `backup: two scheduled runs missed; ${since} (${what}). Run .hermit/bin/hermitd-run backup run (docs/backup.md)` };
       }
     }
 
     if (pushBroken) {
       const detail = status.push === 'diverged'
         ? 'backup: commits are landing locally but the remote has diverged — reconcile manually (docs/backup.md)'
-        : `backup: push failing (${status.consecutive_push_failures}× in a row); ${status.last_push_error ?? 'no detail'}. Run .hermit/bin/hermitd-run backup setup (docs/backup.md)`;
+        : `backup: push failing (${status.consecutive_push_failures}× in a row); ${status.last_push_error ?? 'no detail'}. Run .hermit/bin/hermitd-run backup run (docs/backup.md)`;
       return { id, status: 'warn', detail };
     }
 
     if (!Number.isFinite(successMs)) {
-      return { id, status: 'ok', detail: `backup: configured (${mode} mode), first run pending` };
+      return { id, status: 'ok', detail: `backup: first run pending${only}` };
     }
     const ageH = (Date.now() - successMs) / 3600000;
-    return { id, status: 'ok', detail: `backup: last success ${ageH < 1 ? `${Math.round(ageH * 60)}m` : `${ageH.toFixed(1)}h`} ago (${mode} mode, push ${status.push ?? 'disabled'})` };
+    return { id, status: 'ok', detail: `backup: last success ${ageH < 1 ? `${Math.round(ageH * 60)}m` : `${ageH.toFixed(1)}h`} ago${only || `, push ${status.push ?? 'disabled'}`}` };
   } catch (e: any) {
     return { id, status: 'fail', detail: `check failed: ${e.message}` };
   }

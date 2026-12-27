@@ -229,10 +229,9 @@ const HERMIT_ALLOW = [
   'Bash(.hermit/bin/hermitd-run later verdict *)',
   'Bash(.hermit/bin/hermitd-run later deliver *)',
   'Bash(.hermit/bin/hermitd-run later due *)',
-  // Backup's read-and-snapshot verbs. `setup` is deliberately absent: it writes
-  // backup.remote through a settings-edit subprocess the settings gate never sees
-  // on the model's own command line, so a pre-approved `backup setup --remote …`
-  // would skip the native prompt that key raises. It stays terminal-only.
+  // Backup's verbs. `adopt` is exact and takes no arguments here: it commits only the
+  // agent's own files and never pushes. Setting backup.remote stays with settings-edit,
+  // whose native prompt decides where a copy of the agent goes.
   //
   // `run` does commit and push, which the hardened profile's `git push origin
   // main*` / `*--no-verify*` denies would refuse as typed Bash. The boundary holds
@@ -243,6 +242,7 @@ const HERMIT_ALLOW = [
   'Bash(bun */scripts/backup.ts status*)',
   'Bash(.hermit/bin/hermitd-run backup run*)',
   'Bash(.hermit/bin/hermitd-run backup status*)',
+  'Bash(.hermit/bin/hermitd-run backup adopt)',
   'Bash(bun */scripts/memory-dir.ts*)',
   'Bash(.hermit/bin/hermitd-run memory-dir*)',
   'Bash(.hermit/bin/hermitd-run import-scan*)',

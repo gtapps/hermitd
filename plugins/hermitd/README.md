@@ -40,7 +40,7 @@ Make it yours: change its [prompt](docs/how-to-use.md#replacing-the-resident-pro
 
 ## Set up
 
-**Choose one installation method below.** Run it from the folder where you want your agent, empty or existing. Runs on Linux, macOS, or Windows via WSL2, with your Claude subscription or an API key. See [prerequisites](docs/how-to-use.md#prerequisites).
+**Choose one installation method below.** Run it in a new folder for your agent. The folder becomes the agent's own Git repository, and the projects it works on go inside it. Runs on Linux, macOS, or Windows via WSL2, with your Claude subscription or an API key. See [prerequisites](docs/how-to-use.md#prerequisites).
 
 <details open>
 <summary>Already run Claude Code? Install the plugin</summary>
@@ -50,7 +50,7 @@ With Claude Code 2.1.354+ and Bun 1.5.0+ installed:
 > Check `claude --version` against [the plugin manifest](.claude-plugin/plugin.json) before installing. Use the minimum in `engines.claude-code` if it differs from the version above.
 
 ```bash
-claude plugin install hermitd --marketplace gtapps/hermitd --scope local
+claude plugin install hermitd --marketplace gtapps/hermitd --scope project
 claude --chrome "/hermitd:hatch"
 ```
 
@@ -73,7 +73,7 @@ curl -fsSL https://gtapps.github.io/hermitd/install.sh | bash
 Open Claude Code, Codex or another coding assistant anywhere on the machine and send:
 
 ```text
-Set up a hermitd agent by following the Set up and Keep it running sections of https://github.com/gtapps/hermitd#quick-start. First ask me which folder the agent should live in. Install or update what's missing, then hand me each Claude Code command I have to type myself, starting with hatch in that folder. Stop and tell me when something needs my login or approval.
+Set up a hermitd agent by following the Set up and Keep it running sections of https://github.com/gtapps/hermitd#quick-start. First ask me which new folder the agent should live in. Install or update what's missing, then hand me each Claude Code command I have to type myself, starting with hatch in that folder. Stop and tell me when something needs my login or approval.
 ```
 
 </details>
@@ -352,7 +352,7 @@ You can run separate agents for different responsibilities, each with its own wo
 - **Check the agent.** Run `hermitd status` for current work, `hermitd list` for other agents on the host, or `hermitd doctor` for health findings. In a host terminal, `hermitd doctor --fix` can upgrade Bun for all your agents and open a pending Docker review. You decide whether to approve the changes. Run `hermitd audit` for a report of what to change, also over SSH. [Audit an agent](docs/always-on-ops.md#9-audit-an-agent) [Troubleshooting](docs/troubleshooting.md)
 - **Manage it from the host.** Start, stop, restart, or attach with the `hermitd` CLI. Use `hermitd agents` to open Claude Code’s agent view and `hermitd skills --help` to see how to manage learned skills. Run `hermitd --help` for the full command list. [Host operations](docs/always-on-ops.md)
 - **Renew sign-ins.** Use `/relogin` to renew the agent’s Claude sign-in: at its terminal, or from the chat you choose for sign-in requests. An admin reconnects tools and Claude connectors with `/mcp` in the agent’s terminal. The agent uses that account across chats and routines. [Login renewal](docs/always-on-ops.md#6-login-renewal)
-- **Back up its state.** Optional scheduled backups save knowledge, session reports, settings, and Claude Code memory to Git, with an optional private remote copy. Backups use no model tokens. [Backup guide](docs/backup.md)
+- **Review and undo its changes.** The agent’s instructions, skills, knowledge and settings are saved in its own Git repository each night, with an optional private remote. State and secrets stay out of Git, with a private local copy kept for 7 days. No model tokens. [Git and private copy](docs/backup.md)
 - **Audit instructions.** Type `/doctor prompt-audit` in the agent’s terminal or the Claude app to check its `CLAUDE.md` files, skills, and subagents for outdated or conflicting guidance. The agent’s standing instructions are not included by default, so check them by path: `/doctor prompt-audit .hermit/INSTRUCTIONS.md`. Do the same for `.hermit/HEARTBEAT.md`.
 
 ## Upgrading

@@ -29,6 +29,8 @@ For skills, use native Write and Edit only under `.claude/skills/<name>/`. No sh
 
 ## Finish
 
+When a skill changed, save it: `.hermit/bin/hermitd-run backup run --message "<what changed and why>"`.
+
 Pin a skill the operator asked for with `.hermit/bin/hermitd-run skills pin <name> --origin operator`. The skill ledger records changes; there is no per-task review result to write.
 
 Follow settled `skills.notify` in the close reply: `off` adds nothing; `on` adds one line only when a skill changed; `verbose` adds a short change preview to that line. Say nothing about learning when no skill changed. Keep channel wording free of internal paths and ids.

@@ -78,9 +78,11 @@ To stop only the current work, send `!cancel`: the core mod ends the running tur
 
 ## How do I move my hermit to another machine?
 
-`git clone` handles your tracked files. Copy `.hermit/` — at minimum `INSTRUCTIONS.md`, `HEARTBEAT.md` and `config.json` (plus `claude-settings.json` if you created it); copy `tasks/` to preserve commitments; `proposals/`, `raw/`, `compiled/` and frozen archives preserve history, and `state/` and `bin/` regenerate on their own. Copy `.claude/settings.local.json` too if `.hermit/state/hatch-options.json` shows `"target": "local"` — that file carries hermit's hook permissions and deny patterns. Never copy `.env` or `.claude.local/`; recreate those secrets and channel state dirs on the destination and re-pair channels. The gitignored `.claude/output-styles/hermit-voice.md` doesn't travel with the clone, but copying `config.json` is enough on its own — the next boot re-renders it. A skill or agent your hermit created for you (rather than one you wrote yourself) is excluded the same way when `target` is `"local"`, but via `.git/info/exclude` rather than `.gitignore` — that file lives outside `.hermit/` and a `git clone` never carries it, so recreate or re-request that skill on the destination.
+An agent in its own Git repository travels with `git clone`: instructions, skills, knowledge, settings and memory. Git does not carry secrets, tasks or live state. Copy `.env`, `.claude.local/` and `.hermit/tasks/` yourself, or take them from the newest [private copy](backup.md#the-private-copy). The gitignored `.claude/output-styles/hermit-voice.md` comes back by itself: the next boot renders it from `config.json`. The steps are in [Restore](backup.md#restore).
 
-On the destination: run `/hermitd:hatch` (it preserves INSTRUCTIONS.md, config.json, and HEARTBEAT.md on re-init), then `/hermitd:hermit-evolve` if the plugin version differs. Update the machine-specific `config.json` fields: `timezone`, `routes`, `tmux_session_name`, `permission_mode`.
+An agent inside someone else's project does not travel with a clone. Copy `.hermit/` and the agent's files under `.claude/`, or [move it to its own folder](backup.md#move-an-agent-out-of-a-project) first.
+
+On the destination: run `/hermitd:hatch` (it preserves INSTRUCTIONS.md, config.json, and HEARTBEAT.md on re-init), then `/hermitd:hermit-evolve` if the plugin version differs. Update the machine-specific `config.json` fields: `timezone`, `routes`, `tmux_session_name`, `permission_mode`. Do not run both copies with the same channel credentials.
 
 For always-on Docker setups, see [Moving to a new host](always-on.md#moving-to-a-new-host).
 

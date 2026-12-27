@@ -46,13 +46,13 @@ curl -fsSL https://gtapps.github.io/hermitd/uninstall.sh | bash
 The installer is a convenience, not a requirement. With Claude Code and Bun already present:
 
 ```bash
-cd /path/to/your/project
-claude plugin install hermitd --marketplace gtapps/hermitd --scope local
+mkdir my-agent && cd my-agent
+claude plugin install hermitd --marketplace gtapps/hermitd --scope project
 ```
 
-`--scope local` keeps the hermit personal to this folder rather than committing it to the repo for everyone. `/hatch` asks the shared-vs-personal question separately.
+Give the agent a folder of its own: it becomes the agent's Git repository, and projects it works on are cloned into `projects/<name>/`. `--scope project` writes the plugin into `.claude/settings.json`, so a clone of the agent brings it along. In a folder that is already a repository, setup first asks whether it is only for the agent.
 
-> **Upgrading is not a second `curl`.** Once installed, use `hermitd update` (local/tmux), `hermitd update` (Docker), or `claude plugin update hermitd@hermitd --scope local`. Re-running the installer is harmless but moves nothing.
+> **Upgrading is not a second `curl`.** Once installed, use `hermitd update` (local/tmux), `hermitd update` (Docker), or `claude plugin update hermitd@hermitd --scope project`. Re-running the installer is harmless but moves nothing.
 
 ---
 

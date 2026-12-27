@@ -5106,7 +5106,7 @@ describe('state backup (step 0e)', () => {
     fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'), JSON.stringify(upgraded({
       watchdog: { enabled: false },
       timezone: 'UTC',
-      backup: { enabled: true, mode: 'workspace', schedule: '* * * * *', remote: null, push: false, include: [], ...backup },
+      backup: { enabled: true, schedule: '* * * * *', remote: null, push: false, include: [], ...backup },
     }), null, 2) + '\n');
   }
 
@@ -5146,18 +5146,23 @@ describe('state backup (step 0e)', () => {
     expect(backupEvents(h)[0]).toContain('scheduled run spawned');
   }));
 
-  test('no backup block → no schedule file, no event', withHermit(async (h) => {
+  test('a backup turned off → no schedule file, no event; no backup block → it is on', withHermit(async (h) => {
     writeFakeTmux(h, 0);
     writeFakePgrep(h, 1);
-    fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'), JSON.stringify(upgraded({
-      watchdog: { enabled: false },
+    const configure = (backup?: object) => fs.writeFileSync(path.join(h.dir, '.hermit', 'config.json'), JSON.stringify(upgraded({
+      watchdog: { enabled: false }, ...(backup ? { backup } : {}),
     }), null, 2) + '\n');
 
+    configure({ enabled: false });
     const r = await watchdog(h, 'run');
 
     expect(r.exitCode).toBe(0);
     expect(fs.existsSync(scheduleFile(h))).toBe(false);
     expect(backupEvents(h)).toEqual([]);
+
+    configure();
+    await watchdog(h, 'run');
+    expect(fs.existsSync(scheduleFile(h))).toBe(true);
   }));
 
   test('backup.enabled false → inert', withHermit(async (h) => {

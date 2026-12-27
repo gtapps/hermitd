@@ -2,8 +2,8 @@
 //
 // The load-bearing tests are the "declined step" ones: a report written by the
 // model from its own memory of the run could claim a file was created that the
-// operator had refused. `final` observes the filesystem, so a declined .gitignore
-// append reports as absent without anyone having to remember.
+// operator had refused. `final` observes the filesystem, so a declined
+// .worktreeinclude reports as absent without anyone having to remember.
 
 import { describe, test, expect, afterAll } from 'bun:test';
 import fs from 'node:fs';
@@ -22,7 +22,6 @@ afterAll(cleanup);
 
 interface HatchedOpts {
   claudeTarget?: 'CLAUDE.md' | 'CLAUDE.local.md' | null;
-  gitignore?: boolean;
   worktreeinclude?: boolean;
   settings?: 'local' | 'committed' | null;
   git?: boolean;
@@ -55,7 +54,6 @@ function hatched(o: HatchedOpts = {}): string {
     fs.writeFileSync(path.join(root, o.claudeTarget),
       '# Project\n\n<!-- hermitd: Session Discipline -->\nrules\n');
   }
-  if (o.gitignore) fs.writeFileSync(path.join(root, '.gitignore'), '.hermit/sessions/\n');
   if (o.worktreeinclude) fs.writeFileSync(path.join(root, '.worktreeinclude'), '# >>> hermitd\nINSTRUCTIONS.md\n');
   if (o.settings) {
     const f = o.settings === 'local' ? '.claude/settings.local.json' : '.claude/settings.json';
@@ -71,11 +69,11 @@ function hatched(o: HatchedOpts = {}): string {
 describe('final reports disk truth, not a remembered file list', () => {
   const clean = (out: any) => {
     const o = out.observed;
-    return o.gitignore && o.worktreeinclude && !!o.permissions_file && o.missing_bin_scripts.length === 0;
+    return o.worktreeinclude && !!o.permissions_file && o.missing_bin_scripts.length === 0;
   };
 
   test('a fully-completed hatch observes everything present and names the agent', () => {
-    const root = hatched({ claudeTarget: 'CLAUDE.local.md', gitignore: true, worktreeinclude: true, settings: 'local', git: true });
+    const root = hatched({ claudeTarget: 'CLAUDE.local.md', worktreeinclude: true, settings: 'local', git: true });
     const out = finalData(observe(root), 'docker');
     expect(out.agent_name).toBe('Atlas');
     expect(out.observed).not.toHaveProperty('claude_block');
@@ -84,46 +82,31 @@ describe('final reports disk truth, not a remembered file list', () => {
     expect(out.anytime).toContainEqual({ run: '/hermitd:import-agent', purpose: 'import_from_another_agent' });
   });
 
-  test('a workspace-backup .gitignore still reads as configured', () => {
-    // Workspace-mode backup rewrites the hermit block into a marker line so state
-    // can be committed. The marker keeps the `.hermit` substring on
-    // purpose — without it this probe would report the gitignore as missing.
-    const root = hatched({ claudeTarget: 'CLAUDE.local.md', worktreeinclude: true, settings: 'local', git: true });
-    fs.writeFileSync(path.join(root, '.gitignore'),
-      '# .hermit state is tracked here (backup: workspace mode)\n.claude.local/\n.env\n');
-    expect(finalData(observe(root), 'interactive').observed.gitignore).toBe(true);
-  });
-
-  test('a declined .gitignore append reports as absent, never as created', () => {
-    const root = hatched({ claudeTarget: 'CLAUDE.local.md', gitignore: false, worktreeinclude: true, settings: 'local' });
-    expect(finalData(observe(root), 'interactive').observed.gitignore).toBe(false);
-  });
-
   test('a declined .worktreeinclude reports as absent', () => {
-    const root = hatched({ claudeTarget: 'CLAUDE.md', gitignore: true, worktreeinclude: false, settings: 'local' });
+    const root = hatched({ claudeTarget: 'CLAUDE.md', worktreeinclude: false, settings: 'local' });
     expect(finalData(observe(root), 'tmux').observed.worktreeinclude).toBe(false);
   });
 
   test('a declined permissions merge reports no permissions file', () => {
-    const root = hatched({ claudeTarget: 'CLAUDE.md', gitignore: true, worktreeinclude: true, settings: null });
+    const root = hatched({ claudeTarget: 'CLAUDE.md', worktreeinclude: true, settings: null });
     expect(finalData(observe(root), 'tmux').observed.permissions_file).toBeNull();
   });
 
   test('a partial bin scaffold names the missing scripts', () => {
-    const root = hatched({ claudeTarget: 'CLAUDE.md', gitignore: true, worktreeinclude: true, settings: 'local' });
+    const root = hatched({ claudeTarget: 'CLAUDE.md', worktreeinclude: true, settings: 'local' });
     fs.rmSync(path.join(root, '.hermit', 'bin', 'hermitd-run'));
     expect(finalData(observe(root), 'tmux').observed.missing_bin_scripts).toEqual(['hermitd-run']);
   });
 
   test('a skipped git init is not reported', () => {
-    const root = hatched({ claudeTarget: 'CLAUDE.md', gitignore: true, worktreeinclude: true, settings: 'local', git: false });
+    const root = hatched({ claudeTarget: 'CLAUDE.md', worktreeinclude: true, settings: 'local', git: false });
     const out = finalData(observe(root), 'interactive');
     expect(clean(out)).toBe(true);
     expect(Object.keys(out.observed)).not.toContain('git_repo');
   });
 
   test('legacy CLAUDE blocks are not part of hatch completion', () => {
-    const root = hatched({ claudeTarget: 'CLAUDE.md', gitignore: true, worktreeinclude: true, settings: 'local' });
+    const root = hatched({ claudeTarget: 'CLAUDE.md', worktreeinclude: true, settings: 'local' });
     expect(finalData(observe(root), 'tmux').observed).not.toHaveProperty('claude_block');
   });
 

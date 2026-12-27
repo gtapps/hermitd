@@ -26,19 +26,19 @@ Check whether `.hermit/config.json` exists in the current project. That file (wr
 Before the setup-mode gate or any file writes, gather context silently. Run all commands in parallel where possible:
 
 2. **Silent hermit detection + core scope detection** (split out so it's available before the mode gate without an operator prompt):
-   - **Core scope detection:** run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/resolve-siblings.ts "$(pwd)" --role core-scope`. It emits `{ "core_scope": "local"|"project"|"user"|null, "target": "committed"|"local" }` — set `core_install_scope` from `core_scope` and `hatch_target` from `target`. (project → committed; local/user/null → local, the safer default the operator can override in Advanced.)
+   - **Core scope detection:** run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/resolve-siblings.ts "$(pwd)" --role core-scope`. It emits `{ "core_scope": "local"|"project"|"user"|null, "target": "committed"|"local" }` — set `core_install_scope` from `core_scope` and `hatch_target` from `target`. (project → committed; local/user/null → local, the safer default.)
    - **Sibling hermit detection:** run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/resolve-siblings.ts "$(pwd)" --role siblings --core-root "${CLAUDE_PLUGIN_ROOT}"`. It emits a JSON array of the project-or-local + enabled hermit siblings (each carrying `plugin`, `id`, `marketplace_name`, `installPath`), already excluding user-scope, disabled, cross-project, and `hermitd` itself.
    - Stash the array as `detected_hermits`. Step 3 reads activation metadata from each entry's `installPath` directly.
    - Note: sibling detection is intentionally restrictive. A hermit installed at user scope does NOT auto-detect — operator can install it at project scope and re-run, or activate via `/hermit-settings`.
 
-3. **Detect git-init eligibility** — run in parallel with scope detection. Set `git_init_eligible = true` if and only if all three hold:
-   - `is_reinit == false`.
-   - `git rev-parse --is-inside-work-tree 2>/dev/null` is falsy (not already under version control).
-   - `ls -A` of the project root yields only names from this **explicit allowed set**: `.hermit`, `.claude`, `.gitignore`, `.worktreeinclude`, `.bash_profile`, `.bashrc`, `.zshrc`, `.zprofile`, `.profile`, `.gitconfig`, `.ripgreprc`. The dotfile entries (`.bash_profile` through `.ripgreprc`) come from the sandbox-dotfile block at the bottom of `state-templates/GITIGNORE-APPEND.txt` — keep those in sync if that block changes.
+3. **Whose folder this is.** The agent's folder is its own Git repository. Run `git rev-parse --show-toplevel 2>/dev/null`. Skip this check on a re-init or when it finds nothing.
+   - The repository starts in a parent folder: stop as for No below.
+   - It starts here: in both modes, before anything is written, ask with `AskUserQuestion` (header: "Folder") "Is this folder only for the agent?", options **Yes** (the agent's files are saved in this repository) / **No, it is also a project**.
+   - On No, write nothing and stop. Show how to give the agent its own folder and work on the project from there: `mkdir ../<agent-name> && cd ../<agent-name>`, `git clone <project url> projects/<name>`, then the installer or plugin install command again. If `claude plugin list --json` shows this plugin installed for this folder, add the command that removes it from here: `claude plugin uninstall hermitd@hermitd --scope <its scope>`.
 
 4. **Print one summary line** so the operator sees what was detected:
 
-   > Initializing the agent in `<project-name>`. Detected: scope=<project|local|user>, target=<committed|local>, plugin candidates=<N> (<comma-separated names or "none">), git=<fresh|existing|n/a>.
+   > Initializing the agent in `<project-name>`. Detected: scope=<project|local|user>, target=<committed|local>, plugin candidates=<N> (<comma-separated names or "none">), git=<none|own folder>.
 
 ### 1.6. Setup mode gate
 
@@ -174,7 +174,7 @@ Do not wait or run `sudo`. This installs the local engine and downloads the mode
 bun ${CLAUDE_PLUGIN_ROOT}/scripts/domain-hatch.ts ensure-target hermitd --target <local|committed>
 ```
 
-with this run's final `hatch_target` (the Step 1.5 scope default or the Advanced Visibility answer). The script owns the whole schema: it stamps the five canonical fields on a fresh file, and on an existing one (a domain hatch may have stamped it first) it preserves the original `stamped_at`/`stamped_by` and records this run in `last_updated_at`/`last_updated_by`. It also repairs a file that exists without a usable `target`. It prints `{action, target, path}` (or `{error}` at exit 1), where `action` is `created`, `repaired`, `updated` or `unchanged`.
+with this run's final `hatch_target` (from Step 1.5). The script owns the whole schema: it stamps the five canonical fields on a fresh file, and on an existing one (a domain hatch may have stamped it first) it preserves the original `stamped_at`/`stamped_by` and records this run in `last_updated_at`/`last_updated_by`. It also repairs a file that exists without a usable `target`. It prints `{action, target, path}` (or `{error}` at exit 1), where `action` is `created`, `repaired`, `updated` or `unchanged`.
 
 This file is read by `hermit-evolve`, `docker-setup`, and every domain hatch to inherit the operator's target choice without re-running scope detection.
 
@@ -199,9 +199,9 @@ Generate INSTRUCTIONS.md through a project scan and targeted conversation instea
 
 - Ask: "INSTRUCTIONS.md already exists — regenerate it from a fresh project scan? Your current one will be saved as INSTRUCTIONS.md.bak."
 - If yes: rename existing to `.hermit/INSTRUCTIONS.md.bak`, then proceed with phases below.
-- If no, keep `INSTRUCTIONS.md` untouched. Advanced skips Step 5a. Quick goes directly to Phase 4b, then Step 7.
+- If no, keep `INSTRUCTIONS.md` untouched. Advanced skips Step 5a. Quick goes directly to Phase 4b, then Step 7a.
 
-When drafting, **Quick** uses Phases 2 and 4 with the scan and Mission answer it already collected, then runs Phase 4b and continues at Step 7. Advanced follows all phases below.
+When drafting, **Quick** uses Phases 2 and 4 with the scan and Mission answer it already collected, then runs Phase 4b and continues at Step 7a. Advanced follows all phases below.
 
 #### Phase 1 — Project scan (silent, no output to operator)
 
@@ -323,40 +323,17 @@ Either way the file is a render of `config.json` — say so if the operator asks
 
 ### Project setup for both modes
 
-In Steps 7 through 9, Advanced asks the questions below. Quick applies the defaults from `quick.md` silently, including Standard in Step 9. Both modes honor the backup marker, existing entries, git eligibility and the permissions plan. Continue through Step 9a and the report.
-
-### 7. Update .gitignore
-
-Use `${CLAUDE_SKILL_DIR}/../../state-templates/GITIGNORE-APPEND.txt`.
-
-**First, check for the backup marker.** If `.gitignore` contains the line `# .hermit state is tracked here`, workspace-mode backup owns this file — it deliberately un-ignored the hermit-state lines so they can be committed. Skip this whole step silently; re-adding them would silently stop that hermit's backups.
-
-Read the template. Determine which lines are missing from the project's `.gitignore` (per-line idempotent check — do not re-add lines already present). Only the missing lines are candidates to append.
-
-- If `.gitignore` exists and candidate lines are non-empty: show the operator only the missing lines that will be appended, and ask with `AskUserQuestion` (header: "Update .gitignore") — options: **Yes — append** (add missing entries, default) / **No — skip** (you'll manage .gitignore manually). Append only if confirmed.
-- If `.gitignore` exists and no lines are missing: skip silently.
-- If `.gitignore` doesn't exist: show the operator the full template that will be written, and ask with `AskUserQuestion` (header: "Create .gitignore") — options: **Yes — create** (default) / **No — skip**. Create only if confirmed.
+In Steps 7a through 9, Advanced asks the questions below. Quick applies the defaults from `quick.md` silently, including Standard in Step 9. Both modes honor existing entries and the permissions plan. Continue through Step 9a and the report.
 
 ### 7a. Update .worktreeinclude
 
 Use `${CLAUDE_SKILL_DIR}/../../state-templates/WORKTREEINCLUDE-APPEND.txt`.
 
-The file contains a managed block bounded by marker comments (`# >>> hermitd ...` / `# <<< hermitd >>>`). This block carries hermit context (INSTRUCTIONS.md, config.json, bin/hermitd-run, compiled/) into `claude --worktree` worktrees; `config.json` is there so config keys such as `commands.*` are readable at the relative path inside the worktree, and `bin/hermitd-run` so the state-writing commands the resident prompt documents resolve there too (a worktree session has Write/Edit blocked, so Bash is its only path to them). The rest of `bin/` is deliberately left out — those are lifecycle wrappers that act on the main hermit. **Write it even in a non-git project:** a `.worktreeinclude` there is harmless and ready when the operator later runs `git init`.
+The file contains a managed block bounded by marker comments (`# >>> hermitd ...` / `# <<< hermitd >>>`). This block carries hermit context (INSTRUCTIONS.md, config.json, bin/hermitd-run, compiled/) into `claude --worktree` worktrees; `config.json` is there so config keys such as `commands.*` are readable at the relative path inside the worktree, and `bin/hermitd-run` so the state-writing commands the resident prompt documents resolve there too (a worktree session has Write/Edit blocked, so Bash is its only path to them). The rest of `bin/` is deliberately left out — those are lifecycle wrappers that act on the main hermit. **Write it even when there is no repository yet:** the last setup step makes one.
 
 - If `.worktreeinclude` is absent: show the operator the template that will be written, and ask with `AskUserQuestion` (header: "Create .worktreeinclude") — options: **Yes — create** (default) / **No — skip**. Create only if confirmed.
 - If `.worktreeinclude` exists and the `# >>> hermitd` marker is already present: skip silently.
 - If `.worktreeinclude` exists and the marker is absent: append the managed block (preceded by a blank line) — ask with `AskUserQuestion` (header: "Update .worktreeinclude") — options: **Yes — append** (default) / **No — skip**. Append only if confirmed.
-
-### 7.5. Initialize git repo (fresh dirs only)
-
-**Skip this step entirely if `git_init_eligible` is false.** Skip silently with no operator interaction.
-
-If `git_init_eligible`:
-
-- **Advanced branch:** ask with `AskUserQuestion` (header: "Git init") — "Initialize a local git repo here? The hermit's build output will be tracked; its internal churn (sessions, proposals, state) stays gitignored." — options: **Yes** (default) / **No**. Run `git init` only on Yes.
-- **Quick branch:** run `git init` without asking.
-
-When run, `git init` creates the repo at the project root. The `.gitignore` written in Step 7 is immediately in effect.
 
 ### 8. Ensure plugin permissions in settings file
 
@@ -456,9 +433,9 @@ Pass `--quick` for Quick and omit it for Advanced. Run with no stdin.
 Compose the report from its JSON as message text (the operator cannot see Bash output), stating only what the JSON carries, because it is what the script observed on disk rather than a file list from this session:
 
 - `status: "incomplete"`: hatch did not complete (`.hermit/config.json` is not present); tell them to re-run `/hermitd:hatch` and report nothing else.
-- Otherwise: show one browser line from `browser.enabled` and `browser.default`; say "`agent_name` is hatched" when set, or "Your agent is ready" when unset; each absence in `observed` (null `permissions_file`, false `gitignore` or `worktreeinclude`, any `missing_bin_scripts`) as a warning you offer to fix; `next_steps` as a numbered list in order, labeling `optional: true` steps as optional and `from: "terminal"` commands as host terminal commands, saying nothing runs until step `running_after_step` finishes; then the `anytime` commands, and that they edit INSTRUCTIONS.md themselves, or tell you the change and you make it behind the approval prompt.
+- Otherwise: show one browser line from `browser.enabled` and `browser.default`; say "`agent_name` is hatched" when set, or "Your agent is ready" when unset; each absence in `observed` (null `permissions_file`, false `worktreeinclude`, any `missing_bin_scripts`) as a warning you offer to fix; `next_steps` as a numbered list in order, labeling `optional: true` steps as optional and `from: "terminal"` commands as host terminal commands, saying nothing runs until step `running_after_step` finishes; then the `anytime` commands, and that they edit INSTRUCTIONS.md themselves, or tell you the change and you make it behind the approval prompt.
 
-For Quick, render `defaults_applied` on one line starting "Applied defaults:" and ending "Change any with /hermit-settings." Include the observed permission mode, enabled routine IDs, heartbeat cadence and whether Standard deny rules are present. Add "initialized a git repo" only if Step 7.5 ran `git init` and it exited 0.
+For Quick, render `defaults_applied` on one line starting "Applied defaults:" and ending "Change any with /hermit-settings." Include the observed permission mode, enabled routine IDs, heartbeat cadence and whether Standard deny rules are present.
 
 Pass the `deployment` recorded in Quick Turn 2 or Advanced Phase 5.
 
@@ -476,6 +453,16 @@ After the report, without another question, check the project-root instruction f
 - In an empty folder, skip silently.
 
 Report the file actually created and who sees it: "Created `CLAUDE.local.md` with Claude Code's /init: project notes every session here reads, kept out of git." Or: "Created `CLAUDE.md` with Claude Code's /init: project notes every session here reads, tracked by git so your team sees it." For an AGENTS.md import, report the import and the added project rules instead of claiming `/init` ran. Follow the report with any appended lines.
+
+### Save the first version
+
+`.hermit/config.json` is saved in Git. If its `env` block has variables, name them (never their values) and say that credentials belong in `.env`, which is never saved. Then run:
+
+```bash
+.hermit/bin/hermitd-run backup adopt
+```
+
+It makes this folder the agent's own repository, or keeps the one that is here, writes `.gitignore` and commits the agent's files. On `adopted` or `unchanged`, say that the agent's files are saved in Git each night on this machine and nothing is sent anywhere unless a remote is set. On `waiting`, give `detail` and what to do about it, and that the same command tries again. Name any `refused` path that is the operator's own work.
 
 ### Hand off pending domain hatches
 

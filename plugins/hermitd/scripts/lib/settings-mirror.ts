@@ -112,8 +112,7 @@ function mirrorFile(root: string, rel: string): Json {
 }
 
 /**
- * Write the safe copy into `destDir`: the workspace's hermit dir in workspace mode, the
- * mirror repo's in mirror mode. Never throws, since a backup without it still counts.
+ * Write the safe copy into `destDir`, the agent's state folder. Never throws, since a backup without it still counts.
  * Does nothing when `destDir` is linked from outside: that folder is not the backup's.
  */
 export function syncSettingsMirror(destDir: string, root: string): void {

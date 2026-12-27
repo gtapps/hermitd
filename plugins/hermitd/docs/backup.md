@@ -1,121 +1,173 @@
-# Backup
+# The agent's files in Git, and a private copy
 
-A hermit accumulates state that exists nowhere else: session reports, proposals, compiled knowledge, its config, and the auto-memory Claude Code keeps outside the workspace entirely. `backup` commits that to git on a schedule and, if you configure a remote, pushes it there.
+Every agent is its own Git repository. Its instructions, skills, knowledge and settings are saved there each night, so you can review a change, undo it, or copy the agent like any other code. Live state and secrets never go in Git. A private copy of everything, state and secrets included, stays on the machine for 7 days.
 
-It runs from the watchdog tick, not from a session. No model turn, no tokens, and it keeps working when the hermit is rate-limited, wedged, or logged out — which is when you most want a snapshot. The only time a model is involved is the `/hermit-doctor` `backup` check, which tells you when something stopped working.
+It is on from the start and needs no setup. It runs from the watchdog, not from a session: no model turn, no tokens, and it keeps working when the agent is rate-limited, stuck or signed out. It needs an [always-on agent](always-on.md). In a plain interactive session nothing runs at night, and files are saved only around upgrades and when the agent changes itself on purpose.
 
-Backups start disabled. **Setup runs the first backup immediately.** If you specify a remote it can push the whole branch, including earlier unpushed commits. Review [what gets committed](#what-gets-committed) before setup.
+To keep a copy off the machine as well, send this to a coding assistant:
 
 ```text
-Help me configure backups using https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/backup.md. Ask which agent folder, schedule and private destination I want, including the option to keep backups local. Check whether this is a dedicated or shared repository and explain what each mode would commit and push. Show me risks without printing secrets. Wait for my choice before setup, let me enter credentials privately, then verify the snapshot and any requested push separately.
+Help me keep a copy of my hermitd agent in a private Git repository, using https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/backup.md. Ask which agent folder and which private repository. Run `hermitd run backup status` in the folder and show me what is saved. Tell me about risks without printing secrets, let me put the token in .env privately, then set backup.remote, run a backup and check that the push worked.
 ```
 
-Run setup in the project folder from a terminal.
+## What is saved, and where
 
-```
-hermitd run backup setup
-```
+| | In Git | Private copy |
+|---|---|---|
+| `.hermit/config.json`, `INSTRUCTIONS.md`, `HEARTBEAT.md`, prompts, `compiled/`, `TASKS.md` | yes | yes |
+| `.claude/`, `CLAUDE.md`, `.gitignore`, `.worktreeinclude`, `.mcp.json`, the Docker files | yes | yes |
+| Claude Code's memory for the folder | yes, in `.hermit/memory-mirror/` | yes, in `claude-memory/` |
+| `.hermit/tasks/`, `proposals/`, `sessions/`, `raw/`, `helper-reports/` | only if you remove the line from `.gitignore` | yes |
+| `.hermit/state/`, `.env*`, `.claude.local/`, the local settings files | never | yes |
+| `projects/` and other folders | only files Git already tracks | no |
 
-## Modes
+A new file outside the agent's own paths is left to whoever made it: commit it yourself if you want it saved. Transcripts are left out. Add `"include": ["transcripts"]` to `config.backup` if you want them in Git (they are large and grow fast).
 
-**`workspace`** commits the workspace repo itself. Right when the hermit has its own dedicated repo (most standalone hermits). Setup rewrites `.gitignore` so hermit state stops being ignored, and marks the file so `/hatch` won't re-ignore it later.
-
-**`mirror`** copies `.hermit/`, `.claude/`, `CLAUDE.md` and `CLAUDE.local.md` into a separate repo under your Claude config directory (`hermit-backups/<project key>/`) and commits there. Right when the hermit lives inside a real project repo: your project's history and remote are never touched. In Docker this path is on the `claude-config` volume, so it survives container rebuilds.
-
-Either way the workspace repo's remote configuration is left alone. The push uses an explicit URL every time, so a manual `git push` on that box keeps whatever authentication it already had.
-
-## What gets committed
-
-Everything in scope for the mode, including files you would not think to ask for: runtime state, cost history, proposals, the lot. Restore treats runtime artifacts as stale rather than trying to be selective at backup time.
-
-Auto-memory is copied in before each commit. Claude Code keeps it at `<config dir>/projects/<project key>/memory/`, outside every workspace, so a repo-only backup would miss the most valuable thing the hermit knows. It lands at `.hermit/memory-mirror/memory/`. Transcripts are excluded by default; add `"include": ["transcripts"]` to `config.backup` if you want them (they are large and grow fast).
+**Commits.** One each night when something changed, one on each side of an upgrade, and one when the agent changes itself on purpose, with a subject that says what and why. `hermitd run backup run --message "<text>"` makes one by hand. Nothing is sent anywhere unless you set a [remote](#a-copy-off-the-machine).
 
 ### The settings copy
 
-`.claude/settings.local.json` and `.hermit/claude-settings.json` are refused because they can hold secrets, but they also hold your plugins, permission rules and approval sentences (`autoMode`). Each run writes the safe part of both to `.hermit/settings-mirror.json` in the backup:
+`.claude/settings.local.json` and `.hermit/claude-settings.json` are refused because they can hold secrets, but they also hold your plugins, permission rules and approval sentences (`autoMode`). Each nightly run writes the safe part of both to `.hermit/settings-mirror.json` in the repository:
 
 - **Copied:** `enabledPlugins`, the lists of approved and refused MCP servers, and permission rules that name a tool, path, domain, skill or agent.
 - **Never copied:** approval sentences, command rules such as `Bash(...)`, `env` values, hooks, and every other setting. An entry of a copied kind is also dropped if it looks like it holds a token, a login or a password.
 
 `left_out` lists what to put back by hand: setting names under `keys` (all or part of that setting was left out), variable names under `env`, the number of approval sentences per list under `autoMode`, the number of dropped permission rules per list under `rules`, and under `unnamed` how many setting or variable names were withheld because they look like a token. It never holds a value. A settings file that is missing has no entry. One that is a link, sits in a folder linked from outside the project, or is not valid JSON is marked `skipped`. There is no copy at all when `.hermit` itself is linked from outside the project.
 
-**Approval sentences and command rules are not restored.** They are free text, and no check can find every password in it. Keep a private copy of both settings files outside the backup if you want them back.
+**Approval sentences and command rules are not in it.** They are free text, and no check can find every password in it. The [private copy](#the-private-copy) has both settings files whole.
 
 ### What gets refused
 
-Some paths are never committed:
+Some paths are never committed, whatever `.gitignore` says:
 
 | Reason | What it covers |
 |---|---|
-| `secret-filename` | `.env` and every suffixed variant of it (timestamped backups, per-environment copies, samples), `*.pem`, `*.key`, `id_rsa*`, `.credentials.json`, anything under `.claude.local/` |
-| `local-settings` | `.claude/settings.local.json`, `.hermit/claude-settings.json` and the launch overlay `.hermit/state/claude-settings.overlay.json`, which can hold `env` values |
+| `live-state` | `.hermit/state/`. An old copy of it would replace the running agent's own |
+| `secret-filename` | `.env` and every suffixed variant of it, `*.pem`, `*.key`, `id_rsa*`, `.credentials.json`, anything under `.claude.local/` |
+| `local-settings` | `.claude/settings.local.json` and `.hermit/claude-settings.json`, which can hold `env` values |
 | `worktree` | `.claude/worktrees/`, the checkouts of helper sessions |
-| `report-attachment` | `.hermit/helper-reports/<id>.files/`, the copies of files a helper attached with a `FILE` line or `task report --file`, which may come from anywhere on the host |
-| `channel-log` | `state/channel-log.sqlite` and its journal files — your verbatim Discord/Telegram messages, documented as local-only in [security.md](security.md) |
-| `watch-events` | `state/watch-events/`, the raw text of recent [watch events](always-on-ops.md) |
+| `report-attachment` | `.hermit/helper-reports/<id>.files/`, the copies of files a helper attached, which may come from anywhere on the host |
 | `credential-marker` | A file whose text contains a recognizable credential shape (Anthropic, AWS, GitHub, Slack), checked for files under 512 KiB |
 | `too-large` | Anything over 95 MB, which most git remotes reject outright |
 | `nested-repo` | A directory that is its own git repository |
-| `transient` | Lock files, the backup's own status and cursor files, and the marker that this machine's [bypass mode notice](security.md#bypass-mode-on-a-host) was sent |
+| `transient` | Lock and temporary files |
 
-**This is a screen, not a boundary.** It catches the obvious shapes and nothing else. A credential in a file with an ordinary name, in a format the patterns don't know, or past the size cap, will be committed. It is also not retroactive: a refused path that is *already tracked* stays at its last committed version rather than being deleted from your tree, and anything already in history stays in history. For `local-settings` and `worktree` paths, the next backup stops tracking them and leaves the files on disk, but earlier commits still contain them.
+**This is a screen, not a boundary.** It catches the obvious shapes and nothing else. A credential in a file with an ordinary name, in a format the patterns don't know, or past the size cap, will be committed. It is also not retroactive: a refused file that is already tracked stays at its last committed version, and anything already in history stays in history. `live-state`, `local-settings` and `worktree` paths stop being tracked and stay on disk, but earlier commits still contain them.
 
-So before you enable this, look at what is already in the workspace. In particular `config.env` is free-form and will be committed — setup prints the key names and asks. Credentials belong in `.env`, which is refused.
+`config.env` is free-form and is committed with `config.json`. Credentials belong in `.env`.
 
-The destination must be a private repository. This is the one part of the hermit that ships its whole footprint outward, and unlike telemetry — which builds an allowlisted bundle of named numbers — a backup is denylist-shaped by necessity. You cannot restore from an allowlist.
+## The private copy
 
-## Scheduling
+Each night, before anything is committed, the agent's own files, `.env*`, `.claude.local/`, `CLAUDE.local.md` and Claude Code's memory are copied to a dated folder:
 
-`backup.schedule` is an ordinary 5-field cron expression, evaluated in `config.timezone`. The watchdog tick (every ~5 minutes) checks whether a scheduled minute has passed since the last one it consumed.
+```
+<Claude config dir>/hermit-backups/<folder key>/<date and time>/
+```
 
-Semantics are plain cron, not anacron: **windows missed while the machine was off are skipped, not caught up.** A box that was down for three days does one backup at the next scheduled time, not three. There is also no retry between windows — if a push fails, the next scheduled run is the retry, and `/hermit-doctor` warns once two windows pass without a success.
+Only your user can open it. Copies older than 7 days are removed, and the newest is always kept. In Docker the folder is on the `claude-config` volume, so it survives a rebuild. A file that did not change is shared between copies, so a week costs little more than one copy. When less than 2 GB would stay free on the disk, no copy is made and `/hermit-doctor` says so.
 
-The hermit writes state while the backup runs, so an occasional file can be captured half-written. The next window fixes it. A torn line in a restored ledger is that, not corruption.
+It is on the same machine, so it does not help when the disk is lost. To cover that, point your own backup tool at the `hermit-backups` folder. It holds secrets, so the tool must encrypt it. A tool that does not keep hard links stores each day in full.
 
-## Authentication
+A copy can hold a file caught half-written, because the agent keeps running. The next night's copy has it whole.
 
-Local paths and `file://` remotes push with no credentials. For an https remote (including a `git@github.com:` or `ssh://` one, which are converted — the hermit Docker image has git but no ssh client), the token is read at push time from, in order:
+## Whose folder it is
 
-1. `HERMIT_BACKUP_TOKEN`
-2. `GH_TOKEN`
-3. a `HERMIT_BACKUP_TOKEN=` line in the project-root `.env`
+`hermitd run backup status` shows `repo`:
 
-For GitHub, a fine-grained personal access token with **Contents: write** on that one repository is enough. Use the agent's own identity for that token, a dedicated bot account or a current GitHub App installation token, as in [GitHub CLI authentication](docker-security.md#github-cli-authentication). Backup commits are authored as the agent name. The account that accepts the push is whoever owns this token.
+- **`own`**: the folder is the agent's own repository. Everything above applies.
+- **`undecided`**: the folder is a repository that does not track `.hermit/config.json`. The agent asked, or will ask, whether the folder is only for the agent. Until someone says yes, only the private copy is kept.
+- **`no_git`**: there is no repository. Same as above.
+- **`inside_project`**: the agent lives in a folder of someone else's project. That project's repository is never read for changes or written. Only the private copy is kept.
 
-The token is passed to git through a credential helper that reads it from the environment. It never appears in a command line, in `.git/config`, or in any file the backup writes.
+`hermitd run backup adopt` is the yes. It makes the folder the agent's own repository, writes `.gitignore`, sets a commit name and email when Git has none, sets [`worktree.baseRef`](https://code.claude.com/docs/en/settings-reference) to `head` so that helpers start from the last local commit, and commits. It never pushes.
 
-**On a host install, use the `.env` route.** A systemd user timer or launchd agent runs with a nearly empty environment, so an exported shell variable will not be there. Docker already loads the project `.env` through compose, so the same line works in both places; add it, then `hermitd-docker update`.
+### Move an agent out of a project
 
-If a mounted `~/.gitconfig` carries a `url.<base>.insteadOf` rule rewriting https to ssh, pushes from the container will fail — there is no ssh client in the image. The push error will mention `ssh:`. Remove the rewrite or drop the gitconfig mount.
+1. Stop the agent with `hermitd stop`.
+2. Make a folder for it outside the project, and move `.hermit/`, `.claude.local/`, `.env` and the agent's own files under `.claude/` there. Leave what belongs to the project.
+3. Clone the project into `projects/<name>/` of the new folder.
+4. In the new folder, install the plugin and run `/hermitd:hatch`. It keeps the agent's instructions and settings, and saves the first version.
+5. Copy the memory: from `claude-memory/` in the newest private copy to the folder `hermitd run memory-dir` prints in the new place. For Docker, run `/hermitd:docker-setup` again there.
+
+### Two running copies of one agent
+
+Each running copy has its own `.hermit/state/`, which Git does not carry. Upgrade every copy before any of them pulls: a pull that brings in the commit `Stop keeping live state in Git` deletes the state files of a copy that still tracks them.
+
+## Undo a change
+
+Ask the agent ("undo the change to the report skill"), or do it yourself in the folder:
+
+```bash
+git log --oneline -- .claude/skills/report
+git revert <commit>                       # one saved change
+git checkout <commit> -- <file>           # one file as it was
+```
+
+**Never check out or reset the whole folder to an old version**, and never revert the commit `Stop keeping live state in Git`. If the older version still had `.hermit/state/`, Git overwrites or deletes the live state without a warning, because it treats ignored files as disposable. To look at an old version, clone the repository somewhere else.
+
+## `git clean`
+
+`git clean -fdx` deletes ignored files too: the agent's secrets, tasks and live state. The [seeded permission rules](security.md#never-allowed-permissionsdeny) refuse `git clean` for the agent. When an operator asks for a cleanup, the agent removes the leftovers by name, keeps its secrets and state, and says what it removed. Otherwise it asks first.
+
+**The limit:** a permission rule reads the command text. A script, a Makefile or a package script that calls `git clean` gets past it, and so do you in a terminal. The private copy brings the files back, up to a day old.
+
+The rule also covers projects the agent works on under `projects/`. To lift it, remove both `git clean` entries from `permissions.deny` in `.claude/settings.json` or `.claude/settings.local.json`. In Docker they are also in the image's [managed settings](security.md), so set `docker.security.managed_ceiling` to `false` and rebuild as well.
+
+## A copy off the machine
+
+Use a private repository that is only for this agent. A remote that belongs to a project in the folder is refused. The whole branch is pushed, including commits you made yourself.
+
+1. Put the token in the folder's `.env`, as `HERMIT_BACKUP_TOKEN=<token>`. For GitHub, a fine-grained personal access token with **Contents: write** on that one repository is enough. Use the agent's own identity, as in [GitHub CLI authentication](docker-security.md#github-cli-authentication).
+2. Set the remote, from a terminal in the folder:
+
+   ```bash
+   hermitd run settings-edit .hermit/config.json set backup.remote 'https://github.com/<owner>/<repository>'
+   ```
+
+3. Run it once and read the result. Look for `"push": "ok"`:
+
+   ```bash
+   hermitd run backup run
+   ```
+
+In Docker, run `hermitd-docker update` after step 1 so the container has the token.
+
+`git@host:path` and `ssh://` remotes are converted to https, because the Docker image has no ssh client. Local paths and `file://` need no token. The token is read when pushing, from `HERMIT_BACKUP_TOKEN`, then `GH_TOKEN`, then `.env`. On a host the watchdog runs with a nearly empty environment, so use `.env`. The token never appears in a command line, in `.git/config`, or in a file the backup writes, and the repository's own remotes are not changed.
+
+If a mounted `~/.gitconfig` rewrites https to ssh (`url.<base>.insteadOf`), pushes from the container fail with an error that mentions `ssh:`. Remove the rewrite or drop the mount.
+
+## Schedule
+
+`backup.schedule` is a 5-field cron expression in `config.timezone`, `0 3 * * *` by default. The watchdog checks it about every 5 minutes. Windows missed while the machine was off are skipped, not caught up, and a failed run is not repeated before the next window. `/hermit-doctor` warns after two windows without a success. `backup.enabled: false` turns off both the commits and the private copy.
 
 ## When something goes wrong
 
-Run `hermitd doctor` for the `backup` check or `hermitd run backup status` for the last run's digest. Read the JSON even on exit 0. Check `last_attempt_at` and `last_success_at` against the expected run. A local `result` of `committed` or `nothing_to_commit` can still have a failed push. Look for `push: "ok"` if you configured a remote, and review any `refused` count. The setup summary uses hyphens where JSON uses underscores.
+Run `hermitd doctor` for the `backup` check, or `hermitd run backup status` for the last run.
 
-- **`diverged`** — the remote has commits this hermit does not. The backup never pulls, rebases, merges, or force-pushes; a live hermit tree is not a thing a scheduled job should rewrite. Reconcile it yourself at a terminal (usually because you also work on that repo from another machine), and the next run pushes cleanly. Until then each run still commits locally and reports the same push error.
-- **`dirty-index`** — something left staged changes in the repo. The backup will not commit them, because `git commit` takes the whole index and that would fold your half-finished work into a snapshot. Commit or unstage, and the next run proceeds.
-- **`unsafe-tree`** — detached HEAD, or a merge or rebase in progress. Finish it.
-- **`error` naming `backup setup`** — the hermit state is gitignored again and the backup marker is gone. Re-run setup.
+- **`dirty_index`**: something is staged in the repository. The backup does not commit it, because it may be someone's half-finished work. Commit or unstage it, and the next run goes on.
+- **`unsafe_tree`**: detached HEAD, or a merge or rebase in progress. Finish it.
+- **`push: "diverged"`**: the remote has commits this agent lacks. The backup never pulls, rebases, merges or forces. Reconcile it at a terminal. Until then each run still commits on the machine.
+- **`last_error` with `low_disk`**: free some space. Commits go on, and the private copy starts again by itself.
+- **`waiting` from `backup adopt`**: nothing was committed. `detail` says why. Fix it and run the same command again.
 
-Note that the push carries every commit on the current branch, not only the backup's own. If you work in that repo and have unpushed commits, they go too.
+## Restore
 
-Repository size is not bounded. Text state compresses well; large binaries in `raw/` do not. If the repo grows uncomfortably, prune `raw/` rather than expecting the backup to.
+**One file or a few:** copy them out of the newest private copy, with the agent stopped. Never edit a file inside a copy: copies share unchanged files, so an edit changes every day at once.
 
-## Restoring
+**A lost folder, on the same machine:** copy everything except `claude-memory/` from the newest private copy to the old path, and `claude-memory/` to the folder `hermitd run memory-dir` prints. Then follow from step 4.
 
-Restore by hand. Work in a separate directory, confirm the snapshot and destination, and keep the destination agent stopped while copying. Preserve any newer operator edits before replacing files.
+**On a new machine, from the remote:**
 
-1. Clone the backup repository.
-2. **Workspace mode:** copy the clone's contents over a freshly hatched project directory. **Mirror mode:** copy `.hermit/`, `.claude/`, `CLAUDE.md` and `CLAUDE.local.md` back into the project.
-3. Copy `.hermit/memory-mirror/memory/` to the directory `hermitd run memory-dir` prints for the restored project. The path is keyed off the project's absolute path, so **restoring to a different path means a different directory** — run the verb from the new location rather than reusing the old path.
-4. In the stopped, restored copy only, set aside stale files under `.hermit/state/` matching `*.lock`, `runtime.json`, `.heartbeat` or `*-liveness.json`.
-5. Restore the files the backup refused: `.env`, `.claude.local/`, and anything else you keep outside the repo. The launch overlay regenerates at the next start. Rebuild `.claude/settings.local.json` and `.hermit/claude-settings.json` from `.hermit/settings-mirror.json`. If that file is missing or an entry is marked `skipped`, use your own private copy instead:
-   1. Re-run `/hermitd:hatch` to add the hermitd rules back.
-   2. For each file under `files`, read the entries under `copied` and add the ones you still want to the real file. Do not copy `settings-mirror.json` over it.
-   3. Install the plugins that `enabledPlugins` sets to `true` again. If `extraKnownMarketplaces` is under `keys`, add that marketplace first.
-   4. Put back your approval sentences and command rules from your private copy. The backup only counts them. Then set what else `left_out` names. A `deny` or `ask` count above zero can include a command rule you wrote yourself, so add those before starting the agent.
-6. Run `/hermitd:hermit-evolve` to reconcile the plugin version, then `/hermitd:hermit-doctor`. Check the restored backup destination and schedule before starting the agent. Verify a known task or memory and test the intended communication path.
+1. Clone the repository into the new folder. Restore by hand and keep the agent stopped meanwhile.
+2. Copy `.hermit/memory-mirror/memory/` to the folder `hermitd run memory-dir` prints there. It depends on the folder's full path, so run the command in the new place.
+3. Bring back what Git does not have: `.env`, `.claude.local/`, and the two local settings files. Without a private copy, rebuild the settings from `.hermit/settings-mirror.json`:
+   1. Run `/hermitd:hatch` to add the hermitd rules back.
+   2. For each file under `files`, add the entries under `copied` that you still want. Do not copy `settings-mirror.json` over the real file.
+   3. Install the plugins that `enabledPlugins` sets to `true`. If `extraKnownMarketplaces` is under `keys`, add that marketplace first.
+   4. Put back your approval sentences and command rules, which are only counted there, and what else `left_out` names. A `deny` or `ask` count above zero can include a command rule you wrote yourself, so add those before starting the agent.
+4. Set aside stale files under `.hermit/state/`: `*.lock`, `runtime.json`, `.heartbeat` and `*-liveness.json`.
+5. Run `/hermitd:hermit-evolve`, then `/hermitd:hermit-doctor`. Check `backup.remote` and the schedule before you start the agent, then ask it about a known task or memory.
 
 ## Configuration
 
-See the [`backup` section of the config reference](config-reference.md#backup). Every key raises Claude Code's native permission prompt, because a remote set from something the hermit merely read would be a standing exfiltration path. `backup setup` still runs from a terminal.
+See the [`backup` section of the config reference](config-reference.md#backup). Asking for a `backup` change in chat raises Claude Code's native permission prompt, because a remote decides where a copy of the agent goes.

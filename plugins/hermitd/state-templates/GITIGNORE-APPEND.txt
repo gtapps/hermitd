@@ -3,32 +3,27 @@
 .claude/cost-log.jsonl
 .claude/scheduled_tasks.lock
 .hermit/cost-log.jsonl
-.hermit/config.json
 .hermit/sessions/
 .hermit/templates/
 .hermit/proposals/
 .hermit/tasks/
-.hermit/TASKS.md
 .hermit/MEMORY-SEED.md
 .hermit/sessions/.eval-hash
 .hermit/state/
 .hermit/raw/
-.hermit/compiled/
 .hermit/bin/
-.hermit/INSTRUCTIONS.md
 .hermit/INSTRUCTIONS.md.bak
-.hermit/resident-prompt.md
-.hermit/helper-prompt.md
-.hermit/HEARTBEAT.md
-.hermit/knowledge-schema.md
 .hermit/cost-summary.md
 .hermit/claude-settings.json
-.hermit/dashboard-render.ts
 .hermit/helper-reports/
 .claude/output-styles/hermit-voice.md
 .claude.local/
 CLAUDE.local.md
 .claude/settings.local.json
+.claude/worktrees/
+.env
+.env.*
+/projects/
 
 # Claude Code sandbox (sets $HOME to CWD, dropping shell dotfiles here)
 .bash_profile

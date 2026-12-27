@@ -85,7 +85,8 @@ export function scriptDisposition(project: string, step: PendingStep): 'script' 
   return mustAsk(run, project) || mustAsk(verify, project) ? 'prose' : 'script';
 }
 
-async function execute(dir: string, pluginRoot: string, argv: string[]): Promise<ExecResult> {
+/** Runs a core verb; `output` is its whole stdout. */
+export async function execute(dir: string, pluginRoot: string, argv: string[]): Promise<ExecResult> {
   const [verb, ...args] = argv;
   const proc = Bun.spawn([process.execPath, path.join(pluginRoot, 'scripts', verb + '.ts'), ...args], {
     cwd: path.dirname(dir), stdin: 'ignore', stdout: 'pipe', stderr: 'ignore',
@@ -98,7 +99,7 @@ async function execute(dir: string, pluginRoot: string, argv: string[]): Promise
     const verdict = JSON.parse(output);
     refused = !!verdict?.error || ['pending', 'refused', 'failed', 'blocked'].includes(verdict?.status);
   } catch { refused = /^(?:FAIL|REFUSED)(?:\s|$)/.test(output); }
-  return { exit_code, output: output.slice(0, 1000), ok: exit_code === 0 && !refused };
+  return { exit_code, output, ok: exit_code === 0 && !refused };
 }
 
 const unresolved = (row: LedgerRow) => row.status === 'failed' || row.status === 'deferred';
@@ -244,14 +245,14 @@ export async function runScriptStep(dir: string, id: string, step: PendingStep, 
     if (step.interrupted) {
       const result = await verify();
       if (result.ok) {
-        recordStep(dir, id, step, 'done', { verify: result.output });
+        recordStep(dir, id, step, 'done', { verify: result.output.slice(0, 1000) });
         return { status: 'done' as const };
       }
     } else appendEvent(dir, id, 'step_started', { step_id: step.id, kind: step.kind });
     const run = await execute(dir, pluginRoot, stepArgv(step.run!));
     const result = run.ok ? await verify() : run;
     const status = result.ok ? 'done' : 'failed';
-    recordStep(dir, id, step, status, { verify: result.output || `exit ${result.exit_code}` });
+    recordStep(dir, id, step, status, { verify: result.output.slice(0, 1000) || `exit ${result.exit_code}` });
     return { status };
   }, { attemptId: id, refreshMs: REFRESH_MS });
 }

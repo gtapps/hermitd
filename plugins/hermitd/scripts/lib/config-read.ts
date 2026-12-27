@@ -33,7 +33,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { ESCALATION, AUTH_MODE, QUALITY_GATE_TIER, BUDGET_ACTION, VOICE_STYLE, EFFORT, ROUTINE_MODEL, TELEMETRY_DEST, BACKUP_MODE } from './settings/enums';
+import { ESCALATION, AUTH_MODE, QUALITY_GATE_TIER, BUDGET_ACTION, VOICE_STYLE, EFFORT, ROUTINE_MODEL, TELEMETRY_DEST } from './settings/enums';
 import { CHROME_BUILDS } from './browser-pins';
 
 type Json = any;
@@ -158,8 +158,7 @@ export const TABLE: Record<string, Spec> = {
     redact_operator_text: bool(true),
   }),
   backup: shape({
-    enabled: bool(false),
-    mode: str('workspace', { enum: BACKUP_MODE }),
+    enabled: bool(true),
     schedule: str('0 3 * * *'),
     remote: str(null),
     push: bool(true),

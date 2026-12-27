@@ -43,25 +43,17 @@ describe('GITIGNORE-APPEND.txt', () => {
     expect(lines).toContain('.claude/settings.local.json');
   });
 
-  test('GITIGNORE-APPEND.txt lists .hermit/tasks/ and TASKS.md', () => {
+  test('GITIGNORE-APPEND.txt lists .hermit/tasks/', () => {
     expect(lines).toContain('.hermit/tasks/');
-    expect(lines).toContain('.hermit/TASKS.md');
   });
 
-  // Derived from the settings gate's own list rather than spelled out here:
-  // a file sensitive enough to need a native prompt on edit is sensitive
-  // enough not to be committed, and claude-settings.json carries an operator
-  // `env` block. RESIDENT.md and claude-settings.json both shipped unignored,
-  // the second time a new hermit-dir file missed this template, so the check
-  // now tracks the list instead of the two names that happened to be missing.
+  // Derived from the settings gate's own list, so a new protected file is a decision here:
+  // it is ignored, or it is one of the agent's own files, which its repository keeps.
   // A directory line ending in `/` covers protected paths under it.
-  test('GITIGNORE-APPEND.txt lists every settings-gate protected file', () => {
-    for (const name of PROTECTED_FILES) {
-      const target = `.hermit/${name}`;
-      expect(lines.some((line) =>
-        line === target || (line.endsWith('/') && target.startsWith(line)),
-      )).toBe(true);
-    }
+  test('only the agent\'s own settings and prompts are both protected and committed', () => {
+    const committed = PROTECTED_FILES.map(name => `.hermit/${name}`).filter(target =>
+      !lines.some(line => line === target || (line.endsWith('/') && target.startsWith(line))));
+    expect(committed.sort()).toEqual(['.hermit/config.json', '.hermit/helper-prompt.md', '.hermit/resident-prompt.md']);
   });
 });
 

@@ -51,12 +51,7 @@ questions: [
   > - **Interactive (just trying it):** run `/hermitd:channel-setup` for token + pairing, then restart with `claude --channels plugin:<channel>@claude-plugins-official` so the channel is active in your session.
   > - Full guide: https://code.claude.com/docs/en/channels
 
-## Phase 5. Deployment (AskUserQuestion batch, 4 questions)
-
-The Visibility question uses the scope-derived `hatch_target` to recommend an option. Place the recommended option at index 0 with `(recommended)` in the label so the recommendation is clear:
-
-- If `hatch_target == "local"` (scope=local or scope=user): `.local files` is position 0 with `(recommended)`.
-- If `hatch_target == "committed"` (scope=project): `Committed files` is position 0 with `(recommended)`.
+## Phase 5. Deployment (AskUserQuestion batch, 3 questions)
 
 ```
 questions: [
@@ -78,30 +73,11 @@ questions: [
       { label: "Yes", description: "Morning at 08:30, evening at 22:30 (default)" },
       { label: "No", description: "No scheduled routines" }
     ]
-  },
-  {
-    header: "Visibility",
-    question: "Where should project setup files live? (hook permissions, deny patterns, agent-created skills/agents)",
-    // Build options with recommended at index 0 based on hatch_target:
-    // When hatch_target == "local":
-    //   options: [
-    //     { label: ".local files (recommended)", description: "Gitignored and personal. Plugin installed at <scope> scope." },
-    //     { label: "Committed files", description: "Shared with teammates. Override scope-derived default." }
-    //   ]
-    // When hatch_target == "committed":
-    //   options: [
-    //     { label: "Committed files (recommended)", description: "Shared with teammates. Plugin installed at project scope." },
-    //     { label: ".local files", description: "Gitignored and personal. Override scope-derived default." }
-    //   ]
   }
 ]
 ```
 
-Substitute `<scope>` with the actual `core_install_scope` value.
-
-Record the operator's Visibility choice as `hatch_target` (overrides scope-derived default if different).
-
-After Phase 5's four questions, make a second `AskUserQuestion` call with these three questions:
+After these three questions, make a second `AskUserQuestion` call with these three questions:
 
 - **Browser:** "Enable the agent's own managed browser?" Options: "On (recommended)" (public pages without your laptop) / "Off" (decline the managed browser). Record `browser.enabled`.
 - **Transcription:** "Transcribe voice notes on this machine?" Options: "On (recommended)" / "Off". Record the boolean as `answers.transcription`, which overlays `transcription.enabled`.

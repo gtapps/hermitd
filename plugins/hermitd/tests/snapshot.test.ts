@@ -1,0 +1,107 @@
+// The private copy of an agent's files (scripts/lib/snapshot.ts).
+
+import { afterAll, expect, test } from 'bun:test';
+import fs from 'node:fs';
+import path from 'node:path';
+import { memoryDirFor } from '../scripts/lib/cc-compat';
+import { latestSnapshot, snapshotsDir, takeSnapshot } from '../scripts/lib/snapshot';
+import { freshDirFactory } from './helpers/workdir';
+
+const { freshDir, cleanup } = freshDirFactory('hermit-snapshot-');
+afterAll(cleanup);
+
+const DAY = 24 * 60 * 60 * 1000;
+const NOW = new Date('2026-12-20T03:00:00Z');
+
+function agent() {
+  const root = freshDir();
+  const configDir = freshDir();
+  const write = (rel: string, body: string, mode = 0o644) => {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.writeFileSync(path.join(root, rel), body, { mode });
+  };
+  write('.hermit/config.json', '{}');
+  write('.hermit/state/log.jsonl', 'one\n');
+  const memory = memoryDirFor(root, configDir);
+  fs.mkdirSync(memory, { recursive: true });
+  fs.writeFileSync(path.join(memory, 'MEMORY.md'), 'a fact\n');
+  const take = (at = NOW, freeBytes?: number) => takeSnapshot(root, configDir, { now: at, freeBytes });
+  const names = () => fs.readdirSync(snapshotsDir(configDir, root)).sort();
+  const latest = (rel: string) => path.join(latestSnapshot(configDir, root)!, rel);
+  return { root, configDir, write, take, names, latest };
+}
+
+test('holds secrets, state, memory and modes, and leaves out what can be fetched again', () => {
+  const a = agent();
+  a.write('.env', 'TOKEN=x', 0o600);
+  a.write('.claude.local/key.pem', 'k');
+  a.write('.claude/node_modules/x/index.js', 'x');
+  a.write('.claude/worktrees/w/f', 'x');
+  a.write('project.txt', 'not the agent\'s');
+  fs.symlinkSync('config.json', path.join(a.root, '.hermit/link'));
+
+  expect(a.take()).toEqual({ at: '2026-12-20T03:00:00Z', skipped: [] });
+
+  for (const rel of ['.env', '.claude.local/key.pem', '.hermit/config.json', '.hermit/state/log.jsonl', 'claude-memory/MEMORY.md']) {
+    expect(fs.existsSync(a.latest(rel))).toBe(true);
+  }
+  expect(fs.statSync(a.latest('.env')).mode & 0o777).toBe(0o600);
+  expect(fs.readlinkSync(a.latest('.hermit/link'))).toBe('config.json');
+  expect(fs.statSync(a.latest('.')).mode & 0o777).toBe(0o700);
+  for (const rel of ['.claude/node_modules', '.claude/worktrees', 'project.txt']) expect(fs.existsSync(a.latest(rel))).toBe(false);
+});
+
+test('an unchanged file is shared with the previous copy, never with the live file', () => {
+  const a = agent();
+  a.take();
+  const first = a.latest('.hermit/state/log.jsonl');
+  const config = fs.statSync(a.latest('.hermit/config.json')).ino;
+  expect(fs.statSync(first).ino).not.toBe(fs.statSync(path.join(a.root, '.hermit/state/log.jsonl')).ino);
+
+  fs.appendFileSync(path.join(a.root, '.hermit/state/log.jsonl'), 'two\n');
+  a.take(new Date(NOW.getTime() + DAY));
+
+  expect(fs.statSync(a.latest('.hermit/config.json')).ino).toBe(config);
+  expect(fs.readFileSync(first, 'utf-8')).toBe('one\n');
+  expect(fs.readFileSync(a.latest('.hermit/state/log.jsonl'), 'utf-8')).toBe('one\ntwo\n');
+});
+
+test('copies older than 7 days go, and nothing else in the folder does', () => {
+  const a = agent();
+  a.take(new Date(NOW.getTime() - 9 * DAY));
+  a.take(new Date(NOW.getTime() - 8 * DAY));
+  a.take(new Date(NOW.getTime() - 6 * DAY));
+  const dir = snapshotsDir(a.configDir, a.root);
+  fs.mkdirSync(path.join(dir, '.git'));
+  fs.mkdirSync(path.join(dir, '.hermit'));
+  expect(a.names()).toHaveLength(5); // the newest of the old ones is kept until a newer copy exists
+  a.take();
+  expect(a.names()).toEqual(['.git', '.hermit', '20261214T030000Z', '20261220T030000Z']);
+});
+
+test('low disk changes nothing', () => {
+  const a = agent();
+  a.take();
+  expect(a.take(new Date(NOW.getTime() + 30 * DAY), 1024 ** 3)).toEqual({ error: 'low_disk' });
+  expect(a.names()).toEqual(['20261220T030000Z']);
+});
+
+test('what a stopped run left behind is never taken for a copy, and the next run removes it', () => {
+  const a = agent();
+  const dir = snapshotsDir(a.configDir, a.root);
+  fs.mkdirSync(path.join(dir, '.tmp-20261219T030000Z'), { recursive: true });
+  expect(latestSnapshot(a.configDir, a.root)).toBeNull();
+  a.take();
+  expect(a.names()).toEqual(['20261220T030000Z']);
+});
+
+test('an agent folder that holds its own Claude config folder does not copy the copies or the login', () => {
+  const a = agent();
+  const configDir = path.join(a.root, '.claude');
+  fs.mkdirSync(configDir, { recursive: true });
+  fs.writeFileSync(path.join(configDir, '.credentials.json'), '{}');
+  takeSnapshot(a.root, configDir, { now: NOW });
+  takeSnapshot(a.root, configDir, { now: new Date(NOW.getTime() + DAY) });
+  const copy = latestSnapshot(configDir, a.root)!;
+  expect(fs.readdirSync(path.join(copy, '.claude'))).toEqual([]);
+});

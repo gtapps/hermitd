@@ -5,7 +5,7 @@
 #   curl -fsSL https://gtapps.github.io/hermitd/install.sh | bash
 #
 # Provisions what a bare box needs (Claude Code, Bun, tmux), registers the
-# marketplace and installs the plugin at local scope in the current directory.
+# marketplace and installs the plugin at project scope in the current directory.
 # When a controlling terminal is available it then launches Claude Code with
 # /hatch after a short countdown (Ctrl+C falls back to printed instructions);
 # without one (CI, ssh without -t, provisioning) it prints the instructions.
@@ -276,11 +276,11 @@ ensure_tmux() {
 
 install_plugin() {
   # --marketplace adds the marketplace when it is missing and reuses it otherwise.
-  work "plugin" "installing at local scope..."
+  work "plugin" "installing at project scope..."
   local out
-  if ! out="$(claude plugin install "$PLUGIN" --marketplace "$MARKETPLACE" --scope local 2>&1)"; then
+  if ! out="$(claude plugin install "$PLUGIN" --marketplace "$MARKETPLACE" --scope project 2>&1)"; then
     printf '%s\n' "$out" >&2
-    die "Plugin install failed (Claude Code's output above). If it is a git or network error: adding the marketplace clones over git, so this needs 'git' installed and network access to github.com; on macOS a missing Xcode CLT makes git prompt instead of run. Re-run, or install by hand: claude plugin install $PLUGIN --marketplace $MARKETPLACE --scope local"
+    die "Plugin install failed (Claude Code's output above). If it is a git or network error: adding the marketplace clones over git, so this needs 'git' installed and network access to github.com; on macOS a missing Xcode CLT makes git prompt instead of run. Re-run, or install by hand: claude plugin install $PLUGIN --marketplace $MARKETPLACE --scope project"
   fi
   ok "plugin" "hermitd ($(pwd))"
 }
