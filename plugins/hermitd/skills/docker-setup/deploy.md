@@ -167,7 +167,7 @@ Runs whether or not steps 8/8b were skipped.
 Run: `apply-settings` (Commands)
 (Reads canonical `deny` from `state-templates/deny-patterns.json`. Purely additive and idempotent. It never removes an existing entry, so a hermit hatched Hardened keeps its hard blocks and a hermit already seeded at hatch gets nothing new.)
 
-Tell the operator: "Added safety deny rules for always-on operation. They protect against destructive commands and casual credential dumps. From chat, docker, ssh, kubectl and pushes to main run only when an operator asks, and force pushes, `git reset --hard` and `npm publish` only from the host until you name someone. Written to {.claude/settings.local.json | .claude/settings.json}."
+Tell the operator: "Added safety deny rules for always-on operation. They protect against destructive commands and casual credential dumps. From chat, commands such as docker, ssh or a force push run only for the people you chose; until you choose, operators may ask for docker, ssh, kubectl and pushes to main, and the rest stays on the host. Written to {.claude/settings.local.json | .claude/settings.json}."
 
 ### 9. Verify
 

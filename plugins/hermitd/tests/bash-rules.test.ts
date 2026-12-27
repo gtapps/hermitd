@@ -43,6 +43,13 @@ test('text around a command does not change what it is', () => {
   expect(commandsIn("docker ps -q | while read x; do docker rm $x; done")).toEqual(['docker ps -q', 'read x', 'docker rm $x', 'done']);
 });
 
+test('a pattern of `case` and a sum are no commands, and what they lead to still is', () => {
+  for (const line of ['case "$1" in\n  docker) echo d ;;\n  ssh) echo s ;;\nesac', 'case $x in a|docker) echo;; esac', 'echo $((docker + 1))']) expect(covered(line)).toEqual([]);
+  for (const line of ['case $x in up) docker ps ;; esac', 'echo $(( $(docker ps | wc -l) + 1 ))', '(cd a && (ls)); docker ps', 'f() { docker ps; }']) {
+    expect(covered(line)).toEqual(['Bash(docker *)']);
+  }
+});
+
 test('every matching rule counts, a lab\'s own included', () => {
   expect(covered('git push --force origin main', ['Bash(git push *)', 'Bash(git push --force*)', 'Bash(terraform *)'])).toEqual(['Bash(git push *)', 'Bash(git push --force*)']);
   expect(covered('terraform apply', ['Bash(terraform:*)', 'Bash(terraform apply)', 'Bash(terraform apply *)', 'Bash(terra)'])).toEqual(['Bash(terraform:*)', 'Bash(terraform apply)', 'Bash(terraform apply *)']);

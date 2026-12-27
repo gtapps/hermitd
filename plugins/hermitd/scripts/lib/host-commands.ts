@@ -60,7 +60,7 @@ export function hostRefusal(command: string, payload: Json, origin: () => Routin
   if (process.env.CLAUDE_JOB_DIR && agentId(payload) == null) {
     return { ...refused, reason: `Refused: this command matches ${quoted(rules)}, and no person asks in a helper's session. ${others} Put the exact command and why it is needed in your report: the main agent runs it when someone who may asks for it.` };
   }
-  return { ...refused, ...(by.length && { standing: ` Say in the question that the yes can be for this once or from now on. From now on is a change of its own, asked for by someone who may change rights: \`grants."${rules[0]}"\` keeps who is there today and also names ${by.map(work => `"${work}"`).join(' and ')}.` }) };
+  return { ...refused, ...(by.length && { standing: ` Say in the question that the yes can be for this once or from now on. From now on is a change of its own, asked for by someone who may change rights: ${rules.map(rule => `\`grants."${rule}"\``).join(' and ')} ${rules.length > 1 ? 'each keep' : 'keeps'} who is there today and also ${rules.length > 1 ? 'name' : 'names'} ${by.map(work => `"${work}"`).join(' and ')}.` }) };
 }
 
 /** The command a saved watch runs, past the poller that starts it. */

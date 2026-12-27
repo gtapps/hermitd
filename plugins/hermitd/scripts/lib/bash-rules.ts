@@ -43,6 +43,7 @@ export function commandsIn(text: string): string[] {
   const found: string[] = [];
   let current = '';
   let quote = '';
+  let depth = 0;
   const end = () => {
     const command = plain(current);
     if (command) found.push(command);
@@ -60,7 +61,9 @@ export function commandsIn(text: string): string[] {
     } else if (ch === '`' || (ch === '$' && line[i + 1] === '(')) {
       const start = i + (ch === '`' ? 1 : 2);
       const stop = substitutionEnd(line, start, ch === '`');
-      found.push(...commandsIn(line.slice(start, stop)));
+      const inner = line.slice(start, stop);
+      // `$((...))` is a sum: only the substitutions in it run anything.
+      found.push(...commandsIn(ch === '$' && inner.startsWith('(') && inner.endsWith(')') ? `echo "${inner}"` : inner));
       current += line.slice(i, stop + 1);
       i = stop;
     } else if (ch === '"') {
@@ -74,6 +77,10 @@ export function commandsIn(text: string): string[] {
     } else if (ch === '#' && (current === '' || /\s/.test(line[i - 1]))) {
       while (i + 1 < line.length && line[i + 1] !== '\n') i++;
     } else if (/[;&|\n()]/.test(ch)) {
+      // A `)` nothing opened ends a pattern of `case`, which is no command.
+      if (ch === ')' && depth === 0) current = '';
+      if (ch === '(') depth++;
+      if (ch === ')' && depth > 0) depth--;
       end();
     } else {
       current += ch;

@@ -187,6 +187,12 @@ describe('work that runs on its own', () => {
     expect(decide('docker ps', [fire('digest')])).toContain('also names "routine:digest"');
     expect(decide('docker ps', [HEARTBEAT])).not.toContain('from now on');
   });
+  test('a yes from now on covers every rule the command matches', () => {
+    const asked = decide('docker ps && ssh test uptime', [fire('nightly')])!;
+    expect(asked).toContain('`grants."Bash(docker *)"` and `grants."Bash(ssh *)"` each keep');
+    const grants = { 'Bash(docker *)': ['operators', 'routine:nightly'], 'Bash(ssh *)': ['operators', 'routine:nightly'] };
+    expect(decide('docker ps && ssh test uptime', [fire('nightly')], { grants })).toBeNull();
+  });
   test('two routines in one turn both have to be named, and a person writing into it uses neither', () => {
     const both = user('<task-notification>\n<task-id>b1</task-id>\n<event>ROUTINE_DUE [hermit-routine:nightly] [hermit-routine:other]</event>\n</task-notification>', 'task-notification');
     const config = { ...named('routine:nightly'), routines: [routine('nightly'), routine('other')] };
