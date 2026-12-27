@@ -33,6 +33,7 @@ import { auditConfigChange, readHistory } from './lib/config-audit';
 import { sha256 } from './lib/hash';
 import { persistConfig } from './lib/config-write';
 import { convertAccess, prepareAccessUpgrade } from './lib/access-migrate';
+import { convertAgentType, prepareOneBehavior } from './lib/one-behavior-migrate';
 import { accessSetup } from './lib/access-setup';
 import { directPerson } from './lib/channel-chats';
 import { validate, ROUTINE_ID_RE } from './validate-config';
@@ -266,6 +267,8 @@ const migrations: Record<string, Migration> = {
   'lab-access': {
     run: (config, ctx) => { convertAccess(config, (source, chat) => directPerson(ctx.hermitDir, source, chat)); },
   },
+  // Replaces the agent types with who may answer a prompt; `prepareOneBehavior` writes the files it needs first.
+  'one-behavior': { run: (config, ctx) => { convertAgentType(config, ctx.hermitDir); } },
   // Who asks decides host commands now, not a prompt. One the lab had left without a rule stays open to everyone, once:
   // a second run would find the rules the upgrade itself took back, and open those too.
   'host-commands': {
@@ -929,6 +932,7 @@ if (import.meta.main) {
       try {
         const toLabAccess = op === 'migrate' && rest[0] === 'lab-access';
         if (toLabAccess) await prepareAccessUpgrade(stateDir);
+        if (op === 'migrate' && rest[0] === 'one-behavior') prepareOneBehavior(stateDir);
         const { newErrors, newWarnings } = persistConfig({
           hermitDir: stateDir,
           actor: 'settings-edit',

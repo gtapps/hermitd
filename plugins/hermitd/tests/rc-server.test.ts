@@ -71,8 +71,8 @@ esac
   };
 }
 
-function writeHelperSettings(dir: string, content = '{"enabledPlugins":{"chat@market":false}}\n'): string {
-  const file = path.join(dir, '.hermit', 'state', 'helper-settings.json');
+function writeServerSettings(dir: string, content = '{"enabledPlugins":{"chat@market":false}}\n'): string {
+  const file = path.join(dir, '.hermit', 'state', 'remote-control-settings.json');
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, content);
   return file;
@@ -297,7 +297,7 @@ exec "$real" "$@"
       ageWorktree(wt, 10);
       const nested = path.join(wd.dir, 'nested');
       fs.mkdirSync(nested);
-      writeHelperSettings(nested);
+      writeServerSettings(nested);
       expect(JSON.parse((await rcServer(nested, ['start'])).stdout).status).toBe('refused');
       expect(JSON.parse((await rcServer(nested, ['cleanup'])).stdout).status).toBe('skip');
       expect((await rcServer(nested, ['precheck'])).stdout.trim()).toBe('SKIP');
@@ -413,7 +413,7 @@ exec "${Bun.which('git')}" "$@"
   it('requires positive interactive login evidence and refuses competing auth before launching', async () => {
     const wd = setupGitWorkdir();
     try {
-      writeHelperSettings(wd.dir);
+      writeServerSettings(wd.dir);
       const tmux = fakeGateTmux(wd.dir);
       const config = path.join(wd.dir, 'config');
       const refuse = async (extra = {}) => {
@@ -449,10 +449,10 @@ exec "${Bun.which('git')}" "$@"
     } finally { wd.cleanup(); }
   });
 
-  it('start passes the helper settings file to the server and records what it opened with', async () => {
+  it('start passes its own settings file to the server and records what it opened with', async () => {
     const wd = setupGitWorkdir();
     try {
-      const file = writeHelperSettings(wd.dir);
+      const file = writeServerSettings(wd.dir);
       const tmux = fakeGateTmux(wd.dir);
       fs.writeFileSync(path.join(wd.dir, '.hermit/config.json'), '{"auth_mode":null}');
       const bin = path.join(wd.dir, 'bin/claude');
@@ -480,7 +480,7 @@ if [ "$1" = auth ]; then exec "$0-auth" "$@"; fi
   it('start reads back a link that tmux wrapped at the pane edge', async () => {
     const wd = setupGitWorkdir();
     try {
-      writeHelperSettings(wd.dir);
+      writeServerSettings(wd.dir);
       const url = `https://claude.ai/code?environment=env_${'x'.repeat(120)}`;
       const tmux = fakeGateTmux(wd.dir, { url });
       const res = await rcServer(wd.dir, ['start'], tmux.path);
@@ -494,7 +494,7 @@ if [ "$1" = auth ]; then exec "$0-auth" "$@"; fi
   it('status and start report stale settings once the file no longer matches the open gate', async () => {
     const wd = setupGitWorkdir();
     try {
-      writeHelperSettings(wd.dir);
+      writeServerSettings(wd.dir);
       const tmux = fakeGateTmux(wd.dir, { open: true, option: sha256('{"enabledPlugins":{}}\n') });
       expect(JSON.parse((await rcServer(wd.dir, ['status'], tmux.path)).stdout)).toEqual({ status: 'ready', stale_settings: true });
       expect(JSON.parse((await rcServer(wd.dir, ['start'], tmux.path)).stdout)).toEqual({
@@ -510,7 +510,7 @@ if [ "$1" = auth ]; then exec "$0-auth" "$@"; fi
     try {
       const tmux = fakeGateTmux(wd.dir, { open: true });
       expect(JSON.parse((await rcServer(wd.dir, ['status'], tmux.path)).stdout)).toEqual({ status: 'ready', stale_settings: true });
-      writeHelperSettings(wd.dir);
+      writeServerSettings(wd.dir);
       expect(JSON.parse((await rcServer(wd.dir, ['status'], tmux.path)).stdout)).toEqual({ status: 'ready', stale_settings: true });
     } finally {
       wd.cleanup();
@@ -520,7 +520,7 @@ if [ "$1" = auth ]; then exec "$0-auth" "$@"; fi
   it('reports liveness without readiness and refuses login failures', async () => {
     const wd = setupGitWorkdir();
     try {
-      writeHelperSettings(wd.dir);
+      writeServerSettings(wd.dir);
       const starting = fakeGateTmux(wd.dir, { open: true, pane: 'Waiting for first draw' });
       expect(JSON.parse((await rcServer(wd.dir, ['status'], starting.path)).stdout).status).toBe('starting');
       fs.unlinkSync(path.join(wd.dir, 'fakebin', 'alive'));
@@ -568,8 +568,8 @@ esac
     const env = `${bin}:${process.env.PATH ?? ''}`;
     const call = async (dir: string, verb: string) => JSON.parse((await rcServer(dir, [verb], env)).stdout);
     try {
-      writeHelperSettings(a.dir);
-      writeHelperSettings(b.dir, '{"enabledPlugins":{}}\n');
+      writeServerSettings(a.dir);
+      writeServerSettings(b.dir, '{"enabledPlugins":{}}\n');
       expect(await call(a.dir, 'start')).toMatchObject({ status: 'ready', url: expect.stringContaining('$1') });
       expect(await call(b.dir, 'start')).toMatchObject({ status: 'ready', url: expect.stringContaining('$2') });
       expect(await call(a.dir, 'status')).toEqual({ status: 'ready' });

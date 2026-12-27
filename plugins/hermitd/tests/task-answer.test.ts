@@ -689,62 +689,42 @@ test('quick form answers arm through answer and decide, including decline', asyn
   } finally { f.cleanup(); }
 });
 
-// Approval questions take answers only from a DM-paired approver, by the same check the approvals gate uses.
-function approverFixture(paired = true) {
-  const f = taskFixture();
-  f.put('config.json', upgraded({ channels: {
-    custom: { operators: ['boss'], allowed_users: ['admin', 'member', 'boss'], default_chat_id: 'home', maintainer_channel_id: 'console' },
-    other: { allowed_users: ['admin'] },
-  } }));
-  const state = path.join(f.dir, '..', '.claude.local', 'channels', 'custom');
-  fs.mkdirSync(state, { recursive: true });
-  if (paired) fs.writeFileSync(path.join(state, 'access.json'), JSON.stringify({ allowFrom: ['admin'] }));
-  const read = (id: string) => decodeTask(f.text(id));
-  const open = () => mutateTask(f.dir, 'open', undefined, { requester: 'agent', title: 'Approval needed', done: 'Answer recorded',
-    conversation: 'custom:console', 'waiting-on': 'admin', 'dedupe-key': 'approval:docker-ps',
-    decision: JSON.stringify({ purpose: 'input', authority: 'approver', generation: 1, closes_on: ['yes', 'no'], resume: 'Run exactly docker ps' }) }, '') as { id: string };
-  const answer = (id: string, user: string, reply = 'yes', chat = 'custom:console') => mutateTask(f.dir, 'answer', id, { chat, user, reply }, '') as any;
-  const cancel = (id: string, chat: string, user: string) => mutateTask(f.dir, 'cancel', id,
-    { actor: `${chat.split(':')[0]}:${user}`, chat, user, 'reason-stdin': true }, 'Ran on the approver’s own turn');
-  return { ...f, read, open, answer, cancel };
-}
-
-test('approver authority takes an answer only from a DM-paired approver, not a member or an unpaired operator', () => {
-  const f = approverFixture(); try {
-    const { id } = f.open();
-    const before = f.text(id);
-    expect(f.answer(id, 'member')).toEqual({ status: 'refused', reason: 'not_decider' });
-    expect(f.answer(id, 'boss')).toEqual({ status: 'refused', reason: 'not_decider' });
-    expect(f.text(id)).toBe(before);
-    expect(f.answer(id, 'admin')).toMatchObject({ status: 'match', answer: 'yes', closed: true, resume: 'Run exactly docker ps' });
-    expect(f.read(id)).toMatchObject({ status: 'closed', closed_by: 'confirmed', closed_actor: 'admin', closed_reason: 'Answered: yes' });
+// Older versions kept approval questions for the people paired on one chat's channel, under their own authority.
+test('an old approver question reads as one for whoever may confirm, and is rewritten once', async () => {
+  const f = taskFixture(); try {
+    f.put('config.json', { ...upgraded({ channels: { custom: { operators: ['boss'], allowed_users: ['admin', 'member', 'boss'], maintainer_channel_id: 'console' } } }),
+      grants: { tool_confirm: ['custom:admin'] } });
+    const old = { purpose: 'input', authority: 'approver', generation: 1, closes_on: ['yes', 'no'], resume: 'Run exactly docker ps' };
+    const { id } = mutateTask(f.dir, 'open', undefined, { requester: 'agent', title: 'Approval needed', done: 'Answer recorded',
+      conversation: 'custom:console', 'waiting-on': 'admin', asked: true, decision: JSON.stringify(old) }, '') as { id: string };
+    expect(f.text(id)).toContain('approver\\"');
+    const file = path.join(f.dir, 'tasks', `${id}.md`);
+    const answer = (user: string) => mutateTask(f.dir, 'answer', id, { chat: 'custom:console', user, reply: 'yes' }, '') as any;
+    expect(answer('member')).toMatchObject({ status: 'refused', reason: 'not_decider' });
+    expect(await f.ok('migrate-approvers', [])).toEqual({ status: 'ok', migrated: 1 });
+    const once = fs.readFileSync(file, 'utf8');
+    expect(JSON.parse(decodeTask(once).decision!)).toEqual({ ...old, authority: 'admin', rights: ['tool_confirm'] });
+    expect(await f.ok('migrate-approvers', [])).toEqual({ status: 'ok', migrated: 0 });
+    expect(fs.readFileSync(file, 'utf8')).toBe(once);
+    for (const user of ['member', 'boss']) expect(answer(user)).toMatchObject({ status: 'refused', reason: 'not_decider' });
+    expect(answer('admin')).toMatchObject({ status: 'match', answer: 'yes', resume: 'Run exactly docker ps' });
   } finally { f.cleanup(); }
 });
 
-test('approver authority without a pairing list admits nobody', () => {
-  const f = approverFixture(false); try {
-    const { id } = f.open();
-    for (const user of ['admin', 'boss', 'member']) expect(f.answer(id, user)).toEqual({ status: 'refused', reason: 'not_decider' });
-    expect(f.read(id).status).toBe('open');
-  } finally { f.cleanup(); }
-});
-
-test('an approver cancels an approval request by id from the asking chat; others cannot', () => {
-  const f = approverFixture(); try {
-    const { id } = f.open();
-    expect(() => f.cancel(id, 'custom:members', 'member')).toThrow('not_decider');
-    expect(() => f.cancel(id, 'custom:members', 'boss')).toThrow('not_decider');
-    // The same id on another channel is not that channel's approver.
-    expect(() => f.cancel(id, 'other:x', 'admin')).toThrow('not_decider');
-    expect(f.read(id).status).toBe('open');
-    f.cancel(id, 'custom:members~thread', 'admin');
-    expect(f.read(id)).toMatchObject({ status: 'closed', closed_by: 'cancelled', closed_actor: 'custom:admin' });
-    expect(f.open().id).not.toBe(id);
+test('an old approver question already sent is still answered in the chat it went to', async () => {
+  const f = taskFixture(); try {
+    f.put('config.json', { ...upgraded({ channels: { custom: { operators: ['admin'], allowed_users: ['admin'], maintainer_channel_id: 'elsewhere' } } }), grants: { tool_confirm: ['custom:admin'] } });
+    const { id } = mutateTask(f.dir, 'open', undefined, { requester: 'agent', title: 'Approval needed', done: 'Answer recorded', conversation: 'custom:console', 'waiting-on': 'admin',
+      decision: JSON.stringify({ purpose: 'input', authority: 'approver', generation: 1, resume: 'Run it' }) }, '') as { id: string };
+    f.put('state/decision-deliveries.json', { [`${id}:1`]: 1 });
+    expect(await f.ok('migrate-approvers', [])).toEqual({ status: 'ok', migrated: 1 });
+    expect(JSON.parse(fs.readFileSync(path.join(f.dir, 'state/decision-deliveries.json'), 'utf8'))[`${id}:1`]).toMatchObject({ delivered: 1, asked: ['custom:console'] });
+    expect(mutateTask(f.dir, 'answer', id, { chat: 'custom:console', user: 'admin', reply: 'yes' }, '') as any).toMatchObject({ status: 'match', answer: 'yes' });
   } finally { f.cleanup(); }
 });
 
 test('an unknown decision authority is refused', () => {
-  const f = approverFixture(); try {
+  const f = fixture(); try {
     expect(() => mutateTask(f.dir, 'open', undefined, { requester: 'agent', title: 'Q', done: 'A', conversation: 'custom:console', 'waiting-on': 'admin',
       decision: JSON.stringify({ purpose: 'input', authority: 'owner', generation: 1 }) }, '')).toThrow('invalid_decision');
   } finally { f.cleanup(); }
@@ -783,14 +763,14 @@ test('--asked counts only a pending question that reached its decider', () => {
     } } });
     const ask = (authority: string, conversation: string | undefined, extra = {}) => mutateTask(f.dir, 'open', undefined, {
       requester: 'agent', title: 'Question', done: 'Answered', ...(conversation === undefined ? {} : { conversation }),
-      'waiting-on': authority === 'approver' ? 'admin' : authority, decision: JSON.stringify({ purpose: 'input', authority, generation: 1 }), asked: true, ...extra,
+      'waiting-on': authority, decision: JSON.stringify({ purpose: 'input', authority, generation: 1 }), asked: true, ...extra,
     }, '') as { id: string; asked: boolean };
     const delivered = (id: string) => { const p = pendingDecisions(f.dir); return p.ok && p.records.find(row => row.task.id === id)?.delivered; };
     for (const [authority, conversation, counted] of [
       ['admin', chat, true], ['admin', 'discord:thread', true], ['admin', 'discord:home~7', true],
       ['admin', 'discord:team', false], ['admin', 'discord:private', false], ['admin', 'telegram:home', false], ['admin', undefined, false],
-      ['chat', undefined, false], ['approver', undefined, false],
-      ['chat', 'discord:team', true], ['approver', 'discord:team', true],
+      ['chat', undefined, false],
+      ['chat', 'discord:team', true],
     ] as const) {
       const opened = ask(authority, conversation);
       expect([authority, conversation, opened.asked]).toEqual([authority, conversation, counted]);

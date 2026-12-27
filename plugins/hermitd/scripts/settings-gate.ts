@@ -1423,14 +1423,20 @@ const COMMAND_RIGHTS: [RegExp, Change][] = [
   [/\supgrade-attempt(?:\.ts)?\s+restore\b/, { what: 'files kept from before the upgrade', rights: ['settings_manage'] }],
   [/\smessages(?:\.ts)?\s+(?:set|reset)\b/, { what: 'fixed notice texts', rights: ['settings_manage'] }],
   [/\strust-workspace(?:\.ts)?\s+apply\b/, { what: 'trust of a repository', rights: ['settings_manage'] }],
+  [/\sbrowser-agent(?:\.ts)?\s+(?:save|delete)-login\b/, { what: 'saved browser logins', rights: ['credentials_manage'] }],
   [/\shatch-config(?:\.ts)?(?=\s|$)/, { what: 'config.json', rights: [], host: true, instead: 'Only setup writes the settings this way, and setup is typed on the host. Nothing was changed. Change one setting with the settings skill instead.' }],
 ];
-const CORE_RUN = new RegExp(String.raw`${RUNNER}(\s+[^;&|\n]*)`, 'g');
+/** Every word of a run: after `hermitd run`, the first one can name the agent or be the script itself. */
+const CORE_RUN = new RegExp(String.raw`(?:\bhermitd\s+run|${RUNNER})(\s+[^;&|\n]*)`, 'g');
+/** The container's `agent-browser` runs core's browser script, so its login commands count too. */
+const BROWSER_RUN = /\bagent-browser(\s+[^;&|\n]*)/g;
 
 /** What a run of one of those commands changes. */
 function commandChanges(command: string): Change[] {
-  if (!/\b(?:upgrade-attempt|messages|trust-workspace|hatch-config)\b/.test(command.replace(/['"\\]/g, ''))) return [];
-  const runs = [...literalShellText(command).replace(/['"\\]/g, '').matchAll(CORE_RUN)].map(([, words]) => words.replace(/\s\S*\//g, ' '));
+  if (!/\b(?:upgrade-attempt|messages|trust-workspace|hatch-config|(?:save|delete)-login)\b/.test(command.replace(/['"\\]/g, ''))) return [];
+  const text = literalShellText(command).replace(/['"\\]/g, '');
+  const runs = [...text.matchAll(CORE_RUN)].map(([, words]) => words.replace(/\s\S*\//g, ' '));
+  for (const [, words] of text.matchAll(BROWSER_RUN)) runs.push(` browser-agent${words}`);
   return COMMAND_RIGHTS.filter(([pattern]) => runs.some(words => pattern.test(words))).map(([, change]) => change);
 }
 

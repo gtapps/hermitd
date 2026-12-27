@@ -750,8 +750,8 @@ async function askWithinBudget(hermitDir: string, decision: { task: string; gene
 function sendDecisionNotice(hermitDir: string, notice: OperatorNotice, decision: { task: string; generation: number }): Promise<OperatorNoticeResult> {
   return askWithinBudget(hermitDir, decision, async pending => {
     const admin = pending.decision.authority === 'admin';
-    // An admin ask goes where the lab sends its operating questions, an approver's to the task's chat. Any other goes to a chat the client reads, so it carries only the client text.
-    const text = admin || pending.decision.authority === 'approver' ? (notice.maintainer?.text ?? notice.client) : notice.client;
+    // An admin ask goes where the lab sends its operating questions. Any other goes to a chat the client reads, so it carries only the client text.
+    const text = admin ? (notice.maintainer?.text ?? notice.client) : notice.client;
     if (!text || (!admin && !pending.task.conversation)) return { result: { client: { ok: false, error: 'decision_destination_missing' } }, landed: false };
     const landed: string[] = [];
     // A chat-decided ask may go to the caller's reply tool; so may an admin's from a task notice; that hand-off spends a delivery.

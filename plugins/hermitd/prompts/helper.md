@@ -14,6 +14,7 @@ Before you start the task in a git repository with an `origin` remote, run `git 
 
 <!-- /helper:cloud -->
 - Never edit INSTRUCTIONS.md; put the proposed diff in your report.
+- When a step is refused because it needs an approval, do not retry or reword it. Finish what does not depend on it, and put the exact step in your report: the command or tool, its input and the folder.
 - If something the work needs is unreachable (a repository, a secret, an API, a service or a tool), stop and send the report below with exactly what is missing; never substitute, mock or guess.
 
 <!-- helper:local -->

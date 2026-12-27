@@ -5,22 +5,49 @@ Start with the action someone wants to take. Check the channel's delivery settin
 | Question | Where to check |
 |---|---|
 | Can this person reach the agent or see another chat's history? | [Participants](#participants) |
-| Can they answer a tool permission prompt in chat? | [Approvers](#approvers) |
+| Can they answer a tool permission prompt in chat, and what if nobody does? | [Approvers](#approvers) |
 | Can they accept an offer from the agent? | [Proposal consent](#proposal-consent) |
 | Can they pause work or see full status? | [Control commands](#control-commands) |
 | Whose account will the tool use? | [Connections](#connections) |
 
 ## Approvers
 
-The channel plugin relays native permission prompts to the DM-paired `allowFrom` list. Pair only people who may approve tool use. An empty list reaches nobody. In `approvals: "personal"` an unattended prompt waits. In auto mode, `approvals: "team"` refuses it. Use `/hermitd:channel-access` to unpair an approver. Removing their DM relay leaves their group membership and earlier approvals in place. The agent warns when the last approver is removed or the person is still an operator. Pair a new approver from the terminal. On a team install, pair at least two approvers; any one of them can answer and the first answer wins. Approvers are the pairing list of the channel that holds the [`approval_chat`](config-reference.md#access-and-delivery). The agent cannot narrow them per chat: the channel plugin owns delivery, and the answer names no person. For approvals limited to one chat, use a channel that delivers prompts there, such as `hermitd-relay`'s `permission_chats`. See **Settings from chat** in [security](security.md#auto-mode-classifier).
+The channel plugin sends native permission prompts, with Allow and Deny, to the people paired with the agent in a direct message (`allowFrom`). Pair only people who may approve tool use. Whoever answers first decides. The agent cannot narrow who taps Allow per chat: the plugin owns delivery, and the answer names no person. For approvals limited to one chat, use a channel that delivers prompts there, such as `hermitd-relay`'s `permission_chats`. Use `/hermitd:channel-access` to unpair someone; that leaves their group membership and earlier approvals in place, and the agent warns when nobody is left or the person is still an operator. Pair a new person from the terminal. See **Settings from chat** in [security](security.md#auto-mode-classifier).
+
+Few steps open a prompt. In auto mode Claude Code's classifier judges each action, and hermitd's own checks allow or refuse at once. What is left is mostly the lab's own `permissions.ask` rules. What happens to a prompt depends on the message that started the work:
+
+| The latest message came from | What happens to a prompt |
+|---|---|
+| The terminal or the Claude app | It stays open until someone answers. |
+| A chat, from someone who holds [`tool_confirm`](config-reference.md#who-may-do-what), on an agent where a channel can deliver Allow and Deny | It stays open for 60 seconds, then the step is refused. |
+| A chat, in any other case | The step is refused at once. |
+| Nobody: a routine, a watch or a wake | The step is refused at once. |
+
+A subagent's prompt follows the same table. Helpers work in their own session, where nobody watches, so their prompts are refused at once and the step comes back in the report. When someone then asks for that step, the agent runs it itself and the table above applies. A lab that answers its helpers' prompts in the Claude app or at the terminal can [let them wait](#helpers-that-wait). A session someone opens from the terminal or the Claude app keeps Claude Code's own prompts.
+
+`tool_confirm` is open to everyone who may write to the agent by default. It decides whose message can lead to a prompt, not who may tap Allow. To keep prompts to a few people, grant it to them: `{"grants":{"tool_confirm":["finance"]}}`.
+
+After a refusal in chat, the agent offers once to save the step for someone who can approve it. A routine saves it right away. The question goes where the agent's questions go, and only someone who holds `tool_confirm` can answer it. Their yes approves nothing: the step runs again in that turn, and its prompt asks for Allow. When no channel can deliver Allow and Deny, nothing is saved. The agent says the step has to be done on the host, and the maintainer gets one notice.
+
+### Ask rules and grants
+
+Prefer a [grant](config-reference.md#access-and-delivery) to an ask rule for shell commands. `{"grants":{"Bash(terraform *)":["operators"]}}` lets the people you name have the agent run the command at once, and refuses everyone else with who may ask. It needs no button and works on every channel.
+
+An ask rule in `permissions.ask` stops for an answer on every use, whoever asks. **On a channel without Allow and Deny, a step with an ask rule never runs from chat.** Someone has to ask for it at the terminal or in the Claude app. For a client who only has the chat, use a grant. To stop a step asking, delete its `permissions.ask` entry on the host, or ask for it with the `agent_rules` right.
+
+### Helpers that wait
+
+By default a helper's prompt is refused at once. Set this in `.hermit/claude-settings.json`, or ask for it with the `agent_rules` right, and helpers started after the agent's next start wait for an answer, with no deadline:
+
+```json
+{ "permissions": { "denyInsteadOfPrompting": false } }
+```
+
+`true` there makes the agent refuse every prompt, its own included, at the terminal and in the Claude app too. Questions and plan approvals then stop appearing.
+
+### Standing rules
 
 Changing a standing classifier approval rule through `/hermitd:hermit-settings rules` takes the `agent_rules` right, which nobody in chat has until the lab names someone on the host. The owner can also ask at the terminal. The edit is made at once for someone who has the right and refused for everyone else. A classifier `allow` cannot override native ask or deny rules.
-
-With `approvals: "team"` (effective at the next start), a prompt appears only on the main loop after the latest prompt was typed at the terminal or in the Claude app, or came from a DM-paired approver in any chat the agent listens in on that channel, threads included. The chat prompt closes after 60 seconds; typed prompts have no deadline. A late approver message in an eligible chat can let earlier work prompt for up to 60 seconds, and only Allow runs it. A late member message disables prompting. Every prompt that appears still sends Allow / Deny to the DM-paired users. Subagents, helpers and background sessions opened from the app never prompt. `personal` is the default and preserves existing behavior without an extra approval process.
-
-Refused chat requests are asked in the chat named by `approval_chat`, and nowhere else. Point it at an admin's DM or a private admins group that the agent listens in; enroll groups and address the agent under the channel's mention rule. Everyone there can read requests. Only a DM-paired approver can answer a request; anyone else's reply records nothing, leaves the request open, and the agent says who can answer. By default an approver can also give the go-ahead in the chat where the work was asked for: the agent runs the step once more there, the prompt reaches the approver's DM, and the open request is cancelled once the step has run. If that chat cannot be reached the request is not delivered and the asking chat is told. An admin can also use the terminal or Claude app. Chat approval needs a pairing list and permission relay; channels without them cannot approve from chat. Unattended refusals send one notice and open no task.
-
-A refusal before a prompt sends no approval DM. A prompt that still opens on a refused turn closes at once, although its DM may already have gone out. Immediate and timed declines are dismissals toward deny only, including question and plan-approval dialogs. A failed approval check refuses and is reported; an entirely unreachable bridge leaves the mode unknown and behaves as personal. To stop a step asking for everyone, delete its `permissions.ask` entry on the host, or ask for it with the `agent_rules` right. Deleted offered entries stay deleted across setup and upgrades, except that upgrading from before 1.4.24 re-adds them once before stamping the record.
 
 ## Participants
 
@@ -38,7 +65,7 @@ A member's requested watch for their own chat starts at once, with no approval, 
 
 **Operators.** `channels.<name>.operators` names the people who run the agent from that channel. They hold every right the lab gave nobody else, such as control commands, agent-wide routines and watches, sign-ins and settings ([the defaults](config-reference.md#who-may-do-what)). Four rights are closed to them too until the lab names someone on the host: permission rules, the permission mode, credentials and container isolation ([closed rights](security.md#settings-from-chat)). An absent or empty list names nobody, and the agent is then run from the host. Being first in `allowed_users`, or being in the home chat, makes nobody an operator. To give someone one right, grant that right instead of adding an operator.
 
-**Task decisions.** For a pending question in chat, check the authority recorded on the task. An `admin` question, such as whether to change agent-wide settings or install an upgrade, takes the `decide` right, and is answered only in a chat where it was asked. When the answer changes a setting, the question also carries the right that setting takes, and only someone who holds both can say yes. A request to approve tool use requires a [paired approver](#approvers), whoever else is present. A question put to one chat admits that chat's members, and one put to the requester admits that person or someone with `decide`. A chat decision, close, cancel or clear-wait that names a sender is refused unless that sender's message opened or joined the current turn, so terminal and wake turns cannot name one.
+**Task decisions.** For a pending question in chat, check the authority recorded on the task. An `admin` question, such as whether to change agent-wide settings or install an upgrade, takes the `decide` right, and is answered only in a chat where it was asked. When the answer changes a setting, the question also carries the right that setting takes, and only someone who holds both can say yes. A saved step that needs a permission prompt takes [`tool_confirm`](#approvers). A question put to one chat admits that chat's members, and one put to the requester admits that person or someone with `decide`. A chat decision, close, cancel or clear-wait that names a sender is refused unless that sender's message opened or joined the current turn, so terminal and wake turns cannot name one.
 
 Members can save roles pinned to their current chat and cannot change agent-wide rules. The operator list does not own native prompt delivery or bypass admission. Existing roles remain as saved.
 
@@ -106,7 +133,7 @@ Research preview, off until the operator turns on `browser.temporary_links` or s
 
 A person who holds the link before its first use can take over, so it is only as private as the chat it was sent to. The address is public while the link is open, and with a temporary link or a named tunnel the traffic passes through Cloudflare.
 
-With team approvals, only an admin at the host terminal saves or deletes a login using `hermitd run browser-agent save-login` or `hermitd run browser-agent delete-login`.
+Saving or deleting a login from chat takes the [`credentials_manage`](security.md#settings-from-chat) right, which nobody in chat has until the lab names someone. The owner uses `hermitd run browser-agent save-login` or `delete-login` at the host terminal.
 
 ## Unattended settings writes
 

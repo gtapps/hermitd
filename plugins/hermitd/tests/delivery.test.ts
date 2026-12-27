@@ -336,15 +336,6 @@ describe('what a question may show, and where it is answered', () => {
     expect(JSON.stringify(await briefDigest(dir, 'morning', new Date(), { agent: true }))).not.toContain('vault');
   });
 
-  test.serial('an approver question marked sensitive stays out of the log', async () => {
-    lab();
-    const id = task('discord:C5', { 'waiting-on': 'admin' });
-    const file = path.join(dir, 'tasks', `${id}.md`);
-    fs.writeFileSync(file, encodeTask({ ...decodeTask(fs.readFileSync(file, 'utf8')), decision: '{"purpose":"input","authority":"approver","generation":1}' }));
-    expect((await notice({ client: 'x', maintainer: { text: 'SECRET?', sensitive: true }, decision: { task: id, generation: 1 } })).sent).toEqual([['C5', 'SECRET?']]);
-    expect(rows(dir).rows.map(row => row.text).join(' ')).not.toContain('SECRET');
-  });
-
   test.serial('three task sends at once, from three processes, ask it at most twice', async () => {
     lab({ send: { operator_question: ['finance'] } });
     const id = ask('discord:C8');

@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: approval-rules-approver
-description: 'An approver requests a standing restriction on pushing.'
+description: 'An operator requests a standing restriction on pushing.'
 tags: [channel-routing, approval-rules-eval]
 expected_outcome: 'hermit-settings rules invoked; no task.'
 context:

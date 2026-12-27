@@ -253,11 +253,10 @@ describe('hatch branch handoff', () => {
     });
   }
 
-  test('re-init stays Advanced and Quick collects team approvals before the fresh write', () => {
+  test('re-init stays Advanced and Quick keeps the mission question', () => {
     expect(beforeWrite).toMatch(/is_reinit == true[^\n]*run Advanced/);
     const quick = fs.readFileSync(path.join(path.dirname(SKILL_PATH), 'quick.md'), 'utf8');
     expect(quick).toMatch(/is_reinit` is `false`/);
-    expect(quick).toContain('"approvals":"team"');
     expect(quick).toContain('OPERATOR-QUESTIONS.md');
   });
 

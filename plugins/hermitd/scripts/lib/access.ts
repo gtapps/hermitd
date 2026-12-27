@@ -27,7 +27,7 @@ export const HOST_COMMANDS: [string, Default][] = [
 
 /** Every core action and who may do it when the lab says nothing. `checkup` is `doctor`. */
 export const ACTIONS: ReadonlyMap<string, Default> = new Map([
-  ...named('help mute unmute restart status scheduled work steer task_own task_chat routine watch offer_chat chat_memory', 'members'),
+  ...named('help mute unmute restart status scheduled work steer task_own task_chat routine watch offer_chat chat_memory tool_confirm', 'members'),
   ...named('status_detail scheduled_detail pause stop resume snooze release cancel clear compact model effort advisor doctor mcp context reload-plugins', 'operators'),
   ...named('routine_global watch_global admit enroll_chat channel_access unpair share_chat chat_instructions chat_behavior', 'operators'),
   ...named('grants_manage routes_manage command_manage script_manage send_script_manage mods_manage decide offer_agent', 'operators'),
@@ -113,12 +113,11 @@ export type AccessPolicy = {
   chat_grants: Record<string, Rules>;
   routes: Record<string, Route>;
   send: Record<string, string[]>;
-  approval_chat: string | null;
   dashboard_detail: 'summary' | 'full';
   skill_actions: Record<string, string>;
 };
 
-export const ACCESS_KEYS: readonly string[] = ['groups', 'grants', 'chat_grants', 'routes', 'send', 'approval_chat', 'dashboard_detail', 'skill_actions'];
+export const ACCESS_KEYS: readonly string[] = ['groups', 'grants', 'chat_grants', 'routes', 'send', 'dashboard_detail', 'skill_actions'];
 
 const channelsOf = (config: Json): [string, Json][] =>
   isDict(config) ? [...iterChannelConfigs(config)].filter(([name]) => name !== 'primary') : [];
@@ -130,7 +129,7 @@ function namedOperators(config: Json): Record<string, string[]> {
 /** What decides access and delivery for this config. */
 export function accessPolicy(config: Json): AccessPolicy {
   if (!isConverted(config)) {
-    return { state: 'not_converted', operators: {}, groups: {}, grants: {}, chat_grants: {}, routes: {}, send: {}, approval_chat: null,
+    return { state: 'not_converted', operators: {}, groups: {}, grants: {}, chat_grants: {}, routes: {}, send: {},
       dashboard_detail: 'summary', skill_actions: {} };
   }
   const map = (key: string): Record<string, Json> => isPlainObject(config[key]) ? config[key] : {};
@@ -155,7 +154,6 @@ export function accessPolicy(config: Json): AccessPolicy {
   }
   const skill_actions = Object.fromEntries(Object.entries(map('skill_actions')).filter(([, action]) => typeof action === 'string')) as Record<string, string>;
   return { state: 'configured', operators: namedOperators(config), groups, grants: rules(map('grants')), chat_grants, routes, send,
-    approval_chat: isChat(config.approval_chat) ? config.approval_chat : null,
     dashboard_detail: config.dashboard_detail === 'full' ? 'full' : 'summary',
     skill_actions };
 }
@@ -457,7 +455,6 @@ export function accessProblems(config: Json): { errors: string[]; warnings: stri
     if (!strings(names)) errors.push(`send.${kind}: expected an array of route names`);
     else for (const name of names) if (!routes.has(name)) errors.push(`send.${kind}: no route named ${JSON.stringify(name)}`);
   }
-  if (typeof config.approval_chat === 'string' && !isChat(config.approval_chat)) errors.push('approval_chat: expected a conversation key or null');
   const handlers = new Set<string>();
   for (const [script, action] of map('skill_actions')) {
     if (!SCRIPT_PATH.test(script)) errors.push(`skill_actions.${script}: must be a project-relative path`);

@@ -41,9 +41,9 @@ Record `deployment` (one of `docker` / `tmux` / `interactive`), `channel` (one o
 
 ## Quick Turn 3. Mission
 
-Run the scan from 5a Phase 1 silently without writing INSTRUCTIONS.md. Ask only the Mission question from 5a Phase 3, plus any activated hermit's `OPERATOR-QUESTIONS.md` questions. Collect answers without calling `hatch-config --reinit` or writing config. For "My team" or "My clients", include `"approvals":"team"` in the fresh Step 5 payload and, after config is written, tell the operator what 5a Phase 3 says about team approvals.
+Run the scan from 5a Phase 1 silently without writing INSTRUCTIONS.md. Ask only the Mission question from 5a Phase 3, plus any activated hermit's `OPERATOR-QUESTIONS.md` questions. Collect answers without calling `hatch-config --reinit` or writing config.
 
-Return to Step 5 in `SKILL.md` with one fresh payload. Follow Step 5b and the existing-file guard in Step 5a. Skip Advanced's Focus, Red lines, Ask first and Comms style questions and its approvals re-init call.
+Return to Step 5 in `SKILL.md` with one fresh payload. Follow Step 5b and the existing-file guard in Step 5a. Skip Advanced's Focus, Red lines, Ask first and Comms style questions.
 
 ## Quick defaults for shared steps
 

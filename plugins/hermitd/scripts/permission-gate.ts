@@ -1,38 +1,31 @@
-import { APPROVAL_FAILURE, APPROVAL_TIMEOUT, APPROVAL_WORKER } from '../mod/approval-messages';
-import { agentId, hermitDir, sessionId } from './lib/cc-compat';
-import { readSettledConfig } from './lib/config-read';
+// PermissionRequest hook: a permission prompt never holds the always-on session when nobody can answer it.
+// The mod refuses most of these before the dialog opens; this covers every prompt that opens anyway, a
+// question or plan dialog included. Helpers have Claude Code's own setting for this, and a session a
+// person opened keeps its prompts.
+
+import { APPROVAL_FAILURE } from '../mod/approval-messages';
+import { hermitDir, sessionId } from './lib/cc-compat';
 import { OVERSIZE, readHookInput } from './lib/hook-input';
-import { residentMarker } from './model-switch-gate';
+import { readRuntimeJson } from './lib/runtime';
+import path from 'node:path';
 
 function deny(message: string) {
   return { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message } } };
 }
 
-export async function permissionGate(input: unknown, dir: string, sleep: (ms: number) => Promise<void>) {
-  let gated = false;
+export async function permissionGate(input: any, dir: string, sleep: (ms: number) => Promise<void>) {
+  if (process.env.HERMIT_MANAGED !== '1' || process.env.CLAUDE_JOB_DIR) return;
   try {
-    if (input === OVERSIZE || !input || typeof input !== 'object' || Array.isArray(input)) {
-      if (readSettledConfig(dir).approvals === 'team') return deny(APPROVAL_FAILURE);
-      return;
-    }
+    if (input === OVERSIZE || !input || typeof input !== 'object' || Array.isArray(input)) return deny(APPROVAL_FAILURE);
     const id = sessionId(input);
-    const resident = residentMarker(dir, id);
-    const mode = resident ? resident.approvals : readSettledConfig(dir).approvals;
-    if (mode !== 'team') return;
-    if (agentId(input) != null || (!resident && process.env.CLAUDE_JOB_DIR)) return deny(APPROVAL_WORKER);
-    if (!resident || !id) return;
-    gated = true;
+    if (!id || readRuntimeJson(path.join(dir, 'state'))?.cc_session_id !== id) return;
     const { run } = await import('./harness-mod');
-    const policy = await run('park', id, '{"event":"prompt"}') as { decision: string; reason?: string; after_seconds?: number };
+    const policy = await run('park', id, JSON.stringify({ event: 'prompt', tool: input.tool_name })) as { decision: string; reason?: string; after_seconds?: number };
     if (policy.decision === 'pass') return;
-    if (policy.decision === 'deny' && policy.reason) return deny(policy.reason);
-    if (policy.decision === 'decline' && policy.after_seconds === 60) {
-      await sleep(policy.after_seconds * 1000);
-      return deny(APPROVAL_TIMEOUT);
-    }
-    return deny(APPROVAL_FAILURE);
+    if (policy.decision === 'decline') await sleep(policy.after_seconds! * 1000);
+    return deny(policy.reason ?? APPROVAL_FAILURE);
   } catch {
-    if (gated) return deny(APPROVAL_FAILURE);
+    return deny(APPROVAL_FAILURE);
   }
 }
 

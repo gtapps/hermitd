@@ -157,9 +157,9 @@ Add [skills, plugins, hooks, MCP servers](plugins/hermitd/docs/build-your-agent.
 ## Safe to leave running
 
 - **Reviewed scripts:** routine gate and channel send scripts run only as reviewed text.
-- **No prompt left hanging:** a notice when a permission prompt waits unanswered, `unattended_prompts: "deny"` for an agent nobody answers, and `!cancel` to end the current turn.
+- **No prompt left hanging:** a permission prompt [nobody is there to answer](plugins/hermitd/docs/access-model.md#approvers) is refused at once, one raised from a chat closes after 60 seconds, and `!cancel` ends the current turn.
 - **Chat-scoped permissions:** a routine or watch runs with its chat's permissions and cannot change another chat's work without a prompt.
-- **[Team approvals](plugins/hermitd/docs/access-model.md):** only typed turns or DM-paired approvers can approve.
+- **[Your own rules](plugins/hermitd/docs/access-model.md):** you decide who may have the agent do what, person by person or chat by chat.
 - **[Credential proxy](plugins/hermitd/docs/docker-security.md#credential-proxy):** on Docker, API keys stay outside the agent's container.
 
 ## Reuse plugins from other agents
@@ -210,7 +210,6 @@ Tune from a terminal with `/hermit-settings`, or change permitted settings from 
 | `routes`, `send` | which chat gets briefings, technical detail, spending and the agent's questions; everything but briefings stays on the **host** until you choose |
 | `push_notifications` | native/mobile push on alerts: **`true`** |
 | `remote` | remote control; `false` also requires approval for cross-machine peer messages; **`true`** |
-| `approvals` | auto-mode approval policy: **`personal`** (existing behavior) or `team` (typed turns and DM-paired approvers in chats on the approval chat's channel; chat prompts close after 60 seconds); effective at next start |
 | `ask_gate` | route unattended questions to a paired channel: **`true`** |
 | `budget` | optional daily / weekly / monthly caps; **`alert`** or binding `pause` action |
 | `artifacts` | dashboard page: **off**, turn on with `/hermit-settings artifact-dashboard` |

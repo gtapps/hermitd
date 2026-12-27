@@ -87,8 +87,6 @@ export const TABLE: Record<string, Spec> = {
   ask_gate: bool(true),
   worktree_gate: bool(true),
   channel_mcp_gate: bool(true),
-  approvals: str('personal', { enum: ['personal', 'team'] }),
-  unattended_prompts: str('ask', { enum: ['ask', 'deny'] }),
   notices: shape({ prompt_waiting: bool(true) }),
   routine_max_lateness_minutes: count(60, 1, 1440),
   // Headless review of a changed gate or send script, and of a watch (lib/script-review.ts).
@@ -101,7 +99,6 @@ export const TABLE: Record<string, Spec> = {
   chat_grants: map,
   routes: map,
   send: map,
-  approval_chat: str(null),
   dashboard_detail: str('summary', { enum: ['summary', 'full'] }),
   skill_actions: map,
   env: map,
@@ -207,9 +204,9 @@ export const REQUIRED_KEYS: readonly string[] = ['agent_name', 'language', 'time
 // tunable, present only when the operator set it.
 export const WRITTEN_PATHS: readonly string[] = [
   '_hermit_versions', 'agent_name', 'language', 'timezone', 'tmux_session_name',
-  'escalation', 'remote', 'permission_mode', 'chrome', 'approvals', 'voice',
+  'escalation', 'remote', 'permission_mode', 'chrome', 'voice',
   'browser.enabled', 'browser.default', 'browser.options', 'transcription.enabled',
-  'routines', 'monitors', 'chat_commands', 'groups', 'grants', 'chat_grants', 'routes', 'send', 'approval_chat', 'skill_actions',
+  'routines', 'monitors', 'chat_commands', 'groups', 'grants', 'chat_grants', 'routes', 'send', 'skill_actions',
   'scheduled_checks', 'channels', 'accounts', 'remote_environments', 'env',
 ];
 
@@ -296,7 +293,6 @@ export function withDefaults(raw: Json, rows: Record<string, Spec> = TABLE): Jso
 export function settleConfig(raw: unknown): SettledConfig {
   const settled: Record<string, Json> = isPlainObject(raw) ? { ...raw } : {};
   for (const [key, spec] of Object.entries(TABLE)) settled[key] = settleValue(spec, settled[key]);
-  if (typeof settled.approvals !== 'string') settled.approvals = 'personal';
   return settled;
 }
 

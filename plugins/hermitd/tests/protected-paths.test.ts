@@ -15,8 +15,6 @@ const OPEN_KEYS = [
 // Who may change each setting. Moving one here is a decision about who gets a right, so the table is pinned whole.
 const EXPECTED_PATHS = {
   permission_mode: 'permission-mode',
-  approvals: 'agent_rules',
-  unattended_prompts: 'agent_rules',
   script_review: 'agent_rules',
   env: 'credentials_manage',
   auth_mode: 'credentials_manage',
@@ -32,7 +30,6 @@ const EXPECTED_PATHS = {
   skill_actions: 'grants_manage',
   routes: 'routes_manage',
   send: 'routes_manage',
-  approval_chat: 'routes_manage',
   dashboard_detail: 'routes_manage',
   monitors: 'watch_global',
   chat_commands: 'command_manage',

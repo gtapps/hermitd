@@ -67,7 +67,6 @@ function routes(dir: string): Json {
       const target = routeTarget(config, policy, name);
       return { route: name, to: target?.to ?? 'host' };
     })])),
-    approval_chat: policy.approval_chat,
     dashboard_detail: policy.dashboard_detail,
   };
 }

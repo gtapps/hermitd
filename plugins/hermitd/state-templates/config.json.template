@@ -12,7 +12,6 @@
   "remote": true,
   "permission_mode": "auto",
   "chrome": false,
-  "approvals": "personal",
   "browser": {
     "enabled": true,
     "default": "agent-browser",

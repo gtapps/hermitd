@@ -15,7 +15,7 @@ access, use the [connector](connector.md).
 To start **new** sessions from the Claude app or claude.ai/code, type
 [`/hermitd:rc-gate start`](../skills/rc-gate/SKILL.md) yourself in a terminal
 session or the Claude app, not in channel chat. Core never opens this gate at
-boot. It needs a committed Git checkout, tmux, the helper settings generated
+boot. It needs a committed Git checkout, tmux, the settings file generated
 by `hermitd-start`, and an **interactive Claude.ai OAuth login** (`/login`) on
 the machine. A setup-token, API key or cloud-provider credentials won't work.
 Changing `remote` doesn't open or close this gate.
@@ -23,7 +23,7 @@ Changing `remote` doesn't open or close this gate.
 Keep the link private. Anyone with access to the signed-in account can start
 sessions while the gate is open. Each runs in a separate worktree with native
 Claude Code permissions, not under resident governance or its strict hook
-profile. The gate passes `.hermit/state/helper-settings.json` to suppress the
+profile. The gate passes `.hermit/state/remote-control-settings.json` to suppress the
 resident's channel plugins. If `status` reports `stale_settings`, finish active
 work and reopen the gate to pick up the current channel settings.
 

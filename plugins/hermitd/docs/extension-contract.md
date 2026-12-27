@@ -177,7 +177,7 @@ A notice has two audiences. The `client` part is plain language for the people i
 The script picks every destination, so a skill never names a chat:
 
 - The flags `--task <id>`, `--routine <id>` and `--watch <id>` send the `client` part to that task's, routine's or watch's own chat, else where `briefing` messages go, by default the home chat.
-- The key `decision` (`{"task":"<id>","generation":<n>}`) asks a pending question of whoever decides it. An admin decision goes where `send.operator_question` says, by default the host. An approver decision goes to its task's chat (the admin console for approval requests) with the `maintainer` text, else the `client` text. Any other decision goes to its task's chat with only the `client` text, and is not sent without one.
+- The key `decision` (`{"task":"<id>","generation":<n>}`) asks a pending question of whoever decides it. An admin decision goes where `send.operator_question` says, by default the host. Any other decision goes to its task's chat with only the `client` text, and is not sent without one.
 - The `maintainer` part goes where `send.technical` says, by default Findings on the host (`state/watchdog-events.jsonl`). With `fallback` `primary` it goes where the agent's questions go. With `fallback` `findings` it skips the home chat.
 - The key `kind` picks another kind of message, built in or your own (`{"kind":"refunds","client":"..."}`), and [`send`](config-reference.md#access-and-delivery) maps it to chats. A kind the lab has not mapped stays on the host.
 - A destination that is off or fails never falls back to another chat.
@@ -191,7 +191,8 @@ To have your own skill's proposals asked and decided in a chat rather than by wh
 Core writes this Claude Code settings file when the resident boots. Read it
 relative to the agent project, not its Git root. Launchers for independent
 sessions can pass the file as `--settings` to avoid starting extra connections
-for the resident's configured channel plugins. Refuse the launch if the file is
+for the resident's configured channel plugins, and to refuse a permission prompt
+instead of waiting on it, unless the lab lets helpers wait. Refuse the launch if the file is
 unavailable. The file is core-owned; do not write or cache it across launches.
 
 ### Hook profiles

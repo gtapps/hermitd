@@ -46,7 +46,6 @@ describe('a protected change needs the right, and nothing more', () => {
     ['grants_manage', edit(`set groups.finance '["slack:MEM"]'`)],
     ['grants_manage', edit(`set channels.slack.operators '["MEM"]'`)],
     ['routes_manage', edit(`set send.spend '["home"]'`)],
-    ['routes_manage', edit(`set approval_chat '"slack:C1"'`)],
   ];
   for (const [right, command] of rows) {
     test(`${right}: ${command.slice(edit('').length, 90)}`, () => {
@@ -91,6 +90,7 @@ test('A15: rules, a version or a record planted without the host\'s conversion g
 describe('who may be shown what', () => {
   const reads: [string, string, string][] = [
     ['see_costs', '.hermit/bin/hermitd-run cost-report .hermit --plain', 'spending'],
+    ['see_costs', 'hermitd run access cost-report .hermit --plain', 'spending'],
     ['technical_detail', edit('show'), 'the settings'],
     ['technical_detail', edit('get'), 'the whole config'],
     ['technical_detail', '.hermit/bin/hermitd-run access .hermit show slack:C1', 'the rules of a chat'],

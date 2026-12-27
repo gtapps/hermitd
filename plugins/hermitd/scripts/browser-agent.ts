@@ -320,7 +320,6 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   const deployment = options.deployment ?? browserDeployment(dir);
   if (deployment === 'docker_host') { printJson({ error: 'docker_host_session' }); return 1; }
   const host = deployment === 'host';
-  const terminal = Boolean(process.stdin.isTTY && process.stdout.isTTY);
   const loginVerb = argv[0] === 'save-login' || argv[0] === 'delete-login' ? argv[0] : undefined;
   // Help is answered before the install, login, claim and lease gates and writes nothing. Only a help
   // flag before the command or right after it counts, so typed text such as `fill @e1 -h` is not help.
@@ -330,7 +329,6 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
   const { args, verb, verbIndex, operand, help, sessionOption, taskOption, engineArg } = commandLine;
   if (help && loginVerb) { printUsage([LOGIN_USAGE[loginVerb]]); return 0; }
   if (loginVerb === 'save-login' && !config.browser.saved_logins) return refuseBrowserCommand('saved_logins_off');
-  if (loginVerb && config.approvals === 'team' && !terminal) return refuseBrowserCommand('terminal_only');
   let install = host ? installedBrowser(options.data) : null;
   if (help) {
     // Upstream's own help for the command named, if any. Wrapper flags never reach it.
