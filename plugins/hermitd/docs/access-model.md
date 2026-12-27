@@ -91,7 +91,11 @@ If someone cannot decide, check what holds in that chat with `.hermit/bin/hermit
 
 ### Chat instructions
 
-`channels.<name>.instructions` holds operator-set policy for individual chats, ahead of memory roles. Every add, change or removal takes the `chat:instructions-any` right, by default the channel's `operators`, and is done at once for them. Admitted members can still save memory roles without changing these instructions.
+`channels.<name>.instructions` says how the agent works in each chat. People set, change and remove the instructions of the chat they write in, at once, with the `chat:instructions` right, by default every member. In a Discord thread that includes its channel's. Another chat's take `chat:instructions-any`, by default the channel's `operators`, and a write that touches several chats takes the right for each.
+
+Instructions come before what the agent remembers for that chat, and never before `INSTRUCTIONS.md` or another rule for the whole agent. They give nobody a right. Whether the agent follows a chat without being mentioned works the same way, with `chat:listen` and `chat:listen-any`.
+
+To keep both with operators: `"grants": { "chat:instructions": ["operators"], "chat:listen": ["operators"] }`. Members can then still have the agent remember a rule for the chat, unless `chat:memory` is closed too.
 
 ## Control commands
 

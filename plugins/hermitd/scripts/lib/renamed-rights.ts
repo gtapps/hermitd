@@ -12,7 +12,8 @@ export const RENAMED_RIGHTS: ReadonlyMap<string, readonly string[]> = new Map<st
   ...same('agent', 'pause stop resume snooze cancel doctor restart'), ['release', ['agent:release-browser']],
   ...same('session', 'clear compact model effort advisor context mcp reload-plugins'),
   ...same('chat', 'help mute unmute status scheduled'), ['chat_memory', ['chat:memory']],
-  ['chat_instructions', ['chat:instructions-any']], ['chat_behavior', ['chat:listen-any']],
+  // Both rights keep the lab's list: members hold the second by default, so leaving it out would open what the lab had closed.
+  ['chat_instructions', ['chat:instructions-any', 'chat:instructions']], ['chat_behavior', ['chat:listen-any', 'chat:listen']],
   ['work', ['work:ask']], ['steer', ['work:steer']], ['task_own', ['work:own-task']], ['task_chat', ['work:chat-task']], ['tool_confirm', ['work:permission-prompt']],
   ['decide', ['answer:questions']], ['offer_chat', ['answer:proposals']], ['offer_agent', ['answer:proposals-any']],
   ['routine', ['routine:manage']], ['routine_global', ['routine:manage-any']], ['watch', ['watch:manage']], ['watch_global', ['watch:manage-any']],
@@ -27,7 +28,7 @@ export const RENAMED_RIGHTS: ReadonlyMap<string, readonly string[]> = new Map<st
   ['credentials_manage', ['security:credentials']], ['isolation_manage', ['security:isolation']],
 ]);
 
-/** The name a right saved in an open question has now. The one that became two stands for the settings themselves there. */
+/** The name a right saved in an open question has now. One that became two stands for its first there. */
 export const currentRight = (name: string): string => RENAMED_RIGHTS.get(name)?.[0] ?? name;
 
 /**

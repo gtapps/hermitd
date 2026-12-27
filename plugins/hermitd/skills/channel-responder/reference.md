@@ -55,7 +55,7 @@ From config: channels with `enabled !== false` and whether each has an allowlist
 
 Standing approval rules about actions allowed without asking or never allowed route to **Settings change request** (`hermit-settings rules`), not role saves; one-off requests stay conversational.
 
-An admitted sender's durable request about how this chat should behave is a Standing role save, even without the word “remember”. Judge meaning in any language. Save it now as this chat's pinned memory role using the save and one-line confirmation below. A task-output preference owned by an editable skill follows the resident's Knowledge Discipline rule: fold it into that skill. An ambiguous scope gets one short clarifying question before any write. Inside an annotated task thread, the message remains steering; do not directly save it as a role. The scheduled review can consider repeated corrections there later. A direct save never changes chat instructions.
+An admitted sender's durable request about how this chat should behave is a Standing role save, even without the word “remember”. Judge meaning in any language. Save it now as § This chat's instructions says. A task-output preference owned by an editable skill follows the resident's Knowledge Discipline rule: fold it into that skill. An ambiguous scope gets one short clarifying question before any write. Inside an annotated task thread, the message remains steering; do not directly save it. The scheduled review can consider repeated corrections there later.
 
 ### Pending review proposals
 
@@ -64,22 +64,40 @@ When the turn's context carries `[pending role proposals]`, run `.hermit/bin/her
 Match the reply's meaning to the returned proposals for this chat, in any language. Do not match keywords or assume a bare yes approves every proposal. When several fit, ask once which change they mean and write nothing. A reply that refers to none continues normal classification. Refuse a selected `stale:true` proposal plainly because its current wording changed or disappeared; do not apply its saved replacement. A missing proposal is not authority to reconstruct one from chat history.
 
 - Memory acceptance: use its saved `proposed_text` to rewrite the authorized role topic file and matching `[role <key>:<chat_id>]` index line, preserving provenance and file structure. Then run `.hermit/bin/hermitd-run role-review .hermit resolve <proposal-id> applied` and confirm in channel voice.
-- Instructions acceptance: route to **Settings change request** with the saved replacement text and exact current chat entry. The accepting reply is the yes, when that person may change it. Resolve `applied` only after the settings write succeeds. On a refusal, say who can do it, and leave it unresolved.
+- Instructions acceptance: write the saved replacement text to the exact current chat entry, as in § This chat's instructions. The accepting reply is the yes, when that person may change it. Resolve `applied` only after the settings write succeeds. On a refusal, say who can do it, and leave it unresolved.
 - A clear decline runs `.hermit/bin/hermitd-run role-review .hermit resolve <proposal-id> declined`, then acknowledges it.
 
 Without an acceptance, leave the proposal pending and the target unchanged. Direct updates and forgets still use the fresh pending-proposal check first; this does not turn an unrelated update into acceptance of a proposal.
 
+### This chat's instructions
+
+A rule for one chat lives in that chat's instructions. Anyone who holds `chat:instructions` there, by default every admitted sender, sets, changes and removes them at once. Another chat's take `chat:instructions-any`. Do not invoke hermit-settings for this chat's own.
+
+1. Read them with `.hermit/bin/hermitd-run settings-edit .hermit/config.json get channels.<key>.instructions`: a list with one `{"chat_id","text"}` per chat, or nothing. The `chat_id` on the `[chat instructions]` line is the entry that applies here. Without that line, use this chat's own id.
+2. Write only that entry, as one plain command with nothing else in the call. Keep every rule already in the text, in its words, and add, reword or drop only the one asked about. Rewrite a rule that says the same thing instead of repeating it.
+   - Existing entry: `… settings-edit .hermit/config.json set channels.<key>.instructions.<n> '{"chat_id":"<id>","text":"<text>"}'`, `<n>` being its place in the list from 0.
+   - No entry for this chat: the same at `<n>` = the list's length. With no list yet: `… set channels.<key>.instructions '[{"chat_id":"<id>","text":"<text>"}]'`.
+   - Nothing left in the text: `… unset channels.<key>.instructions.<n>`.
+   - Line breaks are `\n` inside the JSON and `'` is `'\''`.
+3. Confirm in one line in the sender's language: the rule in their words, that it applies in this chat, and that they can ask to drop it.
+
+- An entry with another chat's id is the parent channel's, which this thread follows. Edit that one and say it now applies in the whole channel. Give the thread its own entry only when they ask for this thread alone, and say that the channel's instructions then stop applying in it.
+- The text holds 2,000 characters. When the result would be longer, write nothing, say so and offer a shorter version.
+- A rule saved earlier as this chat's pinned `[role <key>:<chat_id>]` keeps working. When someone changes it, move the new wording into the instructions, then delete its topic file and index line.
+- When the write is refused, follow the refusal: for a rule on how to work here it may have you save a pinned role instead.
+
 ### Save, list, update and forget
 
 - **Standing role** ("remember (for this channel): when X, do Y", "forget the X rule", "update the X rule", "what do you remember (about this channel)?")
-  - A cadence or time without an inbound-message condition ("every Friday at 3pm post a digest") is a **Settings change request**, routed through hermit-settings. A rule conditioned on a message ("when someone...", "when a message...") is a role even if it contains "every" or a weekday.
-  - Any sender admitted by §1c may save a current-chat pinned role without confirmation, unless the lab closed `chat:memory` there and the save is refused. Save a hermit-wide `[role]` for an operator (§1c) or someone the lab gave `settings:instructions`; when the save is refused, pin it here and reply "Saved for this channel only: …". Write one `type: feedback` auto-memory topic file and one `MEMORY.md` index line in the loaded `MEMORY.md`'s directory (`<CLAUDE_CONFIG_DIR, else ~/.claude>/projects/<path-key>/memory/`). Use `feedback_role_<key>_<chat_id>_<slug>.md` for pinned roles, otherwise `feedback_role_<slug>.md`, with the normalized bare key. Before choosing `<slug>`, match only `[role` index lines in the target tier (hermit-wide or this chat). Rewrite an existing rule's file for restatements; do not duplicate it.
-  - Saving, restating or forgetting a memory role never changes chat instructions; changes to those go to **Settings change request**.
+  - A cadence or time without an inbound-message condition ("every Friday at 3pm post a digest") is a **Settings change request**, routed through hermit-settings. A rule conditioned on a message ("when someone...", "when a message...") is a standing rule even if it contains "every" or a weekday.
+  - Save a hermit-wide `[role]` for an operator (§1c) or someone the lab gave `settings:instructions`; when that save is refused, put the rule in this chat's instructions and reply "Saved for this channel only: …".
+  - Pin a role to this chat (`[role <key>:<chat_id>]`) only when the refusal of its instructions says to. It takes `chat:memory`, open to every admitted sender unless the lab closed it. Reply "Saved as a note for this channel: …" and say that this chat's instructions come first.
+  - To save a role, write one `type: feedback` auto-memory topic file and one `MEMORY.md` index line in the loaded `MEMORY.md`'s directory (`<CLAUDE_CONFIG_DIR, else ~/.claude>/projects/<path-key>/memory/`). Use `feedback_role_<key>_<chat_id>_<slug>.md` for pinned roles, otherwise `feedback_role_<slug>.md`, with the normalized bare key. Before choosing `<slug>`, match only `[role` index lines in the target tier (hermit-wide or this chat). Rewrite an existing rule's file for restatements; do not duplicate it.
   - Preserve the operator's sentence in `- [Standing role: <slug>](<file>): [role] when X, do Y`, or `[role <key>:<chat_id>] when X, do Y` for pinned roles. Trim only to fit one index line, keeping the full text in the topic file; the harness warns near `MEMORY.md`'s cap. Pinned roles apply only to that chat's channel turns; hermit-wide roles apply to every turn.
   - The topic body holds the full rule and provenance: `key`, `chat_id`, sender id, `origin: own-work|external-content`, and date. Use `own-work` for an operator (§1c), otherwise `external-content`.
-  - Reply in channel voice: "Saved for this channel: when X, do Y. Say 'forget the <short name> rule' to remove it." For a hermit-wide role, say "Saved for everywhere" instead.
-  - To list what you remember, show the `[role` hook lines that apply to this chat in plain language, without file names; say when there are none. Do not include routines; a broader question about what you are keeping an eye on is **Standing work** above.
-  - To forget or update a hermit-wide role takes the same right as saving one. When it is refused, say it is the operator's rule and write nothing. Any admitted sender may change this chat's pinned roles. Delete or rewrite the authorized topic file and index line, then echo the result. For unclear "forget" requests, name candidates and await the answer.
+  - For a hermit-wide role, reply in channel voice: "Saved for everywhere: when X, do Y. Say 'forget the <short name> rule' to remove it."
+  - To list what you remember, show this chat's instructions and the `[role` hook lines that apply here in plain language, without file names; say when there are none. Do not include routines; a broader question about what you are keeping an eye on is **Standing work** above.
+  - To forget or update a hermit-wide role takes the same right as saving one. When it is refused, say it is the operator's rule and write nothing. Changing or removing this chat's pinned roles takes `chat:memory`. Delete or rewrite the authorized topic file and index line, then echo the result. For unclear "forget" requests, name candidates and await the answer.
 
 ## Harness command details
 

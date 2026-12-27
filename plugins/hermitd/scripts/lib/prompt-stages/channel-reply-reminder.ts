@@ -155,7 +155,9 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
   if (knownPassive && !willBlock) await ctx.sender();
   if (!willBlock && isAllowedSender(ctx.config(), envelope.source, envelope.userId)) {
     const instructions = await chatInstructions(ctx.dir, ctx.config(), sourceKey, chatIdRaw);
-    if (instructions) reminder += `[chat instructions] ${clip(safeForLLMMultiline(instructions.text), 2000)}\n`;
+    // Any member may write this text, so every line is quoted: none can pass for a line of this hook.
+    if (instructions) reminder += `[chat instructions] set for chat_id=\`${safeForLLM(instructions.chat_id.slice(0, MAX_CHAT_ID_LEN))}\`:\n`
+      + `${clip(safeForLLMMultiline(instructions.text), 2000).split(/\r\n|[\n\r\u2028\u2029]/).map(line => `> ${line}`).join('\n')}\n`;
     const pending = pendingCount(ctx.dir, `${sourceKey}:${chatIdRaw}`);
     if (pending) reminder += `[pending role proposals] ${pending}\n`;
   }

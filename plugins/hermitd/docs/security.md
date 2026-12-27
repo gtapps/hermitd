@@ -335,8 +335,10 @@ Claude Code's `--permission-mode auto` (the hermit's default) routes tool calls 
   | `channels.<name>.allowed_users`, a list the channel plugin keeps, opening a chat to everyone | `access:allowed-users` | operators |
   | Letting the agent into a chat; with shared history also `access:share-history` | `access:add-chat` | operators |
   | `channels.<name>.shared_chats`, `unsearchable_chats`, `isolate_chats` | `access:share-history` | operators |
-  | `channels.<name>.instructions` | `chat:instructions-any` | operators |
-  | `channels.<name>.passive_chats` | `chat:listen-any` | operators |
+  | `channels.<name>.instructions`, the entry of the chat it is asked in | `chat:instructions` | members |
+  | `channels.<name>.instructions`, any other entry | `chat:instructions-any` | operators |
+  | `channels.<name>.passive_chats` and `channel-access group-listen`, for the chat it is asked in | `chat:listen` | members |
+  | The same for any other chat | `chat:listen-any` | operators |
   | Removing a paired person | `access:unpair` | operators |
   | `INSTRUCTIONS.md`, `resident-prompt.md`, `helper-prompt.md`, `voice.prose`, a standing rule for the whole agent | `settings:instructions` | operators |
   | `agent_name`, `boot_skill`, `shutdown_skill`, `backup`, `chrome`, `browser`, `transcription`, `telemetry_export` (`enabled`, `destination`, `redact_operator_text`), `artifacts` (`dashboard`, `delivery`, `backend`), `docker.packages`, `docker.recommended_plugins`, `channels.<name>` (`enabled`, `plugin`, `marketplace`, `format`, `attributes`), a new channel, fixed notice texts, files put back after an upgrade, trust of a repository | `settings:change` | operators |
