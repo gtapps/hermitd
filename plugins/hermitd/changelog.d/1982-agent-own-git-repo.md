@@ -46,7 +46,7 @@
    - `repo` is `inside_project`: the project's Git is never touched, a private copy of the agent's files is kept each night, and the agent should [move to its own folder](docs/backup.md#move-an-agent-out-of-a-project).
    - `old_mirror` is present: the separate copy in that folder is no longer updated. It was not deleted.
    - `mirror_remote` is present: nothing is sent to that remote any more, and the doctor warns until the question in Step 2 is answered or `backup.remote` is unset.
-   - `last_error` is present: what to do about it, then `.hermit/bin/hermitd-run backup adopt` again when `repo` is `own`. The nightly run also tries again.
+   - `last_error` is present: what to do about it, then `.hermit/bin/hermitd-run backup adopt` again when `repo` is `own`. The nightly run also tries to save again, but only `backup adopt` lets helpers change the folder directly.
    touches: `.claude/settings.json` `.claude/settings.local.json`
 
 **Leftover check:** The separate backup setup command and `backup.mode` are gone. A remote is set with `backup.remote`, and `backup.folder` says whose folder it is.
