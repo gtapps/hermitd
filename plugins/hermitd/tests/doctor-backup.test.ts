@@ -96,13 +96,13 @@ describe('doctor: backup', () => {
     function ticking(from: number) {
       const hermit = path.join(freshDir(), '.hermit');
       fs.mkdirSync(path.join(hermit, 'state'), { recursive: true });
-      const config = { timezone: 'UTC', backup: HOURLY };
+      const config = { timezone: 'UTC', backup: { ...HOURLY } };
       fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify(config));
       const tick = (at: number) => evaluateBackupDue(config, hermit, new Date(at));
       const now = Date.now();
       for (let at = from; at < now; at += 5 * 60_000) tick(at);
       tick(now);
-      return { hermit, tick, check: () => checkBackup(resolvePaths(hermit, PLUGIN_ROOT)) };
+      return { hermit, config, tick, check: () => checkBackup(resolvePaths(hermit, PLUGIN_ROOT)) };
     }
 
     test('a new agent is pending', () => {
@@ -119,6 +119,20 @@ describe('doctor: backup', () => {
           status: 'warn', detail: expect.stringContaining('two scheduled runs missed; never succeeded (no run recorded)'),
         });
       }
+    });
+
+    test('windows that never fired do not count: backups turned off, or a schedule that ran less often', () => {
+      const { hermit, config, tick, check } = ticking(Date.now());
+      const schedule = path.join(hermit, 'state', 'backup-schedule.json');
+      const long = prevHourBoundary(30);
+      // One window fired 30 hours ago and recorded nothing. None has fired since.
+      fs.rmSync(schedule);
+      tick(long - 60_000);
+      expect(tick(long)).toBe(true);
+      config.backup.schedule = '0 0 1 1 *';
+      tick(Date.now());
+      config.backup.schedule = HOURLY.schedule;
+      expect(check()).toMatchObject({ status: 'ok', detail: expect.stringContaining('first run pending') });
     });
 
     test('an agent restored without its backup state files starts over', () => {

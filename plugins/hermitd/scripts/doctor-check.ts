@@ -2831,7 +2831,7 @@ function checkBackup(p: DoctorPaths = PATHS) {
     );
 
     const successMs = status?.last_success_at ? Date.parse(status.last_success_at) : NaN;
-    const anchorMs = Date.parse(status?.first_attempt_at ?? schedule?.first_due_mark ?? schedule?.last_consumed_mark ?? '');
+    const anchorMs = Date.parse(status?.first_attempt_at ?? schedule?.last_consumed_mark ?? '');
     const pushBroken = backup.remote && backup.push === true
       && (status?.push === 'diverged' || (status?.consecutive_push_failures ?? 0) >= 3);
 
@@ -2840,7 +2840,7 @@ function checkBackup(p: DoctorPaths = PATHS) {
     if (schedule && prev2 && !pushBroken) {
       const missed = Number.isFinite(successMs)
         ? successMs < prev2.getTime()
-        : !(Number.isFinite(anchorMs) && anchorMs > prev2.getTime());
+        : (!status?.first_attempt_at && schedule.fired >= 2) || !(Number.isFinite(anchorMs) && anchorMs > prev2.getTime());
       if (missed) {
         const what = status?.last_result ? `${status.last_result}${status.last_error ? `: ${status.last_error}` : ''}` : 'no run recorded';
         const since = Number.isFinite(successMs) ? `last success ${Math.round((Date.now() - successMs) / 3600000)}h ago` : 'never succeeded';
