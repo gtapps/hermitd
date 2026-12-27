@@ -197,6 +197,8 @@ export function classifyPlugins(list: unknown, projectDir: string, includeUserSc
   const isCore = (r: PluginRow) => (r.id.startsWith('hermitd@') ? 0 : 1);
   for (const p of Array.isArray(list) ? list : []) {
     if (p?.enabled !== true || !p.id) continue;
+    // Shipped with Claude Code or loaded from a skills folder: no marketplace backs them, so they cannot be updated.
+    if (/@(?:builtin|skills-dir)$/.test(p.id)) continue;
     const row = { id: String(p.id), scope: String(p.scope ?? ''), version: String(p.version ?? '') };
     if ((p.scope === 'project' || p.scope === 'local') && appliesTo(p, projectDir)) update.push(row);
     else if (p.scope === 'user') (includeUserScope ? update : skipped).push(row);

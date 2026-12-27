@@ -2837,10 +2837,11 @@ function checkBackup(p: DoctorPaths = PATHS) {
 
     // A schedule that fires less often than the lookback covers can't be judged
     // on missed windows; report the age and let the push state speak.
-    if (schedule && prev2 && !pushBroken) {
-      const missed = Number.isFinite(successMs)
-        ? successMs < prev2.getTime()
-        : !(Number.isFinite(anchorMs) && anchorMs > prev2.getTime());
+    const neverRan = !Number.isFinite(successMs) && !status?.first_attempt_at && schedule?.fired >= 2;
+    if (schedule && (prev2 || neverRan) && !pushBroken) {
+      const missed = neverRan || (Number.isFinite(successMs)
+        ? successMs < prev2!.getTime()
+        : !(Number.isFinite(anchorMs) && anchorMs > prev2!.getTime()));
       if (missed) {
         const what = status?.last_result ? `${status.last_result}${status.last_error ? `: ${status.last_error}` : ''}` : 'no run recorded';
         const since = Number.isFinite(successMs) ? `last success ${Math.round((Date.now() - successMs) / 3600000)}h ago` : 'never succeeded';

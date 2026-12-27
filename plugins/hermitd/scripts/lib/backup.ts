@@ -434,6 +434,8 @@ export function evaluateBackupDue(config: Json, hermitDir: string, now: Date): b
   const nowMinute = floorToMinute(now);
   const entry = readBackupSchedule(hermitDir);
   const raw = entry && typeof entry.last_consumed_mark === 'string' ? new Date(entry.last_consumed_mark) : null;
+  // The cursor moves on every tick, so only this count tells the doctor of runs that started and recorded nothing.
+  const fired = entry?.fired ?? 0;
 
   if (!raw || isNaN(raw.getTime()) || raw.getTime() > nowMinute.getTime()) {
     // Missing, corrupt, or future (clock skew): initialize to now, fire nothing.
@@ -447,11 +449,11 @@ export function evaluateBackupDue(config: Json, hermitDir: string, now: Date): b
 
   if (!latest) {
     if (raw.getTime() < nowMinute.getTime()) {
-      writeBackupSchedule(hermitDir, { version: 1, last_consumed_mark: nowMinute.toISOString() });
+      writeBackupSchedule(hermitDir, { version: 1, last_consumed_mark: nowMinute.toISOString(), fired });
     }
     return false;
   }
-  writeBackupSchedule(hermitDir, { version: 1, last_consumed_mark: latest.toISOString() });
+  writeBackupSchedule(hermitDir, { version: 1, last_consumed_mark: latest.toISOString(), fired: fired + 1 });
   return true;
 }
 

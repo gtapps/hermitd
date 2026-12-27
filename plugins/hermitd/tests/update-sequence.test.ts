@@ -514,6 +514,10 @@ describe('update sequence helpers', () => {
       { id: 'y@m', scope: 'local', enabled: true, projectPath: '/q' },
       { id: 'u@m', scope: 'user', enabled: true },
       { id: 'off@m', scope: 'project', enabled: false, projectPath: '/p' },
+      // Neither kind can be updated, so neither is planned or listed as skipped.
+      { id: 'cc-plugin-verbs@builtin', scope: 'user', enabled: true },
+      { id: 'cc-plugin-verbs@builtin', scope: 'project', enabled: true, projectPath: '/p' },
+      { id: 'mine@skills-dir', scope: 'user', enabled: true },
     ];
     const host = classifyPlugins(list, '/p');
     expect(host.update.map(r => r.id)).toEqual(['hermitd@m', 'x@m']);
