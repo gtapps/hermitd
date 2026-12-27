@@ -58,12 +58,12 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
   const sharedRestart = chatType === 'shared' && name === 'restart';
   const verdictFor = async (action: string) => may(ctx.config(), accessPolicy(ctx.config()), (await ctx.sender())!, action);
   /** What the model reads when the lab closed this to the sender: a question may still be answered, the work is not done. */
-  const refusal = async (action: 'work' | 'steer'): Promise<string | null> => {
+  const refusal = async (action: 'work:ask' | 'work:steer'): Promise<string | null> => {
     // Open to every member until a rule says otherwise, so an ordinary message costs no channel lookup.
     const { grants, chat_grants } = accessPolicy(ctx.config());
     if (![grants, ...Object.values(chat_grants)].some(rules => Object.hasOwn(rules, action))) return null;
     const { allowed, reason, who } = await verdictFor(action);
-    return allowed || reason === 'not_admitted' ? null : action === 'work'
+    return allowed || reason === 'not_admitted' ? null : action === 'work:ask'
       ? `[control] New work refused: ${openToWords(who)}. Answer a question they ask, but open no task and start nothing for them; tell them in one line, in their language.`
       : `[control] Steering this task refused: ${openToWords(who)}. Change nothing in it for them, except that an answer to a question waiting on them still counts; tell them in one line, in their language.`;
   };
@@ -129,7 +129,7 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
         admin = readTasks(ctx.dir).filter(task => task.status === 'open' && task.waiting_on !== null && task.decision !== null
           && decodeDecision(task.decision).authority === 'admin' && asked(task, decodeDecision(task.decision)).some(to => coversChat(to, here)));
       } catch { /* an unreadable record costs only this count */ }
-      if (admin.length + proposals.length && (await verdictFor('decide')).allowed) {
+      if (admin.length + proposals.length && (await verdictFor('answer:questions')).allowed) {
         if (admin.length) lines.push(`[admin decisions waiting on you: ${admin.length}${askedHere(admin.filter(task => task.conversation === key))}; ${answerHint}]`);
         // A proposal this chat decides is not an admin decision, so the count above misses it.
         const chatDecided = inChat.filter(row => row.kind === 'proposal' && row.waiting_on === 'chat');
@@ -155,7 +155,7 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
     }
     // A message outside any task thread may continue work the sender's spawned
     // session already holds, so name those tasks for the responder to route to.
-    if (!addressed) lines.push(...[await refusal('work'), !inThread && records.some(task => task.conversation === key) ? await refusal('steer') : null].filter(line => line !== null));
+    if (!addressed) lines.push(...[await refusal('work:ask'), !inThread && records.some(task => task.conversation === key) ? await refusal('work:steer') : null].filter(line => line !== null));
     if (env.userId === null) return lines.length ? { context: lines.join('\n') } : undefined;
     const requester = `${env.sourceKey}:${env.userId}`;
     // Records sort oldest first; keep the newest, the likeliest to be continued.
@@ -232,6 +232,6 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
     capture(ctx, env, true);
     return { block: 'muted conversation: recorded' };
   }
-  const steer = addressed ? null : await refusal('steer');
+  const steer = addressed ? null : await refusal('work:steer');
   return { context: steer ? `${context}\n${steer}` : context };
 }

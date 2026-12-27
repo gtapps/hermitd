@@ -56,4 +56,4 @@ To set a preferred channel, add `"primary": "<channel-name>"` inside `channels` 
 - **Scheduling:** this skill doesn't self-register a routine. To run it on a schedule, add
   `hermitd:cost-reflect --maintainer` as a routine via `/hermitd:hermit-settings`.
 - **What it measures:** cold-start turns are context warm-ups with no prior cache hit; `by_type` shares are of rows that record a split. For week-over-week totals, use `/hermitd:hermit-doctor trends` instead.
-- **Who may see figures:** a channel turn's data comes only for someone with the `see_costs` right. When the call is refused, give no figures and say who may see them, as the refusal names them.
+- **Who may see figures:** a channel turn's data comes only for someone with the `detail:costs` right. When the call is refused, give no figures and say who may see them, as the refusal names them.

@@ -465,7 +465,7 @@ export function approvalReason({ tool, chat, tried, relay }: { tool: string; cha
     return start + (chat ? 'Tell this chat that no one can approve it from chat, so whoever runs the agent has to do it on the host. ' : '')
       + `Send one maintainer notice with \`${send}\` and {"maintainer":"<the step and why it is needed>","fallback":"findings"} on stdin. Open no task for it, and go on with the rest of the work.`;
   }
-  const decision = JSON.stringify({ purpose: 'input', authority: 'admin', rights: ['tool_confirm'], generation: 1, closes_on: ['no'], resume: '<the exact step, who asked for it and in which chat>' });
+  const decision = JSON.stringify({ purpose: 'input', authority: 'admin', rights: ['work:permission-prompt'], generation: 1, closes_on: ['no'], resume: '<the exact step, who asked for it and in which chat>' });
   const save = `\`.hermit/bin/hermitd-run task open .hermit --title '<the step and why, as a yes or no question>' --done 'Answered, and the step run or dropped' --requester agent${chat ? ` --conversation '${chat}'` : ''} --waiting-on admin --dedupe-key 'approval:<one key per exact step and chat>' --decision '${decision}'\`. `
     + `Only if it prints "created":true, run \`${send} --task <id>\` once with {"maintainer":"<the question with the details>","fallback":"primary"} on stdin. `;
   return start + (chat ? `Say so in this chat, and offer once to save the request for someone who can approve it. Only on a yes to that offer, save it: ${save}`

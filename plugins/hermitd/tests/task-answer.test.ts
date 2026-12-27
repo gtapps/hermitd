@@ -228,14 +228,14 @@ test('a block --option decision takes its decider from the wait type, in any cas
 test('a question that names rights is answered by someone who holds each of them, whoever else decides', () => {
   const f = fixture(); try {
     f.put('config.json', { chat_commands: { $access: 1 }, groups: { finance: ['discord:member'] },
-      grants: { decide: ['discord:requester'], settings_manage: ['operators', 'finance'], routes_manage: ['operators'] },
+      grants: { 'answer:questions': ['discord:requester'], 'settings:change': ['operators', 'finance'], 'settings:routes': ['operators'] },
       channels: { discord: { operators: ['admin'], allowed_users: ['admin', 'member', 'requester'] } } });
     const ask = (rights: string[] | undefined, authority = 'chat') => f.openRecord({ purpose: 'input', authority, ...(rights && { rights }), generation: 1 }, { kind: false, 'dedupe-key': JSON.stringify([rights, authority]) }).id;
-    const one = ask(['settings_manage']);
+    const one = ask(['settings:change']);
     // Deciding for the agent is not the right to change its settings.
     expect(f.answer(one, 'yes', 'requester')).toMatchObject({ status: 'refused', reason: 'not_decider' });
     expect(f.answer(one, 'yes', 'member')).toMatchObject({ status: 'match', id: one });
-    const both = ask(['settings_manage', 'routes_manage']);
+    const both = ask(['settings:change', 'settings:routes']);
     expect(f.answer(both, 'yes', 'member')).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['operators'] });
     expect(f.answer(both, 'yes', 'admin', { chat: 'discord:other' })).not.toMatchObject({ status: 'match' });
     expect(f.answer(both)).toMatchObject({ status: 'match', id: both });
@@ -246,7 +246,7 @@ test('a question that names rights is answered by someone who holds each of them
     expect(f.answer(command, 'yes', 'member')).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['operators'] });
     expect(f.answer(command)).toMatchObject({ status: 'match', id: command });
     // A right nobody in chat holds leaves the answer to the host.
-    const closed = ask(['agent_rules']);
+    const closed = ask(['security:permission-rules']);
     expect(f.answer(closed)).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['host'] });
     expect(mutateTask(f.dir, 'answer', closed, { local: true, reply: 'yes' }, '')).toMatchObject({ status: 'match' });
   } finally { f.cleanup(); }
@@ -255,8 +255,8 @@ test('a question that names rights is answered by someone who holds each of them
 test('a question names one or two known rights, and only where a chat or the deciders answer it', () => {
   const f = fixture(); try {
     const ask = (rights: unknown, authority = 'admin') => () => f.openRecord({ purpose: 'input', authority, rights, generation: 1 }, { kind: false, requester: 'discord:requester' });
-    for (const rights of [[], 'settings_manage', ['anything'], ['Bash()'], ['settings_manage', 'routes_manage', 'grants_manage']]) expect(ask(rights)).toThrow('invalid_decision');
-    expect(ask(['settings_manage'], 'requester')).toThrow('invalid_decision');
+    for (const rights of [[], 'settings:change', ['anything'], ['Bash()'], ['settings:change', 'settings:routes', 'grants:manage']]) expect(ask(rights)).toThrow('invalid_decision');
+    expect(ask(['settings:change'], 'requester')).toThrow('invalid_decision');
   } finally { f.cleanup(); }
 });
 
@@ -509,7 +509,7 @@ test('id-less thread answers exclude null-conversation decisions but explicit id
 
 test('a right given in one chat reaches its public threads and no other chat', () => {
   const f = fixture(); try {
-    f.put('config.json', upgraded({ channels: { discord: {} }, routes: { home: { to: chat } }, send: { operator_question: ['home'] }, chat_grants: { 'discord:home': { offer_agent: ['members'] } }, chat_commands: { $access: 1 } }));
+    f.put('config.json', upgraded({ channels: { discord: {} }, routes: { home: { to: chat } }, send: { operator_question: ['home'] }, chat_grants: { 'discord:home': { 'answer:proposals-any': ['members'] } }, chat_commands: { $access: 1 } }));
     const { id } = f.openRecord(consent, { conversation: undefined });
     markAsked(f.dir, chat);
     expect(mutateTask(f.dir, 'answer', id, { chat: 'discord:th', user: 'admin', reply: 'yes' }, '', true, 'elsewhere')).toEqual({ status: 'none', reason: 'no_pending' });
@@ -529,7 +529,7 @@ test('a non-decider hears not_decider before missing consent; the agent hears co
 
 for (const [parent, verdict] of [['home', 'match'], ['other', 'none']] as const) test(`CLI: a thread whose parent is ${parent} answers as that chat`, async () => {
   const f = fixture(); try {
-    f.put('config.json', upgraded({ channels: { discord: {} }, routes: { home: { to: chat } }, send: { operator_question: ['home'] }, chat_grants: { 'discord:home': { offer_agent: ['members'] } }, chat_commands: { $access: 1 } }));
+    f.put('config.json', upgraded({ channels: { discord: {} }, routes: { home: { to: chat } }, send: { operator_question: ['home'] }, chat_grants: { 'discord:home': { 'answer:proposals-any': ['members'] } }, chat_commands: { $access: 1 } }));
     f.put('state/channel-chats.json', { discord: { chats: { th: { type: 11, parent_id: parent, fetched_at: new Date().toISOString() } } } });
     const { id } = f.openRecord(consent, { conversation: undefined });
     markAsked(f.dir, chat);
@@ -693,7 +693,7 @@ test('quick form answers arm through answer and decide, including decline', asyn
 test('an old approver question reads as one for whoever may confirm, and is rewritten once', async () => {
   const f = taskFixture(); try {
     f.put('config.json', { ...upgraded({ channels: { custom: { operators: ['boss'], allowed_users: ['admin', 'member', 'boss'], maintainer_channel_id: 'console' } } }),
-      grants: { tool_confirm: ['custom:admin'] } });
+      grants: { 'work:permission-prompt': ['custom:admin'] } });
     const old = { purpose: 'input', authority: 'approver', generation: 1, closes_on: ['yes', 'no'], resume: 'Run exactly docker ps' };
     const { id } = mutateTask(f.dir, 'open', undefined, { requester: 'agent', title: 'Approval needed', done: 'Answer recorded',
       conversation: 'custom:console', 'waiting-on': 'admin', asked: true, decision: JSON.stringify(old) }, '') as { id: string };
@@ -703,7 +703,7 @@ test('an old approver question reads as one for whoever may confirm, and is rewr
     expect(answer('member')).toMatchObject({ status: 'refused', reason: 'not_decider' });
     expect(await f.ok('migrate-approvers', [])).toEqual({ status: 'ok', migrated: 1 });
     const once = fs.readFileSync(file, 'utf8');
-    expect(JSON.parse(decodeTask(once).decision!)).toEqual({ ...old, authority: 'admin', rights: ['tool_confirm'] });
+    expect(JSON.parse(decodeTask(once).decision!)).toEqual({ ...old, authority: 'admin', rights: ['work:permission-prompt'] });
     expect(await f.ok('migrate-approvers', [])).toEqual({ status: 'ok', migrated: 0 });
     expect(fs.readFileSync(file, 'utf8')).toBe(once);
     for (const user of ['member', 'boss']) expect(answer(user)).toMatchObject({ status: 'refused', reason: 'not_decider' });
@@ -713,7 +713,7 @@ test('an old approver question reads as one for whoever may confirm, and is rewr
 
 test('an old approver question already sent is still answered in the chat it went to', async () => {
   const f = taskFixture(); try {
-    f.put('config.json', { ...upgraded({ channels: { custom: { operators: ['admin'], allowed_users: ['admin'], maintainer_channel_id: 'elsewhere' } } }), grants: { tool_confirm: ['custom:admin'] } });
+    f.put('config.json', { ...upgraded({ channels: { custom: { operators: ['admin'], allowed_users: ['admin'], maintainer_channel_id: 'elsewhere' } } }), grants: { 'work:permission-prompt': ['custom:admin'] } });
     const { id } = mutateTask(f.dir, 'open', undefined, { requester: 'agent', title: 'Approval needed', done: 'Answer recorded', conversation: 'custom:console', 'waiting-on': 'admin',
       decision: JSON.stringify({ purpose: 'input', authority: 'approver', generation: 1, resume: 'Run it' }) }, '') as { id: string };
     f.put('state/decision-deliveries.json', { [`${id}:1`]: 1 });
@@ -797,7 +797,7 @@ describe('what the lab\'s own rules let one person do with tasks', () => {
   test('starting work is refused where the lab closed it, and the refusal names the groups', () => {
     const f = fixture(); try {
       const open = (requester: string) => said(() => mutateTask(f.dir, 'open', undefined, { title: 'Report', done: 'Sent', requester, conversation: chat }, ''));
-      f.put('config.json', upgraded(lab({ chat_grants: { [chat]: { work: ['leads'] } } })));
+      f.put('config.json', upgraded(lab({ chat_grants: { [chat]: { 'work:ask': ['leads'] } } })));
       expect(open('discord:member')).toEqual({ refused: 'not_allowed', open_to: ['leads'] });
       expect(open('discord:lead')).toHaveProperty('id');
       // The agent's own work is not a person's request.
@@ -807,7 +807,7 @@ describe('what the lab\'s own rules let one person do with tasks', () => {
 
   test('changing a task is refused the same way, and the record stays open', () => {
     const f = fixture(); try {
-      f.put('config.json', upgraded(lab({ grants: { task_own: ['leads'] } })));
+      f.put('config.json', upgraded(lab({ grants: { 'work:own-task': ['leads'] } })));
       const { id } = f.openRecord();
       for (const verb of ['note', 'cancel', 'close']) {
         expect(said(() => mutateTask(f.dir, verb, id, { chat, user: 'member', ...(verb === 'note' ? {} : { 'reason-stdin': true }), ...(verb === 'close' ? { by: 'confirmed' } : {}) }, 'x'))).toEqual({ refused: 'not_allowed', open_to: ['leads'] });
@@ -818,7 +818,7 @@ describe('what the lab\'s own rules let one person do with tasks', () => {
 
   test('a listing the lab closed says who may ask for it, and a protected change names who decides', async () => {
     const f = fixture(); try {
-      f.put('config.json', upgraded(lab({ grants: { task_chat: ['leads'] } })));
+      f.put('config.json', upgraded(lab({ grants: { 'work:chat-task': ['leads'] } })));
       const { id } = f.openRecord();
       expect(await f.ok('list', ['--chat', chat, '--user', 'member'])).toEqual({ status: 'refused', reason: 'not_allowed', open_to: ['leads'] });
       expect(await f.ok('list', ['--chat', chat, '--user', 'lead'])).not.toHaveProperty('reason');
@@ -828,7 +828,7 @@ describe('what the lab\'s own rules let one person do with tasks', () => {
 
   test('the first accepted answer settles a question; a second person\'s finds nothing to answer', () => {
     const f = fixture(); try {
-      f.put('config.json', upgraded(lab({ grants: { offer_agent: ['operators', 'leads'] } })));
+      f.put('config.json', upgraded(lab({ grants: { 'answer:proposals-any': ['operators', 'leads'] } })));
       const { id } = f.openRecord();
       expect(mutateTask(f.dir, 'answer', id, { chat, user: 'member', reply: 'yes' }, '', true)).toMatchObject({ status: 'refused', open_to: ['operators', 'leads'] });
       expect(mutateTask(f.dir, 'answer', id, { chat, user: 'lead', reply: 'yes' }, '', true)).toMatchObject({ status: 'match', id });
@@ -839,7 +839,7 @@ describe('what the lab\'s own rules let one person do with tasks', () => {
 
   test('answering for the agent and accepting its offers are separate rights', () => {
     const f = fixture(); try {
-      f.put('config.json', upgraded(lab({ grants: { decide: ['leads'] } })));
+      f.put('config.json', upgraded(lab({ grants: { 'answer:questions': ['leads'] } })));
       const { id } = f.openRecord();
       expect(mutateTask(f.dir, 'answer', id, { chat, user: 'lead', reply: 'yes' }, '', true)).toMatchObject({ status: 'refused', open_to: ['operators'] });
       expect(mutateTask(f.dir, 'answer', id, { chat, user: 'admin', reply: 'yes' }, '', true)).toMatchObject({ status: 'match' });

@@ -14,66 +14,66 @@ const OPEN_KEYS = [
 
 // Who may change each setting. Moving one here is a decision about who gets a right, so the table is pinned whole.
 const EXPECTED_PATHS = {
-  permission_mode: 'permission-mode',
-  script_review: 'agent_rules',
-  env: 'credentials_manage',
-  auth_mode: 'credentials_manage',
-  accounts: 'credentials_manage',
-  remote: 'credentials_manage',
-  remote_environments: 'credentials_manage',
-  'docker.git_identity_mount': 'credentials_manage',
-  'docker.security': 'isolation_manage',
-  'docker.fleet_mesh': 'isolation_manage',
-  groups: 'grants_manage',
-  grants: 'grants_manage',
-  chat_grants: 'grants_manage',
-  skill_actions: 'grants_manage',
-  routes: 'routes_manage',
-  send: 'routes_manage',
-  dashboard_detail: 'routes_manage',
-  monitors: 'watch_global',
-  chat_commands: 'command_manage',
-  'doctor.checks': 'script_manage',
-  agent_name: 'settings_manage',
-  boot_skill: 'settings_manage',
-  shutdown_skill: 'settings_manage',
-  backup: 'settings_manage',
-  chrome: 'settings_manage',
-  browser: 'settings_manage',
-  transcription: 'settings_manage',
-  'voice.prose': 'settings_manage',
-  'telemetry_export.enabled': 'settings_manage',
-  'telemetry_export.destination': 'settings_manage',
-  'telemetry_export.redact_operator_text': 'settings_manage',
-  'artifacts.dashboard': 'settings_manage',
-  'artifacts.delivery': 'settings_manage',
-  'artifacts.backend': 'settings_manage',
-  'docker.packages': 'settings_manage',
-  'docker.recommended_plugins': 'settings_manage',
-  'channels.primary': 'routes_manage',
-  'channels.<name>.operators': 'grants_manage',
-  'channels.<name>.allowed_users': 'channel_access',
-  'channels.<name>.isolate_chats': 'share_chat',
-  'channels.<name>.shared_chats': 'share_chat',
-  'channels.<name>.unsearchable_chats': 'share_chat',
-  'channels.<name>.passive_chats': 'chat_behavior',
-  'channels.<name>.instructions': 'chat_instructions',
-  'channels.<name>.send_script': 'send_script_manage',
-  'channels.<name>.state_dir': 'credentials_manage',
-  'channels.<name>.format': 'settings_manage',
-  'channels.<name>.marketplace': 'settings_manage',
-  'channels.<name>.enabled': 'settings_manage',
-  'channels.<name>.plugin': 'settings_manage',
-  'channels.<name>.attributes': 'settings_manage',
+  permission_mode: 'security:permission-mode',
+  script_review: 'security:permission-rules',
+  env: 'security:credentials',
+  auth_mode: 'security:credentials',
+  accounts: 'security:credentials',
+  remote: 'security:credentials',
+  remote_environments: 'security:credentials',
+  'docker.git_identity_mount': 'security:credentials',
+  'docker.security': 'security:isolation',
+  'docker.fleet_mesh': 'security:isolation',
+  groups: 'grants:manage',
+  grants: 'grants:manage',
+  chat_grants: 'grants:manage',
+  skill_actions: 'grants:manage',
+  routes: 'settings:routes',
+  send: 'settings:routes',
+  dashboard_detail: 'settings:routes',
+  monitors: 'watch:manage-any',
+  chat_commands: 'code:commands',
+  'doctor.checks': 'code:scripts',
+  agent_name: 'settings:change',
+  boot_skill: 'settings:change',
+  shutdown_skill: 'settings:change',
+  backup: 'settings:change',
+  chrome: 'settings:change',
+  browser: 'settings:change',
+  transcription: 'settings:change',
+  'voice.prose': 'settings:instructions',
+  'telemetry_export.enabled': 'settings:change',
+  'telemetry_export.destination': 'settings:change',
+  'telemetry_export.redact_operator_text': 'settings:change',
+  'artifacts.dashboard': 'settings:change',
+  'artifacts.delivery': 'settings:change',
+  'artifacts.backend': 'settings:change',
+  'docker.packages': 'settings:change',
+  'docker.recommended_plugins': 'settings:change',
+  'channels.primary': 'settings:routes',
+  'channels.<name>.operators': 'grants:manage',
+  'channels.<name>.allowed_users': 'access:allowed-users',
+  'channels.<name>.isolate_chats': 'access:share-history',
+  'channels.<name>.shared_chats': 'access:share-history',
+  'channels.<name>.unsearchable_chats': 'access:share-history',
+  'channels.<name>.passive_chats': 'chat:listen-any',
+  'channels.<name>.instructions': 'chat:instructions-any',
+  'channels.<name>.send_script': 'code:send-script',
+  'channels.<name>.state_dir': 'security:credentials',
+  'channels.<name>.format': 'settings:change',
+  'channels.<name>.marketplace': 'settings:change',
+  'channels.<name>.enabled': 'settings:change',
+  'channels.<name>.plugin': 'settings:change',
+  'channels.<name>.attributes': 'settings:change',
 };
 
 describe('protected settings paths', () => {
   test('a leaf under a protected path takes its right', () => {
-    expect(rightForPath('transcription.enabled')).toBe('settings_manage');
-    expect(rightForPath('browser.executable_path')).toBe('settings_manage');
-    expect(rightForPath('remote_environments.laptop.local')).toBe('credentials_manage');
-    expect(rightForPath('script_review.model')).toBe('agent_rules');
-    expect(rightForPath('docker.security.network')).toBe('isolation_manage');
+    expect(rightForPath('transcription.enabled')).toBe('settings:change');
+    expect(rightForPath('browser.executable_path')).toBe('settings:change');
+    expect(rightForPath('remote_environments.laptop.local')).toBe('security:credentials');
+    expect(rightForPath('script_review.model')).toBe('security:permission-rules');
+    expect(rightForPath('docker.security.network')).toBe('security:isolation');
   });
   test('routine prechecks are guarded by their script pin, not the settings gate', () => {
     expect(rightForPath('routines.0.precheck')).toBeNull();
@@ -87,7 +87,7 @@ describe('protected settings paths', () => {
     for (const path of ['model', 'heartbeat.every']) expect(rightForPath(path)).toBeNull();
   });
   test('replacing a parent takes every right under it', () => {
-    expect(rightsUnder('docker').sort()).toEqual(['credentials_manage', 'isolation_manage', 'settings_manage']);
+    expect(rightsUnder('docker').sort()).toEqual(['security:credentials', 'security:isolation', 'settings:change']);
     expect(rightsUnder().sort()).toEqual([...new Set(Object.values(PROTECTED_PATHS))].sort());
   });
   test('every top-level setting is protected, partly protected or listed as open', () => {

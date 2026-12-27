@@ -1,5 +1,5 @@
 // The agent's own Claude login: where it asks to be signed in, whose reply counts, and what the host shows
-// while an expired login waits. The lab decides both through `send.agent_login` and the `agent_login` action.
+// while an expired login waits. The lab decides both through `send.agent_login` and the `login:agent` right.
 import fs from 'node:fs';
 import path from 'node:path';
 import { accessPolicy, destinationsFor, may } from './access';
@@ -47,6 +47,6 @@ export function loginReplies(dir: string, sinceIso: string, chats: string[]): { 
     const chat = chats.find(key => coversChat(key, conversation));
     const id = row.verified_id;
     return chat && id && may(config, policy, { source: row.source, conversation, chatId: row.chat_id, user: row.sender_id, verified: id, alone: true,
-      parent: cachedParentChat(dir, row.source, row.chat_id) }, 'agent_login').allowed ? [{ chat, text: row.text }] : [];
+      parent: cachedParentChat(dir, row.source, row.chat_id) }, 'login:agent').allowed ? [{ chat, text: row.text }] : [];
   });
 }

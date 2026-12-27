@@ -16,10 +16,10 @@
   Gate = the routine's `precheck`, run by the routine monitor before it wakes the session;
   `—` means the routine always wakes it.
   ```
-- A gate script is written with `.hermit/bin/hermitd-run script-save gate <routine-id> --script-stdin` and the script in one quoted heredoc, after the routine's `precheck` names its path; a gate written any other way is reviewed before it runs. Anyone the lab lets set up routines in a chat (`routine`, every admitted member by default) manages the ones bound to it; a write past them, and one no person asked for, takes `routine_global`.
+- A gate script is written with `.hermit/bin/hermitd-run script-save gate <routine-id> --script-stdin` and the script in one quoted heredoc, after the routine's `precheck` names its path; a gate written any other way is reviewed before it runs. Anyone the lab lets set up routines in a chat (`routine`, every admitted member by default) manages the ones bound to it; a write past them, and one no person asked for, takes `routine:manage-any`.
 - **Chat scope.** A routine's optional `chat` (`<sourceKey>:<chat_id>`) is the chat that owns it. On a channel turn, list only
   the routines whose `chat` is the asking chat, keeping their table numbers; edit, remove, enable and disable accept only a
-  number from that listing, and a write to a routine the asking chat does not own takes the `routine_global` right. A
+  number from that listing, and a write to a routine the asking chat does not own takes the `routine:manage-any` right. A
   turn in a thread belongs to the thread's chat, so a routine bound to that chat is the asking chat's own. The terminal, and a sender the `[sender check]` line calls an operator in a direct chat, see every
   routine, with each one's `chat` (or `home`) shown beside its status.
 - Every write below names **one entry** — `routines.<index>`, 0-based, so table number − 1. Never write the
@@ -52,7 +52,7 @@
     The routine keeps running only while that person may set up routines there, and neither chat nor an edit changes who it
     names; on an edit keep the entry's `creator` as it is. Reply-tool skills can reach it; script notices need
     a direct sender or `send_script`. Binding a new routine here keeps the existing checks; any other `chat`
-    value takes the `routine_global` right, and so does setting `model` or `effort`.
+    value takes the `routine:manage-any` right, and so does setting `model` or `effort`.
   - Append it with `set routines.<count> '<entry as JSON>'`, where `<count>` is the number of routines in the
     latest listing (the first free index). Write each routine as its own call with a literal index and the JSON
     in single quotes: a variable, escape or stdin value hides the entry from the settings check, which then
@@ -92,7 +92,7 @@ The morning brief is the `hermitd:morning` routine, delivered to the outbound ch
 - Show `get doctor.checks` as a numbered table: id, script, timeout, and `maintainer` when `tier` is set. Empty: "No doctor checks configured".
 - A doctor check is a project script every doctor run executes with no model. It prints one line, `OK [detail]`, `WARN <detail>` or `FAIL <detail>`, and its finding reaches the operator once per episode as the row `custom:<id>`. Suggest that the detail use the script's own fixed words rather than raw text from an outside system, and that the script stay self-contained, since only the listed file is pinned.
 - Ask: add / edit / remove / done.
-  - **Add:** ask for an id (1 to 64 lowercase letters, digits or hyphens), the script's project-relative path, an optional `timeout_s` (1 to 20, default 5), and whether findings go to the maintainer only (`tier: "maintainer"`). Write the entry first with `append doctor.checks '<entry JSON>'`, then save the script with `.hermit/bin/hermitd-run script-save check <id> --script-stdin` and the script in one quoted heredoc. Both take the `script_manage` right. A script written any other way does not run until the operator types `script-save approve <path>`.
+  - **Add:** ask for an id (1 to 64 lowercase letters, digits or hyphens), the script's project-relative path, an optional `timeout_s` (1 to 20, default 5), and whether findings go to the maintainer only (`tier: "maintainer"`). Write the entry first with `append doctor.checks '<entry JSON>'`, then save the script with `.hermit/bin/hermitd-run script-save check <id> --script-stdin` and the script in one quoted heredoc. Both take the `code:scripts` right. A script written any other way does not run until the operator types `script-save approve <path>`.
   - **Edit:** `set doctor.checks.<index>.<field> <value>`. A changed script is saved again with `script-save check`.
   - **Remove:** `unset doctor.checks.<index>`, then re-run `get doctor.checks` before the next write, because indices shift.
 - At most 10 checks run. Changes take effect on the next doctor run.

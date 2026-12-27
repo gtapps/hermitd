@@ -7,7 +7,7 @@
  *     the URL prints to stdout and the login code is read from stdin.
  *   - relay:    the agent asks in the chats the lab chose (`send.agent_login`) and
  *     reads the reply and the login code back from the channel log, only from
- *     someone who may sign it in (`agent_login`). No model in the loop: the
+ *     someone who may sign it in (`login:agent`). No model in the loop: the
  *     watchdog spawns it when the login is dead, and `ask` when it is due.
  *
  * At a terminal the skill (/hermitd:relogin) drives the same machine one step at

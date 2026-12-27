@@ -11,7 +11,7 @@
  *   run <name> [--cwd <dir>] <claude args...>  Runs `claude` as that account, in <dir>
  *
  * Saving or removing `accounts.<name>` goes through settings-edit, where the
- * settings gate checks for `credentials_manage`; this script never writes config.json. It never
+ * settings gate checks for `security:credentials`; this script never writes config.json. It never
  * reads, copies or stores a credential.
  */
 

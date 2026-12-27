@@ -205,7 +205,7 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
       if (turn.kind === 'typed') return { decision: 'pass' };
       const config = readSettledConfig(dir);
       const relay = permissionRelayAvailable(dir, config);
-      const shown = relay && turn.kind === 'chat' && may(config, accessPolicy(config), turn.sender!, 'tool_confirm').allowed;
+      const shown = relay && turn.kind === 'chat' && may(config, accessPolicy(config), turn.sender!, 'work:permission-prompt').allowed;
       if (shown && input.event === 'check') return { decision: 'pass' };
       const reason = approvalReason({ tool: typeof input.tool === 'string' ? input.tool : 'approval', chat: isKey(turn.sender?.conversation) ? turn.sender.conversation : null, tried: shown, relay });
       return shown ? { decision: 'decline', after_seconds: PROMPT_SECONDS, reason } : { decision: 'deny', reason };

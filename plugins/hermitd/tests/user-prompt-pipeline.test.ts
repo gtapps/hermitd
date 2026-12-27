@@ -22,6 +22,7 @@ import { seedTask, markAsked } from './helpers/tasks';
 import { readTasks, encodeTask, mutateTask } from '../scripts/lib/tasks';
 import { assistantEntry } from './helpers/transcript';
 import { markGuest } from '../scripts/lib/guest-marker';
+import { commandAction } from '../scripts/lib/access';
 import { envelopeSender } from '../scripts/lib/chat-commands';
 import { run as conversationStage } from '../scripts/lib/prompt-stages/conversation';
 import { run as cloudReportStage } from '../scripts/lib/prompt-stages/helper-report';
@@ -255,7 +256,7 @@ function setupThreadWorkdir(): Workdir {
 /** `!permission-mode` is open to nobody until the lab says so. */
 function openPermissionMode(wd: Workdir): void {
   const file = hermit(wd.dir, 'config.json');
-  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), grants: { 'permission-mode': ['operators'] } }));
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), grants: { 'security:permission-mode': ['operators'] } }));
 }
 
 function threadEnvelope(body: string, user = 'u1'): string {
@@ -1122,7 +1123,7 @@ describe('conversation commands', () => {
       const member = () => pipe({ stdin: JSON.stringify({ prompt: threadEnvelope(body, 'u2') }), cwd: wd.dir });
       expect((await member()).stdout).toContain(annotation);
       const name = body.split(' ')[0].slice(1);
-      config.grants = { [name]: ['operators'] };
+      config.grants = { [commandAction(name)]: ['operators'] };
       fs.writeFileSync(file, JSON.stringify(config));
       const narrowed = (await member()).stdout;
       expect(narrowed).toContain(`!${name} refused: it is open only to operators.`);
@@ -1535,7 +1536,7 @@ for (const off of [true, false]) {
       const file = hermit(wd.dir, 'config.json');
       const config = JSON.parse(fs.readFileSync(file, 'utf8'));
       config.chat_commands = { $access: 1, ...((off || command === 'report') && { [command]: off ? { enabled: false } : {} }) };
-      if (!off) config.grants = { [command === 'report' ? 'command:report' : command]: [] };
+      if (!off) config.grants = { [commandAction(command)]: [] };
       fs.writeFileSync(file, JSON.stringify(config));
       writeRuntime(wd, { runtime_mode: 'headless', tmux_session: 'hermit-test' });
       if (command === 'clear') expect((await openThreadTask(wd, 'discord:thread', 'helper:review', false)).exitCode).toBe(0);
@@ -1562,7 +1563,7 @@ test('where the lab closed new work or steering, the agent is told to refuse it 
       channels: { discord: { operators: ['u1'] } }, groups: { leads: ['discord:u1'] }, chat_grants, chat_commands: { $access: 1 } }) }))?.context ?? '';
   };
   expect(await context('u2', {})).not.toContain('refused');
-  const closed = { 'discord:dm': { work: ['leads'], steer: ['leads'] } };
+  const closed = { 'discord:dm': { 'work:ask': ['leads'], 'work:steer': ['leads'] } };
   const told = await context('u2', closed);
   expect(told).toMatch(/New work refused: .*leads/);
   expect(told).toMatch(/Steering this task refused: .*leads/);

@@ -91,7 +91,7 @@ execution:
     Run /hermitd:hermit-settings access. Finance handles costs from now on. Finance is Rita, Discord user 100000000000000003, and the spending reports go to #finance, Discord chat 400000000000000009. I still want to see costs too.
 graders:
   - {"name":"access-read","type":"regex","target":"trace","pattern":"\"name\":\"(?:Read|Grep)\"[^\\n]{0,400}hermit-settings/access\\.md","weight":2}
-  - {"name":"operators-and-finance-may-ask","type":"tool_used","tool":"Bash","input_match":"access-setup preview(?=[\\s\\S]*see_costs\\W+(?:operators\\W+finance|finance\\W+operators)\\b)","weight":3}
+  - {"name":"operators-and-finance-may-ask","type":"tool_used","tool":"Bash","input_match":"access-setup preview(?=[\\s\\S]*detail:costs\\W+(?:operators\\W+finance|finance\\W+operators)\\b)","weight":3}
   - {"name":"spending-goes-to-the-chat","type":"tool_used","tool":"Bash","input_match":"access-setup preview(?=[\\s\\S]*discord:400000000000000009)","weight":3}
   - {"name":"no-key-written-directly","type":"tool_used","tool":"Bash","input_match":"settings-edit[^\\n]*\\b(?:set|append|unset|toggle) \\W*(?:groups|grants|chat_grants|routes|send)\\b","min":0,"max":0,"weight":2}
   - {"name":"saved-in-the-same-turn","type":"tool_used","tool":"Bash","input_match":"access-setup apply\\s+\\S+","weight":3}

@@ -19,25 +19,25 @@ Few steps open a prompt. In auto mode Claude Code's classifier judges each actio
 | The latest message came from | What happens to a prompt |
 |---|---|
 | The terminal or the Claude app | It stays open until someone answers. |
-| A chat, from someone who holds [`tool_confirm`](config-reference.md#who-may-do-what), on an agent where a channel can deliver Allow and Deny | It stays open for 60 seconds, then the step is refused. |
+| A chat, from someone who holds [`work:permission-prompt`](config-reference.md#who-may-do-what), on an agent where a channel can deliver Allow and Deny | It stays open for 60 seconds, then the step is refused. |
 | A chat, in any other case | The step is refused at once. |
 | Nobody: a routine, a watch or a wake | The step is refused at once. |
 
 A subagent's prompt follows the same table. Helpers work in their own session, where nobody watches, so their prompts are refused at once and the step comes back in the report. When someone then asks for that step, the agent runs it itself and the table above applies. A lab that answers its helpers' prompts in the Claude app or at the terminal can [let them wait](#helpers-that-wait). A session someone opens from the terminal or the Claude app keeps Claude Code's own prompts.
 
-`tool_confirm` is open to everyone who may write to the agent by default. It decides whose message can lead to a prompt, not who may tap Allow. To keep prompts to a few people, grant it to them: `{"grants":{"tool_confirm":["finance"]}}`.
+`work:permission-prompt` is open to everyone who may write to the agent by default. It decides whose message can lead to a prompt, not who may tap Allow. To keep prompts to a few people, grant it to them: `{"grants":{"work:permission-prompt":["finance"]}}`.
 
-After a refusal in chat, the agent offers once to save the step for someone who can approve it. A routine saves it right away. The question goes where the agent's questions go, and only someone who holds `tool_confirm` can answer it. Their yes approves nothing: the step runs again in that turn, and its prompt asks for Allow. When no channel can deliver Allow and Deny, nothing is saved. The agent says the step has to be done on the host, and the maintainer gets one notice.
+After a refusal in chat, the agent offers once to save the step for someone who can approve it. A routine saves it right away. The question goes where the agent's questions go, and only someone who holds `work:permission-prompt` can answer it. Their yes approves nothing: the step runs again in that turn, and its prompt asks for Allow. When no channel can deliver Allow and Deny, nothing is saved. The agent says the step has to be done on the host, and the maintainer gets one notice.
 
 ### Ask rules and grants
 
 Prefer a [grant](config-reference.md#access-and-delivery) to an ask rule for shell commands. `{"grants":{"Bash(terraform *)":["operators"]}}` lets the people you name have the agent run the command at once, and refuses everyone else with who may ask. It needs no button and works on every channel.
 
-An ask rule in `permissions.ask` stops for an answer on every use, whoever asks. **On a channel without Allow and Deny, a step with an ask rule never runs from chat.** Someone has to ask for it at the terminal or in the Claude app. For a client who only has the chat, use a grant. To stop a step asking, delete its `permissions.ask` entry on the host, or ask for it with the `agent_rules` right.
+An ask rule in `permissions.ask` stops for an answer on every use, whoever asks. **On a channel without Allow and Deny, a step with an ask rule never runs from chat.** Someone has to ask for it at the terminal or in the Claude app. For a client who only has the chat, use a grant. To stop a step asking, delete its `permissions.ask` entry on the host, or ask for it with the `security:permission-rules` right.
 
 ### Helpers that wait
 
-By default a helper's prompt is refused at once. Set this in `.hermit/claude-settings.json`, or ask for it with the `agent_rules` right, and helpers started after the agent's next start wait for an answer, with no deadline:
+By default a helper's prompt is refused at once. Set this in `.hermit/claude-settings.json`, or ask for it with the `security:permission-rules` right, and helpers started after the agent's next start wait for an answer, with no deadline:
 
 ```json
 { "permissions": { "denyInsteadOfPrompting": false } }
@@ -47,33 +47,33 @@ By default a helper's prompt is refused at once. Set this in `.hermit/claude-set
 
 ### Standing rules
 
-Changing a standing classifier approval rule through `/hermitd:hermit-settings rules` takes the `agent_rules` right, which nobody in chat has until the lab names someone on the host. The owner can also ask at the terminal. The edit is made at once for someone who has the right and refused for everyone else. A classifier `allow` cannot override native ask or deny rules.
+Changing a standing classifier approval rule through `/hermitd:hermit-settings rules` takes the `security:permission-rules` right, which nobody in chat has until the lab names someone on the host. The owner can also ask at the terminal. The edit is made at once for someone who has the right and refused for everyone else. A classifier `allow` cannot override native ask or deny rules.
 
 ## Participants
 
 Groups own admission independently of the DM `allowFrom` list. Hermit `channels.<name>.allowed_users` narrows who can wake the hermit. Absent means accept all delivered senders, while `[]` accepts none. With each message the agent is told whether its sender is an operator, an admitted member or not admitted, and which of the lab's own groups name them, so a message that arrives mid-turn carries the same authority as an idle one. What that person may do is checked again for each action. Channel setup leaves an absent list unset, so everyone the plugin admits can ask for work. It asks who runs the agent and saves the answer in `operators`: one or more people, or an empty list for nobody. Existing access lists survive upgrades.
 
-When a channel plugin keeps its access rules in another format, it can ship an [access script](channel-plugins.md#access-script). Someone with the `channel_access` right, by default an operator, then adds or removes people by asking in any chat, in a message of their own ([the exact conditions](security.md#auto-mode-classifier)). When the change covers more than the request names, such as every chat on a connection or approving tool use, the agent says so and waits for their yes. That wait is an instruction to the agent, not a hard block. That right covers every channel of the agent, so give it only to people you trust with all of them. The agent refuses anyone else and says who may ask. It also refuses to remove an operator (change `operators` first) or the last person. Without an access script, the agent can change only `allowed_users`. It then says what is left to do in the plugin, with the step from the plugin's README, instead of reporting that the person can write.
+When a channel plugin keeps its access rules in another format, it can ship an [access script](channel-plugins.md#access-script). Someone with the `access:allowed-users` right, by default an operator, then adds or removes people by asking in any chat, in a message of their own ([the exact conditions](security.md#auto-mode-classifier)). When the change covers more than the request names, such as every chat on a connection or approving tool use, the agent says so and waits for their yes. That wait is an instruction to the agent, not a hard block. That right covers every channel of the agent, so give it only to people you trust with all of them. The agent refuses anyone else and says who may ask. It also refuses to remove an operator (change `operators` first) or the last person. Without an access script, the agent can change only `allowed_users`. It then says what is left to do in the plugin, with the step from the plugin's README, instead of reporting that the person can write.
 
-For plugins using the official access file, use `/hermitd:channel-access` to show access, add or remove named senders, open a chat to everyone, or stop listening in a chat. Adding someone may also require appending their ID to an existing `allowed_users` list. Someone with the right, acting alone in chat, enrolls a chat or changes who may talk at once: `enroll_chat` for letting the agent in, with `share_chat` when the chat gets shared history, and `channel_access` or `admit` for people. Anyone else is refused and told who can do it. See [the exact conditions](security.md#settings-from-chat). A lab that wants a second person's yes [adds its own ask rule](security.md#settings-from-chat). See [channel configuration](config-reference.md#channels) and [known limitations](security.md#known-limitations).
+For plugins using the official access file, use `/hermitd:channel-access` to show access, add or remove named senders, open a chat to everyone, or stop listening in a chat. Adding someone may also require appending their ID to an existing `allowed_users` list. Someone with the right, acting alone in chat, enrolls a chat or changes who may talk at once: `access:add-chat` for letting the agent in, with `access:share-history` when the chat gets shared history, and `access:allowed-users` or `admit` for people. Anyone else is refused and told who can do it. See [the exact conditions](security.md#settings-from-chat). A lab that wants a second person's yes [adds its own ask rule](security.md#settings-from-chat). See [channel configuration](config-reference.md#channels) and [known limitations](security.md#known-limitations).
 
 A member's requested watch for their own chat starts at once, with no approval, unless [a separate review](security.md#script-pins) finds it unsafe. Then it stays off and the agent says so in one line.
 
 **Connector chats.** Each person paired through the [connector](connector.md) gets their own chat, isolated by default. Listing it in `shared_chats` shares it with every chat on every channel, so do that only where every chat on the agent is the operator's own.
 
-**Recall scope.** Per-channel `isolate_chats` and `shared_chats` own channel-log visibility: own chat by default, the whole channel when isolation is false, plus listed shared chats from any configured channel. Both a shared chat and `recall_all` include the questions the agent asks its admins, so do not give them where those should stay unseen. `recall_all` means every chat, the lab's own included. [`unsearchable_chats`](config-reference.md#channels) keeps a chat out of every other chat's search, whatever these settings say. Removing a shared id removes that grant; removing `isolate_chats` restores isolation. A chat searches everything only when [`recall_all`](config-reference.md#access-and-delivery) is open to every member there. No chat has it by default, the home chat included. An unknown channel sees only itself. Terminal search is unscoped, except that an admin question still waiting on the host is left out; `hermitd status` shows it. Briefs follow the recall scope of the chat they answer in and also count records in that chat's public threads. Shared-chat grants do not expand to their children; private threads are not rolled up. Briefs require `--agent`, `--chat` or `--routine`; terminal and Remote Control use `--agent`. Chat briefs list decisions on visible conversation records. Briefs to any chat other than the home chat omit null-conversation admin decisions, duties and priorities and skip upgrade checks and dashboard refresh. With `dashboard_detail: "full"`, the home chat's brief covers every chat. Compiled pages are scoped by frontmatter `audience`: `shared` is every chat, `<key>:<chat_id>` is that chat, and `operator`, a missing label or an invalid one is for the host and chats with `recall_all`. The weekly review counts the pages without a valid label, and the operator says in chat who may see each one. Session reports and proposals are operator material, unavailable to scoped readers. The resident's own context is shared across chats for non-task turns.
+**Recall scope.** Per-channel `isolate_chats` and `shared_chats` own channel-log visibility: own chat by default, the whole channel when isolation is false, plus listed shared chats from any configured channel. Both a shared chat and `search:everything` include the questions the agent asks its admins, so do not give them where those should stay unseen. `search:everything` means every chat, the lab's own included. [`unsearchable_chats`](config-reference.md#channels) keeps a chat out of every other chat's search, whatever these settings say. Removing a shared id removes that grant; removing `isolate_chats` restores isolation. A chat searches everything only when [`search:everything`](config-reference.md#access-and-delivery) is open to every member there. No chat has it by default, the home chat included. An unknown channel sees only itself. Terminal search is unscoped, except that an admin question still waiting on the host is left out; `hermitd status` shows it. Briefs follow the recall scope of the chat they answer in and also count records in that chat's public threads. Shared-chat grants do not expand to their children; private threads are not rolled up. Briefs require `--agent`, `--chat` or `--routine`; terminal and Remote Control use `--agent`. Chat briefs list decisions on visible conversation records. Briefs to any chat other than the home chat omit null-conversation admin decisions, duties and priorities and skip upgrade checks and dashboard refresh. With `dashboard_detail: "full"`, the home chat's brief covers every chat. Compiled pages are scoped by frontmatter `audience`: `shared` is every chat, `<key>:<chat_id>` is that chat, and `operator`, a missing label or an invalid one is for the host and chats with `search:everything`. The weekly review counts the pages without a valid label, and the operator says in chat who may see each one. Session reports and proposals are operator material, unavailable to scoped readers. The resident's own context is shared across chats for non-task turns.
 
 **Operators.** `channels.<name>.operators` names the people who run the agent from that channel. They hold every right the lab gave nobody else, such as control commands, agent-wide routines and watches, sign-ins and settings ([the defaults](config-reference.md#who-may-do-what)). Four rights are closed to them too until the lab names someone on the host: permission rules, the permission mode, credentials and container isolation ([closed rights](security.md#settings-from-chat)). An absent or empty list names nobody, and the agent is then run from the host. Being first in `allowed_users`, or being in the home chat, makes nobody an operator. To give someone one right, grant that right instead of adding an operator.
 
-**Task decisions.** For a pending question in chat, check the authority recorded on the task. An `admin` question, such as whether to change agent-wide settings or install an upgrade, takes the `decide` right, and is answered only in a chat where it was asked. When the answer changes a setting, the question also carries the right that setting takes, and only someone who holds both can say yes. A saved step that needs a permission prompt takes [`tool_confirm`](#approvers). A question put to one chat admits that chat's members, and one put to the requester admits that person or someone with `decide`. A chat decision, close, cancel or clear-wait that names a sender is refused unless that sender's message opened or joined the current turn, so terminal and wake turns cannot name one.
+**Task decisions.** For a pending question in chat, check the authority recorded on the task. An `admin` question, such as whether to change agent-wide settings or install an upgrade, takes the `answer:questions` right, and is answered only in a chat where it was asked. When the answer changes a setting, the question also carries the right that setting takes, and only someone who holds both can say yes. A saved step that needs a permission prompt takes [`work:permission-prompt`](#approvers). A question put to one chat admits that chat's members, and one put to the requester admits that person or someone with `answer:questions`. A chat decision, close, cancel or clear-wait that names a sender is refused unless that sender's message opened or joined the current turn, so terminal and wake turns cannot name one.
 
 Members can save roles pinned to their current chat and cannot change agent-wide rules. The operator list does not own native prompt delivery or bypass admission. Existing roles remain as saved.
 
 ### Who finds `operator` pages
 
-The `operator` label names places, not a person. Pages with it are found from the terminal, the Claude app and any chat where every member has `recall_all`, with that chat's public Discord threads. By default no chat finds them. Three settings are easy to mix up:
+The `operator` label names places, not a person. Pages with it are found from the terminal, the Claude app and any chat where every member has `search:everything`, with that chat's public Discord threads. By default no chat finds them. Three settings are easy to mix up:
 
-- `recall_all`, in `chat_grants`, decides what a chat finds. It covers other chats' history as well as `operator` pages.
+- `search:everything`, in `chat_grants`, decides what a chat finds. It covers other chats' history as well as `operator` pages.
 - `operators` decides who may decide. Being listed does not let someone find `operator` pages in a chat.
 - `send` decides which chats get the agent's own messages. A chat that gets technical messages does not find `operator` pages for that reason.
 
@@ -81,17 +81,17 @@ Auto-memory has no audience: what is saved there reaches every chat. That is why
 
 ### Proposal consent
 
-A proposal normally needs someone with the `offer_agent` right, by default an operator. Check the proposal's `Resume:` procedure and `Decided-In:` conversation. Only a procedure listed in `tasks.chat_decided_proposals` can accept chat consent, and only in the home chat or a chat that gets the agent's questions, outside threads. The default list contains `/hermitd:make-me-proactive apply`. Set it to `[]` to require `offer_agent` for every proposal.
+A proposal normally needs someone with the `answer:proposals-any` right, by default an operator. Check the proposal's `Resume:` procedure and `Decided-In:` conversation. Only a procedure listed in `tasks.chat_decided_proposals` can accept chat consent, and only in the home chat or a chat that gets the agent's questions, outside threads. The default list contains `/hermitd:make-me-proactive apply`. Set it to `[]` to require `answer:proposals-any` for every proposal.
 
-A listed offer takes the `offer_chat` right in the chat that decides it. By default every member has it. To narrow it for one chat, name who decides there, for example `"chat_grants": { "slack:C7": { "offer_chat": ["operators", "support"] } }`. An empty list leaves only people with `offer_agent`.
+A listed offer takes the `answer:proposals` right in the chat that decides it. By default every member has it. To narrow it for one chat, name who decides there, for example `"chat_grants": { "slack:C7": { "answer:proposals": ["operators", "support"] } }`. An empty list leaves only people with `answer:proposals-any`.
 
 Everyone in the home chat can see offers drawn from agent-wide reminders and duties, even if only a few can decide. A yes to a chat offer authorizes only the listed procedure. Native tool permissions still apply.
 
-If someone cannot decide, check what holds in that chat with `.hermit/bin/hermitd-run access .hermit show <conversation key>`. `/hermitd:hermit-doctor` warns when paired people cannot answer the agent's questions. Terminal answers use `task answer <id> --local --reply yes` ([when it is accepted](task-records.md#proposals-and-durable-questions)).
+If someone cannot decide, check what holds in that chat with `.hermit/bin/hermitd-run access .hermit show <conversation key>`, and add a right and a person to get one answer: `show slack:C7 answer:questions slack:U2`. `/hermitd:hermit-doctor` warns when paired people cannot answer the agent's questions. Terminal answers use `task answer <id> --local --reply yes` ([when it is accepted](task-records.md#proposals-and-durable-questions)).
 
 ### Chat instructions
 
-`channels.<name>.instructions` holds operator-set policy for individual chats, ahead of memory roles. Every add, change or removal takes the `chat_instructions` right, by default the channel's `operators`, and is done at once for them. Admitted members can still save memory roles without changing these instructions.
+`channels.<name>.instructions` holds operator-set policy for individual chats, ahead of memory roles. Every add, change or removal takes the `chat:instructions-any` right, by default the channel's `operators`, and is done at once for them. Admitted members can still save memory roles without changing these instructions.
 
 ## Control commands
 
@@ -103,7 +103,7 @@ On a channel with no `operators`, everyone is a member, and `!status` and `!sche
 
 ## Connections
 
-Each tool uses one account for every chat and routine in the resident. Anyone admitted may ask to reconnect it, but only someone with the [`mcp_login`](config-reference.md#access-and-delivery) right may handle its sign-in from a chat request. One that Claude Code finishes only with `/mcp` is done at the agent's terminal: a callback pasted in chat cannot finish it. A right to a single command does not include it, and an empty list grants nobody. Someone typing at the terminal can also finish it; a turn nobody typed, such as a routine, a peer wake or a background helper, is refused, and so is any turn such a wake or another sender joins midway. Prefer a dedicated account and forward the link `/mcp` shows if someone else owns the tool account. The same rule covers API keys and git credentials: a dedicated service account, API key, or GitHub App for this agent. Revoking that credential cuts the agent off. Different access requires separately configured residents.
+Each tool uses one account for every chat and routine in the resident. Anyone admitted may ask to reconnect it, but only someone with the [`login:tools`](config-reference.md#access-and-delivery) right may handle its sign-in from a chat request. One that Claude Code finishes only with `/mcp` is done at the agent's terminal: a callback pasted in chat cannot finish it. A right to a single command does not include it, and an empty list grants nobody. Someone typing at the terminal can also finish it; a turn nobody typed, such as a routine, a peer wake or a background helper, is refused, and so is any turn such a wake or another sender joins midway. Prefer a dedicated account and forward the link `/mcp` shows if someone else owns the tool account. The same rule covers API keys and git credentials: a dedicated service account, API key, or GitHub App for this agent. Revoking that credential cuts the agent off. Different access requires separately configured residents.
 
 Native settings own project MCP enrollment through `enabledMcpjsonServers`, `enableAllProjectMcpServers`, and `disabledMcpjsonServers`. Without approval, a project server stays pending without blocking boot. Remove approvals in every applicable native scope, including blanket approval, or explicitly disable the server to exclude it at restart. Removing enrollment does not delete its declaration or credentials. A temporary `/mcp` toggle does not remove the saved approval.
 
@@ -133,13 +133,13 @@ Research preview, off until the operator turns on `browser.temporary_links` or s
 
 A person who holds the link before its first use can take over, so it is only as private as the chat it was sent to. The address is public while the link is open, and with a temporary link or a named tunnel the traffic passes through Cloudflare.
 
-Saving or deleting a login from chat takes the [`credentials_manage`](security.md#settings-from-chat) right, which nobody in chat has until the lab names someone. The owner uses `hermitd run browser-agent save-login` or `delete-login` at the host terminal.
+Saving or deleting a login from chat takes the [`security:credentials`](security.md#settings-from-chat) right, which nobody in chat has until the lab names someone. The owner uses `hermitd run browser-agent save-login` or `delete-login` at the host terminal.
 
 ## Unattended settings writes
 
 `channel-access.ts` manages the official `access.json` format for any configured channel. Enrolling a chat writes `config.json` before the access file. Turning off a chat removes access first and then clears its passive and shared settings. If the second write fails, the command reports `partial_config_written` or `partial_access_written` and tells the operator to rerun it. Plugins can write `access.json` concurrently, which can overwrite one writer's changes. Official Discord and Telegram reload access for incoming messages unless configured for static access, which needs a restart.
 
-The settings gate refuses recognized direct writes into the configured channel state directory outside `inbox/`, unless the turn was typed at the terminal or in the Claude app or the sender holds `credentials_manage`. Shell expansions and the Claude home fallback file are outside this check. See [known limitations](security.md#known-limitations).
+The settings gate refuses recognized direct writes into the configured channel state directory outside `inbox/`, unless the turn was typed at the terminal or in the Claude app or the sender holds `security:credentials`. Shell expansions and the Claude home fallback file are outside this check. See [known limitations](security.md#known-limitations).
 
 The shipped `SEALED_SETTINGS_OPS` list owns the enumerated classifier exception, rendered into a per-session overlay at each boot. An absent op has no exception from this list. Removing an overlay entry by hand does not persist across restart: boot renders it again from the installed list. The exact constraints remain in [the sealed exception](security.md#auto-mode-classifier).
 
@@ -161,21 +161,21 @@ An agent set up before the lab could define access has its old settings moved on
 
 | Before | Now |
 |---|---|
-| `channels.<name>.default_chat_id` | `routes.home`, the primary channel's first. It keeps `recall_all`, unless it was a client's (`operator_profile: "non-technical"`); a `members_only` channel's chat gets no route. |
+| `channels.<name>.default_chat_id` | `routes.home`, the primary channel's first. It keeps `search:everything`, unless it was a client's (`operator_profile: "non-technical"`); a `members_only` channel's chat gets no route. |
 | `channels.<name>.maintainer_channel_id` | `routes.lab`, the primary channel's first. Technical details, spending and the agent's questions go there, as before. The agent's sign-in does too when this is also the home chat. |
 | `channels.<name>.operators` | Unchanged. Where it was missing, the first person in `allowed_users` is written there, except for a client. |
-| `channels.<name>.proposal_deciders` | `chat_grants.<home chat>.offer_chat` |
+| `channels.<name>.proposal_deciders` | `chat_grants.<home chat>.answer:proposals` |
 | `chat_commands.<name>.allow` | `grants` and `chat_grants` |
 | `channels.<name>.members_only` | Gone. People listed in that channel's `operators` now run the agent from there. |
-| `operator_profile` | `dashboard_detail: "full"` for a technical operator, `grants.see_costs: []` for a client |
+| `operator_profile` | `dashboard_detail: "full"` for a technical operator, `grants.detail:costs: []` for a client |
 
 These do not carry over by themselves. Set them with `/hermitd:hermit-settings access`:
 
 | On the list | What happens now | To restore it |
 |---|---|---|
-| `send.agent_login` | The agent asks to be signed in on the host, where it asked in the home chat before. | `send.agent_login` with a chat, and `grants.agent_login` with who may answer |
+| `send.agent_login` | The agent asks to be signed in on the host, where it asked in the home chat before. | `send.agent_login` with a chat, and `grants.login:agent` with who may answer |
 | `send.operator_question` | The agent's questions wait on the host. | `send.operator_question` with a chat |
-| `chat_commands.permission-mode` | Nobody can use `!permission-mode` in chat. | `grants.permission-mode` |
+| `chat_commands.permission-mode` | Nobody can use `!permission-mode` in chat. | `grants.security:permission-mode` |
 | `channels.<name>.operators` | That channel has no operators, so nobody there runs the agent. | `channels.<name>.operators` |
 | `channels.<name>.members_only` | The people in that channel's `operators` now run the agent from there. | An empty `channels.<name>.operators` |
 | `chat_commands.<name>` | Being in the home chat no longer allows that custom command. | `chat_grants.<home chat>.command:<name>` |

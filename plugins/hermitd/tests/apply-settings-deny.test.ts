@@ -326,9 +326,9 @@ describe('migrate host-commands', () => {
   });
 
   test('a rule the lab removed stays open to members, and one it already granted stays as it is', async () => {
-    const { run, grants } = agent({ [local]: { permissions: { ask: HOST.slice(2) } } }, { chat_commands: { [ACCESS_MARK]: 1 }, grants: { [HOST[1]]: ['operators'], see_costs: [] } });
+    const { run, grants } = agent({ [local]: { permissions: { ask: HOST.slice(2) } } }, { chat_commands: { [ACCESS_MARK]: 1 }, grants: { [HOST[1]]: ['operators'], 'detail:costs': [] } });
     expect(await run()).toEqual({ opened: [HOST[0]] });
-    expect(grants()).toEqual({ [HOST[1]]: ['operators'], see_costs: [], [HOST[0]]: ['members'] });
+    expect(grants()).toEqual({ [HOST[1]]: ['operators'], 'detail:costs': [], [HOST[0]]: ['members'] });
   });
 
   test('a second run after the prompts are gone opens nothing more', async () => {

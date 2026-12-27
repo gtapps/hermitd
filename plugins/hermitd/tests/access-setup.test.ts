@@ -32,7 +32,7 @@ function agent(config: any) {
 }
 
 const FINANCE = {
-  groups: { finance: ['slack:U3'] }, grants: { see_costs: ['operators', 'finance'] },
+  groups: { finance: ['slack:U3'] }, grants: { 'detail:costs': ['operators', 'finance'] },
   routes: { finance: { to: 'slack:C8' } }, send: { spend: ['finance'] },
 };
 
@@ -43,7 +43,7 @@ describe('access-setup', () => {
     const shown = await a.setup(FINANCE, 'preview');
     expect(shown).toMatchObject({
       changes: [
-        { path: 'groups.finance', before: null, after: ['slack:U3'] }, { path: 'grants.see_costs', before: null, after: ['operators', 'finance'] },
+        { path: 'groups.finance', before: null, after: ['slack:U3'] }, { path: 'grants.detail:costs', before: null, after: ['operators', 'finance'] },
         { path: 'routes.finance', before: null, after: { to: 'slack:C8' } }, { path: 'send.spend', before: null, after: ['finance'] },
       ],
       new_messages: { 'slack:C8': ['spend'] },
@@ -51,9 +51,19 @@ describe('access-setup', () => {
     });
     expect(shown).not.toHaveProperty('reused');
     expect(a.bytes()).toBe(before);
-    expect(await a.setup(FINANCE, 'apply', shown.digest)).toEqual({ saved: ['groups.finance', 'grants.see_costs', 'routes.finance', 'send.spend'] });
+    expect(await a.setup(FINANCE, 'apply', shown.digest)).toEqual({ saved: ['groups.finance', 'grants.detail:costs', 'routes.finance', 'send.spend'] });
     expect(a.config()).toEqual({ ...base(), groups: FINANCE.groups, grants: FINANCE.grants, routes: { ...base().routes, ...FINANCE.routes }, send: FINANCE.send });
     expect(await a.setup(FINANCE, 'preview')).toEqual({ status: 'unchanged' });
+  });
+
+  test('a whole area shows the rights it covers and those members would lose', async () => {
+    const preview = (config: any, grants: object) => agent(config).setup({ grants }, 'preview');
+    expect((await preview(base(), { 'answer:*': ['operators'] })).areas).toEqual({ 'answer:*': { covers: ['answer:proposals', 'answer:questions', 'answer:proposals-any'], members_lose: ['answer:proposals'] } });
+    expect((await preview(base(), { 'answer:*': ['operators', 'members'] })).areas['answer:*']).not.toHaveProperty('members_lose');
+    // One with a rule of its own is untouched, and one members did not have is no loss.
+    expect((await preview(base({ grants: { 'answer:proposals': ['members'] } }), { 'answer:*': ['operators'] })).areas).toEqual({ 'answer:*': { covers: ['answer:questions', 'answer:proposals-any'] } });
+    expect(await preview(base(), { 'agent:pause': ['members'] })).not.toHaveProperty('areas');
+    expect(await preview(base(), { 'security:*': ['operators'] })).toMatchObject({ status: 'refused', reason: 'invalid_config' });
   });
 
   test('the chat for the agent\'s questions comes with a word about sign-in links', async () => {
@@ -70,7 +80,7 @@ describe('access-setup', () => {
       if (grant || route) expect(await a.apply(proposal)).toHaveProperty('saved');
       const config = readSettledConfig(a.hermit);
       const policy = accessPolicy(config);
-      const asks = (user: string, chat: string) => may(config, policy, { source: 'slack', conversation: `slack:${chat}`, chatId: chat, parent: { status: 'none' }, user, verified: user, alone: true }, 'see_costs').allowed;
+      const asks = (user: string, chat: string) => may(config, policy, { source: 'slack', conversation: `slack:${chat}`, chatId: chat, parent: { status: 'none' }, user, verified: user, alone: true }, 'detail:costs').allowed;
       expect(destinationsFor(config, policy, 'spend').chats.map(chat => chat.key)).toEqual(route ? ['slack:C8'] : []);
       // The person named may ask from anywhere, also outside the finance chat; a reader of that chat may not.
       expect([asks('U3', 'C1'), asks('MEM', 'C8'), asks('BOSS', 'C1')]).toEqual([grant, false, true]);
@@ -78,24 +88,24 @@ describe('access-setup', () => {
   }
 
   test('one setting changed alone leaves the others as they were', async () => {
-    const a = agent(base({ groups: FINANCE.groups, grants: { see_costs: [] }, routes: { ...base().routes, ...FINANCE.routes }, send: FINANCE.send }));
+    const a = agent(base({ groups: FINANCE.groups, grants: { 'detail:costs': [] }, routes: { ...base().routes, ...FINANCE.routes }, send: FINANCE.send }));
     const before = a.config();
     await a.apply({ send: { spend: ['home'] } });
     expect(a.config()).toEqual({ ...before, send: { spend: ['home'] } });
-    expect((await a.setup({ grants: { see_costs: ['finance'] } }, 'preview'))).toMatchObject({
-      changes: [{ path: 'grants.see_costs', before: [], after: ['finance'] }], existing_groups: { finance: ['slack:U3'] } });
+    expect((await a.setup({ grants: { 'detail:costs': ['finance'] } }, 'preview'))).toMatchObject({
+      changes: [{ path: 'grants.detail:costs', before: [], after: ['finance'] }], existing_groups: { finance: ['slack:U3'] } });
     await a.apply({ send: { spend: null } });
     expect(a.config().send).toEqual({});
   });
 
   test('a reused group or route is shown with everything that uses it, and needs its name confirmed', async () => {
-    const a = agent(base({ groups: { finance: ['slack:FIN'] }, grants: { see_costs: ['finance'] }, chat_grants: { 'slack:C1': { pause: ['finance'] } },
+    const a = agent(base({ groups: { finance: ['slack:FIN'] }, grants: { 'detail:costs': ['finance'] }, chat_grants: { 'slack:C1': { 'agent:pause': ['finance'] } },
       routes: { home: { to: 'slack:HOME' }, finance: { to: 'slack:C7' } }, send: { spend: ['finance'], reports: ['finance', 'host'] } }));
     const proposal = { groups: { finance: ['slack:U3'] }, routes: { finance: { to: 'slack:C8' }, home: { to: 'slack:C9' } } };
     const before = a.bytes();
     const shown = await a.setup(proposal, 'preview');
     expect(shown.reused).toEqual([
-      { name: 'finance', kind: 'groups', before: ['slack:FIN'], after: ['slack:U3'], used_by: ['grants.see_costs', 'chat_grants.slack:C1.pause'] },
+      { name: 'finance', kind: 'groups', before: ['slack:FIN'], after: ['slack:U3'], used_by: ['grants.detail:costs', 'chat_grants.slack:C1.agent:pause'] },
       { name: 'finance', kind: 'routes', before: { to: 'slack:C7' }, after: { to: 'slack:C8' }, used_by: ['send.spend', 'send.reports'] },
       { name: 'home', kind: 'routes', before: { to: 'slack:HOME' }, after: { to: 'slack:C9' }, used_by: ['send.briefing'] },
     ]);
@@ -113,14 +123,14 @@ describe('access-setup', () => {
     expect(await a.setup({ ...FINANCE, send: { spend: ['home'] } }, 'apply', digest)).toEqual({ status: 'refused', reason: 'stale_proposal' });
     expect(await a.setup(FINANCE, 'apply', 'made-up')).toEqual({ status: 'refused', reason: 'stale_proposal' });
     for (const [text, error] of [['{', 'invalid_proposal'], ['[]', 'invalid_proposal'], ['{"allow":{}}', 'invalid_proposal'], ['{"groups":[]}', 'invalid_proposal'],
-      ['{"grants":{"pause":["operators"],"pause":["members"]}}', 'a name appears twice']]) {
+      ['{"grants":{"agent:pause":["operators"],"agent:pause":["members"]}}', 'a name appears twice']]) {
       expect((await a.setup(text, 'preview')).error).toContain(error);
     }
-    expect(await a.setup({ grants: { see_costs: ['nobody_by_this_name'] } }, 'preview')).toMatchObject({ status: 'refused', reason: 'invalid_config' });
+    expect(await a.setup({ grants: { 'detail:costs': ['nobody_by_this_name'] } }, 'preview')).toMatchObject({ status: 'refused', reason: 'invalid_config' });
     expect((await a.setup('', 'preview')).error).toBe('usage');
     expect((await a.edit(['access-setup', 'apply'], '{}')).error).toBe('usage');
     expect(a.bytes()).toBe(before);
-    fs.writeFileSync(a.file, JSON.stringify({ ...a.config(), grants: { pause: [] } }));
+    fs.writeFileSync(a.file, JSON.stringify({ ...a.config(), grants: { 'agent:pause': [] } }));
     const moved = a.bytes();
     expect(await a.setup(FINANCE, 'apply', digest)).toEqual({ status: 'refused', reason: 'stale_proposal' });
     expect(a.bytes()).toBe(moved);
@@ -146,8 +156,8 @@ describe('the settings gate reads the proposal', () => {
   }
   const cli = '.hermit/bin/hermitd-run settings-edit .hermit/config.json access-setup';
   const send = (proposal: unknown, verb = 'apply d1gest', tag = "'EOF'") => `${cli} ${verb} <<${tag}\n${JSON.stringify(proposal)}\nEOF`;
-  const both = base({ grants: { grants_manage: ['slack:U3'], routes_manage: ['slack:FIN'] } });
-  const access = { grants: { pause: ['members'] } }, delivery = { send: { spend: ['home'] } };
+  const both = base({ grants: { 'grants:manage': ['slack:U3'], 'settings:routes': ['slack:FIN'] } });
+  const access = { grants: { 'agent:pause': ['members'] } }, delivery = { send: { spend: ['home'] } };
 
   test('someone who holds both rights saves it at once', () => {
     expect(gate(base({ groups: FINANCE.groups }), 'BOSS', send(FINANCE))).toBeNull();
@@ -161,12 +171,12 @@ describe('the settings gate reads the proposal', () => {
   });
 
   test('a removal takes the right too, and a proposal from elsewhere or one the shell can change is refused', () => {
-    const pause = base({ grants: { pause: [] } });
-    expect(gate(pause, 'BOSS', send({ grants: { pause: null } }))).toBeNull();
-    expect(gate(pause, 'MEM', send({ grants: { pause: null } }))?.reason).toContain('(grants_manage)');
+    const pause = base({ grants: { 'agent:pause': [] } });
+    expect(gate(pause, 'BOSS', send({ grants: { 'agent:pause': null } }))).toBeNull();
+    expect(gate(pause, 'MEM', send({ grants: { 'agent:pause': null } }))?.reason).toContain('(grants:manage)');
     const proposal = JSON.stringify(access);
     for (const command of [`cat p.json | ${cli} apply d1gest`, `${cli} apply d1gest < p.json`, send(access, 'apply d1gest', 'EOF'),
-      `${cli} apply d1gest 3<<'EOF'\n${proposal}\nEOF`, `echo x > y; ${send({ grants: { pause: null } })}`]) {
+      `${cli} apply d1gest 3<<'EOF'\n${proposal}\nEOF`, `echo x > y; ${send({ grants: { 'agent:pause': null } })}`]) {
       expect(gate(base(), 'BOSS', command)?.reason).toContain('could not be read from the command');
       expect(gate(base(), 'MEM', command)?.decision).toBe('deny');
     }
@@ -203,7 +213,7 @@ describe('a channel whose plugin declares its senders plain members', () => {
   }
   const operator = (a: ReturnType<typeof agent>) => {
     const config = readSettledConfig(a.hermit);
-    return may(config, accessPolicy(config), { source: 'app', conversation: 'app:1', chatId: '1', parent: { status: 'none' }, user: 'OP', verified: 'OP', alone: true }, 'pause').allowed;
+    return may(config, accessPolicy(config), { source: 'app', conversation: 'app:1', chatId: '1', parent: { status: 'none' }, user: 'OP', verified: 'OP', alone: true }, 'agent:pause').allowed;
   };
 
   test('an old members_only declaration or setting decides nothing', async () => {
@@ -223,7 +233,7 @@ describe('a channel whose plugin declares its senders plain members', () => {
 describe('doctor chat-access', () => {
   const check = (config: any) => checkChatAccess(resolvePaths(agent(config).hermit, PLUGIN_ROOT));
   test('nobody in chat and everything on the host is a setup, not a problem', () => {
-    expect(check(base({ channels: { slack: { operators: [] } }, routes: {}, grants: { decide: [], see_costs: [] } })).status).toBe('ok');
+    expect(check(base({ channels: { slack: { operators: [] } }, routes: {}, grants: { 'answer:questions': [], 'detail:costs': [] } })).status).toBe('ok');
   });
   for (const [name, config, detail] of [
     ['settings the upgrade has not moved', base({ chat_commands: {} }), 'the upgrade has not moved the access settings yet'],
