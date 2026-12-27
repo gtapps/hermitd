@@ -347,6 +347,24 @@ describe('migrate host-commands', () => {
     expect(broken.grants()).toBeUndefined();
   });
 
+  test('a run cut off before its record still tells what it opened', async () => {
+    const { dir, run, grants } = agent({ [local]: { permissions: { ask: HOST.slice(1) } } });
+    await run();
+    fs.unlinkSync(path.join(dir, '.hermit/state/host-commands-upgrade.json'));
+    expect(await run()).toEqual({ opened: [HOST[0]] });
+    expect(grants()).toEqual({ [HOST[0]]: ['members'] });
+  });
+
+  test('a quoted path keeps a rule with dots whole', async () => {
+    const { dir, grants } = agent({});
+    const edit = (...args: string[]) => runScript('settings-edit.ts', { cwd: dir, args: ['.hermit/config.json', ...args] });
+    await edit('set', 'grants.Bash(./deploy.sh *)', '["operators"]');
+    await edit('append', 'grants.Bash(./deploy.sh *)', 'discord:1');
+    expect(grants()).toEqual({ 'Bash(./deploy.sh *)': ['operators', 'discord:1'] });
+    await edit('unset', 'grants.Bash(./deploy.sh *).1');
+    expect(grants()).toEqual({ 'Bash(./deploy.sh *)': ['operators'] });
+  });
+
   test('an agent whose access settings have not moved yet is left for later', async () => {
     const { dir, run } = agent({}, {});
     expect(await run()).toEqual({ error: 'migration_conflict:access_not_converted' });

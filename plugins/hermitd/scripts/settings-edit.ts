@@ -37,6 +37,7 @@ import { accessSetup } from './lib/access-setup';
 import { directPerson } from './lib/channel-chats';
 import { validate, ROUTINE_ID_RE } from './validate-config';
 import { foreignArtifactBackend, specAt, settleConfig, isWrittenPath, dropDefaults, isPlainObject, acceptsNull, TABLE, REQUIRED_KEYS, type Spec } from './lib/config-read';
+import { isDeepStrictEqual } from 'node:util';
 import { HOST_COMMANDS, isConverted } from './lib/access';
 import { flagValue, flagEq, emit, emitJson, exitError, failJson, readJson, isHelp, printUsage } from './lib/cli';
 import { safeForLLM } from './lib/sanitize';
@@ -283,8 +284,9 @@ const migrations: Record<string, Migration> = {
         const { ask, deny } = settings?.permissions ?? {};
         for (const list of [ask, deny]) if (Array.isArray(list)) for (const rule of list) ruled.add(rule);
       }
-      // A file nobody can read may hold the rules, so nothing opens.
-      const opened = unread.length ? [] : HOST_COMMANDS.map(([rule]) => rule).filter(rule => !ruled.has(rule) && !Object.hasOwn(config.grants ?? {}, rule));
+      // A file nobody can read may hold the rules, so nothing opens. A run cut off before its record finds its own grants.
+      const opened = unread.length ? [] : HOST_COMMANDS.map(([rule]) => rule)
+        .filter(rule => !ruled.has(rule) && isDeepStrictEqual(config.grants?.[rule] ?? ['members'], ['members']));
       if (opened.length) config.grants = { ...config.grants, ...Object.fromEntries(opened.map(rule => [rule, ['members']])) };
       return { opened, ...(unread.length ? { unread } : {}) };
     },
@@ -399,7 +401,9 @@ function pathKeys(dotted: string): string[] {
   const prefix = 'remote_environments.';
   // Environment names may contain dots and are literal keys in this map.
   if (dotted.startsWith(prefix)) return ['remote_environments', dotted.slice(prefix.length)];
-  return dotted.split('.');
+  // A host command's rule is one key, whatever it holds: `grants.Bash(./deploy.sh *)`.
+  const [, before, rule, after] = /^([^(]+)\.(Bash\(.*\))(?:\.(.+))?$/.exec(dotted) ?? [];
+  return rule ? [...before.split('.'), rule, ...after?.split('.') ?? []] : dotted.split('.');
 }
 
 export function getPath(obj: Json, dotted?: string): Json {

@@ -99,8 +99,10 @@ function patternOf(rule: string): RegExp {
 /** The rules that cover something this shell line runs. */
 export function rulesFor(line: string, rules: Iterable<string>): string[] {
   const commands = commandsIn(line);
+  // hermitd's own scripts take their words as data, such as a question that names `Bash(*--no-verify*)`.
+  const others = commands.filter(command => !command.startsWith('hermitd-run '));
   return [...rules].filter(rule => [rule, ...ALSO[rule] ?? []].some(spelling => {
     const pattern = patternOf(spelling);
-    return commands.some(command => pattern.test(command));
+    return (spelling.startsWith('Bash(*') ? others : commands).some(command => pattern.test(command));
   }));
 }

@@ -161,6 +161,12 @@ describe('a subagent works for whoever started it', () => {
     expect(lost).toContain('No person started this turn');
     expect(lost).toContain('You are a subagent');
   });
+  test('a launch far back in the transcript is found before the newest turn is taken for it', () => {
+    const filler = { type: 'assistant', message: { content: [{ type: 'text', text: 'x'.repeat(600_000) }] } };
+    const later = (sender: string) => [from(sender), starts('t2')];
+    expect(decide('docker ps', [from('member'), ...start, filler, ...later('op')], {}, agent)).toContain('open only to operators');
+    expect(decide('docker ps', [from('op'), ...start, filler, ...later('member')], {}, agent)).toBeNull();
+  });
   test('its report back keeps the right of the person who asked', () => {
     expect(decide('docker ps', [from('op'), ...start, done('t1', 'a1')])).toBeNull();
     expect(decide('docker ps', [from('member'), ...start, done('t1', 'a1')])).toContain('open only to operators');
@@ -191,6 +197,12 @@ describe('work that runs on its own', () => {
     const work = [fire('nightly'), starts('t1'), launched('t1', 'a1')];
     expect(decide('docker ps', [...work, from('member')], named('routine:nightly'), { agent_id: 'a1' })).toBeNull();
     expect(decide('docker ps', [...work, done('t1', 'a1')], named('routine:nightly'))).toBeNull();
+  });
+  test('the question it is told to save can be saved, whatever the rule', () => {
+    for (const command of ['git commit --no-verify -m wip', 'docker ps', 'git push --force']) {
+      const open = /`(\.hermit\/bin\/hermitd-run task open [^`]*)`/.exec(decide(command, [HEARTBEAT])!)![1];
+      expect(decide(open, [HEARTBEAT])).toBeNull();
+    }
   });
   test('open to members is open to it too', () => {
     for (const turn of [fire('nightly'), HEARTBEAT, PEER]) expect(decide('docker ps', [turn], { grants: { 'Bash(docker *)': ['members'] } })).toBeNull();

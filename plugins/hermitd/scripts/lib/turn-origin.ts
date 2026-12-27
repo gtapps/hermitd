@@ -200,9 +200,9 @@ const WAITS_FOR_AGENT = /^(?:Agent|Task|Skill|Workflow)$/;
 /**
  * The turn a subagent works for, or null when nothing shows it. Its calls carry the main session's transcript, whose
  * newest turn can be someone else's by then. The newest launch or restart of it counts; a message queued for one still
- * at work does not hand it over. With no launch recorded, a call of this turn still waiting for its subagent is this turn's.
+ * at work does not hand it over.
  */
-function subagentTurn(lines: string[], prompt: TurnPrompt, id: string): TurnPrompt | null {
+function launchTurn(lines: string[], id: string): TurnPrompt | null {
   for (let j = lines.length - 1; j >= 0; j--) {
     if (!lines[j].includes(id)) continue;
     let entry: Json;
@@ -210,6 +210,11 @@ function subagentTurn(lines: string[], prompt: TurnPrompt, id: string): TurnProm
     const result = entry.type === 'user' ? entry.toolUseResult : undefined;
     if ((result?.isAsync && result.agentId === id) || result?.resumedAgentId === id) return turnPromptText(lines, j);
   }
+  return null;
+}
+
+/** Does a call of this turn still wait for its subagent? That one has no launch on record. */
+function waitsForAgent(lines: string[], prompt: TurnPrompt): boolean {
   const waiting = new Set<string>();
   for (const line of lines.slice(prompt.index + 1)) {
     if (!line.includes('"tool_')) continue;
@@ -221,7 +226,7 @@ function subagentTurn(lines: string[], prompt: TurnPrompt, id: string): TurnProm
       if (entry.type === 'user' && block?.type === 'tool_result') waiting.delete(block.tool_use_id);
     }
   }
-  return waiting.size ? prompt : null;
+  return waiting.size > 0;
 }
 
 /**
@@ -241,10 +246,10 @@ export function turnConversation(payload: Json): RoutineOrigin {
     if (!prompt.boundaryFound) return { kind: 'unknown' };
     const agent = agentId(payload);
     if (agent != null) {
-      let own = subagentTurn(lines, prompt, agent);
+      let own = launchTurn(lines, agent);
       if (!own?.boundaryFound) {
         ({ lines, prompt } = readWideTurn(tPath));
-        own = subagentTurn(lines, prompt, agent);
+        own = launchTurn(lines, agent) ?? (waitsForAgent(lines, prompt) ? prompt : null);
       }
       if (!own?.boundaryFound) return { kind: 'unknown' };
       prompt = own;
