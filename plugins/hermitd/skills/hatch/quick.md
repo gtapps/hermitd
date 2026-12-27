@@ -51,7 +51,7 @@ Quick replaces Step 4 entirely and applies these defaults silently at the shared
 
 | Source | Field | Quick value |
 |---|---|---|
-| Advanced Phase 3 equivalent | escalation, remote | template defaults (balanced, true) without overrides |
+| Advanced Phase 3 equivalent | remote | template default (true) without an override |
 | Advanced 5a Phase 4b equivalent | `voice` | After config and INSTRUCTIONS.md, apply Default and render, or adopt an existing `hermit-voice.md`; ask no style question |
 | Step 5 (end) | persist hatch options | run `ensure-target` with this run's final `hatch_target` before settings or CLAUDE writes |
 | Step 5b | fixed-text localization | run verbatim: generate both translated tables only when `language` is set and not `en`; skip silently otherwise |

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 
-export type State = 'pending' | 'held' | 'broken' | 'indeterminate' | 'cancelled' | 'sent';
+export type State = 'pending' | 'held' | 'broken' | 'indeterminate' | 'cancelled' | 'sent' | 'undelivered';
 export interface Row {
   id: string; claim: string; cmd: string | null; chat?: string; due: string; origin: 'operator' | 'hermit';
   session: string | null; created_at: string; state: State;

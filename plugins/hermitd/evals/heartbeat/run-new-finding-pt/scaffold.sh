@@ -9,7 +9,6 @@ cat > .hermit/config.json <<HERMIT_CONFIG
 {
   "agent_name": "assistant",
   "timezone": "Europe/Lisbon",
-  "escalation": "balanced",
   "language": "pt-PT",
   "heartbeat": {"active_hours":{"start":"08:00","end":"22:00"}},
   "tasks": {"duties_open_records":false},

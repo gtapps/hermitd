@@ -27,7 +27,7 @@ describe('settleConfig degenerate inputs', () => {
     ['git identity mount accepts false', { docker: { git_identity_mount: false } }, 'docker.git_identity_mount', false],
     ['git identity mount rejects strings', { docker: { git_identity_mount: 'false' } }, 'docker.git_identity_mount', true],
     ['missing config -> nullable scalar null', undefined, 'timezone', null],
-    ['missing config -> scalar default', undefined, 'escalation', 'balanced'],
+    ['missing config -> scalar default', undefined, 'permission_mode', 'auto'],
     ['missing lateness limit -> default', {}, 'routine_max_lateness_minutes', 60],
     ['custom lateness limit survives', { routine_max_lateness_minutes: 15 }, 'routine_max_lateness_minutes', 15],
     ['malformed lateness limit -> default', { routine_max_lateness_minutes: '15' }, 'routine_max_lateness_minutes', 60],
@@ -36,14 +36,14 @@ describe('settleConfig degenerate inputs', () => {
     ['missing transcription -> enabled with echo', {}, 'transcription', { enabled: true, echo: true }],
     ['transcription disabled stays disabled', { transcription: { enabled: false } }, 'transcription.enabled', false],
     ['transcription echo off stays off', { transcription: { echo: false } }, 'transcription.echo', false],
-    ['non-object (null)', null, 'escalation', 'balanced'],
+    ['non-object (null)', null, 'permission_mode', 'auto'],
     ['non-object (number)', 42, 'push_notifications', true],
     ['non-object (string)', 'x', 'model', 'sonnet'],
     ['non-object (array)', [], 'permission_mode', 'auto'],
     ['empty-string nullable scalar -> null', { timezone: '' }, 'timezone', null],
     ['wrong-typed nullable scalar -> null', { timezone: 42 }, 'timezone', null],
     ['valid custom string kept', { timezone: 'Europe/Lisbon' }, 'timezone', 'Europe/Lisbon'],
-    ['empty-string non-nullable scalar -> default', { escalation: '' }, 'escalation', 'balanced'],
+    ['empty-string non-nullable scalar -> default', { permission_mode: '' }, 'permission_mode', 'auto'],
     ['wrong-typed boolean -> default', { remote: 'yes' }, 'remote', true],
     ['NaN number -> default', { knowledge: { raw_retention_days: NaN } }, 'knowledge.raw_retention_days', 14],
     ['string where number expected -> default', { context_hygiene: { compact: { min_context_tokens: '100' } } }, 'context_hygiene.compact.min_context_tokens', 100000],
@@ -60,7 +60,7 @@ describe('settleConfig degenerate inputs', () => {
     ['watchdog.scheduler_enabled explicit false survives', { watchdog: { scheduler_enabled: false } }, 'watchdog.scheduler_enabled', false],
     ['watchdog.scheduler_enabled malformed → true', { watchdog: { scheduler_enabled: 1 } }, 'watchdog.scheduler_enabled', true],
     ['explicit null on a scalar is preserved (disable semantics)', { heartbeat: { clean_recheck_cooldown: null } }, 'heartbeat.clean_recheck_cooldown', null],
-    ['explicit null on a non-nullable scalar is preserved', { escalation: null }, 'escalation', null],
+    ['explicit null on a non-nullable scalar is preserved', { tmux_session_name: null }, 'tmux_session_name', null],
     ['malformed routines -> empty, never template seeds', { routines: 'x' }, 'routines', []],
     ['malformed channels -> empty object', { channels: 7 }, 'channels', {}],
     ['malformed env -> empty object', { env: 'PATH' }, 'env', {}],
@@ -90,8 +90,8 @@ describe('customizability invariants', () => {
   });
 
   test('custom enum-ish strings are never settled by vocabulary', () => {
-    const settled = settleConfig({ escalation: 'my-custom-mode' });
-    expect(settled.escalation).toBe('my-custom-mode');
+    const settled = settleConfig({ voice: { style: 'my-custom-style' } });
+    expect(settled.voice.style).toBe('my-custom-style');
   });
 
   test('routine/channel item contents are not normalized', () => {
@@ -117,7 +117,7 @@ describe('readSettledConfig fs behavior', () => {
     const dir = freshDir();
     expect(configExists(dir)).toBe(false);
     const settled = readSettledConfig(dir);
-    expect(settled.escalation).toBe('balanced');
+    expect(settled.permission_mode).toBe('auto');
     expect(settled.routines).toEqual([]);
   });
 

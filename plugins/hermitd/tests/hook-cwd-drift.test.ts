@@ -32,7 +32,7 @@ beforeAll(() => {
   // Minimal config.json
   fs.writeFileSync(path.join(hermitDir, 'config.json'), JSON.stringify({
     agent_name: null, language: null, timezone: null,
-    escalation: 'conservative', channels: {}, env: {},
+    channels: {}, env: {},
     heartbeat: { enabled: false }, routines: [], quality_gate: { tier: 'balanced' },
   }));
 });
@@ -76,7 +76,7 @@ describe('validate-config with drifted cwd (#384 regression)', () => {
   });
 
   it.serial('still exits 2 for invalid config (double-path fix does not break validation)', async () => {
-    const badConfig = JSON.stringify({ escalation: 'bad-value', channels: {}, env: {}, heartbeat: {}, routines: [], quality_gate: {} });
+    const badConfig = JSON.stringify({ remote: 'bad-value', channels: {}, env: {}, heartbeat: {}, routines: [], quality_gate: {} });
     const badConfigPath = path.join(hermitDir, 'config-bad.json');
     fs.writeFileSync(badConfigPath, badConfig);
     const payload = JSON.stringify({
@@ -96,7 +96,7 @@ describe('validate-config with drifted cwd (#384 regression)', () => {
       // Restore valid config
       fs.writeFileSync(path.join(hermitDir, 'config.json'), JSON.stringify({
         agent_name: null, language: null, timezone: null,
-        escalation: 'conservative', channels: {}, env: {},
+        channels: {}, env: {},
         heartbeat: { enabled: false }, routines: [], quality_gate: { tier: 'balanced' },
       }));
     }

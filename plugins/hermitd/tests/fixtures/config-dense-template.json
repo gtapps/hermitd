@@ -3,7 +3,6 @@
   "agent_name": null,
   "language": null,
   "timezone": null,
-  "escalation": "balanced",
   "operator_profile": "technical",
   "voice": {
     "style": null,

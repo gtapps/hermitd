@@ -131,7 +131,7 @@ with the answers payload as JSON on stdin. The script reads the template (or, on
   "project_name": "<project directory name, fresh hatch only>",
   "activated_hermit": { "slug": "<plugin>" },
   "agent_name": "...", "language": "...", "timezone": "...",
-  "escalation": "...", "remote": true,
+  "remote": true,
   "permission_mode": "...",
   "routines": { "enabled": true, "morning_time": "08:30", "evening_time": "22:30" },
   "channels": { "discord": { "enabled": true } }
@@ -139,7 +139,7 @@ with the answers payload as JSON on stdin. The script reads the template (or, on
 ```
 
 - **Phase 2** → `agent_name`, `language`, `timezone`. An `invalid_config` error naming `timezone` wrote nothing: ask for the zone again and re-run.
-- **Phase 3** → `escalation`, `remote`.
+- **Phase 3** → `remote`.
 - **Phase 4** → `channels.<name>`: `enabled`. The script fills in `state_dir: .claude.local/channels/<name>` on first creation and preserves it (plus any other channel it doesn't recognize, `channels.primary`, and third-party `marketplace` channels) on re-init merge. Do **not** include `push_notifications` in the payload. The script never touches it; it stays at its default (`true`) or, on re-init, whatever value is already on disk. The runtime channel-first/push-fallback guard in prompts/resident.md already prevents double-notification.
 - **Phase 5** → `browser.enabled`, `browser.default`, `transcription` (boolean), `chrome` when Chrome is chosen, `permission_mode`, `routines` (morning/evening only. This payload leaves other template and existing routines in place).
 - **Never in a hatch payload** → `auth_mode`. It records which credential the hermit already runs on, and hatch has not established one yet; it stays unset (`null`, resolved from the credential volume at read time) and is written later by `/docker-setup`, `hermitd-docker login`, or a completed renewal.
@@ -238,7 +238,7 @@ Collect findings silently. Do NOT print scan results to the operator.
 Using the scan results, draft concise standing instructions addressed to the agent. Follow these rules:
 
 1. **Only standing instructions written to the agent.** State what you are for, who you serve, what you do in your own time, what you never do, what to ask first, and who to go to when stuck, as far as the scan and answers say. Stack, layout, build and test commands, CI details, and anything else Claude Code can read from the project or every session needs belong in the project's CLAUDE file, outside INSTRUCTIONS.md.
-2. **Never duplicate `config.json` fields.** `routines`, `channels` (including Discord/Telegram user IDs), `permission_mode`, `agent_name`, `escalation`, `boot_skill`, `shutdown_skill`, and `_hermit_versions` are already loaded structurally; do not restate them as prose. INSTRUCTIONS.md is for instructions the model can't infer from config (mission, focus, red lines, what to ask first). Tone and comms style have their own home: `config.json`'s `voice` block, written in Phase 4b.
+2. **Never duplicate `config.json` fields.** `routines`, `channels` (including Discord/Telegram user IDs), `permission_mode`, `agent_name`, `boot_skill`, `shutdown_skill`, and `_hermit_versions` are already loaded structurally; do not restate them as prose. INSTRUCTIONS.md is for instructions the model can't infer from config (mission, focus, red lines, what to ask first). Tone and comms style have their own home: `config.json`'s `voice` block, written in Phase 4b.
 3. **Keep it within 50 lines and 2,000 characters.** Only that much loads at session start; the rest is left out. Write concise prose, not documentation.
 4. **No rigid sections required.** Use headers if they help organize, but don't create empty sections. The goal is a useful context document, not a filled-in form.
 

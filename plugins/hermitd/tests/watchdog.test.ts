@@ -3697,7 +3697,7 @@ esac
 // -------------------------------------------------------
 
 const DOCTOR_BASE = {
-  agent_name: null, language: null, timezone: null, escalation: 'balanced',
+  agent_name: null, language: null, timezone: null,
   channels: {}, env: {}, heartbeat: { enabled: true, every: '2h' },
   routines: [], quality_gate: { tier: 'budget' },
 };

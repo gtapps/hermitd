@@ -33,7 +33,7 @@ function routineEntry(seed: Seed) {
 
 function config(seed: Seed) {
   const home = CHANNELS[seed.core ?? 'discord'];
-  return { agent_name: 'assistant', timezone: 'Europe/Lisbon', escalation: 'balanced', ...(seed.language ? { language: seed.language } : {}),
+  return { agent_name: 'assistant', timezone: 'Europe/Lisbon', ...(seed.language ? { language: seed.language } : {}),
     heartbeat: { enabled: true, every: '30m', active_hours: { start: '08:00', end: '22:00' } },
     routines: [routineEntry(seed)],
     ...(seed.browser ? { browser: { enabled: true, options: { capture: ['flow'] } } } : {}),

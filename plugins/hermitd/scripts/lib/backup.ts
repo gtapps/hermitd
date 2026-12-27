@@ -267,6 +267,9 @@ export function git(repoDir: string, args: string[], opts: { env?: NodeJS.Proces
   }
 }
 
+/** What an agent whose `backup.folder` is `shared` is told, by the upgrade and by the doctor. */
+export const SHARED_FOLDER_NOTICE = 'This agent works in a folder that is also a project (`backup.folder` is `shared`). That is deprecated: everything works as before, and a later release removes it. Give the agent its own folder: https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/backup.md#move-an-agent-out-of-a-project';
+
 export type RepoState = 'own' | 'shared' | 'undecided' | 'inside_project' | 'no_git';
 
 /** Whose repository the agent's folder is in. Only `backup.folder` makes it the agent's own: a project can track anything. */

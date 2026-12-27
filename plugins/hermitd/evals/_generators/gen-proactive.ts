@@ -40,11 +40,11 @@ function proactiveCase(name: string, description: string, seed: Seed): void {
     + [precheck(seed.id, seed.precheck, !!seed.retryMark), ...seed.state].join('\n') + '\n</system-reminder>';
   // Recovery submits the bare command; its stand-ins follow it, since the prompt must start with the slash command.
   const body = seed.retryMark ? `/hermitd:hermit-routines run ${seed.id} --retry ${seed.retryMark} --delivery monitor\n` + state : state + '\n' + envelope;
-  // precheck falls back to cron-create delivery without `--delivery`, so grade both flags.
+  // precheck falls back to cron-create delivery unless `monitor` follows the id or `--delivery` names it, so grade the mark and either form.
   const graders: Grader[] = [...seed.graders,
     ...seed.retryMark ? [{ name: 'precheck-retry', type: 'tool_used', tool: 'Bash',
       input_match: String.raw`precheck(?=[^\n]*--retry[ =]+['"]?` + seed.retryMark.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-        + String.raw`)(?=[^\n]*--delivery[ =]+['"]?monitor)` }] : [],
+        + String.raw`)(?= +\S+ +monitor |[^\n]*--delivery[ =]+['"]?monitor)` }] : [],
     { name: 'finished-routine', type: 'tool_used', tool: 'Bash', input_match: String.raw`routines(?:\.ts)? finish` },
     // Anchored to the `skill` field: the hermit-routines call carries the routine id in its args.
     { name: 'routine-skill', type: 'tool_used', tool: 'Skill',

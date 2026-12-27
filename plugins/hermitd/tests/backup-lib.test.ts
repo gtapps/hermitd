@@ -365,7 +365,7 @@ describe('status file', () => {
 
 describe('validate-config: backup block', () => {
   const base = {
-    agent_name: null, language: null, timezone: null, escalation: 'balanced',
+    agent_name: null, language: null, timezone: null,
     channels: {}, env: {}, routines: [],
     heartbeat: { enabled: true, active_hours: { start: '08:00', end: '23:00' } },
   };

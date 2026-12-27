@@ -238,11 +238,11 @@ describe('settings-edit.ts CLI', () => {
 
   test('set a scalar leaf, preserving siblings', async () => {
     const dir = freshDir();
-    const file = seedConfig(dir, { agent_name: 'Atlas', language: 'pt', escalation: 'balanced' });
-    const r = await runEdit({ args: [file, 'set', 'escalation', 'autonomous'] });
+    const file = seedConfig(dir, { agent_name: 'Atlas', language: 'pt', model: 'sonnet' });
+    const r = await runEdit({ args: [file, 'set', 'model', 'opus'] });
     expect(r.exitCode).toBe(0);
     expect(r.stdout.trim()).toBe('OK');
-    expect(readConfig(file)).toEqual({ agent_name: 'Atlas', language: 'pt', escalation: 'autonomous' });
+    expect(readConfig(file)).toEqual({ agent_name: 'Atlas', language: 'pt', model: 'opus' });
   });
 
   test('set JSON-parses booleans and numbers', async () => {
@@ -390,7 +390,6 @@ describe('settings registry', () => {
     const validator = fs.readFileSync(path.join(PLUGIN_ROOT, 'scripts', 'validate-config.ts'), 'utf8');
     expect(validator).toContain("from './lib/settings/enums'");
     // The literal arrays must be gone from the validator.
-    expect(validator).not.toContain("['conservative', 'balanced', 'autonomous']");
     expect(validator).not.toContain("['budget', 'balanced', 'quality']");
   });
 });
@@ -400,27 +399,27 @@ describe('settings-edit show', () => {
 
   test('carries live values, not an invented example', () => {
     const dir = freshDir();
-    const file = seedConfig(dir, { agent_name: 'Atlas', escalation: 'autonomous', remote: false });
+    const file = seedConfig(dir, { agent_name: 'Atlas', timezone: 'UTC', remote: false });
     const out = showData(JSON.parse(fs.readFileSync(file, 'utf8')), file);
     expect(row(out, 'identity', 'name').value).toBe('Atlas');
-    expect(row(out, 'identity', 'escalation').value).toBe('autonomous');
+    expect(row(out, 'identity', 'timezone').value).toBe('UTC');
     expect(row(out, 'operational', 'remote')).toEqual({ arg: 'remote', label: 'Remote control', value: false, applies: 'next hermitd-start' });
   });
 
   test('tunables carry their source: absent is default, present is custom even at the default', () => {
-    const out = showData({ escalation: 'balanced', quality_gate: { tier: 'budget' } }, 'cfg.json');
+    const out = showData({ timezone: 'UTC', quality_gate: { tier: 'budget' } }, 'cfg.json');
     expect(row(out, 'operational', 'model')).toMatchObject({ value: 'sonnet', source: 'default' });
     expect(row(out, 'operational', 'quality-gate')).toMatchObject({ value: 'budget', source: 'custom' });
-    expect(row(out, 'identity', 'escalation')).not.toHaveProperty('source');
+    expect(row(out, 'identity', 'timezone')).not.toHaveProperty('source');
   });
 
   test('migrate drop-defaults strips defaults once and keeps custom values', async () => {
     const dir = freshDir();
-    const file = seedConfig(dir, { agent_name: 'A', escalation: 'balanced', model: 'sonnet', heartbeat: { enabled: true, every: '1h' }, routines: [] });
+    const file = seedConfig(dir, { agent_name: 'A', remote: true, model: 'sonnet', heartbeat: { enabled: true, every: '1h' }, routines: [] });
     const r = await runEdit({ args: [file, 'migrate', 'drop-defaults'] });
     expect(r.exitCode).toBe(0);
     expect(JSON.parse(r.stdout).removed.sort()).toEqual(['heartbeat.enabled', 'model']);
-    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ agent_name: 'A', escalation: 'balanced', heartbeat: { every: '1h' }, routines: [] });
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ agent_name: 'A', remote: true, heartbeat: { every: '1h' }, routines: [] });
     const again = await runEdit({ args: [file, 'migrate', 'drop-defaults'] });
     expect(again.stdout.trim()).toBe('OK');
   });
@@ -469,12 +468,12 @@ describe('settings-edit show', () => {
 describe('settings-edit apply-known', () => {
   test('writes the registry path and preserves siblings', async () => {
     const dir = freshDir();
-    const file = seedConfig(dir, { agent_name: 'Atlas', escalation: 'balanced', custom_key: 'kept' });
-    const r = await runEdit({ args: [file, 'apply-known', 'escalation', 'autonomous'] });
+    const file = seedConfig(dir, { agent_name: 'Atlas', browser: { engine: 'chrome' }, custom_key: 'kept' });
+    const r = await runEdit({ args: [file, 'apply-known', 'browser-engine', 'firefox'] });
     expect(r.exitCode).toBe(0);
-    expect(JSON.parse(r.stdout)).toEqual({ path: 'escalation', value: 'autonomous', previous: 'balanced', applies: 'immediately' });
+    expect(JSON.parse(r.stdout)).toEqual({ path: 'browser.engine', value: 'firefox', previous: 'chrome', applies: byArg('browser-engine')!.applies });
     const cfg = readConfig(file);
-    expect(cfg.escalation).toBe('autonomous');
+    expect(cfg.browser.engine).toBe('firefox');
     expect(cfg.custom_key).toBe('kept');
     expect(cfg.agent_name).toBe('Atlas');
     const first = JSON.parse((await runEdit({ args: [file, 'apply-known', 'timezone', 'Europe/Lisbon'] })).stdout);
@@ -484,7 +483,7 @@ describe('settings-edit apply-known', () => {
 
   test('the read verbs and apply-known report a missing config and create nothing', async () => {
     const file = path.join(freshDir(), 'config.json');
-    for (const args of [['show'], ['describe', 'escalation'], ['get', 'routines'], ['apply-known', 'escalation', 'autonomous']]) {
+    for (const args of [['show'], ['describe', 'browser-engine'], ['get', 'routines'], ['apply-known', 'browser-engine', 'firefox']]) {
       const r = await runEdit({ args: [file, ...args] });
       expect(r.exitCode).toBe(0);
       expect(JSON.parse(r.stdout)).toEqual({ status: 'none', reason: 'no_config' });
@@ -494,31 +493,32 @@ describe('settings-edit apply-known', () => {
 
   test('refuses a value outside the enum', async () => {
     const dir = freshDir();
-    const file = seedConfig(dir, { escalation: 'balanced' });
-    const r = await runEdit({ args: [file, 'apply-known', 'escalation', 'aggressive'] });
+    const file = seedConfig(dir, { browser: { engine: 'chrome' } });
+    const r = await runEdit({ args: [file, 'apply-known', 'browser-engine', 'safari'] });
     expect(r.exitCode).toBe(0);
     const out = JSON.parse(r.stdout);
     expect(out).toMatchObject({ status: 'refused', reason: 'invalid_value' });
-    expect(out.detail).toContain('conservative');
-    expect(readConfig(file).escalation).toBe('balanced'); // unchanged
+    expect(out.detail).toContain('firefox');
+    expect(readConfig(file).browser.engine).toBe('chrome'); // unchanged
   });
 
   test('retired setting arguments do not modify config', () => {
-    const cfg = { agent_name: 'Atlas', escalation: 'balanced' };
+    const cfg = { agent_name: 'Atlas', remote: true };
     expect(applyKnown(cfg, 'sign-off', 'Atlas out.').ok).toBe(false);
     expect(applyKnown(cfg, 'idle', 'wait').ok).toBe(false);
-    expect(cfg).toEqual({ agent_name: 'Atlas', escalation: 'balanced' });
+    expect(applyKnown(cfg, 'escalation', 'balanced').ok).toBe(false);
+    expect(cfg).toEqual({ agent_name: 'Atlas', remote: true });
   });
 
   test('describe prints the registry row and the stored value, and writes nothing', async () => {
     const dir = freshDir();
-    const file = seedConfig(dir, { escalation: 'balanced' });
+    const file = seedConfig(dir, { browser: { engine: 'chrome' } });
     const before = fs.readFileSync(file, 'utf8');
-    const r = await runEdit({ args: [file, 'describe', 'escalation'] });
+    const r = await runEdit({ args: [file, 'describe', 'browser-engine'] });
     expect(r.exitCode).toBe(0);
     expect(JSON.parse(r.stdout)).toEqual({
-      label: 'Escalation', hint: 'how much it acts without asking',
-      kind: 'enum', values: ['conservative', 'balanced', 'autonomous'], value: 'balanced', applies: 'immediately',
+      label: 'Browser engine', hint: byArg('browser-engine')!.hint,
+      kind: 'enum', values: ['chrome', 'firefox', 'lightpanda', 'obscura'], value: 'chrome', source: 'custom', applies: byArg('browser-engine')!.applies,
     });
     expect(fs.readFileSync(file, 'utf8')).toBe(before);
 
@@ -558,7 +558,7 @@ describe('settings-edit apply-known', () => {
     const cfg: any = {};
     expect(applyKnown(cfg, 'name', 'none').ok).toBe(true);
     expect(cfg.agent_name).toBeNull();
-    expect(applyKnown(cfg, 'escalation', 'none').ok).toBe(false);
+    expect(applyKnown(cfg, 'browser-engine', 'none').ok).toBe(false);
     // `null` turns these off in the file, but clearing them here would not mean "default".
     for (const arg of ['remote', 'permissions', 'browser-inactivity-timeout', 'browser-saved-logins', 'skills-learning']) {
       expect([arg, applyKnown({}, arg, 'none').ok]).toEqual([arg, false]);
@@ -687,7 +687,7 @@ function auditRows(dir: string): any[] {
 // thing under test.
 function validConfig(extra: any = {}): any {
   return {
-    agent_name: 'Atlas', language: 'en', timezone: 'UTC', escalation: 'balanced',
+    agent_name: 'Atlas', language: 'en', timezone: 'UTC',
     channels: {}, env: {}, heartbeat: { enabled: false }, routines: [], quality_gate: { tier: 'budget' },
     ...extra,
   };
@@ -708,10 +708,10 @@ describe('settings-edit audit ledger', () => {
 
   test('apply-known and toggle are audited too', async () => {
     const dir = freshDir();
-    const file = seedConfig(dir, validConfig());
-    await runEdit({ args: [file, 'apply-known', 'escalation', 'autonomous'] });
+    const file = seedConfig(dir, validConfig({ browser: { engine: 'chrome' } }));
+    await runEdit({ args: [file, 'apply-known', 'browser-engine', 'firefox'] });
     await runEdit({ args: [file, 'toggle', 'remote'] });
-    expect(auditRows(dir).map((r) => r.path)).toEqual(['escalation', 'remote']);
+    expect(auditRows(dir).map((r) => r.path)).toEqual(['browser.engine', 'remote']);
   });
 
   test('a saved unreadable duration blocks neither other settings nor its own repair, but not another unreadable one', async () => {
@@ -1161,6 +1161,39 @@ describe('migrate dream-budget-default', () => {
     expect((await migrate(custom)).exitCode).toBe(0);
     expect(readConfig(custom).knowledge.dream_max_budget_usd).toBe(7);
   });
+});
+
+describe('migrate drop-escalation', () => {
+  const migrate = (file: string) => runEdit({ args: [file, 'migrate', 'drop-escalation'] });
+
+  test('removes the key once, and tells only an agent whose behavior changes', async () => {
+    for (const [value, noted] of [['conservative', true], ['balanced', false], ['autonomous', false], [null, false]] as const) {
+      const file = seedConfig(freshDir(), validConfig({ escalation: value, custom_key: 'kept' }));
+      const first = await migrate(file);
+      expect(first.exitCode).toBe(0);
+      const report = JSON.parse(first.stdout);
+      expect(report.removed).toEqual(['escalation']);
+      expect([value, 'note' in report]).toEqual([value, noted]);
+      if (noted) expect(report.note).toContain('INSTRUCTIONS.md');
+      expect(readConfig(file)).toEqual(validConfig({ custom_key: 'kept' }));
+      const bytes = fs.readFileSync(file, 'utf8');
+      const second = await migrate(file);
+      expect([second.exitCode, second.stdout.trim()]).toEqual([0, 'OK']);
+      expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
+    }
+  });
+});
+
+test('migrate shared-folder-notice tells only an agent in a shared folder, and writes nothing', async () => {
+  for (const [backup, noted] of [[{ folder: 'shared' }, true], [{ folder: 'agent' }, false], [undefined, false]] as const) {
+    const file = seedConfig(freshDir(), validConfig(backup ? { backup } : {}));
+    const before = fs.readFileSync(file, 'utf8');
+    const r = await runEdit({ args: [file, 'migrate', 'shared-folder-notice'] });
+    expect(r.exitCode).toBe(0);
+    if (noted) expect(JSON.parse(r.stdout)).toEqual({ note: expect.stringContaining('docs/backup.md#move-an-agent-out-of-a-project') });
+    else expect(r.stdout.trim()).toBe('OK');
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
+  }
 });
 
 describe('migrate queue-nudge-default', () => {
