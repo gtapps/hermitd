@@ -7,3 +7,4 @@
 ### Changed
 
 - Every right is named `area:action`, such as `agent:pause`, `session:model` or `answer:questions`.
+- Someone who asks in chat to save or delete a browser login and may not is also told the command that does it on the host.

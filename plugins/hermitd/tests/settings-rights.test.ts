@@ -128,6 +128,15 @@ const CLOSED: [string, Call][] = [
 ];
 const label = (call: Call) => typeof call === 'string' ? call : 'command' in call ? call.command : `${call.tool} ${call.file}`;
 
+test('a refused saved login names the host command for it, and nothing else does', () => {
+  const said = (call: Call) => decide(call, [from('op')], {});
+  const save = said(`printf '%s' secret-1 | .hermit/bin/hermitd-run browser-agent save-login shop --url 'https://a.example/login' --username u`);
+  expect(save).toContain("`hermitd run browser-agent save-login <name> --url '<login-url>' --username '<user>'`");
+  expect(save).not.toContain('secret-1');
+  expect(said('hermitd run browser-agent delete-login shop')).toContain('`hermitd run browser-agent delete-login <name>`');
+  expect(said(edit('set auth_mode subscription'))).not.toContain('hermitd run');
+});
+
 describe('each kind of change against each kind of turn', () => {
   test.each([...OPEN, ...CLOSED].map(([right, call]) => [right, label(call), call] as const))('%s: %s', (right, _, call) => {
     const closed = CLOSED_ACTIONS.includes(right);

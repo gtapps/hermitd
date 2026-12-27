@@ -46,9 +46,9 @@ type Json = any;
 /**
  * One thing a call would change: its name, never a value, and every right it takes. `a|b` is either of two. `instead` is
  * what to say when a right is missing or nobody asked, `chat` the one chat it reaches, `gives` that it makes someone a
- * holder of its right, and `host` that no right in chat covers it.
+ * holder of its right, `host` that no right in chat covers it, and `onHost` the command that does it on the host.
  */
-export type Change = { what: string; rights: string[]; instead?: string; chat?: string; gives?: true; host?: true };
+export type Change = { what: string; rights: string[]; instead?: string; chat?: string; gives?: true; host?: true; onHost?: string };
 
 /** How a command starts one of hermitd's own scripts. */
 const RUNNER = String.raw`\b(?:bun(?:\s+run)?|hermitd-run|hermitd-exec\.sh|hermitd\s+run(?:\s+\S+)?)`;
@@ -270,7 +270,7 @@ function settle(payload: Json, changes: Change[], o: RoutineOrigin): void {
   if (o.kind === 'channel' && o.sender && !o.wake) {
     for (const change of changes) for (const right of change.rights) {
       const missing = missingRight(o, change, right);
-      if (missing) return deny(change.instead ?? missing);
+      if (missing) return deny(change.instead ?? (change.onHost ? `${missing} Add the command that does it on the host, filled in and never with a password: \`${change.onHost}\`` : missing));
     }
     if (!o.proven) deny(o.forged ? NOT_DELIVERED : NOT_ALONE);
     return;
@@ -1426,7 +1426,8 @@ const COMMAND_RIGHTS: [RegExp, Change][] = [
   [/\supgrade-attempt(?:\.ts)?\s+restore\b/, { what: 'files kept from before the upgrade', rights: ['settings:change'] }],
   [/\smessages(?:\.ts)?\s+(?:set|reset)\b/, { what: 'fixed notice texts', rights: ['settings:change'] }],
   [/\strust-workspace(?:\.ts)?\s+apply\b/, { what: 'trust of a repository', rights: ['settings:change'] }],
-  [/\sbrowser-agent(?:\.ts)?\s+(?:save|delete)-login\b/, { what: 'saved browser logins', rights: ['security:credentials'] }],
+  [/\sbrowser-agent(?:\.ts)?\s+save-login\b/, { what: 'saved browser logins', rights: ['security:credentials'], onHost: "hermitd run browser-agent save-login <name> --url '<login-url>' --username '<user>'" }],
+  [/\sbrowser-agent(?:\.ts)?\s+delete-login\b/, { what: 'saved browser logins', rights: ['security:credentials'], onHost: 'hermitd run browser-agent delete-login <name>' }],
   [/\shatch-config(?:\.ts)?(?=\s|$)/, { what: 'config.json', rights: [], host: true, instead: 'Only setup writes the settings this way, and setup is typed on the host. Nothing was changed. Change one setting with the settings skill instead.' }],
 ];
 /** Every word of a run: after `hermitd run`, the first one can name the agent or be the script itself. */
