@@ -150,7 +150,11 @@ describe('each kind of change against each kind of turn', () => {
       expect(decide(call, [from('member')], { mode })).toContain('This sender may not do this');
       expect(decide(call, [from('fin')], { ...also, mode })).toBeNull();
       expect(decide(call, [from('op')], { ...also, mode })).toContain('This sender may not do this');
-      expect(decide(call, [from('fin'), joining('member')], { ...also, mode })).toContain('Another message joined this turn');
+      for (const turn of [[from('fin'), joining('member')], [from('member'), joining('fin')]]) {
+        const refused = decide(call, turn, { ...also, mode });
+        expect(refused).toContain('Another message joined this turn');
+        expect(refused).not.toContain('may not do this');
+      }
       for (const turn of [[WAKE], [START]]) expect(decide(call, turn, { ...also, mode })).toContain('No person started this turn');
     }
   });
@@ -380,4 +384,44 @@ test('setup, the config by hand and the agent\'s own state are never written fro
     expect(decide(call, [WAKE]), label(call)).toBeTruthy();
     expect(decide(call, [TYPED]), label(call)).toBeNull();
   }
+});
+
+describe('someone without the right opens the turn and another person asks in it', () => {
+  const RESEND = 'Another message joined this turn';
+  const queued = (kind: string, prompt: string) => ({ type: 'attachment', attachment: { type: 'queued_command', origin: { kind }, prompt } });
+  const NAMELESS = '<channel source="discord" chat_id="100" user="member">mais uma coisa</channel>';
+  const CALLS: [string, string][] = [
+    ['a setting', edit('set agent_name Rex')],
+    ['a change a chat may make for itself', edit(`set channels.discord.passive_chats ${json(['7'])}`)],
+    ['a call that could not be read', edit('set agent_name "$NAME"')],
+    ['costs', '.hermit/bin/hermitd-run cost-report .hermit'],
+    ['a mod', '.hermit/bin/hermitd-run mod-remove weather'],
+  ];
+  const ACTIONS: [string, string][] = [
+    ['the model', edit('set model opus')],
+    ['a queued command', ".hermit/bin/hermitd-run harness-request /compact"],
+    ['a skill action', '.hermit/bin/hermitd-run access .hermit run refund'],
+  ];
+  test.each(CALLS)('%s: they are asked to send it again', (_, call) => {
+    const config = { grants: { 'code:mods': ['operators'] } };
+    const alone = decide(call, [from('member')], { config });
+    expect(alone).toBeString();
+    expect(alone).not.toContain(RESEND);
+    for (const turn of [[from('member'), joining('op')], [from('member'), queued('task-notification', 'wake'), joining('op')]]) {
+      expect(decide(call, turn, { config })).toContain(RESEND);
+    }
+    // Nobody else wrote: sending it again would not help.
+    for (const late of [joining('member'), queued('task-notification', 'wake'), queued('peer', from('op').message.content)]) {
+      expect(decide(call, [from('member'), late], { config })).toBe(alone);
+    }
+    const nameless = decide(call, [user(NAMELESS, 'channel')], { config });
+    expect(decide(call, [user(NAMELESS, 'channel'), queued('channel', NAMELESS)], { config })).toBe(nameless);
+  });
+  test.each(ACTIONS)('%s: the same', (_, call) => {
+    const config = { grants: { 'skill:refund': ['operators'] } };
+    expect(decide(call, [from('op')], { config })).toBeNull();
+    expect(decide(call, [from('member')], { config })).toContain('This sender may not do this');
+    for (const turn of [[from('member'), joining('op')], [from('op'), joining('member')]]) expect(decide(call, turn, { config })).toContain(RESEND);
+    expect(decide(call, [from('op'), queued('task-notification', 'wake')], { config })).toContain('does not show one person asking');
+  });
 });

@@ -11,7 +11,7 @@ import { agentId } from './cc-compat';
 import { cachedParentChat } from './channel-chats';
 import { isPlainObject } from './config-read';
 import { parseKey } from './conversation-key';
-import { access, hermitDir, isInjected, unattendedSession, verdictOf, type RoutineOrigin } from './turn-origin';
+import { access, hermitDir, isInjected, othersWrote, unattendedSession, verdictOf, type RoutineOrigin } from './turn-origin';
 import { innerCommand } from './watch-text';
 
 type Json = any;
@@ -63,7 +63,7 @@ function refusal(covered: string[], { what, it, others, report }: Words, payload
   if (!rules.length) return null;
   const refused = { rules, what: `${what} (${rules.join(', ')})${by.length ? ` in ${by.join(', ')}` : ''}` };
   if (isInjected(payload)) return { ...refused, reason: `Refused: this matches ${quoted(rules)}. A command a skill runs while it loads cannot be checked: run it as an ordinary command instead. ${others}` };
-  if (o.kind === 'channel' && o.sender && (!o.wake || proven)) {
+  if (o.kind === 'channel' && o.sender && (!o.wake || proven) && !othersWrote(o)) {
     const closed = rules.find(rule => !verdictOf(o, rule)!.allowed);
     if (closed) return { ...refused, reason: `Refused: ${it} \`${closed}\`: ${openToWords(verdictOf(o, closed)!.who)}. ${others} Tell the person who asked in one line, in their language, who can ask for it.` };
   }

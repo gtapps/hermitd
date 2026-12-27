@@ -31,7 +31,7 @@ import { cachedChat, cachedParentChat, isThreadChannelType } from './lib/channel
 import { sha256 } from './lib/hash';
 import { coversChat, isKey, parseKey } from './lib/conversation-key';
 import { agentId, resolveProjection, transcriptPath } from './lib/cc-compat';
-import { access, approvalTurn, currentTurn, hermitDir, isInjected, originMay, startCall, turnChannelSenders, turnConversation, verdictOf, type RoutineOrigin, type SenderClaim } from './lib/turn-origin';
+import { access, approvalTurn, currentTurn, hermitDir, isInjected, originMay, othersWrote, startCall, turnChannelSenders, turnConversation, verdictOf, type RoutineOrigin, type SenderClaim } from './lib/turn-origin';
 import { channelStateDirs } from './lib/channel-config';
 import { BYPASS_KEY } from './lib/bypass-acceptance';
 import { accessScript } from './lib/plugin-access';
@@ -285,6 +285,7 @@ function settle(payload: Json, changes: Change[], o: RoutineOrigin): void {
   if (isInjected(payload)) return deny(`Refused: ${what}. A command a skill runs while it loads cannot be approved: run it as an ordinary command instead`);
   const byHand = changes.find(change => change.host);
   if (byHand) return deny(byHand.instead!);
+  if (othersWrote(o)) return deny(NOT_ALONE);
   if (o.kind === 'channel' && o.sender && !o.wake) {
     for (const change of changes) for (const right of change.rights) {
       const missing = missingRight(o, change, right);
@@ -378,6 +379,7 @@ function actionRefusal(command: string, settingsText: string, origin: () => Rout
   for (const action of wanted) {
     // The agent's own upkeep may change the model or effort; a lab's script always needs a person.
     if (o.kind === 'terminal' && (o.proven || (!action.startsWith('skill:') && !joined()))) continue;
+    if (othersWrote(o)) return NOT_ALONE;
     if (o.kind === 'channel' && o.sender && !o.wake && o.proven) {
       const { allowed, who } = may(config, policy, o.sender, action);
       if (allowed) continue;
@@ -1183,7 +1185,7 @@ function readRefusal(command: string, origin: () => RoutineOrigin): string | nul
       if (chats.length && chats.every(chat => ownsChat(chat, o.key))) continue;
       return `A chat turn searches its own chat only. Run it again with --chat=${o.key}`;
     }
-    return rights.some(right => originMay(o, right)) ? NOT_ALONE : closedTo(rights[0], verdictOf(o, rights[0])!.who);
+    return othersWrote(o) || rights.some(right => originMay(o, right)) ? NOT_ALONE : closedTo(rights[0], verdictOf(o, rights[0])!.who);
   }
   return null;
 }
@@ -1531,7 +1533,7 @@ function main(payload: any): void {
         const manager = value.kind !== 'unknown' && value.proven && !(value.kind === 'channel' && value.wake) && originMay(value, 'code:mods');
         if (!manager) {
           const closed = labCloses(value, 'code:mods');
-          deny(closed ? closedTo('code:mods', closed.who)
+          deny(othersWrote(value) ? NOT_ALONE : closed ? closedTo('code:mods', closed.who)
             : 'Only the operator can install, pin or remove the agent\'s mods, from the terminal or their own chat. Tell them what you would install and why.');
           return;
         }
