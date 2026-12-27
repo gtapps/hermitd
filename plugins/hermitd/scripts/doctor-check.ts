@@ -1595,7 +1595,9 @@ const TOOL_GRANT_PREFIX = 'tool-grant:';
  *  what is `unchecked`, and `escalate` leaves earlier findings about those names alone. */
 function checkToolGrants(p: DoctorPaths = PATHS, missing?: string[]): Json[] {
   const id = 'tool-grants';
-  const names = toolGrants(accessPolicy(readConfigOrNull(p.hermitDir) ?? {}));
+  const config = readConfigOrNull(p.hermitDir);
+  if (!config) return [{ id, status: 'ok', detail: 'config unreadable, see the config check', unreadable: true }];
+  const names = toolGrants(accessPolicy(config));
   if (!names.length) return [{ id, status: 'ok', detail: 'no connected tool in grants' }];
   if (!missing) return [{ id, status: 'ok', detail: `${names.length} connected tool name(s) in grants, not looked up yet`, unchecked: names }];
   const gone = names.filter(name => missing.includes(name));
@@ -2935,6 +2937,7 @@ function escalate(checks: Json[], nowIso: string, dir: string = PATHS.hermitDir)
     // notification, exactly on the broken install where the findings matter most.
     try { fs.mkdirSync(path.dirname(ledgerPath), { recursive: true }); } catch { /* write below reports the failure */ }
     const failing = new Map<string, Json>();
+    const grantsUnreadable = checks.some(c => c?.unreadable);
     const unchecked = new Set<string>(checks.flatMap(c => (c?.unchecked ?? []).map((name: string) => DOCTOR_PREFIX + TOOL_GRANT_PREFIX + name)));
     for (const c of checks) {
       if (c?.status === 'warn' || c?.status === 'fail') failing.set(DOCTOR_PREFIX + c.id, c);
@@ -2967,7 +2970,7 @@ function escalate(checks: Json[], nowIso: string, dir: string = PATHS.hermitDir)
         }
       }
       for (const key of Object.keys(alerts)) {
-        if (key.startsWith(DOCTOR_PREFIX) && !failing.has(key) && !unchecked.has(key)) {
+        if (key.startsWith(DOCTOR_PREFIX) && !failing.has(key) && !unchecked.has(key) && !(grantsUnreadable && key.startsWith(DOCTOR_PREFIX + TOOL_GRANT_PREFIX))) {
           delete alerts[key];
           resolved.push(key.slice(DOCTOR_PREFIX.length));
         }

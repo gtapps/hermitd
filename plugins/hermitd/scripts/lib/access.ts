@@ -67,7 +67,7 @@ export const areaRights = (name: string): string[] => name.endsWith(':*')
 export const isToolName = (name: string): boolean => /^mcp__[A-Za-z0-9_-]+?__(?:\*|[A-Za-z0-9_-]+)$/i.test(name);
 
 /** Signing a server in keeps its own right, `login:tools`, so a grant for the whole server leaves these two alone. */
-const SIGN_IN_TOOL = /__(?:complete_)?authenticat(?:e|ion)$/i;
+const SIGN_IN_TOOL = /__(?:authenticate|complete_authentication)$/i;
 
 /** The entry of `rules` that covers a tool: the longest match, so a tool's own entry beats its server's. Capitals make no difference. */
 function toolRule(rules: Record<string, string[]>, tool: string): string | undefined {
@@ -477,10 +477,12 @@ export const routesFor = (policy: AccessPolicy, kind: string): string[] => {
 
 /** What is wrong with a name that starts like a connected tool's, in words for whoever wrote it; null when it can be used. */
 function toolNameProblem(config: Json, name: string): string | null {
-  const [, server, tool] = /^mcp__(.+?)__(.+)$/i.exec(name) ?? [];
-  if (!server || server.includes('*')) return 'name one tool, mcp__<server>__<tool>, or a whole server, mcp__<server>__*';
-  if (tool !== '*' && tool.includes('*')) return `* stands for a whole server only: name each tool, or use mcp__${server}__*`;
-  if (!isToolName(name)) return `Claude Code writes every other character in a tool's name as _: use ${name.replace(/[^\w*-]/g, '_')}`;
+  if (!isToolName(name)) {
+    const spelled = name.replace(/[^\w*-]/g, '_');
+    if (isToolName(spelled)) return `Claude Code writes every other character in a tool's name as _: use ${spelled}`;
+    const [, server] = /^mcp__([^*]+?)__.*\*/i.exec(spelled) ?? [];
+    return server ? `* stands for a whole server only: name each tool, or use mcp__${server}__*` : 'name one tool, mcp__<server>__<tool>, or a whole server, mcp__<server>__*';
+  }
   return isChannelTool(config, name) ? 'this is the agent\'s own channel, which it needs to answer anyone: no grant applies to it' : null;
 }
 

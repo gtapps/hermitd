@@ -80,8 +80,10 @@ function refusal(covered: string[], { what, it, others, report }: Words, payload
   const entries = rules.map(rule => {
     const { keys: [key] } = ruleFor(config, policy, place, rule);
     const at = key?.startsWith('chat_grants.') ? key.replace(/\.(?:Bash\(|mcp__).*$/i, '') : 'grants';
-    // A tool its server's entry covers has no list of its own yet.
-    return `\`${at}."${rule}"\`${key && !key.endsWith(`.${rule}`) ? ` (who is there today is in \`${key}\`)` : ''}`;
+    const written = key?.slice(at.length + 1);
+    // The lab may have written the tool's name in other capitals. One its server's entry covers has no list of its own yet.
+    const own = written === undefined || written.toLowerCase() === rule.toLowerCase();
+    return `\`${at}."${own ? written ?? rule : rule}"\`${own ? '' : ` (who is there today is in \`${key}\`)`}`;
   });
   return { ...refused, standing: ` Say in the question that the yes can be for this once or from now on. From now on is a change of its own, asked for by someone who may change rights: ${entries.join(' and ')} ${rules.length > 1 ? 'each keep' : 'keeps'} who is there today and also ${rules.length > 1 ? 'name' : 'names'} ${by.map(work => `"${work}"`).join(' and ')}.` };
 }

@@ -443,6 +443,11 @@ describe('routine gate — doctor builtin', () => {
     const missing = () => runDoctor(dir, ['--tools-missing', 'mcp__erp__pay', 'mcp__other__x']);
     expect(owed(await missing())).toEqual(['tool-grant:mcp__erp__pay']);
     await runDoctor(dir, ['--mark-notified', 'tool-grant:mcp__erp__pay']);
+    // Nor is it solved because the config could not be read for a moment.
+    const saved = fs.readFileSync(file, 'utf8');
+    fs.writeFileSync(file, '{ broken');
+    await runDoctor(dir, ['--gate']);
+    fs.writeFileSync(file, saved);
     // The next gate looks nothing up, so it must not take the finding for solved.
     expect(await gate()).toBe('WAKE');
     expect(owed(await missing())).toEqual([]);

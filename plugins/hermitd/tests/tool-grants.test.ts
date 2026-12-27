@@ -102,6 +102,9 @@ describe('work nobody asked for in that turn', () => {
     expect(call(PAY, [fire('digest')], { grants: { 'mcp__erp__*': ['finance'] } })).toContain('`grants."mcp__erp__pay"` (who is there today is in `grants.mcp__erp__*`)');
     expect(call(PAY, [fire('digest')], { chat_grants: { 'discord:100': { 'mcp__erp__*': ['operators'] } } })).toContain('`chat_grants.discord:100."mcp__erp__pay"`');
   });
+  test('it keeps the capitals the lab wrote, since a second spelling is refused', () => {
+    expect(call(PAY, [fire('digest')], { grants: { 'mcp__ERP__Pay': ['finance'] } })).toContain('`grants."mcp__ERP__Pay"` keeps');
+  });
   test('the question can be saved', () => {
     const open = /`(\.hermit\/bin\/hermitd-run task open [^`]*)`/.exec(call(PAY, [HEARTBEAT])!)![1];
     const { dir, payload } = install([HEARTBEAT], {});
@@ -145,13 +148,14 @@ describe('which tools a grant covers', () => {
   });
   test('never the agent\'s own channel, but a connector for the same service', () => {
     const channels = { discord: BASE.channels.discord, relay: { plugin: 'lab-relay', allowed_users: ['x'] }, slack: { allowed_users: ['U1'] } };
-    const grants = { 'mcp__plugin_discord_discord__*': [], 'mcp__plugin_lab-relay_chat__reply': [], 'mcp__claude_ai_Slack__*': ['finance'], 'mcp__discord__*': ['finance'] };
-    for (const tool of ['mcp__plugin_discord_discord__reply', 'mcp__plugin_lab-relay_chat__reply']) expect(call(tool, [from('member')], { channels, grants })).toBeNull();
-    for (const tool of ['mcp__claude_ai_Slack__slack_send_message', 'mcp__discord__reply']) expect(call(tool, [from('member')], { channels, grants })).toContain('finance');
+    const grants = { 'mcp__plugin_discord_discord__*': [], 'mcp__plugin_lab-relay_relay__reply': [], 'mcp__plugin_discord_billing__*': ['finance'], 'mcp__claude_ai_Slack__*': ['finance'], 'mcp__discord__*': ['finance'] };
+    for (const tool of ['mcp__plugin_discord_discord__reply', 'mcp__plugin_lab-relay_relay__reply']) expect(call(tool, [from('member')], { channels, grants })).toBeNull();
+    for (const tool of ['mcp__claude_ai_Slack__slack_send_message', 'mcp__discord__reply', 'mcp__plugin_discord_billing__pay']) expect(call(tool, [from('member')], { channels, grants })).toContain('finance');
   });
   test('a server\'s grant leaves its sign-in to login:tools', () => {
     const grants = { 'mcp__erp__*': ['finance'] };
     for (const tool of ['mcp__erp__authenticate', 'mcp__erp__complete_authentication']) expect(call(tool, [from('member')], { grants })).toBeNull();
+    for (const tool of ['mcp__erp__authentication', 'mcp__erp__complete_authenticate']) expect(call(tool, [from('member')], { grants })).toContain('finance');
     expect(call('mcp__erp__authenticate', [from('member')], { grants: { 'mcp__erp__authenticate': ['finance'] } })).toContain('finance');
   });
 });
@@ -159,11 +163,11 @@ describe('which tools a grant covers', () => {
 describe('names in the config', () => {
   const problems = (grants: Record<string, string[]>) => accessProblems(upgraded({ ...BASE, grants }));
   test('a tool, a server, and the routines and watches in its list', () => {
-    expect(problems({ [PAY]: ['finance', 'routine:nightly', 'watch:disk'], 'mcp__claude_ai_Google_Drive__*': ['operators'], 'mcp__a__b__c': [] })).toEqual({ errors: [], warnings: [] });
+    expect(problems({ [PAY]: ['finance', 'routine:nightly', 'watch:disk'], 'mcp__claude_ai_Google_Drive__*': ['operators'], 'mcp__a__b__c': [], 'mcp__erp__eu__*': [], 'mcp__plugin_discord_billing__pay': [] })).toEqual({ errors: [], warnings: [] });
     expect(problems({ [PAY]: ['routine:gone'] }).warnings).toEqual([`grants.${PAY}: no routine named "gone"`]);
   });
   test.each([
-    ['mcp__erp', 'name one tool'], ['mcp__*', 'name one tool'], ['mcp__*__pay', 'name one tool'], ['mcp__erp__get_*', 'use mcp__erp__*'],
+    ['mcp__erp', 'name one tool'], ['mcp__*', 'name one tool'], ['mcp__*__pay', 'name one tool'], ['mcp__erp__get_*', 'use mcp__erp__*'], ['mcp__erp__*_get', 'use mcp__erp__*'],
     ['mcp__My ERP__pay.now', 'use mcp__My_ERP__pay_now'], ['mcp__My ERP__*', 'use mcp__My_ERP__*'],
     ['mcp__plugin_discord_discord__reply', "agent's own channel"], ['mcp__plugin_slack_slack__*', "agent's own channel"],
   ])('%s is refused in plain words', (name, words) => {
