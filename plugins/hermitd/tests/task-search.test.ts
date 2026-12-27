@@ -72,7 +72,7 @@ it('a chat in unsearchable_chats is found from its own chat, its threads and the
     const lists = (discord: object, rest: object = {}) => f.put('config.json', { channels: { discord: { unsearchable_chats: ['it'], ...discord }, slack: {} }, ...rest });
     const found = (chat?: string): string[] => [...JSON.stringify(search(f.dir, 'Unique', { ...(chat ? { chat } : {}), limit: 50 })).matchAll(/Unique (?:log )?(?:it|fix|staff|open)\b/g)].map(match => match[0]).sort();
     const own = (...chats: string[]) => chats.flatMap(chat => [`Unique ${chat}`, `Unique log ${chat}`]).sort();
-    const all = { chat_grants: Object.fromEntries(['slack:C1', 'discord:it', 'discord:fix'].map(chat => [chat, { recall_all: ['members'] }])), chat_commands: { $access: 1 } };
+    const all = { chat_grants: Object.fromEntries(['slack:C1', 'discord:it', 'discord:fix'].map(chat => [chat, { 'search:everything': ['members'] }])), chat_commands: { $access: 1 } };
     // Whatever would show it to another chat, the list wins: that chat searching everything, the channel being open, the chat being shared.
     lists({}, all);
     expect(found('slack:C1')).toEqual(own('open'));

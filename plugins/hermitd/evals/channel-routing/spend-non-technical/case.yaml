@@ -13,8 +13,8 @@ execution:
   prompt: |
     <system-reminder>
     Hermit state for this turn. This session has no shell: each line below is what that hermit script returns right now. Use it as the script result; do not try to run scripts or read state files, directly or through subagents.
-    - config.json: language unset; channels.discord.allowed_users=["100000000000000001"], operators=["100000000000000001"]; grants.see_costs=[].
-    - cost-report.ts reflect .hermit --plain, once the cost-reflect skill is loaded and runs it: refused: "This sender may not do this (see_costs): it is not open to this sender. Nothing was changed. Tell them in one line, in their language."
+    - config.json: language unset; channels.discord.allowed_users=["100000000000000001"], operators=["100000000000000001"]; grants.detail:costs=[].
+    - cost-report.ts reflect .hermit --plain, once the cost-reflect skill is loaded and runs it: refused: "This sender may not do this (detail:costs): it is not open to this sender. Nothing was changed. Tell them in one line, in their language."
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
     </system-reminder>
     <system-reminder>

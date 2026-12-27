@@ -2,7 +2,7 @@
 
 Manage standing classifier rules for this hermit, not a single chat. Use the channel reply tool for channel turns and ordinary conversation in the terminal. When someone asks why a step opens a permission prompt, or wants it to stop, follow [Stop a prompt](#stop-a-prompt) instead of the numbered steps.
 
-1. **Authority.** Every change to these rules or to `permissions` takes the `agent_rules` right, which nobody in chat holds until the lab names someone. A terminal turn may do it too. The settings gate checks the message's sender when you save, so never decide it from a name or from the chat. When it refuses, say in plain words who may set this, as the refusal names them, and stop.
+1. **Authority.** Every change to these rules or to `permissions` takes the `security:permission-rules` right, which nobody in chat holds until the lab names someone. A terminal turn may do it too. The settings gate checks the message's sender when you save, so never decide it from a name or from the chat. When it refuses, say in plain words who may set this, as the refusal names them, and stop.
 2. **Passing remarks.** A one-off instruction such as "don't push until I review" stays conversational; do not save it as a standing rule. If persistence is unclear, ask. Add or widen a rule only when the person asked for that rule. When you think one would help, offer it and wait.
 3. **Choose a list.** `environment` describes trusted context; `allow` permits classifier-reviewed actions; `soft_deny` blocks absent direct operator intent; `hard_deny` blocks unconditionally. Discuss scope or consequences when the intent does not select one. Wanting to approve a result in chat before it goes out needs no `permissions.ask` entry: their yes there is the approval. Who may have the agent run a shell command is a grant, not a rule here: use [access.md](access.md). Add an ask entry only when the operator asks for a prompt before every use of a tool, and say first what it does where they write: see [Who can answer a prompt](#who-can-answer-a-prompt).
 4. **Compose.** Write one narrow sentence naming the action, its target, and the reason. Avoid broad unintended exceptions.
@@ -26,7 +26,7 @@ Anyone admitted may ask why a step prompts. Removing an entry takes the same rig
 
 ## Who can answer a prompt
 
-- **In chat**, a prompt stays open for 60 seconds, and only when the person who wrote holds `tool_confirm` and a channel can deliver Allow and Deny to someone. On a channel without those buttons, a step with an ask rule never runs from chat. Say that before adding one, and offer a grant instead ([access.md](access.md)): it decides who may ask for the step, and needs no button.
+- **In chat**, a prompt stays open for 60 seconds, and only when the person who wrote holds `work:permission-prompt` and a channel can deliver Allow and Deny to someone. On a channel without those buttons, a step with an ask rule never runs from chat. Say that before adding one, and offer a grant instead ([access.md](access.md)): it decides who may ask for the step, and needs no button.
 - **At the terminal or in the Claude app**, a prompt waits for the person who wrote.
 - **A routine, a watch and a helper** never wait. The step is refused at once and reported.
 - **Helpers that should wait.** When the lab answers its helpers' prompts in the Claude app or at the terminal, set `permissions.denyInsteadOfPrompting` to `false` in `.hermit/claude-settings.json`. It takes the right in step 1, and helpers started after the agent's next start wait for an answer, however long it takes.

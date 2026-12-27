@@ -276,13 +276,13 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
   const chatKey = conversationKey(envelope.sourceKey, envelope.chatId, envelope.thread);
   const scheduled = addressed.command === '/scheduled';
   // Anyone else gets a coarse reply.
-  const trusted = allowed(scheduled ? 'scheduled_detail' : 'status_detail');
+  const trusted = allowed(scheduled ? 'detail:scheduled' : 'detail:status');
   const reply = scheduled ? composeScheduledReply(dir, config, chatKey, trusted) : composeStatusReply(dir, config, {
     redact: !trusted,
-    costs: allowed('see_costs'),
+    costs: allowed('detail:costs'),
     senderKey: envelope.userId === null ? null : `${envelope.sourceKey}:${envelope.userId}`,
     chatKey,
-    primary: allowed('decide'),
+    primary: allowed('answer:questions'),
   });
   // Reply to the chat the request arrived on — not the globally-resolved
   // outbound channel — so a status asked in a group or a non-primary channel is

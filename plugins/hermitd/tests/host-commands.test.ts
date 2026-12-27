@@ -105,7 +105,7 @@ describe('what the lab grants', () => {
   test('an operator cannot open a closed command, and opens the others', () => {
     expect(decide(setup({ grants: { 'Bash(npm publish*)': ['operators'] } }), [from('op')])).toContain('to someone who does not hold it');
     expect(decide(setup({ grants: { 'Bash(terraform *)': ['lab_team'], 'Bash(docker *)': ['members'] } }), [from('op')])).toBeNull();
-    expect(decide(setup({ grants: { 'Bash(terraform *)': ['members'] } }), [from('member')])).toContain('(grants_manage)');
+    expect(decide(setup({ grants: { 'Bash(terraform *)': ['members'] } }), [from('member')])).toContain('(grants:manage)');
   });
   test('a rule is a valid action and may name a routine or watch', () => {
     const config = (list: string[]) => upgraded({ ...BASE, grants: { 'Bash(docker *)': list } });
@@ -148,7 +148,7 @@ describe('a subagent works for whoever started it', () => {
     expect(decide('docker ps', [from('member'), ...start, from('op')], {}, agent)).toContain('open only to operators');
     expect(decide('docker ps', [from('op'), ...start, from('member')], {}, agent)).toBeNull();
     expect(decide('docker ps', [from('op'), ...start, joining('member')], {}, agent)).toBeNull();
-    expect(decide(edit('set agent_name Rex'), [from('member'), ...start, from('op')], {}, agent)).toContain('(settings_manage)');
+    expect(decide(edit('set agent_name Rex'), [from('member'), ...start, from('op')], {}, agent)).toContain('(settings:change)');
   });
   test('a restart hands it over, a message to one still at work does not', () => {
     const again = (resumed: boolean) => [from('member'), ...start, from('op'), starts('t2', 'SendMessage'), messaged('t2', 'a1', resumed)];

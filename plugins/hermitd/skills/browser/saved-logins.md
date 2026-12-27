@@ -13,6 +13,6 @@ hermitd run browser-agent save-login <name> --url '<login-url>' --username '<use
 
 At a terminal, the command asks for the password twice without showing it and saves only when both entries match.
 
-Use only `save-login` and `delete-login` for vault writes. For deletion at the host terminal, use `hermitd run browser-agent delete-login <name>`. From chat, saving and deleting take the `credentials_manage` right. If the person chose to paste a password, pass it to `browser-save-login` (Commands) on stdin and keep it out of arguments and replies. When that is refused, say who may do it, and give the terminal command. Follow the browser skill's result table for refusals.
+Use only `save-login` and `delete-login` for vault writes. For deletion at the host terminal, use `hermitd run browser-agent delete-login <name>`. From chat, saving and deleting take the `security:credentials` right. If the person chose to paste a password, pass it to `browser-save-login` (Commands) on stdin and keep it out of arguments and replies. When that is refused, say who may do it, and give the terminal command. Follow the browser skill's result table for refusals.
 
 Record the login name and verified account in the task result. Omit the password.

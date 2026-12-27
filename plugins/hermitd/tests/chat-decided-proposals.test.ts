@@ -247,7 +247,7 @@ describe('answering and delivering', () => {
     try {
       const { id } = mutateTask(wd.hermit, 'open', undefined, { requester: 'agent', title: 'Approval needed', done: 'Answer recorded',
         conversation: `telegram:${MAINTAINER}`, 'waiting-on': 'admin',
-        decision: JSON.stringify({ purpose: 'input', authority: 'admin', rights: ['tool_confirm'], generation: 1, closes_on: ['no'] }) }, '') as { id: string };
+        decision: JSON.stringify({ purpose: 'input', authority: 'admin', rights: ['work:permission-prompt'], generation: 1, closes_on: ['no'] }) }, '') as { id: string };
       const out = await send(wd, stub.url, { maintainer: 'Run the gated step?', decision: { task: id, generation: 1 } });
       expect(JSON.parse(out.stdout).status).toBe('delivered');
       expect(stub.requests.map(q => [q.body.chat_id, q.body.text])).toEqual([[MAINTAINER, 'Run the gated step?']]);

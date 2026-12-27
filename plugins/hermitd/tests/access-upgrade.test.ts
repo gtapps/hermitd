@@ -34,7 +34,7 @@ const sends = (raw: any) => {
 const report = (config: any, dmOf: string | null = null) => convertAccess(structuredClone(config), () => dmOf)!;
 const names = (config: any) => report(config).not_carried.map(row => row.setting);
 
-const OPERATOR = 'pause stop resume clear model decide grants_manage see_costs technical_detail';
+const OPERATOR = 'agent:pause agent:stop agent:resume session:clear session:model answer:questions grants:manage detail:costs detail:technical';
 
 const ONE_OPERATOR = { channels: { telegram: { allowed_users: ['7'], default_chat_id: '7' } } };
 const CLIENT = {
@@ -50,7 +50,7 @@ describe('typical setups', () => {
     expect(allowed(now, at('telegram:7', '7'), OPERATOR)).toEqual(OPERATOR.split(' '));
     expect(sends(now)).toEqual({ briefing: 'telegram:7', technical: 'telegram:7', spend: 'telegram:7', operator_question: 'telegram:7', maintenance: 'telegram:7', agent_login: 'host' });
     expect(now.dashboard_detail).toBe('full');
-    expect(report(ONE_OPERATOR, '7')).toEqual({ recall_all: ['telegram:7'], not_carried: [{ setting: 'chat_commands.permission-mode' }, { setting: 'send.agent_login' }] });
+    expect(report(ONE_OPERATOR, '7')).toEqual({ 'search:everything': ['telegram:7'], not_carried: [{ setting: 'chat_commands.permission-mode' }, { setting: 'send.agent_login' }] });
     // A home the channel cannot prove to be the operator's own may have other readers.
     expect(sends(upgraded(ONE_OPERATOR)).operator_question).toBe('host');
     expect(sends(upgraded(ONE_OPERATOR, '8')).operator_question).toBe('host');
@@ -61,7 +61,7 @@ describe('typical setups', () => {
     expect(sends(now)).toEqual({ briefing: 'discord:100', technical: 'discord:300', spend: 'discord:300', operator_question: 'discord:300', maintenance: 'discord:100', agent_login: 'host' });
     expect(now.routes).toEqual({ home: { to: 'discord:100' }, lab: { to: 'discord:300' } });
     expect(now.approval_chat).toBe('discord:300');
-    expect(allowed(now, at('discord:300', 'LAB'), OPERATOR)).toEqual(OPERATOR.split(' ').filter(action => action !== 'see_costs'));
+    expect(allowed(now, at('discord:300', 'LAB'), OPERATOR)).toEqual(OPERATOR.split(' ').filter(action => action !== 'detail:costs'));
     expect(allowed(now, at('discord:100', 'C1'), OPERATOR)).toEqual([]);
     expect(now.dashboard_detail).toBeUndefined();
   });
@@ -76,7 +76,7 @@ describe('typical setups', () => {
   test('a client home nobody was named in keeps pause, stop and resume, and lists the rest', () => {
     const old = { operator_profile: 'non-technical', channels: { discord: { default_chat_id: '100' } }, chat_commands: { deploy: { script: 'deploy.ts' }, stop: { enabled: false } } };
     const now = upgraded(old);
-    expect(allowed(now, at('discord:100', 'C1'), `${OPERATOR} command:deploy`)).toEqual(['pause', 'resume']);
+    expect(allowed(now, at('discord:100', 'C1'), `${OPERATOR} command:deploy`)).toEqual(['agent:pause', 'agent:resume']);
     expect(allowed(now, at('discord:400', 'C1'), OPERATOR)).toEqual([]);
     expect(names(old)).toEqual(['channels.discord.operators', 'chat_commands.deploy', 'chat_commands.permission-mode', 'send.agent_login', 'send.operator_question']);
     // The first person on a client's list ran the agent only by being first.
@@ -93,7 +93,7 @@ describe('typical setups', () => {
     const listed = { channels: { ...MEMBERS.channels, connector: { ...MEMBERS.channels.connector, operators: ['OP'] } } };
     for (const [config, op] of [[now, []], [upgraded(listed), OPERATOR.split(' ')]] as const) {
       expect(allowed(config, at('connector:x', 'OP'), OPERATOR)).toEqual([...op]);
-      expect(allowed(config, at('connector:x', 'FIRST'), `status work ${OPERATOR}`)).toEqual(['status', 'work']);
+      expect(allowed(config, at('connector:x', 'FIRST'), `chat:status work:ask ${OPERATOR}`)).toEqual(['chat:status', 'work:ask']);
     }
     expect(report(listed).not_carried).toContainEqual({ setting: 'channels.connector.members_only', value: true });
   });
@@ -102,18 +102,18 @@ describe('typical setups', () => {
 describe('what each old setting becomes', () => {
   test('a home chat that could search everything still can, and a client\'s home chat still cannot', () => {
     const group = { channels: { discord: { operators: ['U1'], default_chat_id: '100' } } };
-    expect(upgraded(group).chat_grants).toEqual({ 'discord:100': { recall_all: ['members'] } });
-    expect(can(upgraded(group), at('discord:100', 'ANYONE'), 'recall_all')).toBe(true);
+    expect(upgraded(group).chat_grants).toEqual({ 'discord:100': { 'search:everything': ['members'] } });
+    expect(can(upgraded(group), at('discord:100', 'ANYONE'), 'search:everything')).toBe(true);
     const now = upgraded(CLIENT);
-    expect([can(now, at('discord:100', 'C1'), 'recall_all'), can(now, at('discord:300', 'LAB'), 'recall_all')]).toEqual([false, true]);
-    expect(report(CLIENT).recall_all).toEqual(['discord:300']);
+    expect([can(now, at('discord:100', 'C1'), 'search:everything'), can(now, at('discord:300', 'LAB'), 'search:everything')]).toEqual([false, true]);
+    expect(report(CLIENT)['search:everything']).toEqual(['discord:300']);
   });
 
   test('command lists become grants, and a chat\'s own rule stays in that chat', () => {
     const old = { channels: { discord: { operators: ['U1'], default_chat_id: '100' } }, chat_commands: {
       clear: { allow: ['operators', 'user:discord:U2'] }, model: { allow: [] }, deploy: { script: 'd.ts', allow: ['operators', 'chat:discord:400'] }, status: { allow: ['nonsense'] } } };
     const now = upgraded(old);
-    expect(now.grants).toEqual({ clear: ['operators', 'discord:U2'], model: [], 'command:deploy': ['operators'], status: [] });
+    expect(now.grants).toEqual({ 'session:clear': ['operators', 'discord:U2'], 'session:model': [], 'command:deploy': ['operators'], 'chat:status': [] });
     expect(now.chat_grants['discord:400']).toEqual({ 'command:deploy': ['members'] });
     expect(now.chat_commands).toEqual({ clear: {}, model: {}, deploy: { script: 'd.ts' }, status: {}, $access: 1 });
     expect(report(old).not_carried).toContainEqual({ setting: 'chat_commands.status.allow', value: 'nonsense' });
@@ -126,7 +126,7 @@ describe('what each old setting becomes', () => {
 
   test('offers in the home chat stay with the people who decided them', () => {
     const now = upgraded({ channels: { discord: { operators: ['U1'], allowed_users: ['U1', 'U2', 'U3'], default_chat_id: '100', proposal_deciders: ['U2'] } } });
-    expect(['U1', 'U2', 'U3'].map(user => can(now, at('discord:100', user), 'offer_chat'))).toEqual([true, true, false]);
+    expect(['U1', 'U2', 'U3'].map(user => can(now, at('discord:100', user), 'answer:proposals'))).toEqual([true, true, false]);
   });
 
   test('a lab chat shared with other chats stays shared, and a chat id no route can hold is listed', () => {
@@ -173,7 +173,7 @@ describe('what each old setting becomes', () => {
     // The old lists never matched an id with a colon in it, and had no length limit.
     const long = 'a'.repeat(129);
     const listed = { channels: { matrix: {} }, chat_commands: { clear: { allow: ['user:matrix:@ana:example.org', `user:matrix:${long}`] } } };
-    const run = (user: string) => may(upgraded(listed), accessPolicy(upgraded(listed)), { source: 'matrix', conversation: 'matrix:C', chatId: 'C', parent: { status: 'none' }, user, verified: user, alone: true }, 'clear').allowed;
+    const run = (user: string) => may(upgraded(listed), accessPolicy(upgraded(listed)), { source: 'matrix', conversation: 'matrix:C', chatId: 'C', parent: { status: 'none' }, user, verified: user, alone: true }, 'session:clear').allowed;
     expect([run('@ana:example.org'), run(long)]).toEqual([false, true]);
   });
 
@@ -181,7 +181,7 @@ describe('what each old setting becomes', () => {
 
 describe('the two rules', () => {
   test('settings under the new names from before the upgrade give nothing and are listed', () => {
-    const planted = { ...CLIENT, groups: { friends: ['discord:STRANGER'] }, grants: { pause: ['members'] }, chat_grants: { 'discord:400': { grants_manage: ['members'] } },
+    const planted = { ...CLIENT, groups: { friends: ['discord:STRANGER'] }, grants: { 'agent:pause': ['members'] }, chat_grants: { 'discord:400': { 'grants:manage': ['members'] } },
       routes: { home: { to: 'discord:400' } }, send: { technical: ['home'] }, approval_chat: 'discord:400', dashboard_detail: 'full', skill_actions: { 'x.ts': 'x' } };
     const converted: any = structuredClone(planted);
     convertAccess(converted, () => null);
@@ -192,11 +192,11 @@ describe('the two rules', () => {
   test('until the upgrade runs, members keep their defaults and everything else is the host\'s', () => {
     for (const mark of [undefined, null, 0, 2, { version: 1 }]) {
       const config = { ...upgraded(CLIENT), chat_commands: { ...(mark === undefined ? {} : { $access: mark }) } };
-      expect(allowed(config, at('discord:300', 'LAB'), `status work ${OPERATOR}`)).toEqual(['status', 'work']);
-      expect(may(config, accessPolicy(config), 'host', 'grants_manage').allowed).toBe(true);
+      expect(allowed(config, at('discord:300', 'LAB'), `chat:status work:ask ${OPERATOR}`)).toEqual(['chat:status', 'work:ask']);
+      expect(may(config, accessPolicy(config), 'host', 'grants:manage').allowed).toBe(true);
       expect(new Set(Object.values(sends(config)))).toEqual(new Set(['host']));
     }
-    expect(allowed(CLIENT, at('discord:300', 'LAB'), `status ${OPERATOR}`)).toEqual(['status']);
+    expect(allowed(CLIENT, at('discord:300', 'LAB'), `chat:status ${OPERATOR}`)).toEqual(['chat:status']);
   });
 
   test('no converted config brings a new validation error', () => {

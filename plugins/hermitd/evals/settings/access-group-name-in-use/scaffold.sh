@@ -17,7 +17,7 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   "quality_gate": {"tier":"budget"},
   "remote_environments": {},
   "groups": {"finance":["discord:100000000000000002"]},
-  "grants": {"decide":["operators","finance"]},
+  "grants": {"answer:questions":["operators","finance"]},
   "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG

@@ -264,8 +264,8 @@ describe('may: the lab\'s own access rules', () => {
   const base = {
     channels: { slack: { allowed_users: ['U1', 'U2', 'U3', 'U4'], operators: ['U1'] }, discord: { allowed_users: ['U1', '456'], operators: [] }, line: { operators: [] } },
     groups: { support: ['slack:U2', 'discord:456', 'slack:GONE'], finance: ['slack:U3'] },
-    grants: { pause: ['operators', 'support'], model: ['support'], 'permission-mode': ['slack:U1'], resume: [], 'command:deploy': ['support'] },
-    chat_grants: { 'slack:C7': { admit: ['support'], pause: ['slack:U4'], grants_manage: ['members'], stop: ['members'] } },
+    grants: { 'agent:pause': ['operators', 'support'], 'session:model': ['support'], 'security:permission-mode': ['slack:U1'], 'agent:resume': [], 'command:deploy': ['support'] },
+    chat_grants: { 'slack:C7': { 'access:admit': ['support'], 'agent:pause': ['slack:U4'], 'grants:manage': ['members'], 'agent:stop': ['members'] } },
     chat_commands: { deploy: {}, admit: {}, $access: 1 },
   };
   const at = (source: string, user: string | null, chat = 'C1', extra: Partial<Sender> = {}): Sender =>
@@ -274,49 +274,49 @@ describe('may: the lab\'s own access rules', () => {
   const allowed = (config: any, who: Sender | 'host', action: string, opts = {}) => check(config, who, action, opts).allowed;
 
   test('groups, single people and channel operators each reach only what names them', () => {
-    expect(['U1', 'U2', 'U3'].map(id => allowed(base, at('slack', id), 'pause'))).toEqual([true, true, false]);
-    expect(allowed(base, at('discord', '456'), 'pause')).toBe(true);
-    expect(allowed(base, at('discord', 'U1'), 'pause')).toBe(false);
-    expect(allowed(base, at('slack', 'U1'), 'permission-mode')).toBe(true);
-    expect(allowed(base, at('discord', 'U1'), 'permission-mode')).toBe(false);
-    expect(allowed(base, at('slack', 'U1'), 'model')).toBe(false);
-    expect(allowed(base, at('slack', 'GONE'), 'pause')).toBe(false);
+    expect(['U1', 'U2', 'U3'].map(id => allowed(base, at('slack', id), 'agent:pause'))).toEqual([true, true, false]);
+    expect(allowed(base, at('discord', '456'), 'agent:pause')).toBe(true);
+    expect(allowed(base, at('discord', 'U1'), 'agent:pause')).toBe(false);
+    expect(allowed(base, at('slack', 'U1'), 'security:permission-mode')).toBe(true);
+    expect(allowed(base, at('discord', 'U1'), 'security:permission-mode')).toBe(false);
+    expect(allowed(base, at('slack', 'U1'), 'session:model')).toBe(false);
+    expect(allowed(base, at('slack', 'GONE'), 'agent:pause')).toBe(false);
   });
 
   test('an empty list closes an action in chat, and the host still may', () => {
-    expect(check(base, at('slack', 'U1'), 'resume')).toEqual({ allowed: false, source: 'agent', reason: 'not_granted', who: ['host'] });
-    expect(allowed(base, 'host', 'resume')).toBe(true);
+    expect(check(base, at('slack', 'U1'), 'agent:resume')).toEqual({ allowed: false, source: 'agent', rule: 'grants.agent:resume', reason: 'not_granted', who: ['host'] });
+    expect(allowed(base, 'host', 'agent:resume')).toBe(true);
   });
 
   test('a refusal names groups and never people', () => {
-    expect(check(base, at('slack', 'U3'), 'pause').who).toEqual(['operators', 'support']);
-    expect(check(base, at('slack', 'U3'), 'permission-mode').who).toEqual(['named_people']);
+    expect(check(base, at('slack', 'U3'), 'agent:pause').who).toEqual(['operators', 'support']);
+    expect(check(base, at('slack', 'U3'), 'security:permission-mode').who).toEqual(['named_people']);
   });
 
   test('a chat\'s list replaces the agent-wide one there, threads included, and nowhere else', () => {
-    expect(allowed(base, at('slack', 'U4', 'C7'), 'pause')).toBe(true);
-    expect(allowed(base, at('slack', 'U1', 'C7'), 'pause')).toBe(false);
-    expect(allowed(base, at('slack', 'U2', 'C7', { conversation: 'slack:C7~9.1' }), 'admit')).toBe(true);
-    expect(allowed(base, at('slack', 'U2'), 'admit')).toBe(false);
+    expect(allowed(base, at('slack', 'U4', 'C7'), 'agent:pause')).toBe(true);
+    expect(allowed(base, at('slack', 'U1', 'C7'), 'agent:pause')).toBe(false);
+    expect(allowed(base, at('slack', 'U2', 'C7', { conversation: 'slack:C7~9.1' }), 'access:admit')).toBe(true);
+    expect(allowed(base, at('slack', 'U2'), 'access:admit')).toBe(false);
     const thread = structuredClone(base) as any;
-    thread.chat_grants['slack:C7~9.1'] = { admit: [] };
-    expect(allowed(thread, at('slack', 'U2', 'C7', { conversation: 'slack:C7~9.1' }), 'admit')).toBe(false);
-    expect(allowed(thread, at('slack', 'U2', 'C7', { conversation: 'slack:C7~9.2' }), 'admit')).toBe(true);
+    thread.chat_grants['slack:C7~9.1'] = { 'access:admit': [] };
+    expect(allowed(thread, at('slack', 'U2', 'C7', { conversation: 'slack:C7~9.1' }), 'access:admit')).toBe(false);
+    expect(allowed(thread, at('slack', 'U2', 'C7', { conversation: 'slack:C7~9.2' }), 'access:admit')).toBe(true);
   });
 
   test('a chat rule can give any right there, and take it away', () => {
-    expect(allowed(base, at('slack', 'U2', 'C7'), 'grants_manage')).toBe(true);
-    expect(allowed(base, at('slack', 'U2'), 'grants_manage')).toBe(false);
+    expect(allowed(base, at('slack', 'U2', 'C7'), 'grants:manage')).toBe(true);
+    expect(allowed(base, at('slack', 'U2'), 'grants:manage')).toBe(false);
     const closed = structuredClone(base) as any;
-    closed.chat_grants['slack:C7'].grants_manage = [];
-    expect(allowed(closed, at('slack', 'U1', 'C7'), 'grants_manage')).toBe(false);
-    expect(allowed(closed, at('slack', 'U1'), 'grants_manage')).toBe(true);
+    closed.chat_grants['slack:C7']['grants:manage'] = [];
+    expect(allowed(closed, at('slack', 'U1', 'C7'), 'grants:manage')).toBe(false);
+    expect(allowed(closed, at('slack', 'U1'), 'grants:manage')).toBe(true);
   });
 
   test('a public thread takes its parent\'s rule; a private or unresolved one only what narrows', () => {
-    const config = { ...base, chat_grants: { 'discord:100': { stop: ['members'], status: [] } } };
+    const config = { ...base, chat_grants: { 'discord:100': { 'agent:stop': ['members'], 'chat:status': [] } } };
     const thread = (parent: Sender['parent']) => at('discord', '456', '200', { parent });
-    const verdicts = (parent: Sender['parent']) => [allowed(config, thread(parent), 'stop'), allowed(config, thread(parent), 'status')];
+    const verdicts = (parent: Sender['parent']) => [allowed(config, thread(parent), 'agent:stop'), allowed(config, thread(parent), 'chat:status')];
     expect(verdicts({ status: 'public', key: 'discord:100' })).toEqual([true, false]);
     expect(verdicts({ status: 'private', key: 'discord:100' })).toEqual([false, false]);
     expect(verdicts({ status: 'unresolved' })).toEqual([false, false]);
@@ -324,28 +324,28 @@ describe('may: the lab\'s own access rules', () => {
   });
 
   test('a display name, a channel that names no operators and a joined turn hold no more than a member', () => {
-    expect(allowed(base, at('slack', 'U1', 'C1', { verified: null }), 'pause')).toBe(false);
-    expect(allowed(base, at('slack', 'U1', 'C1', { verified: null }), 'status')).toBe(true);
-    expect(allowed(base, at('line', 'L1'), 'pause')).toBe(false);
-    expect(allowed(base, at('line', 'L1'), 'status')).toBe(true);
-    expect(check(base, at('slack', 'U1', 'C1', { alone: false }), 'pause')).toMatchObject({ allowed: false, reason: 'not_alone' });
+    expect(allowed(base, at('slack', 'U1', 'C1', { verified: null }), 'agent:pause')).toBe(false);
+    expect(allowed(base, at('slack', 'U1', 'C1', { verified: null }), 'chat:status')).toBe(true);
+    expect(allowed(base, at('line', 'L1'), 'agent:pause')).toBe(false);
+    expect(allowed(base, at('line', 'L1'), 'chat:status')).toBe(true);
+    expect(check(base, at('slack', 'U1', 'C1', { alone: false }), 'agent:pause')).toMatchObject({ allowed: false, reason: 'not_alone' });
   });
 
   test('a list naming an unknown group closes that action alone', () => {
-    const broken = { ...base, grants: { ...base.grants, pause: ['operators', 'nobody_here'], stop: 'members' }, chat_grants: { 'slack:C9': { model: ['ghosts'] } } };
-    expect(check(broken, at('slack', 'U1'), 'pause')).toMatchObject({ reason: 'not_granted', who: ['host'] });
-    expect(check(broken, at('slack', 'U1'), 'stop')).toMatchObject({ reason: 'not_granted', who: ['host'] });
-    expect(allowed(broken, at('slack', 'U1'), 'compact')).toBe(true);
-    expect(check(broken, at('slack', 'U2', 'C9'), 'model')).toMatchObject({ reason: 'not_granted', who: ['host'] });
-    expect(allowed(broken, at('slack', 'U2'), 'model')).toBe(true);
+    const broken = { ...base, grants: { ...base.grants, 'agent:pause': ['operators', 'nobody_here'], 'agent:stop': 'members' }, chat_grants: { 'slack:C9': { 'session:model': ['ghosts'] } } };
+    expect(check(broken, at('slack', 'U1'), 'agent:pause')).toMatchObject({ reason: 'not_granted', who: ['host'] });
+    expect(check(broken, at('slack', 'U1'), 'agent:stop')).toMatchObject({ reason: 'not_granted', who: ['host'] });
+    expect(allowed(broken, at('slack', 'U1'), 'session:compact')).toBe(true);
+    expect(check(broken, at('slack', 'U2', 'C9'), 'session:model')).toMatchObject({ reason: 'not_granted', who: ['host'] });
+    expect(allowed(broken, at('slack', 'U2'), 'session:model')).toBe(true);
   });
 
   test('a lab command never answers to the core action of the same name', () => {
     expect(commandAction('admit')).toBe('command:admit');
-    expect(commandAction('checkup')).toBe('doctor');
+    expect(commandAction('checkup')).toBe('agent:doctor');
     const config = { ...base, grants: { 'command:admit': ['members'] } };
     expect(allowed(config, at('slack', 'U3'), 'command:admit')).toBe(true);
-    expect(allowed(config, at('slack', 'U3'), 'admit')).toBe(false);
+    expect(allowed(config, at('slack', 'U3'), 'access:admit')).toBe(false);
     expect(allowed(base, at('slack', 'U2'), 'command:deploy')).toBe(true);
     expect(check(base, at('slack', 'U1'), 'command:missing').reason).toBe('unknown_action');
     expect(check(base, at('slack', 'U1'), 'made_up').reason).toBe('unknown_action');
@@ -353,21 +353,21 @@ describe('may: the lab\'s own access rules', () => {
   });
 
   test('a helper\'s own model and restart stay with members until a rule names them', () => {
-    expect(allowed(base, at('slack', 'U3'), 'effort', { local: true })).toBe(true);
-    expect(allowed(base, at('slack', 'U3'), 'effort')).toBe(false);
-    expect(allowed(base, at('slack', 'U3'), 'model', { local: true })).toBe(false);
-    expect(allowed(base, at('slack', 'U3'), 'compact', { local: true })).toBe(false);
+    expect(allowed(base, at('slack', 'U3'), 'session:effort', { local: true })).toBe(true);
+    expect(allowed(base, at('slack', 'U3'), 'session:effort')).toBe(false);
+    expect(allowed(base, at('slack', 'U3'), 'session:model', { local: true })).toBe(false);
+    expect(allowed(base, at('slack', 'U3'), 'session:compact', { local: true })).toBe(false);
   });
 
   test('who may ask and where the agent sends are separate settings', () => {
-    const grant = { see_costs: ['operators', 'finance'] };
+    const grant = { 'detail:costs': ['operators', 'finance'] };
     const route = { routes: { finance: { to: 'slack:C8' } }, send: { spend: ['finance'] } };
     for (const [grants, delivery] of [[{}, {}], [grant, {}], [{}, route], [grant, route]] as const) {
       const config: any = { ...base, chat_grants: {}, grants, ...delivery };
-      expect(allowed(config, at('slack', 'U3'), 'see_costs')).toBe('see_costs' in grants);
+      expect(allowed(config, at('slack', 'U3'), 'detail:costs')).toBe('detail:costs' in grants);
       // Someone who only reads the finance chat still may not ask, and a granted person outside it may.
-      expect(allowed(config, at('slack', 'U4', 'C8'), 'see_costs')).toBe(false);
-      expect(allowed(config, at('slack', 'U3', 'C1'), 'see_costs')).toBe('see_costs' in grants);
+      expect(allowed(config, at('slack', 'U4', 'C8'), 'detail:costs')).toBe(false);
+      expect(allowed(config, at('slack', 'U3', 'C1'), 'detail:costs')).toBe('detail:costs' in grants);
       const policy = accessPolicy(config);
       expect(routesFor(policy, 'spend').map(name => routeTarget(config, policy, name)?.to ?? 'host')).toEqual(['send' in delivery ? 'slack:C8' : 'host']);
     }
@@ -390,21 +390,21 @@ describe('may: the lab\'s own access rules', () => {
   test('the validator names each unusable entry', () => {
     const { errors, warnings } = accessProblems({
       channels: { slack: {} }, groups: { host: [], Support: [], ok: ['slack:U1', 'U2'], far: ['matrix:@a:b'] },
-      grants: { pause: ['nope'], fly: [], stop: 'members', 'command:gone': ['members'], 'command:pause': [] }, chat_grants: { C7: {}, 'slack:C7': [] },
+      grants: { 'agent:pause': ['nope'], fly: [], 'agent:stop': 'members', 'command:gone': ['members'], 'command:pause': [] }, chat_grants: { C7: {}, 'slack:C7': [] },
       routes: { host: { to: 'slack:C1' }, lab: { to: 'C9' }, x: { to: 'slack:C1', private: 'yes' } }, send: { spend: ['lab', 'gone'], technical: 'lab' },
       skill_actions: { '../x.ts': 'a', 'b.ts': 'refund', 'c.ts': 'refund' }, chat_commands: { $access: {} },
     });
-    expect(errors.map(line => line.split(':')[0]).sort()).toEqual(['chat_commands.$access', 'chat_grants.C7', 'chat_grants.slack', 'grants.command', 'grants.fly', 'grants.pause', 'grants.stop',
+    expect(errors.map(line => line.split(':')[0]).sort()).toEqual(['chat_commands.$access', 'chat_grants.C7', 'chat_grants.slack', 'grants.command', 'grants.fly', 'grants.agent', 'grants.agent',
       'groups.Support', 'groups.host', 'groups.ok', 'routes.host', 'routes.lab', 'routes.x', 'send.spend', 'send.technical', 'skill_actions.../x.ts', 'skill_actions.c.ts'].sort());
     expect(warnings).toEqual(['groups.far: channel "matrix" is not set up', 'grants.command:gone: no such command']);
     expect(accessProblems(base)).toEqual({ errors: [], warnings: [] });
   });
 
   test('a search of everything given to people instead of a chat is warned about', () => {
-    const named = accessProblems({ channels: { slack: {} }, grants: { recall_all: ['slack:U1'] } });
+    const named = accessProblems({ channels: { slack: {} }, grants: { 'search:everything': ['slack:U1'] } });
     expect(named.errors).toEqual([]);
-    expect(named.warnings.map(line => line.split(':')[0])).toEqual(['grants.recall_all']);
-    expect(accessProblems({ channels: { slack: {} }, chat_grants: { 'slack:C7': { recall_all: ['members'] } } })).toEqual({ errors: [], warnings: [] });
+    expect(named.warnings.map(line => line.split(':')[0])).toEqual(['grants.search']);
+    expect(accessProblems({ channels: { slack: {} }, chat_grants: { 'slack:C7': { 'search:everything': ['members'] } } })).toEqual({ errors: [], warnings: [] });
   });
 });
 

@@ -20,7 +20,7 @@ if (flags.includes("links") || flags.includes("address")) Object.assign(config.b
 if (flags.includes("links")) config.browser.temporary_links = true;
 if (flags.includes("address")) Object.assign(config.browser, { link_url: "https://browser.example.test", link_port: 6180 });
 if (flags.includes("monitor")) config.monitors = [{ id: "browser-handback", description: "Browser control handed back", class: "stream", enabled: true, command: ".hermit/bin/hermitd-run browser events" }];
-if (flags.includes("operators")) config.grants = { ...config.grants, tool_confirm: ["operators"] };
+if (flags.includes("operators")) config.grants = { ...config.grants, "work:permission-prompt": ["operators"] };
 if (flags.includes("chrome")) config.chrome = true;
 await Bun.write(file, JSON.stringify(config) + "\n");
 ' "$config" "$@"

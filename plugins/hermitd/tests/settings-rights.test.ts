@@ -63,77 +63,86 @@ function project(config: object = {}): string {
 
 /** What an operator may do unless the lab says otherwise, by the right it takes. */
 const OPEN: [string, Call][] = [
-  ['grants_manage', edit(`set groups.support ${json(['discord:member'])}`)],
-  ['grants_manage', edit(`set grants.see_costs ${json(['finance'])}`)],
-  ['grants_manage', edit(`set chat_grants.discord:7.pause ${json(['members'])}`)],
-  ['grants_manage', edit(`set skill_actions ${json({ 'scripts/pay.sh': 'pay' })}`)],
-  ['grants_manage', edit(`set channels.discord.operators ${json(['op', 'member'])}`)],
-  ['grants_manage', edit('unset channels.slack')],
-  ['routes_manage', edit(`set routes.lab ${json({ to: 'discord:9' })}`)],
-  ['routes_manage', edit(`set send.operator_question ${json(['home'])}`)],
-  ['routes_manage', edit('set dashboard_detail full')],
-  ['routes_manage', edit('set channels.primary slack')],
-  ['command_manage', edit(`set chat_commands.deploy ${json({ script: 'tools/deploy.sh' })}`)],
-  ['send_script_manage', edit('set channels.discord.send_script tools/send.sh')],
-  ['script_manage', edit(`set doctor.checks ${json([{ id: 'disk', script: 'tools/disk.sh' }])}`)],
-  ['script_manage', { tool: 'Edit', file: 'scripts/refund.sh' }],
-  ['watch_global', edit(`append monitors ${json({ id: 'w2', command: 'bash tools/other.sh' })}`)],
-  ['watch_global', edit('unset monitors')],
-  ['watch_global', { tool: 'Write', file: 'tools/watch.sh' }],
-  ['watch_global', 'echo x > tools/watch.sh'],
-  ['channel_access', edit(`set channels.discord.allowed_users ${json(['op'])}`)],
-  ['channel_access', '.hermit/bin/hermitd-run channel-access .hermit group-remove discord 7'],
-  ['enroll_chat', '.hermit/bin/hermitd-run channel-access .hermit group-add discord 7 --mention yes --shared no'],
-  ['share_chat', edit(`set channels.discord.shared_chats ${json(['7'])}`)],
-  ['share_chat', edit('set channels.discord.isolate_chats false')],
-  ['chat_instructions', edit(`set channels.discord.instructions ${json([{ chat_id: '7', text: 'Be brief' }])}`)],
-  ['chat_behavior', edit(`set channels.discord.passive_chats ${json(['7'])}`)],
-  ['unpair', '.hermit/bin/hermitd-run channel-access .hermit unpair discord 3'],
-  ['settings_manage', edit('set agent_name Rex')],
-  ['settings_manage', edit(`set voice.prose ${json('be brief')}`)],
-  ['settings_manage', edit('set boot_skill /a:b')],
-  ['settings_manage', edit('set chrome true')],
-  ['settings_manage', edit(`set docker.packages ${json(['jq'])}`)],
-  ['settings_manage', edit('set telemetry_export.destination.url https://example.org')],
-  ['settings_manage', edit('set backup.enabled false')],
-  ['settings_manage', edit(`set channels.telegram ${json({ plugin: 'telegram' })}`)],
-  ['settings_manage', { tool: 'Edit', file: '.hermit/INSTRUCTIONS.md' }],
-  ['settings_manage', { tool: 'Write', file: '.hermit/resident-prompt.md' }],
-  ['settings_manage', 'echo x > .hermit/helper-prompt.md'],
-  ['settings_manage', '.hermit/bin/hermitd-run messages set .hermit x y'],
-  ['settings_manage', '.hermit/bin/hermitd-run upgrade-attempt restore .hermit a1'],
-  ['settings_manage', '.hermit/bin/hermitd-run trust-workspace apply /repo'],
-  ['routine_global', { tool: 'Edit', file: '.hermit/TASKS.md' }],
+  ['grants:manage', edit(`set groups.support ${json(['discord:member'])}`)],
+  ['grants:manage', edit(`set grants.detail:costs ${json(['finance'])}`)],
+  ['grants:manage', edit(`set chat_grants.discord:7.agent:pause ${json(['members'])}`)],
+  ['grants:manage', edit(`set skill_actions ${json({ 'scripts/pay.sh': 'pay' })}`)],
+  ['grants:manage', edit(`set channels.discord.operators ${json(['op', 'member'])}`)],
+  ['grants:manage', edit('unset channels.slack')],
+  ['settings:routes', edit(`set routes.lab ${json({ to: 'discord:9' })}`)],
+  ['settings:routes', edit(`set send.operator_question ${json(['home'])}`)],
+  ['settings:routes', edit('set dashboard_detail full')],
+  ['settings:routes', edit('set channels.primary slack')],
+  ['code:commands', edit(`set chat_commands.deploy ${json({ script: 'tools/deploy.sh' })}`)],
+  ['code:send-script', edit('set channels.discord.send_script tools/send.sh')],
+  ['code:scripts', edit(`set doctor.checks ${json([{ id: 'disk', script: 'tools/disk.sh' }])}`)],
+  ['code:scripts', { tool: 'Edit', file: 'scripts/refund.sh' }],
+  ['watch:manage-any', edit(`append monitors ${json({ id: 'w2', command: 'bash tools/other.sh' })}`)],
+  ['watch:manage-any', edit('unset monitors')],
+  ['watch:manage-any', { tool: 'Write', file: 'tools/watch.sh' }],
+  ['watch:manage-any', 'echo x > tools/watch.sh'],
+  ['access:allowed-users', edit(`set channels.discord.allowed_users ${json(['op'])}`)],
+  ['access:allowed-users', '.hermit/bin/hermitd-run channel-access .hermit group-remove discord 7'],
+  ['access:add-chat', '.hermit/bin/hermitd-run channel-access .hermit group-add discord 7 --mention yes --shared no'],
+  ['access:share-history', edit(`set channels.discord.shared_chats ${json(['7'])}`)],
+  ['access:share-history', edit('set channels.discord.isolate_chats false')],
+  ['chat:instructions-any', edit(`set channels.discord.instructions ${json([{ chat_id: '7', text: 'Be brief' }])}`)],
+  ['chat:listen-any', edit(`set channels.discord.passive_chats ${json(['7'])}`)],
+  ['access:unpair', '.hermit/bin/hermitd-run channel-access .hermit unpair discord 3'],
+  ['settings:change', edit('set agent_name Rex')],
+  ['settings:instructions', edit(`set voice.prose ${json('be brief')}`)],
+  ['settings:change', edit('set boot_skill /a:b')],
+  ['settings:change', edit('set chrome true')],
+  ['settings:change', edit(`set docker.packages ${json(['jq'])}`)],
+  ['settings:change', edit('set telemetry_export.destination.url https://example.org')],
+  ['settings:change', edit('set backup.enabled false')],
+  ['settings:change', edit(`set channels.telegram ${json({ plugin: 'telegram' })}`)],
+  ['settings:instructions', { tool: 'Edit', file: '.hermit/INSTRUCTIONS.md' }],
+  ['settings:instructions', { tool: 'Write', file: '.hermit/resident-prompt.md' }],
+  ['settings:instructions', 'echo x > .hermit/helper-prompt.md'],
+  ['settings:change', '.hermit/bin/hermitd-run messages set .hermit x y'],
+  ['settings:change', '.hermit/bin/hermitd-run upgrade-attempt restore .hermit a1'],
+  ['settings:change', '.hermit/bin/hermitd-run trust-workspace apply /repo'],
+  ['routine:manage-any', { tool: 'Edit', file: '.hermit/TASKS.md' }],
 ];
 
 /** What nobody in chat may do unless the lab names someone. */
 const CLOSED: [string, Call][] = [
-  ['permission-mode', edit('set permission_mode bypassPermissions')],
-  ['agent_rules', { tool: 'Edit', file: '.hermit/claude-settings.json' }],
-  ['agent_rules', { tool: 'Write', file: '.claude/settings.json' }],
-  ['agent_rules', '.hermit/bin/hermitd-run channel-access .hermit pair discord ABC123'],
-  ['credentials_manage', edit('set env.TOKEN abc')],
-  ['credentials_manage', edit('set auth_mode subscription')],
-  ['credentials_manage', edit('set remote true')],
-  ['credentials_manage', edit('set channels.discord.state_dir other')],
-  ['credentials_manage', { tool: 'Write', file: '.env' }],
-  ['credentials_manage', 'echo x > .claude.local/channels/discord/access.json'],
-  ['credentials_manage', `.hermit/bin/hermitd-run browser-agent save-login shop --url 'https://a.example/login' --username u <<< 'x'`],
-  ['credentials_manage', `printf '%s' x | agent-browser save-login shop --url 'https://a.example/login' --username u`],
-  ['credentials_manage', 'bun /p/scripts/browser-agent.ts delete-login shop'],
-  ['credentials_manage', `hermitd run browser-agent save-login shop --url 'https://a.example/login' --username u`],
-  ['credentials_manage', 'hermitd run rex browser-agent delete-login shop'],
-  ['isolation_manage', edit('set docker.fleet_mesh true')],
-  ['isolation_manage', edit(`set docker.security.network ${json({ mode: 'off' })}`)],
+  ['security:permission-mode', edit('set permission_mode bypassPermissions')],
+  ['security:permission-rules', { tool: 'Edit', file: '.hermit/claude-settings.json' }],
+  ['security:permission-rules', { tool: 'Write', file: '.claude/settings.json' }],
+  ['security:permission-rules', '.hermit/bin/hermitd-run channel-access .hermit pair discord ABC123'],
+  ['security:credentials', edit('set env.TOKEN abc')],
+  ['security:credentials', edit('set auth_mode subscription')],
+  ['security:credentials', edit('set remote true')],
+  ['security:credentials', edit('set channels.discord.state_dir other')],
+  ['security:credentials', { tool: 'Write', file: '.env' }],
+  ['security:credentials', 'echo x > .claude.local/channels/discord/access.json'],
+  ['security:credentials', `.hermit/bin/hermitd-run browser-agent save-login shop --url 'https://a.example/login' --username u <<< 'x'`],
+  ['security:credentials', `printf '%s' x | agent-browser save-login shop --url 'https://a.example/login' --username u`],
+  ['security:credentials', 'bun /p/scripts/browser-agent.ts delete-login shop'],
+  ['security:credentials', `hermitd run browser-agent save-login shop --url 'https://a.example/login' --username u`],
+  ['security:credentials', 'hermitd run rex browser-agent delete-login shop'],
+  ['security:isolation', edit('set docker.fleet_mesh true')],
+  ['security:isolation', edit(`set docker.security.network ${json({ mode: 'off' })}`)],
 ];
 const label = (call: Call) => typeof call === 'string' ? call : 'command' in call ? call.command : `${call.tool} ${call.file}`;
+
+test('a refused saved login names the host command for it, and nothing else does', () => {
+  const said = (call: Call) => decide(call, [from('op')], {});
+  const save = said(`printf '%s' secret-1 | .hermit/bin/hermitd-run browser-agent save-login shop --url 'https://a.example/login' --username u`);
+  expect(save).toContain("`hermitd run browser-agent save-login <name> --url '<login-url>' --username '<user>'`");
+  expect(save).not.toContain('secret-1');
+  expect(said('hermitd run browser-agent delete-login shop')).toContain('`hermitd run browser-agent delete-login <name>`');
+  expect(said(edit('set auth_mode subscription'))).not.toContain('hermitd run');
+});
 
 describe('each kind of change against each kind of turn', () => {
   test.each([...OPEN, ...CLOSED].map(([right, call]) => [right, label(call), call] as const))('%s: %s', (right, _, call) => {
     const closed = CLOSED_ACTIONS.includes(right);
     // Whoever holds the right the lab gave out, and nobody else.
     const granted = { config: { grants: { [right]: ['finance'] } } };
-    const also = right === 'settings_manage' && label(call).includes('channels.telegram') ? { config: { grants: { settings_manage: ['finance'], channel_access: ['finance'] } } } : granted;
+    const also = right === 'settings:change' && label(call).includes('channels.telegram') ? { config: { grants: { 'settings:change': ['finance'], 'access:allowed-users': ['finance'] } } } : granted;
     for (const mode of MODES) {
       expect(decide(call, [TYPED], { mode })).toBeNull();
       if (closed) expect(decide(call, [from('op')], { mode })).toContain(`(${right})`);
@@ -157,7 +166,7 @@ describe('each kind of change against each kind of turn', () => {
 
   test('an operator of one channel holds nothing on another', () => {
     const config = { channels: { ...BASE.channels, slack: { allowed_users: ['op'], operators: ['U1'] } } };
-    expect(decide(edit('set agent_name Rex'), [from('op', 'C1', 'slack')], { config })).toContain('(settings_manage)');
+    expect(decide(edit('set agent_name Rex'), [from('op', 'C1', 'slack')], { config })).toContain('(settings:change)');
     expect(decide(edit('set agent_name Rex'), [from('op')], { config })).toBeNull();
   });
 });
@@ -167,15 +176,15 @@ describe('a right held in one chat', () => {
 
   test('changes only that chat, or is refused when the call does not show which chat it reaches', () => {
     const write = (chat: string) => edit(`set channels.discord.instructions ${json([{ chat_id: chat, text: 'x' }])}`);
-    for (const chat of ['100', '7']) expect(decide(write(chat), [from('member')], own('chat_instructions'))).toContain('in this chat only');
+    for (const chat of ['100', '7']) expect(decide(write(chat), [from('member')], own('chat:instructions-any'))).toContain('in this chat only');
     const access = (chat: string) => `.hermit/bin/hermitd-run channel-access .hermit group-allow discord ${chat} --add zoe`;
-    expect(decide(access('100'), [from('member')], own('channel_access'))).toBeNull();
-    expect(decide(access('7'), [from('member')], own('channel_access'))).toContain('in this chat only');
+    expect(decide(access('100'), [from('member')], own('access:allowed-users'))).toBeNull();
+    expect(decide(access('7'), [from('member')], own('access:allowed-users'))).toContain('in this chat only');
   });
 
   test('works for a setting of the whole agent only from there', () => {
-    expect(decide(edit('set agent_name Rex'), [from('member')], own('settings_manage'))).toBeNull();
-    expect(decide(edit('set agent_name Rex'), [from('member', '7')], own('settings_manage'))).toContain('(settings_manage)');
+    expect(decide(edit('set agent_name Rex'), [from('member')], own('settings:change'))).toBeNull();
+    expect(decide(edit('set agent_name Rex'), [from('member', '7')], own('settings:change'))).toContain('(settings:change)');
   });
 });
 
@@ -202,13 +211,13 @@ describe('a right closed to everyone is handed on only by someone who holds it',
       ['access setup', apply({ grants: { [right]: ['operators'] } })],
     ];
     for (const [name, call, config] of cases) {
-      const lab = { ...config, grants: { grants_manage: ['discord:op'], settings_manage: ['discord:op'], channel_access: ['discord:op'], ...(config as any)?.grants } };
+      const lab = { ...config, grants: { 'grants:manage': ['discord:op'], 'settings:change': ['discord:op'], 'access:allowed-users': ['discord:op'], ...(config as any)?.grants } };
       const refusal = decide(call, [from('op')], { config: lab });
       expect(refusal, name).toContain(held);
       expect(refusal, name).toContain(right);
       expect(decide(call, [TYPED], { config: lab }), name).toBeNull();
       // Someone who holds it, and may change rights, gives it.
-      const both = { ...lab, grants: { ...lab.grants, grants_manage: ['finance'], settings_manage: ['finance'], channel_access: ['finance'], [right]: [...((lab.grants as any)[right] ?? []), 'discord:fin'] } };
+      const both = { ...lab, grants: { ...lab.grants, 'grants:manage': ['finance'], 'settings:change': ['finance'], 'access:allowed-users': ['finance'], [right]: [...((lab.grants as any)[right] ?? []), 'discord:fin'] } };
       // A grant that names a group nobody created names nobody at all, so it has no holder yet.
       if (!['a group created under a name a grant uses', 'the whole map', 'a grant to themselves', 'from stdin', 'access setup'].includes(name)) expect(decide(call, [from('fin')], { config: both }), name).toBeNull();
     }
@@ -221,17 +230,17 @@ describe('a right closed to everyone is handed on only by someone who holds it',
   });
 
   test('its holder still needs the right to change rights', () => {
-    const grants = { agent_rules: ['finance'] };
-    const give = edit(`set grants.agent_rules ${json(['finance', 'discord:member'])}`);
-    expect(decide(give, [from('fin')], { config: { grants } })).toContain('(grants_manage)');
-    expect(decide(give, [from('fin')], { config: { grants: { ...grants, grants_manage: ['finance'] } } })).toBeNull();
+    const grants = { 'security:permission-rules': ['finance'] };
+    const give = edit(`set grants.security:permission-rules ${json(['finance', 'discord:member'])}`);
+    expect(decide(give, [from('fin')], { config: { grants } })).toContain('(grants:manage)');
+    expect(decide(give, [from('fin')], { config: { grants: { ...grants, 'grants:manage': ['finance'] } } })).toBeNull();
   });
 
   test('in two steps: an empty group may get it, and then nobody can be added; both in one command are refused', () => {
-    const grant = `set grants.agent_rules ${json(['keys'])}`;
+    const grant = `set grants.security:permission-rules ${json(['keys'])}`;
     const add = `set groups.keys ${json(['discord:op'])}`;
     expect(decide(edit(grant), [from('op')], { config: { groups: { keys: [] } } })).toBeNull();
-    expect(decide(edit(add), [from('op')], { config: { groups: { keys: [] }, grants: { agent_rules: ['keys'] } } })).toContain(held);
+    expect(decide(edit(add), [from('op')], { config: { groups: { keys: [] }, grants: { 'security:permission-rules': ['keys'] } } })).toContain(held);
     expect(decide(`${edit(grant)} && ${edit(add)}`, [from('op')], { config: { groups: { keys: [] } } })).toContain('could not be read from the command');
   });
 
@@ -243,11 +252,11 @@ describe('a right closed to everyone is handed on only by someone who holds it',
   });
 
   test('taking it away needs only the right to change rights, and putting it back needs a holder', () => {
-    const grants = { agent_rules: ['finance'], isolation_manage: ['operators'] };
+    const grants = { 'security:permission-rules': ['finance'], 'security:isolation': ['operators'] };
     for (const [take, give, after] of [
-      [edit('unset grants.agent_rules'), edit(`set grants.agent_rules ${json(['finance'])}`), { grants: { isolation_manage: ['finance'] } }],
+      [edit('unset grants.security:permission-rules'), edit(`set grants.security:permission-rules ${json(['finance'])}`), { grants: { 'security:isolation': ['finance'] } }],
       [edit(`set groups.finance ${json([])}`), edit(`set groups.finance ${json(['discord:fin'])}`), { grants, groups: { finance: [] } }],
-      [edit(`set channels.slack.operators ${json([])}`), edit(`set channels.slack.operators ${json(['U1'])}`), { grants: { isolation_manage: ['discord:fin', 'operators'], grants_manage: ['discord:op'] }, channels: { ...BASE.channels, discord: { ...BASE.channels.discord, operators: [] }, slack: { ...BASE.channels.slack, operators: [] } } }],
+      [edit(`set channels.slack.operators ${json([])}`), edit(`set channels.slack.operators ${json(['U1'])}`), { grants: { 'security:isolation': ['discord:fin', 'operators'], 'grants:manage': ['discord:op'] }, channels: { ...BASE.channels, discord: { ...BASE.channels.discord, operators: [] }, slack: { ...BASE.channels.slack, operators: [] } } }],
     ] as const) {
       expect(decide(take, [from('op')], { config: { grants } }), take).toBeNull();
       expect(decide(give, [from('op')], { config: after }), give).toContain(held);
@@ -255,16 +264,16 @@ describe('a right closed to everyone is handed on only by someone who holds it',
   });
 
   test('changes of who may do what that touch none of them are done as before', () => {
-    const config = { grants: { agent_rules: ['finance'], grants_manage: ['operators'] } };
-    for (const rest of [`set groups.support ${json(['discord:member'])}`, `set grants.pause ${json(['members'])}`, `set channels.slack.operators ${json(['U1', 'U2'])}`,
-      `set grants.settings_manage ${json([])}`]) expect(decide(edit(rest), [from('op')], { config }), rest).toBeNull();
+    const config = { grants: { 'security:permission-rules': ['finance'], 'grants:manage': ['operators'] } };
+    for (const rest of [`set groups.support ${json(['discord:member'])}`, `set grants.agent:pause ${json(['members'])}`, `set channels.slack.operators ${json(['U1', 'U2'])}`,
+      `set grants.settings:change ${json([])}`]) expect(decide(edit(rest), [from('op')], { config }), rest).toBeNull();
     // A right that is open by default and that the lab closed itself may be opened again by whoever may change rights.
-    expect(decide(edit(`set grants.settings_manage ${json(['operators'])}`), [from('op')], { config: { grants: { settings_manage: [] } } })).toBeNull();
+    expect(decide(edit(`set grants.settings:change ${json(['operators'])}`), [from('op')], { config: { grants: { 'settings:change': [] } } })).toBeNull();
   });
 });
 
 test('a value or path the shell still expands is refused for whoever asks, and done from the terminal', () => {
-  for (const call of [edit('set env.TOKEN "$TOKEN"'), edit('set $KEY x'), edit('set agent_name "$(cat name)"'), edit(`set grants.pause "$LIST"`), edit('set permission_mode *')]) {
+  for (const call of [edit('set env.TOKEN "$TOKEN"'), edit('set $KEY x'), edit('set agent_name "$(cat name)"'), edit(`set grants.agent:pause "$LIST"`), edit('set permission_mode *')]) {
     expect(decide(call, [from('op')]), call).toContain('could not be read from the command');
     expect(decide(call, [WAKE]), call).toContain('could not be read from the command');
     expect(decide(call, [TYPED]), call).toBeNull();

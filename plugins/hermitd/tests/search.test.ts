@@ -9,7 +9,7 @@ import { logMessage } from '../scripts/lib/channel-log';
 import { upgraded, upgradedText } from './helpers/access';
 
 describe('search', () => {
-  const open = (who: string[]) => ({ channels: { discord: { operators: ['1'] } }, chat_grants: { 'discord:C1': { recall_all: who } }, chat_commands: { $access: 1 } });
+  const open = (who: string[]) => ({ channels: { discord: { operators: ['1'] } }, chat_grants: { 'discord:C1': { 'search:everything': who } }, chat_commands: { $access: 1 } });
   const chatCases: [string, object | null, string | null, string[]][] = [
     ['a chat the lab opened to everyone in it', open(['members']), 'discord:C1', ['C1', 'C2']],
     ['a chat whose rule names only some of its readers', open(['operators']), 'discord:C1', ['C1']],

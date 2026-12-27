@@ -59,7 +59,7 @@ Use hook-provided authorization and loaded `config.json` → `channels.<channel>
 
 **Operator:** a sender the hook's `[sender check]` line calls an operator. No chat makes anyone one.
 
-**Rights:** the lab decides who may do what. Never infer it from a name or chat: run the action, and its script or the settings gate allows or refuses it. On a refusal, or a `[control] … refused` line, change nothing and tell the sender in one line, in their language, which groups may, or that it is done on the host. Name no person.
+**Rights:** the lab decides who may do what. Never infer it from a name or chat: run the action, and its script or the settings gate decides. On a refusal, or a `[control] … refused` line, change nothing and tell the sender in one line, in their language, which groups may, or that it is done on the host; name no person. When they ask if or why they may do something, run `.hermit/bin/hermitd-run access .hermit show <sourceKey>:<chat_id>[~<thread_id>] '<right or !command>' <sourceKey>:<sender-id>` and answer alike.
 
 ## 1d. Record Operator Activity
 
@@ -125,7 +125,7 @@ Before archive traversal, multi-file search or delegated execution, apply **Cont
   - A refusal is the answer: say who can do it, never retry or route around it.
 
 - **Standing role** ("remember (for this channel): when X, do Y", "forget/update the X rule", "what do you remember?")
-  - Read `reference.md` § Standing role first; hermit-wide needs the `settings_manage` right (operators by default).
+  - Read `reference.md` § Standing role first; hermit-wide needs the `settings:instructions` right (operators by default).
   - Approval rules follow **Settings change request**, not a role save.
   - A cadence or time without an inbound-message condition ("every Friday at 3pm post a digest") is a **Settings change request**, routed through hermit-settings. A rule conditioned on a message ("when someone...", "when a message...") is a role even if it contains "every" or a weekday.
 

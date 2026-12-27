@@ -17,7 +17,7 @@ Return to [SKILL.md](SKILL.md) for status, stopping, and event handling. Save a 
 
    On `duplicate_id`, read the matching entry: if its command is identical, say it is already being watched and do not write. Otherwise choose a new id and retry once. On an error, report it. A refusal is final, with no substitute path. When the saved description names a prepared step, say it once in the confirmation, with how to keep plain alerts instead.
 5. A separate review reads the command, and the script it starts, before the watch runs, so the call can take a few seconds. `OK` means it is on. For `watch_held`, tell the asker in one line, in their language, by `reason`:
-   - `refused`: the review found it unsafe, so it is off. Do not reword the check and save it again to get it through. Someone with the `watch_global` right can accept it as it is: `.hermit/bin/hermitd-run script-save approve watch:<id>`, then § Enable.
+   - `refused`: the review found it unsafe, so it is off. Do not reword the check and save it again to get it through. Someone with the `watch:manage-any` right can accept it as it is: `.hermit/bin/hermitd-run script-save approve watch:<id>`, then § Enable.
    - `unreviewed`: the review could not run. The watch starts by itself once a later one passes it.
    - `review_off`: the lab turned reviews off, so it waits for that same approval.
 

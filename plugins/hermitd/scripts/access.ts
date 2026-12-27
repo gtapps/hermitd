@@ -1,13 +1,15 @@
 #!/usr/bin/env bun
 // Who may do what in chat and where the agent's own messages go. All but `run` only read.
 //   access <hermit-dir> show <conversation>   each rule in force there, where it comes from, and who a list names but the channel does not admit
+//   access <hermit-dir> show <conversation> <right|!command> [<channel>:<user id>]   whether that person may, or who may, and which rule says so
 //   access <hermit-dir> routes                each kind of message and the chats it reaches
 //   access <hermit-dir> run <action> [args]   the reviewed script the lab registered for one of its own actions
 // `lib/access.ts` decides. `run` takes no identity: settings-gate.ts checks who asked before the call starts.
 
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { ACTIONS, accessPolicy, admitted, commandAction, hostRules, isChat, routesFor, routeTarget, ruleFor, SEND_KINDS, type Place } from './lib/access';
+import { isDeepStrictEqual } from 'node:util';
+import { ACTIONS, accessPolicy, admitted, commandAction, commandRight, hostRules, isChat, isPerson, may, openTo, registered, routesFor, routeTarget, ruleFor, SEND_KINDS, type AccessPolicy, type Place } from './lib/access';
 import { parentChat } from './lib/channel-chats';
 import { pinStateDirOrExit } from './lib/cc-compat';
 import { failJson, isHelp, printJson, printUsage } from './lib/cli';
@@ -18,7 +20,7 @@ import { pinKey, pinState } from './lib/script-pins';
 
 type Json = any;
 
-async function show(dir: string, key: string): Promise<Json> {
+async function show(dir: string, key: string, asked?: string, person?: string): Promise<Json> {
   if (!isChat(key)) throw new Error('invalid_key');
   const config = readSettledConfig(dir);
   const policy = accessPolicy(config);
@@ -27,6 +29,7 @@ async function show(dir: string, key: string): Promise<Json> {
   const place: Place = { source, conversation: key, chatId: chat, parent: await parentChat(dir, config, source, chat, { cacheResult: false }) };
   const off = Object.entries(chatCommands(config)).filter(([, entry]) => entry?.enabled === false).map(([name]) => name);
   const closed = new Set(off.map(commandAction));
+  if (asked !== undefined) return showOne(config, policy, place, commandRight(asked), { person, off: asked.startsWith('!') && closed.has(commandRight(asked)) });
   const actions = [...[...new Set([...ACTIONS.keys(), ...hostRules(policy)])].filter(action => !closed.has(action)), ...enabledAddedCommands(config).map(([name]) => `command:${name}`), ...new Set(Object.values(policy.skill_actions).map(name => `skill:${name}`))];
   const rows = new Map<string, { who: string[]; from: string; actions: string[] }>();
   const people = new Set<string>();
@@ -54,6 +57,29 @@ async function show(dir: string, key: string): Promise<Json> {
     rules: [...rows.values()],
     ...(off.length ? { commands_off: off } : {}),
     ...(excluded.length ? { not_admitted: excluded } : {}),
+  };
+}
+
+/** Who holds one right here, and whether `person` does. Names groups only, never another person. `open_to` has more than one entry in a thread whose parent chat narrows the right: each of them has to be met. */
+function showOne(config: Json, policy: AccessPolicy, place: Place, right: string, { person, off }: { person?: string; off: boolean }): Json {
+  const { source, conversation } = place;
+  if (!registered(config, policy, right)) return { status: 'none', reason: 'unknown_right', rights: [...ACTIONS.keys()] };
+  if (person !== undefined && (!isPerson(person) || parseKey(person).source !== source)) throw new Error('invalid_person');
+  const user = person === undefined ? null : person.slice(source.length + 1);
+  const actor = { ...place, user, verified: user, alone: true };
+  const verdict = may(config, policy, actor, right);
+  const { lists, keys, source: from } = ruleFor(config, policy, place, right);
+  const rule = (person === undefined ? null : verdict.rule) ?? keys[0] ?? 'default';
+  // `!clear`, `!model` and `!effort` act on the task there, not on the agent.
+  const inTask = ruleFor(config, policy, place, right, true).lists;
+  return {
+    conversation, right,
+    ...(off ? { command_off: true } : {}),
+    ...(person === undefined ? {} : { person, allowed: verdict.allowed && !off, ...(verdict.reason ? { reason: verdict.reason } : {}) }),
+    // In a thread of an unknown chat the rule can be any chat's, and that one is not this reader's to see.
+    from, rule: place.parent.status === 'unresolved' && keys.indexOf(rule) > 0 ? 'chat_grants' : rule,
+    open_to: lists.map(list => openTo(policy, source, list)),
+    ...(isDeepStrictEqual(inTask, lists) ? {} : { in_task_thread_open_to: inTask.map(list => openTo(policy, source, list)) }),
   };
 }
 
@@ -87,6 +113,7 @@ function run(dir: string, action: string, args: string[]): never {
 
 const USAGE = [
   'access <hermit-dir> show <conversation>   each rule in force in that chat and where it comes from',
+  'access <hermit-dir> show <conversation> <right|!command> [<channel>:<user id>]   whether that person may, or who may, and which rule says so',
   'access <hermit-dir> routes   where each kind of message goes',
   'access <hermit-dir> run <action> [args]   run the reviewed script of a lab action',
 ];
@@ -95,7 +122,7 @@ if (import.meta.main) {
   if (isHelp(process.argv[2])) { printUsage(USAGE); process.exit(0); }
   const [dir, verb, key, ...rest] = process.argv.slice(2);
   try {
-    if (dir && verb === 'show' && key) printJson(await show(dir, key));
+    if (dir && verb === 'show' && key && rest.length <= 2) printJson(await show(dir, key, ...rest));
     else if (dir && verb === 'routes') printJson(routes(dir));
     else if (dir && verb === 'run' && key) run(pinStateDirOrExit(dir), key, rest);
     else throw new Error('usage');

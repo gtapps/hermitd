@@ -166,7 +166,7 @@ function withoutRepair(task: Task): Task {
 
 /**
  * What these readers may see of a task, in every state: the one rule for every brief, page, search and status. An admin
- * question belongs to the chats that got it, and to those the lab lets read them (`recall_all`, `shared_chats`,
+ * question belongs to the chats that got it, and to those the lab lets read them (`search:everything`, `shared_chats`,
  * `isolate_chats` off). Elsewhere a record that is only the question is null, and work a person asked for keeps its
  * title but not the question's text, choices, answer or how it ended. Which chats see the work at all is its audience, checked by the caller.
  */

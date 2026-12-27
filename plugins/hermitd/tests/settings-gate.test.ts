@@ -691,17 +691,17 @@ describe('static settings policy', () => {
 
 for (const mode of ['bypassPermissions', 'auto', 'default']) {
   for (const [args, what, right] of [
-    ['pair discord ABC123', 'pair discord', 'agent_rules'],
-    ['policy telegram allowlist', 'policy telegram', 'agent_rules'],
-    ['group-add discord 123 --mention no --allow none --shared no --passive yes --ack-off', 'group-add discord 123', 'enroll_chat and settings_manage'],
-    ["'group-add' 'telegram' '-123' --mention 'yes' --allow '1,2' --shared yes --passive no", 'group-add telegram -123', 'enroll_chat and share_chat'],
-    ['group-add discord 123 --mention no --shared no', 'group-add discord 123', 'enroll_chat'],
-    ["group-allow custom 'chat;geral' --add joana,hugo", 'group-allow custom chat;geral', 'channel_access'],
-    ['group-allow telegram -123 --remove 2,3', 'group-allow telegram -123', 'channel_access'],
-    ['group-allow discord 123 --open', 'group-allow discord 123', 'channel_access'],
-    ['group-remove discord 123', 'group-remove discord 123', 'channel_access'],
-    ['unpair discord 123', 'unpair discord', 'unpair'],
-    ['\\\n  unpair \\\n  discord 123', 'unpair discord', 'unpair'],
+    ['pair discord ABC123', 'pair discord', 'security:permission-rules'],
+    ['policy telegram allowlist', 'policy telegram', 'security:permission-rules'],
+    ['group-add discord 123 --mention no --allow none --shared no --passive yes --ack-off', 'group-add discord 123', 'access:add-chat and settings:change'],
+    ["'group-add' 'telegram' '-123' --mention 'yes' --allow '1,2' --shared yes --passive no", 'group-add telegram -123', 'access:add-chat and access:share-history'],
+    ['group-add discord 123 --mention no --shared no', 'group-add discord 123', 'access:add-chat'],
+    ["group-allow custom 'chat;geral' --add joana,hugo", 'group-allow custom chat;geral', 'access:allowed-users'],
+    ['group-allow telegram -123 --remove 2,3', 'group-allow telegram -123', 'access:allowed-users'],
+    ['group-allow discord 123 --open', 'group-allow discord 123', 'access:allowed-users'],
+    ['group-remove discord 123', 'group-remove discord 123', 'access:allowed-users'],
+    ['unpair discord 123', 'unpair discord', 'access:unpair'],
+    ['\\\n  unpair \\\n  discord 123', 'unpair discord', 'access:unpair'],
   ]) {
     test(`channel access ${mode}: ${args}`, async () => {
       const dir = fixture();
@@ -742,7 +742,7 @@ test('quoted nickname alternation does not hide the flags after it', async () =>
   const r = await runGate(payload({ dir, tool: 'Bash', input: {
     command: `bun channel-access.ts /state group-add discord 123 --nicknames '["bot|helper"]' --mention no --allow none --shared no --passive yes --ack-off`,
   } }), dir);
-  expect(r.stdout).toContain('(needs enroll_chat and settings_manage)');
+  expect(r.stdout).toContain('(needs access:add-chat and settings:change)');
 });
 
 test('native permission edits are refused from chat, unknown or unproven origins, but not a typed terminal', async () => {
@@ -756,7 +756,7 @@ test('native permission edits are refused from chat, unknown or unproven origins
   for (const tool of ['Edit', 'Write'] as const) {
     for (const name of ['settings.json', 'settings.local.json']) {
       const base = JSON.parse(payload({ dir, tool, input: { file_path: path.join(dir, '.claude', name) } }));
-      expectRefused((await runGate(JSON.stringify({ ...base, transcript_path: transcript }), dir)).stdout, 'agent_rules');
+      expectRefused((await runGate(JSON.stringify({ ...base, transcript_path: transcript }), dir)).stdout, 'security:permission-rules');
       expectRefused((await runGate(JSON.stringify({ ...base, transcript_path: path.join(dir, 'missing') }), dir)).stdout, 'permission rules');
       expectRefused((await runGate(JSON.stringify(base), dir)).stdout, 'permission rules');
       expectSilent(await runGate(JSON.stringify({ ...base, transcript_path: typed }), dir));
@@ -847,7 +847,7 @@ test('bypass mode refuses edits by a member of operator and native settings', as
     const result = await spawnGate(JSON.stringify({ ...base, transcript_path: transcript }), dir);
     const output = JSON.parse(result.stdout).hookSpecificOutput;
     expect(output.permissionDecision).toBe('deny');
-    expect(output.permissionDecisionReason).toContain('This sender may not do this (agent_rules)');
+    expect(output.permissionDecisionReason).toContain('This sender may not do this (security:permission-rules)');
   }
 });
 
@@ -871,8 +871,8 @@ test('channel state and project .env writes are refused on chat and unknown turn
     const run = (transcript_path: string, permission_mode = 'default') =>
       runGate(JSON.stringify({ ...base, transcript_path, permission_mode }), dir);
     for (const mode of ['default', 'bypassPermissions']) {
-      expect((await run(channelTranscript, mode)).stdout).toContain('This sender may not do this (credentials_manage)');
-      expect((await run(path.join(dir, 'missing.jsonl'), mode)).stdout).toContain(`${expected} (needs credentials_manage)`);
+      expect((await run(channelTranscript, mode)).stdout).toContain('This sender may not do this (security:credentials)');
+      expect((await run(path.join(dir, 'missing.jsonl'), mode)).stdout).toContain(`${expected} (needs security:credentials)`);
       expectSilent(await run(typed, mode));
     }
   }
@@ -1250,8 +1250,8 @@ describe('watch mutations', () => {
       expect(await reason(chained)).toContain('Run this change on its own');
     }
     const other = watch('new', { chat: 'discord:999' });
-    expect(await reason(`mkdir -p x && ${call} ${append(other)}`)).toContain('watch_global');
-    expect(await reason('.hermit/bin/hermitd-run script-save approve watch:group')).toContain('watch_global');
+    expect(await reason(`mkdir -p x && ${call} ${append(other)}`)).toContain('watch:manage-any');
+    expect(await reason('.hermit/bin/hermitd-run script-save approve watch:group')).toContain('watch:manage-any');
   });
 
   test('direct script form follows the same watch rules', async () => {
@@ -2442,7 +2442,7 @@ describe('a change that needs approval in a turn nobody started', () => {
     for (const env of [{ HERMIT_MANAGED: '1' }, { CLAUDE_JOB_DIR: '/tmp/job' }, {}] as Record<string, string>[]) {
       const verdict = gate(entries, { env });
       expect(verdict?.decision).toBe('deny');
-      for (const part of ['nothing in this command ran', 'permission_mode (needs permission-mode)', 'Do not retry', 'task open .hermit', '"authority":"admin","rights":["permission-mode"]', '"closes_on":["no"]', "--dedupe-key 'settings:"]) {
+      for (const part of ['nothing in this command ran', 'permission_mode (needs security:permission-mode)', 'Do not retry', 'task open .hermit', '"authority":"admin","rights":["security:permission-mode"]', '"closes_on":["no"]', "--dedupe-key 'settings:"]) {
         expect(verdict?.reason).toContain(part);
       }
     }
@@ -2486,7 +2486,7 @@ describe('a change that needs approval in a turn nobody started', () => {
   });
 
   test('a message that joined a turn hides who asked, unless the same person sent it', () => {
-    const open = { grants: { 'permission-mode': ['operators'] }, ...config };
+    const open = { grants: { 'security:permission-mode': ['operators'] }, ...config };
     const again = (chat: string, sender: string, kind = 'channel') => joined(kind, `<channel source="discord" chat_id="${chat}" user_id="${sender}">please</channel>`);
     const primary = from('100', 'primary');
     expect(gate([primary], { config: open })).toBeNull();
@@ -2502,7 +2502,7 @@ describe('a change that needs approval in a turn nobody started', () => {
   });
 
   test('a message only made to look like one from the channel gives nobody a right', () => {
-    const open = { grants: { 'permission-mode': ['operators'] }, ...config };
+    const open = { grants: { 'security:permission-mode': ['operators'] }, ...config };
     for (const kind of ['peer', 'plugin', 'human', 'something-new']) {
       expect(gate([from('100', 'primary', kind)], { config: open })?.reason, kind).toContain('did not come through the channel');
     }
@@ -2512,7 +2512,7 @@ describe('a change that needs approval in a turn nobody started', () => {
   test('a turn that cannot be read is nobody\'s', () => {
     expect(gate([heartbeat], { payload: { transcript_path: '/nonexistent' } })?.reason).toContain('No person started this turn');
     // A wake quoted earlier does not change whose message this is.
-    expect(gate([due('standup'), from('200', 'member')])?.reason).toContain('This sender may not do this (permission-mode)');
+    expect(gate([due('standup'), from('200', 'member')])?.reason).toContain('This sender may not do this (security:permission-mode)');
   });
 
   test('writes that need no approval stay silent', () => {
@@ -2550,7 +2550,7 @@ describe('a change that needs approval in a turn nobody started', () => {
 
   describe('when the lab chose no chat for these questions', () => {
     // The standup belongs to chat 200. Member may write there and answer the agent's questions; Primary is the operator.
-    const lab = (extra: object = {}) => ({ chat_commands: { $access: 1 }, routines: config.routines, grants: { decide: ['operators', 'discord:member'] },
+    const lab = (extra: object = {}) => ({ chat_commands: { $access: 1 }, routines: config.routines, grants: { 'answer:questions': ['operators', 'discord:member'] },
       channels: { discord: { allowed_users: ['primary', 'member'], operators: ['primary'] } }, ...extra });
     const change = 'set boot_skill /acme:boot';
     const labFixture = (extra?: object) => {
@@ -2562,7 +2562,7 @@ describe('a change that needs approval in a turn nobody started', () => {
     test('the question is put in the work\'s own chat, and the yes of someone who holds the right lets their own turn make the change', () => {
       const dir = labFixture();
       const { reason } = gate([due('standup')], { change, dir })!;
-      expect(reason).toContain('"authority":"chat","rights":["settings_manage"]');
+      expect(reason).toContain('"authority":"chat","rights":["settings:change"]');
       expect(reason).toContain('It asks in that chat, where someone holds this right');
       expect(reason).not.toContain('made on the host');
       const task = (args: string) => Bun.spawnSync(['bash', '-c', args.replace('.hermit/bin/hermitd-run task', `'${process.execPath}' '${path.join(import.meta.dir, '../scripts/task.ts')}'`)], { cwd: dir }).stdout.toString();
@@ -2579,24 +2579,24 @@ describe('a change that needs approval in a turn nobody started', () => {
     });
 
     test('a right held only in that chat does not count where the change reaches further', () => {
-      const dir = labFixture({ chat_grants: { 'discord:200': { chat_behavior: ['discord:member'], settings_manage: ['discord:member'] } } });
-      expect(gate([due('standup')], { change, dir })!.reason).toContain('"authority":"chat","rights":["settings_manage"]');
+      const dir = labFixture({ chat_grants: { 'discord:200': { 'chat:listen-any': ['discord:member'], 'settings:change': ['discord:member'] } } });
+      expect(gate([due('standup')], { change, dir })!.reason).toContain('"authority":"chat","rights":["settings:change"]');
       const passive = `set channels.discord.passive_chats '["200"]'`;
-      expect(gate([due('standup')], { change: passive, dir })!.reason).toContain('"authority":"admin","rights":["chat_behavior"]');
+      expect(gate([due('standup')], { change: passive, dir })!.reason).toContain('"authority":"admin","rights":["chat:listen-any"]');
       expect(gate([from('200', 'member')], { change: passive, dir })?.decision).toBe('deny');
       const task = (...args: string[]) => JSON.parse(Bun.spawnSync([process.execPath, path.join(import.meta.dir, '../scripts/task.ts'), ...args], { cwd: dir }).stdout.toString());
       const { id } = task('open', '.hermit', '--title', 'Listen?', '--done', 'Answered', '--requester', 'agent', '--conversation', 'discord:200', '--waiting-on', 'admin', '--dedupe-key', 'q',
-        '--decision', JSON.stringify({ purpose: 'input', authority: 'chat', rights: ['chat_behavior'], generation: 1 }));
+        '--decision', JSON.stringify({ purpose: 'input', authority: 'chat', rights: ['chat:listen-any'], generation: 1 }));
       expect(task('answer', '.hermit', id, '--chat', 'discord:200', '--user', 'member', '--reply', 'yes')).toMatchObject({ status: 'refused', reason: 'not_decider', open_to: ['operators'] });
     });
 
     test('a change in another chat takes the yes of someone who holds the right everywhere', () => {
-      const dir = labFixture({ chat_grants: { 'discord:200': { enroll_chat: ['operators', 'discord:member'] } } });
+      const dir = labFixture({ chat_grants: { 'discord:200': { 'access:add-chat': ['operators', 'discord:member'] } } });
       const enroll = (chat: string) => gate([due('standup')], { dir, payload: { tool_input: { command: `.hermit/bin/hermitd-run channel-access .hermit group-add discord ${chat} --mention yes --shared no` } } })!.reason;
       const task = (args: string) => JSON.parse(Bun.spawnSync(['bash', '-c', args.replace('.hermit/bin/hermitd-run task', `'${process.execPath}' '${path.join(import.meta.dir, '../scripts/task.ts')}'`)], { cwd: dir }).stdout.toString());
       const ask = (reason: string) => task(reason.match(/`(\.hermit\/bin\/hermitd-run task open [^`]*)`/)![1]).id;
       const answer = (id: string, user: string) => task(`.hermit/bin/hermitd-run task answer .hermit ${id} --chat discord:200 --user ${user} --reply yes`);
-      expect(enroll('555')).toContain('"authority":"chat","rights":["enroll_chat"],"reaches":["discord:555"]');
+      expect(enroll('555')).toContain('"authority":"chat","rights":["access:add-chat"],"reaches":["discord:555"]');
       const other = ask(enroll('555'));
       expect(answer(other, 'member')).toMatchObject({ status: 'refused', reason: 'not_decider' });
       expect(answer(other, 'primary')).toMatchObject({ status: 'match' });
@@ -2605,12 +2605,12 @@ describe('a change that needs approval in a turn nobody started', () => {
 
     test('of several chats that get the question, only the one the change is about can answer with a right held there', () => {
       const dir = labFixture({ routes: { a: { to: 'discord:200' }, b: { to: 'discord:555' } }, send: { operator_question: ['a', 'b'] },
-        channels: { discord: { allowed_users: ['member', 'other'] } }, chat_grants: { 'discord:200': { enroll_chat: ['discord:member'] }, 'discord:555': { enroll_chat: ['discord:other'] } } });
+        channels: { discord: { allowed_users: ['member', 'other'] } }, chat_grants: { 'discord:200': { 'access:add-chat': ['discord:member'] }, 'discord:555': { 'access:add-chat': ['discord:other'] } } });
       const room = { type: 0, parent_id: null, guild_id: 'g', fetched_at: new Date().toISOString() };
       fs.writeFileSync(path.join(dir, '.hermit/state/channel-chats.json'), JSON.stringify({ discord: { chats: { 200: room, 555: room } } }));
       const command = '.hermit/bin/hermitd-run channel-access .hermit group-add discord 200 --mention yes --shared no';
       const { reason } = gate([heartbeat], { dir, payload: { tool_input: { command } } })!;
-      expect(reason).toContain('"authority":"admin","rights":["enroll_chat"],"reaches":["discord:200"]');
+      expect(reason).toContain('"authority":"admin","rights":["access:add-chat"],"reaches":["discord:200"]');
       expect(reason).toContain('someone who holds this right says yes');
       const task = (...args: string[]) => JSON.parse(Bun.spawnSync([process.execPath, path.join(import.meta.dir, '../scripts/task.ts'), ...args], { cwd: dir }).stdout.toString());
       const { id } = task('open', '.hermit', '--title', 'Listen?', '--done', 'Answered', '--requester', 'agent', '--waiting-on', 'admin', '--dedupe-key', 'q', '--decision', reason.match(/--decision '([^']*)'/)![1]);
@@ -2624,7 +2624,7 @@ describe('a change that needs approval in a turn nobody started', () => {
 
     test('it waits on the host when nobody in the chat holds the right, or the lab sends such questions elsewhere', () => {
       const closed = gate([due('standup')], { change: CHANGE, dir: labFixture() })!.reason;
-      expect(closed).toContain('"authority":"admin","rights":["permission-mode"]');
+      expect(closed).toContain('"authority":"admin","rights":["security:permission-mode"]');
       expect(closed).toContain('Nobody there holds this right in chat, so the change itself is made on the host');
       const sent = gate([due('standup')], { change, dir: labFixture({ routes: { lab: { to: 'discord:900' } }, send: { operator_question: ['lab'] } }) })!.reason;
       expect(sent).toContain('"authority":"admin"');
@@ -2743,8 +2743,8 @@ test('one person with the right enrolls a chat at once, in every mode and form',
     }
     // Pairing someone who can answer prompts is a change of the permission rules.
     for (const rest of ['pair discord abc', 'policy discord allowlist']) {
-      expect(decide(rest, 'primary', mode), rest).toContain('(agent_rules)');
-      expect(decide(rest, 'primary', mode, { agent_rules: ['operators'] }), rest).toBeUndefined();
+      expect(decide(rest, 'primary', mode), rest).toContain('(security:permission-rules)');
+      expect(decide(rest, 'primary', mode, { 'security:permission-rules': ['operators'] }), rest).toBeUndefined();
     }
   }
   for (const runner of ['bun "/p with spaces/scripts/channel-access.ts"', 'bun /p/scripts/channel-access.ts']) expect(decide(add, 'primary', 'auto', {}, runner)).toBeUndefined();
@@ -2752,11 +2752,11 @@ test('one person with the right enrolls a chat at once, in every mode and form',
   for (const rest of [add.replace("'123'", '$chat'), 'group-allow discord $chat --open']) expect(decide(rest), rest).toContain('could not be read from the command');
   expect(decide(add, 'unknown')).toBeDefined();
   // Sharing its history with other chats is a right of its own.
-  const enrolls = { enroll_chat: ['members'] };
+  const enrolls = { 'access:add-chat': ['members'] };
   expect(decide(add, 'member', 'auto', enrolls)).toBeUndefined();
-  expect(decide(add.replace('shared no', 'shared yes'), 'member', 'auto', enrolls)).toContain('(share_chat)');
-  expect(decide(add.replace('--shared no', ''), 'member', 'auto', enrolls)).toContain('(share_chat)');
-  expect(decide(add + ' --ack-off', 'member', 'auto', enrolls)).toContain('(settings_manage)');
+  expect(decide(add.replace('shared no', 'shared yes'), 'member', 'auto', enrolls)).toContain('(access:share-history)');
+  expect(decide(add.replace('--shared no', ''), 'member', 'auto', enrolls)).toContain('(access:share-history)');
+  expect(decide(add + ' --ack-off', 'member', 'auto', enrolls)).toContain('(settings:change)');
 });
 
 describe('a list the channel plugin keeps', () => {
@@ -2802,7 +2802,7 @@ describe('a list the channel plugin keeps', () => {
   });
 
   test('anyone and anything else is refused with what to do next', () => {
-    const MEMBER = 'This sender may not do this (channel_access)';
+    const MEMBER = 'This sender may not do this (access:allowed-users)';
     const NOBODY = 'No person started this turn';
     const cases: [string, object[], string, Parameters<typeof decide>[1]?][] = [
       ['a member', [delivered(message('@carol:example.org'))], MEMBER],
@@ -2854,8 +2854,8 @@ describe('a list the channel plugin keeps', () => {
 describe('access settings are protected before anything reads them', () => {
   const ACCESS_WRITES: Array<[string, string]> = [
     ['groups', '{"support":["slack:U2"]}'], ['groups.support', '["slack:U2"]'],
-    ['grants', '{"pause":["members"]}'], ['grants.pause', '["members"]'],
-    ['chat_grants', '{}'], ['chat_grants.slack:C7.admit', '["members"]'],
+    ['grants', '{"pause":["members"]}'], ['grants.agent:pause', '["members"]'],
+    ['chat_grants', '{}'], ['chat_grants.slack:C7.access:admit', '["members"]'],
     ['routes', '{"lab":{"to":"slack:C9"}}'], ['routes.lab', '{"to":"slack:C9"}'],
     ['send', '{"spend":["home"]}'], ['send.spend', '["home"]'],
     ['dashboard_detail', 'full'],
@@ -2877,10 +2877,10 @@ describe('access settings are protected before anything reads them', () => {
   });
 
   test('changing a right already there takes the right to change them, and leaving it alone does not', async () => {
-    const dir = fixture({ grants: { pause: ['members'] }, channels: {} });
+    const dir = fixture({ grants: { 'agent:pause': ['members'] }, channels: {} });
     const set = (value: string) => runGate(payload({ dir, tool: 'Bash', input: { command: cmd(`set grants '${value}'`) } }), dir);
-    expect((await set('{"pause":["operators"]}')).stdout).toContain('(needs grants_manage)');
-    expectSilent(await set('{"pause":["members"]}'));
+    expect((await set('{"agent:pause":["operators"]}')).stdout).toContain('(needs grants:manage)');
+    expectSilent(await set('{"agent:pause":["members"]}'));
     expectSilent(await runGate(payload({ dir, tool: 'Bash', input: { command: cmd('set model haiku') } }), dir));
   });
 
@@ -2907,10 +2907,10 @@ describe('access settings are protected before anything reads them', () => {
       const r = await runGate(payload({ dir, tool, input }), dir);
       return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.permissionDecision : 'silent';
     };
-    for (const command of [cmd(`\\\n set grants.pause '["members"]'`), 'rm .hermit/config.json', 'rm \\\n .hermit/config.json',
+    for (const command of [cmd(`\\\n set grants.agent:pause '["members"]'`), 'rm .hermit/config.json', 'rm \\\n .hermit/config.json',
       'jq . x > .hermit/config.json.tmp && mv .hermit/config.json.tmp .hermit/config.json', `bash -c "${cmd('unset channels.primary')}"`]) expect(await verdict(command), command).toBe('deny');
     expect(await verdict('.hermit//config.json', 'Write')).toBe('deny');
-    for (const command of [cmd('get \\\n grants.pause'), 'cp .hermit/config.json /tmp/x', 'rg settings-edit plugins/a', `git commit -m 'settings-edit asks when it writes grants'`]) {
+    for (const command of [cmd('get \\\n grants.agent:pause'), 'cp .hermit/config.json /tmp/x', 'rg settings-edit plugins/a', `git commit -m 'settings-edit asks when it writes grants'`]) {
       expect(await verdict(command), command).toBe('silent');
     }
   });
@@ -2937,7 +2937,7 @@ describe('commands a skill injects while it loads', () => {
 
   test('a protected write is denied under its own event, since nobody can be asked there', async () => {
     const dir = fixture({ channels: {} });
-    for (const command of [cmd('set permission_mode auto'), cmd(`set grants '{"pause":["members"]}'`), `echo '{}' > .hermit/config.json`,
+    for (const command of [cmd('set permission_mode auto'), cmd(`set grants '{"agent:pause":["members"]}'`), `echo '{}' > .hermit/config.json`,
       // Silent for a typed terminal turn, but an injected command proves no sender.
       cmd(`append routines '{"id":"x","schedule":"0 9 * * *","skill":"a:b"}'`)]) {
       const r = await spawnGate(JSON.stringify(injected(dir, command)), dir);
