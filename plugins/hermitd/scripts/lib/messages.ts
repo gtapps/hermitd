@@ -242,7 +242,7 @@ export const NOTES: Partial<Record<MessageKey, string>> = {
   elicitation_background_input: '{server} is an MCP server name; do not translate it. {message} is the server\'s own text.',
   elicitation_link_omitted: 'Replaces a sign-in link inside the server\'s text in elicitation_background_input.',
   owned_chat_unreachable: '{owner} is the id of a routine or watch; do not translate it.',
-  reminder_undelivered: '{due} is a formatted date, {chat} is a chat id and {reason} is an error code; do not translate them.',
+  reminder_undelivered: '{due} is a formatted date, {chat} is a chat id or a config key and {reason} is an error code; do not translate them.',
   routine_held: '{routine} is the routine id; do not translate it. {why} is the operator\'s own note, or routine_held_generic.',
   routine_held_generic: 'Fills {why} in routine_held when the operator wrote no note for this reason.',
   routine_held_script_blocked: 'Fills {why} in routine_held. {path} is a file path; do not translate it.',

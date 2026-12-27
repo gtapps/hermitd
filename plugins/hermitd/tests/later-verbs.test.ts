@@ -481,8 +481,8 @@ for (const route of ['host', 'lab'] as const) {
   }));
 }
 
-test('verdict undelivered keeps a reminder until it is days past due, then closes it', withDir(async dir => {
-  const added = await call(dir, 'add', ['--remind', '--claim', 'pay invoice', '--due', NOW, '--origin', 'operator', '--chat', 'imessage:123']);
+for (const chat of ['imessage:123', undefined]) test(`verdict undelivered keeps a reminder until it is days past due, then closes it: ${chat ?? 'no chat'}`, withDir(async dir => {
+  const added = await call(dir, 'add', ['--remind', '--claim', 'pay invoice', '--due', NOW, '--origin', 'operator', ...(chat ? ['--chat', chat] : [])]);
   const id = JSON.parse(added.stdout).id;
   const args = [id, 'undelivered', '--reason-stdin'];
   expect(JSON.parse((await call(dir, 'verdict', args, 'pay invoice did not send', '2026-09-08T09:05:00Z')).stdout).state).toBeUndefined();
@@ -490,7 +490,7 @@ test('verdict undelivered keeps a reminder until it is days past due, then close
   expect(JSON.parse((await call(dir, 'verdict', args, 'pay invoice did not send', '2026-09-11T09:05:00Z')).stdout).state).toBe('undelivered');
   expect((await call(dir, 'due', [], '', '2026-09-11T09:05:00Z')).stdout.trim()).toBe('SKIP');
   const kept = fs.readFileSync(path.join(dir, '.hermit/state/watchdog-events.jsonl'), 'utf8');
-  expect(kept).toContain('imessage:123');
+  expect(kept).toContain(`to ${chat ?? 'send.briefing'} (send_failed)`);
   expect(kept).not.toContain('pay invoice');
   const claim = await add(dir);
   expect(JSON.parse((await call(dir, 'verdict', [claim, 'undelivered', '--reason-stdin'], 'x')).stdout)).toEqual({ error: 'invalid_verdict_arguments' });

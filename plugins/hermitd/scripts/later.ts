@@ -76,7 +76,8 @@ async function failedReminder(dir: string, file: string, row: Row, date: Date, r
   if (date.getTime() - new Date(row.due).getTime() <= GIVE_UP_MS) return { status: 'undelivered', reason };
   if (!updatePending(file, row.id, { state: 'undelivered', reason, checked_at: date.toISOString(), late: true })) return null;
   const m = loadMessages(dir, readConfigOrNull(dir)?.language);
-  await sendOperatorNotice(dir, { maintainer: { text: m.t('reminder_undelivered', { chat: row.chat ?? 'home', due: friendlyDate(m, row.due), reason }) } });
+  // A reminder with no chat goes out as a briefing, so the setting that places it is named instead.
+  await sendOperatorNotice(dir, { maintainer: { text: m.t('reminder_undelivered', { chat: row.chat ?? 'send.briefing', due: friendlyDate(m, row.due), reason }) } });
   return { status: 'undelivered', reason, state: 'undelivered' };
 }
 
