@@ -456,11 +456,12 @@ Modify with `/hermit-settings`. Validated by `validate-config.ts`. Manual export
 
 ## `backup`
 
-Saves the agent's files in its own Git repository and keeps a private local copy of its state and secrets, driven by the watchdog tick with no model turn. On by default. Where the folder is not the agent's own repository, only the private copy is made. Full guide in [`docs/backup.md`](backup.md).
+Saves the agent's own folder in its Git repository and keeps a private local copy with its state and secrets, driven by the watchdog tick with no model turn. On by default. Where the folder is not the agent's own, only the private copy is made and Git is never touched. Full guide in [`docs/backup.md`](backup.md).
 
 ```json
 "backup": {
   "enabled": true,
+  "folder": "agent",
   "schedule": "0 3 * * *",
   "remote": null,
   "push": true,
@@ -471,6 +472,7 @@ Saves the agent's files in its own Git repository and keeps a private local copy
 | Key | Meaning |
 |---|---|
 | `enabled` | `false` stops the commits and the private copy. |
+| `folder` | Whose folder this is. `agent`: the whole folder is saved in the agent's own Git repository. `shared`: it is also a project, so Git is never touched. Unset: nobody has said, the same as `shared` until someone does. Setup and the upgrade write it. |
 | `schedule` | 5-field cron, evaluated in `timezone`. Plain cron semantics: windows missed during downtime are skipped, never caught up, and there is no retry between windows. |
 | `remote` | Where to push. `https://`, `git@host:path`, `ssh://` (converted to https, because the Docker image has no ssh client), `file://`, or an absolute path. `null` means nothing leaves the machine. |
 | `push` | `false` keeps commits on the machine even with a remote. |
@@ -478,7 +480,7 @@ Saves the agent's files in its own Git repository and keeps a private local copy
 
 The backup never runs `pull`, `fetch`, `rebase`, `merge`, `reset --hard`, `push --force` or `--no-verify`, and never edits the repository's remote configuration. A diverged remote is reported for you to reconcile.
 
-Live state, secret-shaped paths, local settings files, helper worktrees, oversized files and nested repositories are refused per path; see [`docs/backup.md`](backup.md#what-gets-refused) for the list and its limits. Push credentials come from `HERMIT_BACKUP_TOKEN`, then `GH_TOKEN`, then a `HERMIT_BACKUP_TOKEN=` line in the project-root `.env`, never from `config.json`.
+Live state, secret-shaped paths, local settings files, helper worktrees, files over 10 MB and nested repositories are refused per path; see [`docs/backup.md`](backup.md#what-gets-refused) for the list and its limits. Push credentials come from `HERMIT_BACKUP_TOKEN`, then `GH_TOKEN`, then a `HERMIT_BACKUP_TOKEN=` line in the project-root `.env`, never from `config.json`.
 
 Every `backup.*` key is protected: a change from chat takes `settings_manage`, because a remote decides where a copy of the agent goes.
 
@@ -931,6 +933,6 @@ This Docker installation uses Discord. Some values are written explicitly even w
 
 Run `/hermitd:hermit-settings` to see every setting, including the defaults the file omits.
 
-Native settings that config.json does not model go in the optional operator-owned `.hermit/claude-settings.json`. The resident launch overlay is read at launch only. Generated settings win; env merges by key with resolved Hermit values winning. Hooks merge additively per event, with the generated `pause-gate`, `ask-gate`, `component-privacy`, and `permission-denied-notify` entries first and operator entries after them; operator-only events pass through. This array order does not guarantee execution order, because hooks on an event run in parallel. These four hooks are absent from the plugin manifest. Malformed hooks objects or event arrays are ignored with a warning. Project-wide settings stay in `.claude/settings*.json`.
+Native settings that config.json does not model go in the optional operator-owned `.hermit/claude-settings.json`. The resident launch overlay is read at launch only. Generated settings win; env merges by key with resolved Hermit values winning. Hooks merge additively per event, with the generated `pause-gate`, `ask-gate`, `worktree-gate`, and `permission-denied-notify` entries first and operator entries after them; operator-only events pass through. This array order does not guarantee execution order, because hooks on an event run in parallel. These four hooks are absent from the plugin manifest. Malformed hooks objects or event arrays are ignored with a warning. Project-wide settings stay in `.claude/settings*.json`.
 
 The operator `autoMode` lists `environment`, `allow`, `soft_deny`, and `hard_deny` merge individually after generated entries. When a generated list already contains `"$defaults"`, the operator's duplicate is dropped; without a generated list, the operator list is kept as written. A `hard_deny` without `"$defaults"` replaces Claude Code's built-in hard block and triggers a warning. Malformed lists are skipped independently with a warning. Operator-only keys pass through; generated non-array keys win. An `allow` cannot override native ask or deny rules. Use `/hermitd:hermit-settings rules` to request changes from chat; they take `agent_rules`, which nobody in chat has until the lab names someone on the host. Plugin scripts never write this operator file.

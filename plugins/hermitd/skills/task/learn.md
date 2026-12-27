@@ -29,7 +29,7 @@ For skills, use native Write and Edit only under `.claude/skills/<name>/`. No sh
 
 ## Finish
 
-When a skill changed, save it: `.hermit/bin/hermitd-run backup run --message "<what changed and why>"`.
+When a skill changed, save it: `.hermit/bin/hermitd-run backup run --message "<what changed and why>" .claude/skills/<name>`.
 
 Pin a skill the operator asked for with `.hermit/bin/hermitd-run skills pin <name> --origin operator`. The skill ledger records changes; there is no per-task review result to write.
 

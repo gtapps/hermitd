@@ -26,14 +26,14 @@ export function upgradeRun(dir: string, id: string, context: UpgradeContext, plu
     if (end === 'finalized' || end === 'no_work') return result(0, false, 'finalized');
 
     const plan = buildPlan({ hermitDir: dir, pluginRoot, pluginListJsonPath });
-    // One commit on each side of the upgrade, so an operator can see what it changed. Never blocks it.
+    // A private copy on each side of the upgrade, and a commit in the agent's own folder, so an operator can see what it changed. Never blocks it.
     const save = async (message: string) => {
       const saved = await execute(dir, ownRoot, ['backup', 'run', '--message', message]);
       let error: string | undefined;
       try { const out = JSON.parse(saved.output); error = out.last_error ?? out.error; } catch { error = 'backup_failed'; }
       if (error && !readReceipt(dir, id).some(event => event.event === 'note' && event.source === 'backup')) appendEvent(dir, id, 'note', {
         source: 'backup', operator_action: false, host_command: false,
-        text: `The agent's files were not saved in Git around this upgrade: ${error}. The nightly run tries again.`,
+        text: `The agent's files were not all saved around this upgrade: ${error}. The nightly run tries again.`,
       });
     };
     const versions = `from ${plan.from} to ${plan.to}`;

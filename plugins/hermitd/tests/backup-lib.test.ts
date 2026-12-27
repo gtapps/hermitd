@@ -212,11 +212,29 @@ describe('scanRefusedPaths', () => {
     ]);
   });
 
-  test('refuses a file over the size ceiling and skips content-scanning a large one', () => {
+  test('refuses a file over 10 MB, and scans everything up to it', () => {
     const dir = freshDir();
-    fs.writeFileSync(path.join(dir, 'huge.bin'), Buffer.alloc(1024));
-    const refused = scanRefusedPaths(dir, ['huge.bin']);
-    expect(refused).toEqual([]);
+    const token = `ghp_${'a'.repeat(36)}`;
+    fs.writeFileSync(path.join(dir, 'large.txt'), ' '.repeat(5 * 1024 ** 2) + token);
+    fs.writeFileSync(path.join(dir, 'fits.bin'), Buffer.alloc(10 * 1024 ** 2));
+    fs.writeFileSync(path.join(dir, 'huge.bin'), Buffer.alloc(10 * 1024 ** 2 + 1));
+    expect(scanRefusedPaths(dir, ['large.txt', 'fits.bin', 'huge.bin'])).toEqual([
+      { path: 'large.txt', reason: expect.stringContaining('credential-marker') },
+      { path: 'huge.bin', reason: 'too-large' },
+    ]);
+  });
+
+  test('refuses the usual names and shapes of a login, and not the code around them', () => {
+    const dir = freshDir();
+    const write = (rel: string, body: string) => { fs.writeFileSync(path.join(dir, rel), body); return rel; };
+    const names = ['token.json', 'credentials.json', 'client_secret_12.apps.json', 'service-account-prod.json', '.npmrc', '.netrc', '.pypirc', '.git-credentials', 'cert.p12', 'id_ed25519']
+      .map(rel => write(rel, 'x'));
+    // Built here, so that no secret scanner stops on this file.
+    const shapes = [`-----BEGIN ${'OPENSSH PRIVATE'} KEY-----`, `gho_${'a'.repeat(36)}`, `github_pat_${'a'.repeat(60)}`, `glpat-${'a'.repeat(20)}`,
+      `sk-proj-${'a'.repeat(30)}`, `sk_live_${'a'.repeat(24)}`, `AIza${'a'.repeat(35)}`, `123456789:AA${'a'.repeat(33)}`]
+      .map((body, i) => write(`shape-${i}.txt`, `x = "${body}"\n`));
+    const fine = [write('tokens.py', 'token = read_the_token_from_the_environment()\n'), write('design-tokens.json', '{}')];
+    expect(scanRefusedPaths(dir, [...names, ...shapes, ...fine]).map(r => r.path)).toEqual([...names, ...shapes]);
   });
 
   test('ignores paths that do not exist', () => {
@@ -253,7 +271,8 @@ describe('remote helpers', () => {
 
 describe('writeGitignore', () => {
   const TEMPLATE = fs.readFileSync(path.join(import.meta.dir, '../state-templates/GITIGNORE-APPEND.txt'), 'utf-8');
-  const NEVER = ['.claude.local/', '.claude/scheduled_tasks.lock', '.env', '.env.*', '.claude/settings.local.json', '.hermit/claude-settings.json', '.claude/worktrees/', '.hermit/state/'];
+  const NEVER = ['.claude.local/', '.claude/scheduled_tasks.lock', '.env', '.env.*', '.claude/settings.local.json', '.hermit/claude-settings.json', '.claude/worktrees/', '.hermit/state/',
+    'node_modules/', '.venv/', 'venv/', '__pycache__/', '.cache/', '.pytest_cache/', '.mypy_cache/', '.ruff_cache/', '*.pyc', '*.tmp', '*.swp', '.DS_Store'];
   const OLD_MARKER = '# .hermit state is tracked here (backup: workspace mode)';
   const ignoreAt = (before?: string | Buffer) => {
     const dir = freshDir();
@@ -369,6 +388,8 @@ describe('validate-config: backup block', () => {
   test('rejects an unknown include value and a non-boolean flag', () => {
     expect(errorsFor({ include: ['everything'] })[0]).toContain('backup.include');
     expect(errorsFor({ push: 'yes' })[0]).toContain('backup.push');
+    expect(errorsFor({ folder: 'mine' })[0]).toContain('backup.folder');
+    for (const folder of ['agent', 'shared', null]) expect(errorsFor({ folder })).toEqual([]);
   });
 
   test('an enabled block without a schedule takes the default schedule', () => {

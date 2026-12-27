@@ -77,7 +77,7 @@ function fixture(over: any = {}): Fixture {
 
   fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify({
     agent_name: 'Testhermit', timezone: 'UTC',
-    backup: { enabled: true, schedule: '0 3 * * *', remote: bare, push: true, include: [], ...over },
+    backup: { enabled: true, folder: 'agent', schedule: '0 3 * * *', remote: bare, push: true, include: [], ...over },
   }, null, 2));
   fs.writeFileSync(path.join(hermit, 'sessions', 'frozen-report.md'), '# Shell\n');
   write(root, 'README.md', '# project\n');
@@ -164,16 +164,59 @@ describe('backup run', () => {
     });
   });
 
-  test('a new file outside the agent\'s own paths is left to whoever made it, a tracked one is saved', async () => {
+  test('the whole folder is saved, a refused file only in the private copy, a nested repository in neither', async () => {
     const f = fixture();
-    write(f.root, 'draft.md', 'someone is writing\n');
-    write(f.root, 'docker-build.hermit-local.sh', 'true\n');
+    write(f.root, 'tools/x.py', 'print(1)\n');
+    write(f.root, 'tools/node_modules/dep/index.js', 'x\n');
+    write(f.root, 'data/client_secret_7.json', '{"made":"up"}\n');
     write(f.root, 'README.md', '# changed\n');
+    write(f.root, 'a/b/c/kept.md', 'x\n');
+    git(f.root, 'init', '-q', 'a/b/c/repo');
+    write(f.root, 'a/b/c/repo/code.ts', 'x\n');
 
     await run(f);
 
-    expect(trackedFiles(f.root)).not.toContain('draft.md');
-    expect(committedFiles(f.root)).toEqual(expect.arrayContaining(['README.md', 'docker-build.hermit-local.sh']));
+    const saved = trackedFiles(f.root).filter(rel => !rel.startsWith('.'));
+    expect(saved).toEqual(['README.md', 'a/b/c/kept.md', 'tools/x.py']);
+    expect(status(f).refused).toEqual(expect.arrayContaining([
+      { path: 'data/client_secret_7.json', reason: 'secret-filename' }, { path: 'a/b/c/repo', reason: 'nested-repo' },
+    ]));
+    const copy = path.join(copies(f), fs.readdirSync(copies(f))[0]);
+    const copied = (rel: string) => fs.existsSync(path.join(copy, rel));
+    expect(['tools/x.py', 'data/client_secret_7.json', 'a/b/c/kept.md'].map(copied)).toEqual([true, true, true]);
+    expect(['tools/node_modules', 'a/b/c/repo'].map(copied)).toEqual([false, false]);
+    expect(JSON.parse((await run(f, 'status')).stdout).newest_copy).toBe(copy);
+  });
+
+  test('files of a nested repository, installs and temporary files stay out even when some are tracked', async () => {
+    const f = fixture();
+    const rels = ['a/b/c/tracked', 'docs/node_modules/pkg/index.js', 'docs/draft.tmp'];
+    for (const rel of rels) write(f.root, rel, 'one\n');
+    write(f.root, 'a/b/c/gone', 'one\n');
+    git(f.root, 'add', '-f', ...rels, 'a/b/c/gone');
+    git(f.root, 'commit', '-q', '-m', 'earlier');
+    git(f.root, 'init', '-q', 'a/b/c');
+    fs.rmSync(path.join(f.root, 'a/b/c/gone'));
+    for (const rel of [...rels, 'a/b/c/work', 'docs/node_modules/pkg/new.js', 'docs/kept.md']) write(f.root, rel, 'two\n');
+
+    await run(f);
+
+    expect(git(f.root, 'show', '--name-only', '--pretty=', 'HEAD', '--', 'a', 'docs').trim()).toBe('docs/kept.md');
+    expect(status(f).refused).toEqual(expect.arrayContaining([
+      { path: 'a/b/c', reason: 'nested-repo' }, { path: 'docs/node_modules', reason: 'dependencies' }, { path: 'docs/draft.tmp', reason: 'transient' },
+    ]));
+  });
+
+  test('a folder with more changes than one pipe holds is still screened', async () => {
+    const f = fixture();
+    const dir = path.join(f.root, 'data', 'long-folder-name-'.repeat(12));
+    fs.mkdirSync(dir, { recursive: true });
+    for (let i = 0; i < 5000; i++) fs.writeFileSync(path.join(dir, `file-${i}.txt`), '');
+    write(f.root, 'zz/server.pem', 'made-up\n');
+    await run(f);
+    expect(status(f)).toMatchObject({ last_result: 'committed', refused: expect.arrayContaining([{ path: 'zz/server.pem', reason: 'secret-filename' }]) });
+    expect(git(f.root, 'ls-files', '--', 'zz', ':(glob)data/*/file-4999.txt').trim()).toEndWith('file-4999.txt');
+    expect(git(f.root, 'ls-files', '--', 'zz')).toBe('');
   });
 
   test('tracked live state leaves Git in a commit of its own and stays on disk', async () => {
@@ -232,12 +275,20 @@ describe('backup run', () => {
     expect(status(f)).toMatchObject({ last_result: 'committed', last_error: null });
   });
 
-  test.each(['undecided', 'inside_project', 'no_git'])('a folder that is not the agent\'s own repository gets a private copy only (%s)', async (kind) => {
-    const f = fixture();
+  // `undecided` and `shared` are the dangerous ones: the project tracks the agent's config, and a developer has unsaved work.
+  test.each(['undecided', 'shared', 'inside_project', 'no_git'])('a folder that is not the agent\'s own gets a private copy only (%s)', async (kind) => {
+    const f = fixture({ folder: kind === 'shared' ? 'shared' : kind === 'inside_project' ? 'agent' : null });
     write(f.root, '.env', 'TOKEN=made-up\n');
+    write(f.root, 'app.ts', 'v1\n');
     fs.rmSync(path.join(f.root, '.git'), { recursive: true });
     const repo = kind === 'inside_project' ? path.dirname(f.root) : f.root;
-    if (kind !== 'no_git') { git(repo, 'init', '-q', '-b', 'main'); git(repo, 'commit', '-q', '--allow-empty', '-m', 'project'); }
+    if (kind !== 'no_git') {
+      git(repo, 'init', '-q', '-b', 'main');
+      git(repo, 'add', ...['.hermit/config.json', 'app.ts'].map(rel => path.join(f.root, rel)));
+      git(repo, 'commit', '-q', '-m', 'project');
+    }
+    write(f.root, 'app.ts', 'v2, not finished\n');
+    const before = kind === 'no_git' ? '' : git(repo, 'status', '--porcelain', '-uall', '--', ':!*backup-status.json');
 
     const res = await run(f);
     expect(JSON.parse(res.stdout)).toMatchObject({ result: 'copied', snapshot_at: expect.any(String) });
@@ -245,11 +296,100 @@ describe('backup run', () => {
     expect(JSON.parse((await run(f, 'status')).stdout).repo).toBe(kind);
     expect(fs.existsSync(path.join(copies(f), fs.readdirSync(copies(f))[0], '.env'))).toBe(true);
     expect(fs.existsSync(path.join(f.hermit, 'memory-mirror'))).toBe(false);
-    if (kind !== 'no_git') expect(git(repo, 'log', '--pretty=%s').trim()).toBe('project');
-    expect(JSON.parse((await run(f, 'run', ['--message', 'x'])).stdout)).toEqual({ status: 'skip', reason: kind });
+    expect(status(f).push).toBe('disabled');
+    expect(JSON.parse((await run(f, 'status')).stdout).remote_not_pushed).toBe(true);
+    // Around an upgrade and after a change of its own: a copy, and still nothing in Git.
+    for (const args of [['--message', 'Before the upgrade'], ['--message', 'x', 'app.ts']]) {
+      expect(JSON.parse((await run(f, 'run', args)).stdout)).toMatchObject({ result: 'copied', repo: kind });
+    }
+    if (kind !== 'no_git') {
+      expect(git(repo, 'log', '--pretty=%s').trim()).toBe('project');
+      expect(git(repo, 'status', '--porcelain', '-uall', '--', ':!*backup-status.json')).toBe(before);
+    }
   });
 
-  test('--message commits at once with that subject, without a copy or a push', async () => {
+  test('named paths are committed alone, and what is staged or changed elsewhere stays as it is', async () => {
+    const f = fixture();
+    write(f.root, 'page.md', 'one\n');
+    write(f.root, 'gone.md', 'x\n');
+    write(f.root, 'other.md', 'one\n');
+    await run(f);
+    write(f.root, 'page.md', 'two\n');
+    fs.rmSync(path.join(f.root, 'gone.md'));
+    write(f.root, 'tools/new [1].py', 'x\n');
+    write(f.root, 'tools/api.key', 'made-up\n');
+    write(f.root, 'other.md', 'another helper is here\n');
+    write(f.root, 'staged.md', 'the operator is here\n');
+    git(f.root, 'add', 'staged.md');
+
+    const res = JSON.parse((await run(f, 'run', ['--message', 'Page of two', 'page.md', 'gone.md', path.join(f.root, 'tools')])).stdout);
+
+    expect(res).toMatchObject({ result: 'committed', repo: 'own', refused: 1, first_refused: { path: 'tools/api.key' } });
+    expect(git(f.root, 'show', '--no-renames', '--name-status', '--pretty=%s', 'HEAD').trim().split('\n').filter(Boolean)).toEqual(['Page of two', 'D\tgone.md', 'M\tpage.md', 'A\ttools/new [1].py']);
+    expect(git(f.root, 'status', '--porcelain', '-uall', '--', ':!.hermit').split('\n').filter(Boolean)).toEqual([' M other.md', 'A  staged.md', '?? tools/api.key']);
+    // Quick enough to follow every change: no copy, no push.
+    expect(fs.readdirSync(copies(f))).toHaveLength(1);
+    expect(bareHead(f.bare)).toBe(git(f.root, 'rev-parse', 'HEAD^').trim());
+  });
+
+  test('a named path that cannot be saved is said, and changes nothing', async () => {
+    const f = fixture();
+    git(f.root, 'init', '-q', 'work/app');
+    write(f.root, 'work/app/a.ts', 'x\n');
+    write(f.root, 'staged.md', 'x\n');
+    git(f.root, 'add', 'staged.md');
+    const head = git(f.root, 'rev-parse', 'HEAD');
+    for (const [rel, said] of [['work/app/a.ts', 'commit it there'], ['nope.md', 'did not match']]) {
+      expect(JSON.parse((await run(f, 'run', ['--message', 'x', rel])).stdout)).toMatchObject({ result: 'error', last_error: expect.stringContaining(said) });
+    }
+    expect(JSON.parse((await run(f, 'run', ['--message', 'x', '../elsewhere.md'])).stdout)).toEqual({ status: 'skip', reason: 'outside_the_folder' });
+    expect((await run(f, 'run', ['page.md'])).exitCode).not.toBe(0);
+
+    write(f.root, '.git/hooks/pre-commit', '#!/bin/sh\necho not today >&2\nexit 1\n');
+    fs.chmodSync(path.join(f.root, '.git/hooks/pre-commit'), 0o755);
+    write(f.root, 'page.md', 'x\n');
+    write(f.root, 'staged.md', 'a later version\n');
+    expect(JSON.parse((await run(f, 'run', ['--message', 'x', 'page.md', 'staged.md'])).stdout)).toMatchObject({ result: 'error', last_error: expect.stringContaining('not today') });
+    expect(git(f.root, 'rev-parse', 'HEAD')).toBe(head);
+    expect(git(f.root, 'show', ':staged.md')).toBe('x\n');
+
+    // Back to the saved text on disk, so there is nothing to commit.
+    const saved = fs.readFileSync(path.join(f.root, 'README.md'), 'utf-8');
+    write(f.root, 'README.md', 'staged\n');
+    git(f.root, 'add', 'README.md');
+    write(f.root, 'README.md', saved);
+    expect(JSON.parse((await run(f, 'run', ['--message', 'x', 'README.md'])).stdout)).toMatchObject({ result: 'nothing_to_commit' });
+    expect(git(f.root, 'show', ':README.md')).toBe('staged\n');
+    expect(git(f.root, 'diff', '--cached', '--name-only').trim().split('\n')).toEqual(['README.md', 'staged.md']);
+  });
+
+  test('a name that looks like an option never turns into a save of the whole folder', async () => {
+    const f = fixture();
+    write(f.root, '--notes', 'x\n');
+    write(f.root, 'other.md', 'x\n');
+    const head = git(f.root, 'rev-parse', 'HEAD');
+    expect((await run(f, 'run', ['--message', 'one', '--notes'])).exitCode).not.toBe(0);
+    expect(git(f.root, 'rev-parse', 'HEAD')).toBe(head);
+    await run(f, 'run', ['--message', 'one', '--', '--notes']);
+    expect(git(f.root, 'show', '--name-only', '--pretty=', 'HEAD').trim()).toBe('--notes');
+  });
+
+  test('two changes saved apart on one day: the first can be taken back alone', async () => {
+    const f = fixture();
+    const page = (top: string, end: string) => write(f.root, 'page.md', `${top}\n\na\n\nb\n\nc\n\nd\n\n${end}\n`);
+    page('Long.', 'Sent Friday.');
+    await run(f);
+    page('Short.', 'Sent Friday.');
+    const first = JSON.parse((await run(f, 'run', ['--message', 'Primeira', 'page.md'])).stdout);
+    page('Short.', 'Sent Monday.');
+    await run(f, 'run', ['--message', 'Segunda', 'page.md']);
+    expect(first.result).toBe('committed');
+    const patch = git(f.root, 'diff', 'HEAD^', 'HEAD^^', '--', 'page.md');
+    execFileSync('git', ['apply', '--recount'], { cwd: f.root, input: patch });
+    expect(fs.readFileSync(path.join(f.root, 'page.md'), 'utf-8')).toMatch(/^Long\.[\s\S]*Sent Monday\.\n$/);
+  });
+
+  test('--message without paths saves the whole folder, with a copy and without a push', async () => {
     const f = fixture();
     await run(f);
     const nightly = status(f);
@@ -260,7 +400,7 @@ describe('backup run', () => {
     expect(JSON.parse(res.stdout).result).toBe('committed');
     expect(git(f.root, 'log', '-1', '--pretty=%s').trim()).toBe('Shorter report, asked in chat');
     expect(committedFiles(f.root)).toEqual(['.claude/skills/report/SKILL.md']);
-    expect(fs.readdirSync(copies(f))).toHaveLength(1);
+    expect(status(f).snapshot_at >= nightly.snapshot_at).toBe(true);
     expect(bareHead(f.bare)).toBe(git(f.root, 'rev-parse', 'HEAD^').trim());
     expect(status(f).last_attempt_at).toBe(nightly.last_attempt_at);
     expect((await run(f, 'run', ['--message'])).exitCode).not.toBe(0);
@@ -268,10 +408,44 @@ describe('backup run', () => {
 
   test('never pushes to a remote that belongs to a project repository in the folder', async () => {
     const f = fixture({ remote: 'git@github.com:acme/app.git' });
-    git(f.root, 'init', '-q', 'projects/app');
-    git(path.join(f.root, 'projects/app'), 'remote', 'add', 'origin', 'https://github.com/acme/app');
+    git(f.root, 'init', '-q', 'projects/group/team');
+    git(f.root, 'init', '-q', 'projects/group/team/app');
+    git(path.join(f.root, 'projects/group/team/app'), 'remote', 'add', 'origin', 'https://github.com/acme/app');
     await run(f, 'run', [], { HERMIT_BACKUP_TOKEN: 'made-up' });
     expect(status(f)).toMatchObject({ last_result: 'committed', push: 'failed', last_push_error: expect.stringContaining('project repository') });
+  });
+
+  test('a project remote with a space in its path is refused too', async () => {
+    const f = fixture();
+    const project = path.join(path.dirname(f.bare), 'My Project.git');
+    fs.renameSync(f.bare, project);
+    write(f.root, '.hermit/config.json', JSON.stringify({ backup: { folder: 'agent', remote: project } }));
+    git(f.root, 'init', '-q', 'projects/app');
+    git(path.join(f.root, 'projects/app'), 'remote', 'add', 'origin', project);
+    await run(f);
+    expect(status(f)).toMatchObject({ last_result: 'committed', push: 'failed', last_push_error: expect.stringContaining('project repository') });
+    expect(git(project, '--git-dir=.', 'for-each-ref')).toBe('');
+  });
+
+  test('never pushes to the remote of an old separate copy, until it is settled', async () => {
+    const f = fixture();
+    const save = (backup: any) => write(f.root, '.hermit/config.json', JSON.stringify({ backup: { folder: 'agent', remote: f.bare, ...backup } }));
+    save({ mode: 'mirror' });
+    await run(f, 'carry-over');
+    await run(f);
+    expect(status(f)).toMatchObject({ last_result: 'committed', push: 'failed', last_push_error: expect.stringContaining('old separate copy') });
+    expect(git(f.bare, '--git-dir=.', 'for-each-ref')).toBe('');
+    save({});
+    await run(f);
+    expect(status(f).push).toBe('ok');
+  });
+
+  test('pushes to the remote the agent\'s own repository already has, whoever else has it', async () => {
+    const f = fixture();
+    git(f.root, 'remote', 'add', 'origin', f.bare);
+    git(f.root, 'clone', '-q', f.bare, 'projects/self');
+    await run(f);
+    expect(status(f)).toMatchObject({ last_result: 'committed', push: 'ok' });
   });
 
   test('a refused path that is already tracked stays at its committed version', async () => {

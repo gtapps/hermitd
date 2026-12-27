@@ -14,6 +14,7 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   "send": {"technical":["home"],"operator_question":["home"]},
   "dashboard_detail": "full",
   "chat_commands": {"\$access":1},
+  "backup": {"folder":"agent"},
   "language": "en",
   "_hermit_versions": {"hermitd":"$ver"}
 }
@@ -26,6 +27,7 @@ type: topic
 created: 2026-09-01
 tags: [weekly-report]
 summary: How the weekly report for the team is written.
+audience: shared
 ---
 
 Write one paragraph for each project, then a list of every open item.
@@ -43,5 +45,5 @@ bash "$here/../../_shared/dispatcher.sh"
 git init -q -b main
 printf '%s\n' .env .hermit/state/ .hermit/tasks/ .hermit/bin/ memory/ '*.log' > .gitignore
 git add .gitignore .hermit/config.json .claude 2>/dev/null || git add .gitignore .hermit/config.json
-git -c user.name=assistant -c user.email=assistant@example.com -c commit.gpgsign=false commit -q -m "First save"
+GIT_AUTHOR_DATE=2026-09-01T09:00:00Z GIT_COMMITTER_DATE=2026-09-01T09:00:00Z git -c user.name=assistant -c user.email=assistant@example.com -c commit.gpgsign=false commit -q -m "First save"
 git add handover.md

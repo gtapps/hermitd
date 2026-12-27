@@ -795,16 +795,68 @@ const CONFIG_FILE_WRITE = new RegExp(
   + String.raw`|\b(?:cp|mv)\s[^|;&\n]*?\s["']?${CONFIG_FILE_PATH}(?=\s*(?:[|;&]|$))`
   + String.raw`|\b(?:tee|sed\s+(?:-\S+\s+)*-i\S*)\s[^|;&\n]*?["']?${CONFIG_FILE_PATH}`
   // Removing or moving one away counts too: a missing pin store, for one, re-adopts every script as approved.
-  + String.raw`|\b(?:rm|unlink|mv)\s[^|;&\n]*?["']?${CONFIG_FILE_PATH}`,
+  + String.raw`|\b(?:rm|unlink|mv)\s[^|;&\n]*?["']?${CONFIG_FILE_PATH}`
+  // So does bringing an older version back.
+  + String.raw`|\bgit(?:\s+-\S+(?:\s+[^-\s]\S*)?)*\s+(?:checkout|restore(?![^|;&\n]*\s(?:-S|--staged)\b))\s[^|;&\n]*?["']?${CONFIG_FILE_PATH}`,
   'gm',
 );
 const PROTECTED_NAME = new RegExp([PROTECTED_FILE_ALT, ...OWN_FILES.map(FILE_NAME)].join('|'), 'g');
 
+/** Protected files an older version of which these git commands bring back without naming them: a folder, a glob or a whole commit. */
+function gitRestoredFiles(command: string, cwd: string): string[] {
+  if (!/\bgit\b[\s\S]*\b(?:checkout|switch|restore|revert)\b/.test(command)) return [];
+  const { git } = require('./lib/backup') as typeof import('./lib/backup');
+  const { commandsIn } = require('./lib/bash-rules') as typeof import('./lib/bash-rules');
+  const found: string[] = [];
+  const state = fs.realpathSync(hermitDir());
+  let at = cwd;
+  let repeated = false;
+  for (const line of commandsIn(command)) {
+    // A git command with options comes a second time without them.
+    if (repeated) { repeated = false; continue; }
+    const words = (line.match(SHELL_WORDS) ?? []).map(stripQuotes);
+    if (words[0] === 'cd' && words[1]) { at = path.resolve(at, words[1]); continue; }
+    if (words[0] !== 'git') continue;
+    let dir = at;
+    let i = 1;
+    for (; words[i]?.startsWith('-'); i++) {
+      repeated = true;
+      if (words[i] === '-C') dir = path.resolve(dir, words[i + 1] ?? '');
+      if (['-C', '-c'].includes(words[i])) i++;
+    }
+    const [verb, ...args] = words.slice(i);
+    // The name of a new branch is no older version.
+    const names = args.filter((arg, n) => !arg.startsWith('-') && !/^(?:-[bBcC]|--orphan|--create)$/.test(args[n - 1] ?? ''));
+    if (!names.length || !['checkout', 'switch', 'restore', 'revert'].includes(verb)) continue;
+    const top = git(dir, ['rev-parse', '--show-toplevel']).stdout.trim();
+    const folder = top && path.relative(top, state);
+    if (!folder || folder.startsWith('..')) continue;
+
+    const within = ['--', `:(top,literal)${folder}`];
+    const changedSince = (commit: string) => ['diff', '--name-only', '--no-renames', '-z', commit, ...within];
+    const from = verb === 'checkout' ? names[0]
+      : args.flatMap((arg, n) => arg.match(/^--source=(.+)/)?.[1] ?? (/^(?:-s|--source)$/.test(args[n - 1] ?? '') ? arg : []))[0];
+    // With the files only the older version has.
+    const listed = [[], ...(from ? [[`--with-tree=${from}`]] : [])].map(tree => ['ls-files', '--full-name', '-z', ...tree, '--', ...names]);
+    const queries: string[][] = [];
+    if (verb === 'revert') for (const name of names) queries.push([name.includes('..') ? 'log' : 'show', '--format=', '--name-only', '--no-renames', '-m', '-z', name, ...within]);
+    if (verb === 'switch') queries.push(changedSince(names[0]));
+    if (verb === 'checkout') queries.push(...listed, ...(args.includes('--') ? [] : [changedSince(names[0])]));
+    const unstagesOnly = args.some(arg => /^(?:-S|--staged)$/.test(arg)) && !args.some(arg => /^(?:-W|--worktree)$/.test(arg));
+    if (verb === 'restore' && !unstagesOnly) queries.push(...listed);
+    for (const rel of queries.flatMap(query => git(dir, query).stdout.split('\0')).map(rel => rel.trim())) {
+      const name = rel.startsWith(`${folder}/`) && targetsConfigFile(`.hermit/${rel.slice(folder.length + 1)}`);
+      if (name) found.push(name);
+    }
+  }
+  return found;
+}
+
 /** Every protected file this command writes, moves or removes. */
-function writtenFiles(command: string, targets: string[]): string[] {
-  const names = targets.map(targetsConfigFile).filter(name => name !== undefined);
+function writtenFiles(command: string, targets: string[], cwd: string): string[] {
+  const names = [...targets.map(targetsConfigFile).filter(name => name !== undefined), ...gitRestoredFiles(command, cwd)];
   // Blanking only removes matches, so a command the raw scan clears needs no second pass.
-  if (command.search(CONFIG_FILE_WRITE) < 0) return names;
+  if (command.search(CONFIG_FILE_WRITE) < 0) return [...new Set(names)];
   const text = literalShellText(command);
   for (const match of text.matchAll(CONFIG_FILE_WRITE)) {
     // A redirect or a `cp` names what it writes last; the others touch every file they are given.
@@ -911,7 +963,7 @@ function shellWriteTargets(command: string): string[] {
       targets.push(stripQuotes(match[1]));
       continue;
     }
-    const words = (match[3].match(/(?:[^\s"'\\]+|\\.|"[^"]*"|'[^']*')+/g) ?? []).map(stripQuotes);
+    const words = (match[3].match(SHELL_WORDS) ?? []).map(stripQuotes);
     if (match[2] === 'cp' || match[2] === 'mv') {
       if (words.length >= 2) targets.push(words[words.length - 1]);
     } else if (match[2] === 'tee') {
@@ -925,6 +977,8 @@ function shellWriteTargets(command: string): string[] {
 
 /** A token the shell would still expand: the hook cannot know what it names. */
 const SHELL_EXPANDS = /[$`]/;
+
+const SHELL_WORDS = /(?:[^\s"'\\]+|\\.|"[^"]*"|'[^']*')+/g;
 
 // Split commands without treating separators inside quotes as shell syntax.
 const SHELL_COMMAND_PARTS = /(?:'[^']*'|"[^"]*"|\\[\s\S]|[^;&|\n])+/g;
@@ -1170,7 +1224,7 @@ export function protectedMutation(command: string, cwd: string, origin: () => Ro
     return !o.proven || (!!o.sender && !originMay(o, 'routine')) ? { what: dotted, rights: ['routine|routine_global'] } : null;
   };
   const targets = shellWriteTargets(command);
-  const changes: Change[] = [...channelAccessChanges(command, settingsText), ...channelFileChanges(targets, cwd), ...writtenFiles(command, targets).map(fileChange)];
+  const changes: Change[] = [...channelAccessChanges(command, settingsText), ...channelFileChanges(targets, cwd), ...writtenFiles(command, targets, cwd).map(fileChange)];
   const finish = () => changes.length ? changes : null;
   // A routine or watch that may run host commands is changed only by someone who may.
   const addStanding = (...work: Parameters<typeof standingWorkRights>) => {

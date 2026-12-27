@@ -20,7 +20,7 @@ Let the agent draft beside the person before it acts alone, as in the [weekly re
 
 ## One repository per client agent
 
-Each agent's folder is [its own Git repository](backup.md): its instructions, skills, knowledge and settings, saved each night. Give each client's agent its own private repository and never share one between clients. Set [`backup.remote`](backup.md#a-copy-off-the-machine) when the client agrees to a copy off the machine. What several clients share goes in a plugin, as below.
+Each agent lives in its own folder with [its own Git repository](backup.md), saved each night, and works on projects from there. Give each client's agent its own private repository and never share one between clients. Set [`backup.remote`](backup.md#a-copy-off-the-machine) when the client agrees to a copy off the machine. What several clients share goes in a plugin, as below.
 
 ## 1. Package your customizations as a plugin
 

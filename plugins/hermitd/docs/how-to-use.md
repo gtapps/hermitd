@@ -50,7 +50,7 @@ mkdir my-agent && cd my-agent
 claude plugin install hermitd --marketplace gtapps/hermitd --scope project
 ```
 
-Give the agent a folder of its own: it becomes the agent's Git repository, and projects it works on are cloned into `projects/<name>/`. `--scope project` writes the plugin into `.claude/settings.json`, so a clone of the agent brings it along. In a folder that is already a repository, setup first asks whether it is only for the agent.
+An agent lives in its own folder with its own Git repository. To work on a project, it reaches the project from there: clone it into `projects/<name>/`. `--scope project` writes the plugin into `.claude/settings.json`, so a clone of the agent brings it along. In a folder that already holds other work, setup first asks whether it is only for the agent. In a project it stops and shows how to give the agent its own folder.
 
 > **Upgrading is not a second `curl`.** Once installed, use `hermitd update` (local/tmux), `hermitd update` (Docker), or `claude plugin update hermitd@hermitd --scope project`. Re-running the installer is harmless but moves nothing.
 

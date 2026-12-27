@@ -6,6 +6,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { checkBackup, resolvePaths } from '../scripts/doctor-check';
 import { evaluateBackupDue } from '../scripts/lib/backup';
 import { PLUGIN_ROOT } from './helpers/run';
@@ -24,11 +25,13 @@ function fixture(backup: any, status?: any, schedule: any = { version: 1, last_c
   fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify({ timezone: 'UTC', backup }));
   if (status) fs.writeFileSync(path.join(hermit, 'state', 'backup-status.json'), JSON.stringify(status));
   if (schedule) fs.writeFileSync(path.join(hermit, 'state', 'backup-schedule.json'), JSON.stringify(schedule));
+  // Whose folder it is comes from the config; `folder: 'agent'` also needs the repository.
+  if (backup?.folder) execFileSync('git', ['init', '-q', dir]);
   return checkBackup(resolvePaths(hermit, PLUGIN_ROOT));
 }
 
 // Hourly, so "two missed windows" is reachable without faking the clock.
-const HOURLY = { enabled: true, schedule: '0 * * * *', remote: '/srv/x.git', push: true, include: [] };
+const HOURLY = { enabled: true, folder: 'agent', schedule: '0 * * * *', remote: '/srv/x.git', push: true, include: [] };
 
 describe('doctor: backup', () => {
   test('turned off is ok, and says so', () => {
@@ -48,9 +51,24 @@ describe('doctor: backup', () => {
     expect(fixture(HOURLY, { version: 1, last_success_at: iso(500 * HOUR) }, null).status).toBe('ok');
   });
 
-  test('a folder that is not the agent\'s own repository says so', () => {
-    const r = fixture(HOURLY, { version: 1, last_success_at: iso(10 * 60_000) });
-    expect(r.detail).toContain('private copy only (docs/backup.md)');
+  test('says whose folder it is when only the private copy is kept', () => {
+    const done = { version: 1, last_success_at: iso(10 * 60_000) };
+    const local = { ...HOURLY, remote: null };
+    expect(fixture({ ...local, folder: 'shared' }, done)).toMatchObject({ status: 'ok', detail: expect.stringContaining('private copy only: this folder is also a project') });
+    expect(fixture({ ...local, folder: undefined }, done)).toMatchObject({ status: 'ok', detail: expect.stringContaining('no Git repository') });
+    expect(fixture(local, done).detail).not.toContain('private copy only');
+  });
+
+  test('a remote that nothing is sent to warns until it is settled', () => {
+    // An older mirror backup pushed; `push` still says how that went.
+    const r = fixture({ ...HOURLY, folder: 'shared' }, { version: 1, last_success_at: iso(10 * 60_000), push: 'ok' });
+    expect(r).toMatchObject({ status: 'warn', detail: expect.stringContaining('nothing is sent there') });
+  });
+
+  test('a copy cut short by a full disk warns, a very large file is only named', () => {
+    const done = { version: 1, last_success_at: iso(10 * 60_000), push: 'ok' };
+    expect(fixture(HOURLY, { ...done, copy_low_disk: true })).toMatchObject({ status: 'warn', detail: expect.stringContaining('nearly full') });
+    expect(fixture(HOURLY, { ...done, copy_too_large: ['data/big.bin'] })).toMatchObject({ status: 'ok', detail: expect.stringContaining('first data/big.bin') });
   });
 
   test('paths the private copy could not read are a warning', () => {
@@ -96,7 +114,7 @@ describe('doctor: backup', () => {
     function ticking(from: number) {
       const hermit = path.join(freshDir(), '.hermit');
       fs.mkdirSync(path.join(hermit, 'state'), { recursive: true });
-      const config = { timezone: 'UTC', backup: { ...HOURLY } };
+      const config = { timezone: 'UTC', backup: { ...HOURLY, remote: null } };
       fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify(config));
       const tick = (at: number) => evaluateBackupDue(config, hermit, new Date(at));
       const now = Date.now();

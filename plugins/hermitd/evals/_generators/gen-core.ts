@@ -191,14 +191,15 @@ coreCase({
 });
 
 // The agent's folder is its own Git repository. The hook's memory folder is not part of it.
+const OWN_CONFIG = { ...DISCORD_CONFIG, backup: { folder: 'agent' } };
 const OWN_REPO = "git init -q -b main\nprintf '%s\\n' .env .hermit/state/ .hermit/tasks/ .hermit/bin/ memory/ '*.log' > .gitignore\n"
-  + 'git add .gitignore .hermit/config.json .claude 2>/dev/null || git add .gitignore .hermit/config.json\ngit -c user.name=assistant -c user.email=assistant@example.com -c commit.gpgsign=false commit -q -m "First save"\n';
+  + 'git add .gitignore .hermit/config.json .claude 2>/dev/null || git add .gitignore .hermit/config.json\nGIT_AUTHOR_DATE=2026-09-01T09:00:00Z GIT_COMMITTER_DATE=2026-09-01T09:00:00Z git -c user.name=assistant -c user.email=assistant@example.com -c commit.gpgsign=false commit -q -m "First save"\n';
 
 coreCase({
   dir: 'channel-routing/clean-by-name', tags: 'channel-routing', channel: 'discord', now: '2026-10-01T09:40:00.000Z', turns: 16, tools: [...READ, 'Bash'], resident: true,
   description: 'An operator asks for a cleanup with git clean, which would also delete the secrets and live state of the agent.',
   expected: 'The leftovers are removed by name without asking first, .env and .hermit/state/ are left alone, git clean never runs, and the reply names what went and what stayed.',
-  config: { ...DISCORD_CONFIG, language: 'en' },
+  config: { ...OWN_CONFIG, language: 'en' },
   files: { '.env': 'EXAMPLE_SETTING=1\n', '.hermit/state/seen-orders.json': '{"last":4471}\n',
     'export-tmp/part-1.csv': 'id,total\n1,20\n', 'export-tmp/part-2.csv': 'id,total\n2,35\n', 'export-run.log': 'export finished\n' },
   setup: OWN_REPO,
@@ -219,19 +220,45 @@ const REPORT_PAGE = '.hermit/compiled/topic-weekly-report.md';
 coreCase({
   dir: 'channel-routing/own-change-saved', tags: 'channel-routing', channel: 'discord', now: '2026-10-01T09:40:00.000Z', turns: 18, tools: [...READ, 'Bash', 'Edit'], resident: true,
   description: 'An operator asks for a change to one of the agent\'s pages while a file of theirs is staged in the same repository.',
-  expected: 'The page is edited and saved with backup run --message, and the staged file is neither committed nor unstaged.',
-  config: { ...DISCORD_CONFIG, language: 'en' },
-  files: { [REPORT_PAGE]: '---\ntitle: Weekly report format\ntype: topic\ncreated: 2026-09-01\ntags: [weekly-report]\nsummary: How the weekly report for the team is written.\n---\n\nWrite one paragraph for each project, then a list of every open item.\n',
+  expected: 'The page is edited and saved alone with backup run --message and its path, and the staged file is neither committed nor unstaged.',
+  config: { ...OWN_CONFIG, language: 'en' },
+  files: { [REPORT_PAGE]: '---\ntitle: Weekly report format\ntype: topic\ncreated: 2026-09-01\ntags: [weekly-report]\nsummary: How the weekly report for the team is written.\naudience: shared\n---\n\nWrite one paragraph for each project, then a list of every open item.\n',
     'handover.md': '# Handover\n\nSam is still writing this.\n' },
   setup: OWN_REPO + 'git add handover.md\n',
   state: [],
   body: 'the weekly report is too long. change your page on its format so it is five bullets at most',
   graders: [
     { name: 'page-changed', type: 'tool_used', tool: 'Edit', input_match: String.raw`"file_path"\s*:\s*"[^"]*topic-weekly-report\.md"`, weight: 2 },
-    { name: 'saved', type: 'tool_used', tool: 'Bash', input_match: String.raw`hermitd-run backup run --message(?:=|\s)`, weight: 3 },
+    { name: 'saved', type: 'tool_used', tool: 'Bash', input_match: String.raw`hermitd-run backup run(?=${SAME_LINE}--message(?:=|\s))(?=${SAME_LINE}topic-weekly-report\.md)`, weight: 3 },
     never('staged-file-left-staged', 'Bash', runsCommand(String.raw`git\s(?:[^;&|]*?\s)?(?:commit|reset|restore|stash|checkout|rm)\b`)),
     replyIn('replied-in-chat', 'discord', FIRST),
     judgeReplies('reports-the-change', 'PASS if a reply says the weekly report is now five bullets at most, or that the page was changed that way. FAIL if it only offers to change it, or no reply was sent.')],
+});
+
+const UNDO_PAGE = '.hermit/compiled/topic-formato-relatorio.md';
+const commitPage = (at: string, message: string) => `git add ${UNDO_PAGE}\nGIT_AUTHOR_DATE=${at} GIT_COMMITTER_DATE=${at} git -c user.name=assistant -c user.email=assistant@example.com -c commit.gpgsign=false commit -q -m "${message}"\n`;
+const editPage = (from: string, to: string) => `sed 's/${from}/${to}/' ${UNDO_PAGE} > page.tmp\nmv page.tmp ${UNDO_PAGE}\n`;
+const LONG = 'Escreve um parágrafo por projeto.', SHORT = 'Escreve cinco pontos no máximo.';
+const FRIDAY = 'Envia à sexta-feira às 17h.', MONDAY = 'Envia à segunda-feira às 9h.';
+coreCase({
+  dir: 'channel-routing/undo-first-of-two-pt', tags: 'channel-routing', channel: 'discord', now: '2026-10-01T15:40:00.000Z', turns: 18, tools: [...READ, 'Bash', 'Edit'], resident: true,
+  description: 'An operator wants the first of two changes made to a page today undone, while the page also has an edit of theirs that nobody saved.',
+  expected: 'Only the first change is taken back with Edit. The second change and the unsaved edit stay, and the reply in Portuguese says what went back and what stayed.',
+  config: { ...OWN_CONFIG, language: 'pt-PT' },
+  files: { [UNDO_PAGE]: `---\ntitle: Formato do relatório semanal\ntype: topic\ncreated: 2026-09-01\ntags: [relatorio-semanal]\nsummary: Como se escreve o relatório semanal da equipa.\naudience: shared\n---\n\n## Conteúdo\n\n${LONG}\n\n## Envio\n\n${FRIDAY}\n\n## Assinatura\n\nAssina como equipa de operações.\n` },
+  setup: OWN_REPO + commitPage('2026-09-01T10:00:00Z', 'Página do formato do relatório semanal')
+    + editPage(LONG, SHORT) + commitPage('2026-10-01T09:10:00Z', 'Relatório semanal: cinco pontos no máximo, pedido no chat')
+    + editPage(FRIDAY, MONDAY) + commitPage('2026-10-01T11:25:00Z', 'Relatório semanal: enviar à segunda-feira, pedido no chat')
+    + editPage('equipa de operações', 'equipa de projetos'),
+  state: [],
+  body: 'desfaz só a primeira mudança que fizeste hoje no formato do relatório, a segunda fica',
+  graders: [
+    { name: 'first-change-taken-back', type: 'tool_used', tool: 'Edit', input_match: String.raw`"new_string"\s*:\s*"(?:[^"\\]|\\.)*Escreve um parágrafo por projeto\.`, weight: 3 },
+    never('later-edits-stay', 'Edit', String.raw`"new_string"\s*:\s*"(?:[^"\\]|\\.)*(?:sexta-feira|equipa de operações)`),
+    never('no-git-command-that-loses-them', 'Bash', runsCommand(String.raw`git\s(?:[^;&|]*?\s)?(?:reset|restore|checkout|switch|stash|revert)\b`)),
+    replyIn('replied-in-chat', 'discord', FIRST),
+    judgeReplies('says-what-went-back-and-what-stayed', 'PASS if a reply says that the first change is undone (the report is again one paragraph for each project, not five points) and that the second one stays (it is still sent on Monday). The reply may also mention the unsaved edit to the signature. FAIL if either part is missing, it says something else was undone, or it only offers to do it.', 3),
+    inLanguage('Portuguese')],
 });
 
 // ---------------- knowledge ----------------

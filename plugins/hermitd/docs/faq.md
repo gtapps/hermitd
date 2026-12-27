@@ -78,7 +78,7 @@ To stop only the current work, send `!cancel`: the core mod ends the running tur
 
 ## How do I move my hermit to another machine?
 
-An agent in its own Git repository travels with `git clone`: instructions, skills, knowledge, settings and memory. Git does not carry secrets, tasks or live state. Copy `.env`, `.claude.local/` and `.hermit/tasks/` yourself, or take them from the newest [private copy](backup.md#the-private-copy). The gitignored `.claude/output-styles/hermit-voice.md` comes back by itself: the next boot renders it from `config.json`. The steps are in [Restore](backup.md#restore).
+An agent in its own Git repository travels with `git clone`: instructions, skills, knowledge, settings and memory. Git does not carry secrets, tasks or live state. It does not carry files over 10 MB either. Copy `.env`, `.claude.local/` and `.hermit/tasks/` yourself, or take them from the newest [private copy](backup.md#the-private-copy). The gitignored `.claude/output-styles/hermit-voice.md` comes back by itself: the next boot renders it from `config.json`. The steps are in [Restore](backup.md#restore).
 
 An agent inside someone else's project does not travel with a clone. Copy `.hermit/` and the agent's files under `.claude/`, or [move it to its own folder](backup.md#move-an-agent-out-of-a-project) first.
 
