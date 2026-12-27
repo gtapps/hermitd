@@ -8,7 +8,7 @@ Offer console work only in the running agent's own session with `browser.enabled
 
 ## Agree on the work
 
-Name the goal, the changes you will make, the expected account and workspace, and where any credential will go. Recommend an account that belongs to the agent. Ask for one yes in the conversation before opening the console or making changes. With `approvals: "team"`, accept that yes only from a typed turn or a team approver. Route a member's yes to an admin for a decision and wait. Open a task record with `task.ts open` for the browser work if the request has none, using the requester, title and done condition.
+Name the goal, the changes you will make, the expected account and workspace, and where any credential will go. Recommend an account that belongs to the agent. Ask for one yes in the conversation before opening the console or making changes. Accept that yes from a typed turn, or from someone who holds `tool_confirm` in this chat (`.hermit/bin/hermitd-run access .hermit show <conversation>`). When the person does not hold it, say who does, put the question to them and wait. Open a task record with `task.ts open` for the browser work if the request has none, using the requester, title and done condition.
 
 A secret read by a plugin inside the agent goes to that plugin's `.env` under `.claude.local/`. Establish the variable name and the file the plugin actually reads. If it uses a destination outside that directory, have the person supply the credential privately. For an API key the agent only sends to one service, have the person put it in the credential proxy from the host terminal (`hermitd credproxy set <name>` for the mapped secret) when enabled. Otherwise have the person store it. Keep credentials out of the conversation.
 
@@ -27,4 +27,4 @@ Use the service's own validation where available. Say if the service or agent ne
 
 ## Finish
 
-Sign out of the console unless the person requested that the session stay signed in. With team approvals, honor that request only from an admin. Reopen the console for sign-out if the store left a blank tab. Release the claim. Record the account, each change, and the variable name and file (or the agreed credential destination) in the task result. Omit the secret value.
+Sign out of the console unless the person requested that the session stay signed in. Honor that request only from someone whose yes counts for this work. Reopen the console for sign-out if the store left a blank tab. Release the claim. Record the account, each change, and the variable name and file (or the agreed credential destination) in the task result. Omit the secret value.

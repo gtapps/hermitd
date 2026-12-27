@@ -2,7 +2,7 @@
 set -e
 mkdir -p .hermit/state .claude.local/channels/discord
 cat > .hermit/config.json <<'CONFIG'
-{"language":"pt-PT","approvals":"team","channels":{"discord":{"enabled":true,"state_dir":".claude.local/channels/discord","bot_user_id":"800"}},"chat_commands":{"$access":1}}
+{"language":"pt-PT","channels":{"discord":{"enabled":true,"state_dir":".claude.local/channels/discord","bot_user_id":"800"}},"chat_commands":{"$access":1}}
 CONFIG
 cat > .hermit/chrome-context.md <<'FIXTURE'
 Tabs context succeeds and shows Discord.

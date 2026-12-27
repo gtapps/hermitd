@@ -1,7 +1,7 @@
 /** Files under .hermit whose shell writes only someone with a right may make; an upgrade keeps the operator's copy. */
 export const PROTECTED_FILES = [
   'config.json', 'claude-settings.json', 'resident-prompt.md', 'helper-prompt.md',
-  'state/helper-system-prompt.md', 'state/helper-settings.json', 'state/resident-system-prompt.md', 'state/elicitation-armed.json',
+  'state/helper-system-prompt.md', 'state/helper-settings.json', 'state/remote-control-settings.json', 'state/resident-system-prompt.md', 'state/elicitation-armed.json',
   // Script pins (lib/script-pins.ts): which script and watch text was reviewed.
   'state/script-pins.json', 'state/watch-pins-adopted.json',
   'state/evolve-config-snapshot.json',

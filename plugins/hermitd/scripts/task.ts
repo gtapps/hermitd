@@ -9,7 +9,7 @@ import { classifyChat, needsThread, parentChat, threadParent } from './lib/chann
 import { isKey, parseKey } from './lib/conversation-key';
 import { readConfigOrNull, readSettledConfig } from './lib/config-read';
 import { emitJson, isHelp, printUsage, readStdin } from './lib/cli';
-import { claimReportReceipt, eligibleHelper, listTasks, migrateWaitingOn, mutateTask, readTasks, reportTaskError, taskStandup, TASK_ID, type Task, type TaskFlags } from './lib/tasks';
+import { claimReportReceipt, eligibleHelper, listTasks, migrateApprovers, migrateWaitingOn, mutateTask, readTasks, reportTaskError, taskStandup, TASK_ID, type Task, type TaskFlags } from './lib/tasks';
 
 import { armAnswer } from './lib/elicitation-store';
 import type { ElicitationContent } from './lib/elicitation-form';
@@ -25,7 +25,7 @@ const allowed: Record<string, string[]> = {
   lesson: ['actor'], 'check-snapshot': [],
   block: ['decision', 'option', 'waiting-on', 'waiting-label', 'result-stdin', 'status-line', 'next', 'asked'],
   close: ['local', 'chat', 'user', 'by', 'actor', 'result-rev', 'reason', 'reason-stdin', 'claim'], cancel: ['chat', 'user', 'actor', 'reason', 'reason-stdin'], dismiss: ['reason-stdin'],
-  'helper-eligible': ['conversation', 'folder'], receipt: ['report'], 'migrate-waiting': [],
+  'helper-eligible': ['conversation', 'folder'], receipt: ['report'], 'migrate-waiting': [], 'migrate-approvers': [],
   list: ['open', 'all', 'conversation', 'requester', 'handle', 'id', 'dedupe-key', 'dedupe-prefix', 'json', 'owner', 'with-check', 'with-decisions', 'limit', 'chat', 'user'], standup: ['json', 'days', 'chat', 'user'],
 };
 const ID_VERBS = ['note', 'block', 'close', 'cancel', 'dismiss', 'lesson', 'check-snapshot', 'receipt'];
@@ -150,6 +150,7 @@ async function main(): Promise<void> {
     result = eligibleHelper(dir, typeof flags.conversation === 'string' ? flags.conversation : null, flags.folder);
   } else if (verb === 'receipt') result = claimReportReceipt(dir, id!, typeof flags.report === 'string' ? flags.report : undefined);
   else if (verb === 'migrate-waiting') result = migrateWaitingOn(dir);
+  else if (verb === 'migrate-approvers') result = migrateApprovers(dir);
   else if (verb === 'list') result = listTasks(dir, flags, await askingChatRecords(dir, flags, record => !!flags.all || record.status === 'open'));
   else if (verb === 'standup') {
     const days = flags.days === undefined ? 7 : Number(flags.days);

@@ -451,27 +451,24 @@ export function recover(dir: string, claimerVersion: string, now = Date.now(), u
 }
 
 
-export const APPROVAL_CHECK_FAILED = 'This step was not run because the approval check failed. Do not retry or reword it. Tell the operator the check failed; an admin must resolve it.';
-export const APPROVAL_PROMPT_REFUSED = 'This step was not run. This turn cannot open an approval prompt. Do not retry or reword it; report that an admin is needed.';
-
-/** Model-owned request bookkeeping follows the question gate, with one console-bound record. */
-export function approvalReason(input: {
-  variant: 'chat' | 'console' | 'unattended'; tool: string; source: string; taskCommand: string; console: string | null; anyChat: boolean;
-}): string {
-  const { variant, tool, source, taskCommand, console, anyChat } = input;
-  const send = taskCommand.replace(/ task$/, ' channel-send');
-  const start = `This ${tool} step was not run: it needs an admin's approval. Do not retry or reword it. An admin can also run it at the terminal or in the Claude app. `;
-  const rule = source === 'rule' ? 'An approver can ask in the approval chat to delete this step’s entry from permissions.ask; it then stops asking for everyone. ' : '';
-  if (variant === 'unattended') return start + `Send one maintainer notice with \`${send} .hermit --notice\` carrying {"maintainer":"<step and reason>","fallback":"findings"}. Open no task. ` + rule;
-  const consoleNote = variant !== 'console' ? ''
-    : anyChat ? 'Only a DM-paired approver’s own message leads to a prompt. ' : 'Only a DM-paired approver’s reply in this console leads to a prompt. ';
-  // By default an approver's own later message in the asking chat raises the prompt in their DM.
-  // The model cannot tell who is paired, so the gate decides on the retry.
-  const askingChat = variant === 'chat' && anyChat && console
-    ? 'If someone later gives the go-ahead for this step here, run it once more on that turn; the gate prompts only a DM-paired approver. If it is refused again, open no other request or notice. Once the step has run, cancel this request by its id with that sender’s --chat and --user and a reason on stdin. '
-    : '';
-  const request = console
-    ? `Open one pending approval question with \`${taskCommand} open .hermit --title "<approval needed>" --done "Answer recorded" --requester agent --dedupe-key "<one key per exact step and asking chat>" --conversation ${JSON.stringify(console)} --waiting-on admin --decision '{"purpose":"input","authority":"approver","generation":1,"closes_on":["yes","no"],"resume":"<the exact step, who asked, in which chat>"}'\`. Deliver it once with \`${send} .hermit --notice\` carrying {"maintainer":"<approval request>","decision":{"task":"<id>","generation":1}}. Add a progress note naming the request’s id to the work’s own task; do not block that task. If the notice is undelivered, say so in the asking chat. `
-    : 'No reachable admin console with a pairing list is configured. Tell the asking chat the request cannot be delivered; an admin can use the terminal or Claude app. ';
-  return start + 'Tell the asking chat it needs an admin’s approval, or, when a request for this step was already sent, that it is still waiting for an admin’s answer. ' + consoleNote + request + askingChat + rule;
+/**
+ * What the agent is told about a step that needed a permission prompt and did not get an answer. `tried` says the prompt
+ * was open and closed. With a channel that can deliver Allow / Deny, the step can be saved as one question: a yes there
+ * only starts it again, and that turn's own prompt is the approval.
+ */
+export function approvalReason({ tool, chat, tried, relay }: { tool: string; chat: string | null; tried: boolean; relay: boolean }): string {
+  const send = '.hermit/bin/hermitd-run channel-send .hermit --notice';
+  const start = (tried ? `This ${tool} step was not run: nobody answered its permission prompt in time. ` : `This ${tool} step was not run: it needs a permission prompt, and nobody who can answer one is here. `)
+    + 'Do not retry or reword it. Someone can also ask for it at the terminal or in the Claude app. ';
+  if (tool === 'AskUserQuestion' || tool === 'ExitPlanMode') return start + 'Put the question in the chat or in your report instead.';
+  if (!relay) {
+    return start + (chat ? 'Tell this chat that no one can approve it from chat, so whoever runs the agent has to do it on the host. ' : '')
+      + `Send one maintainer notice with \`${send}\` and {"maintainer":"<the step and why it is needed>","fallback":"findings"} on stdin. Open no task for it, and go on with the rest of the work.`;
+  }
+  const decision = JSON.stringify({ purpose: 'input', authority: 'admin', rights: ['tool_confirm'], generation: 1, closes_on: ['no'], resume: '<the exact step, who asked for it and in which chat>' });
+  const save = `\`.hermit/bin/hermitd-run task open .hermit --title '<the step and why, as a yes or no question>' --done 'Answered, and the step run or dropped' --requester agent${chat ? ` --conversation '${chat}'` : ''} --waiting-on admin --dedupe-key 'approval:<one key per exact step and chat>' --decision '${decision}'\`. `
+    + `Only if it prints "created":true, run \`${send} --task <id>\` once with {"maintainer":"<the question with the details>","fallback":"primary"} on stdin. `;
+  return start + (chat ? `Say so in this chat, and offer once to save the request for someone who can approve it. Only on a yes to that offer, save it: ${save}`
+    : `Save one question for someone who can approve it, then go on with the rest of the work: ${save}`)
+    + 'A yes to the question approves nothing: run the step once in that turn, and its prompt asks them for Allow. If it is refused again, close the question and say so.';
 }

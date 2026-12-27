@@ -1,5 +1,5 @@
 import type { EngineInterface, Register, TurnStepInput } from 'claude-code';
-import { APPROVAL_FAILURE, APPROVAL_WORKER } from './approval-messages';
+import { APPROVAL_FAILURE } from './approval-messages';
 
 type Command = { command: string; arg: string | null };
 type Leg = { command: string; status: 'ok' | 'failed' | 'unknown' | 'skipped'; text: string; submitted_at?: string };
@@ -16,7 +16,6 @@ type Decision = Partial<Entry> & {
   to?: string | { sessionId: string };
   helper?: string;
   name?: string;
-  approvals?: string;
   reason?: string;
   text?: string;
   silent?: boolean;
@@ -97,7 +96,6 @@ export async function judgeAgentMod<R>(
 
 let timer: { cancel(): void } | undefined;
 let stateDir: string | undefined;
-let approvals: string | undefined;
 let loadAttempt: Promise<void> | undefined;
 let lastId: string | undefined;
 // Retries used for the current id when the bridge answered `pass` (resident id not stamped yet).
@@ -412,8 +410,6 @@ async function loadSession($: EngineInterface, id: string) {
     lastId = undefined;
     throw error;
   });
-  // A reply without a mode (bridge-internal failure) keeps the mode already known.
-  if (result.approvals !== undefined) approvals = result.approvals;
   if (result.decision !== 'ok' || !result.state) {
     stateDir = undefined;
     effort = undefined;
@@ -510,10 +506,13 @@ async function tick($: EngineInterface) {
   }
 }
 
-async function teamApprovals($: EngineInterface): Promise<boolean> {
+/** Is this the always-on session? One a person opened and one the agent started in the background keep Claude Code's own handling. */
+async function alwaysOn($: EngineInterface): Promise<boolean> {
+  if (await $.env.get('HERMIT_MANAGED') !== '1' || await $.env.get('CLAUDE_JOB_DIR')) return false;
   if (loadAttempt) await loadAttempt.catch(() => undefined);
-  if (approvals === undefined) await loadedFor($, await $.session.id()).catch(() => undefined);
-  return approvals === 'team';
+  const id = await $.session.id();
+  if (id !== lastId) await loadedFor($, id).catch(() => undefined);
+  return stateDir !== undefined;
 }
 
 async function park($: EngineInterface, payload: object): Promise<Decision> {
@@ -521,7 +520,7 @@ async function park($: EngineInterface, payload: object): Promise<Decision> {
     const result = await bridge($, 'park', JSON.stringify(payload));
     if (result?.decision === 'pass') return result;
     if (result?.decision === 'deny' && typeof result.reason === 'string' && result.reason) return result;
-  } catch { /* Once team mode is known, policy failures always refuse. */ }
+  } catch { /* A failed check refuses. */ }
   return { decision: 'deny', reason: APPROVAL_FAILURE };
 }
 
@@ -536,11 +535,8 @@ export const register: Register = on => {
   on('tool.check', async ($, e, next) => {
     const result = await next(e);
     if (result.decision !== 'ask') return result;
-    const source = result.rule ? 'rule' : result.hook ? 'hook' : result.plugin ? 'plugin' : result.setting ? 'setting' : null;
-    if (!source || !await teamApprovals($)) return result;
-    if (e.agentId !== undefined || !stateDir && await $.env.get('CLAUDE_JOB_DIR')) return { decision: 'deny', reason: APPROVAL_WORKER };
-    if (!stateDir) return result;
-    const policy = await park($, { event: 'check', tool: e.tool, source });
+    if (!(result.rule || result.hook || result.plugin || result.setting) || !await alwaysOn($)) return result;
+    const policy = await park($, { event: 'check', tool: e.tool });
     return policy.decision === 'pass' ? result : { decision: 'deny', reason: policy.reason ?? APPROVAL_FAILURE };
   });
 

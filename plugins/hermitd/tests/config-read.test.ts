@@ -21,11 +21,6 @@ function getPath(obj: any, dotted: string): any {
 describe('settleConfig degenerate inputs', () => {
   // [case, raw input, dotted path, settled value]
   const CASES: Array<[string, unknown, string, unknown]> = [
-    ...[undefined, '', null, 42, false].map(value => [String(value), { approvals: value }, 'approvals', 'personal'] as [string, unknown, string, unknown]),
-    ['team approvals', { approvals: 'team' }, 'approvals', 'team'],
-    ['custom approvals', { approvals: 'custom' }, 'approvals', 'custom'],
-    ['unattended prompts default to ask', {}, 'unattended_prompts', 'ask'],
-    ['unattended prompts deny survives', { unattended_prompts: 'deny' }, 'unattended_prompts', 'deny'],
     ['prompt waiting notice defaults on', {}, 'notices.prompt_waiting', true],
     ['prompt waiting notice accepts false', { notices: { prompt_waiting: false } }, 'notices.prompt_waiting', false],
     ['git identity mount defaults on', {}, 'docker.git_identity_mount', true],
@@ -256,9 +251,9 @@ describe('drop-defaults strip', () => {
   test('the dense template strips to the written skeleton plus retired keys', () => {
     const stripped = structuredClone(dense);
     dropDefaults(stripped);
-    // The retired health block, operator_profile, weekly_review and publish_authorized keys are now unknown, so cleanup
+    // The retired health block, approvals, operator_profile, weekly_review and publish_authorized keys are now unknown, so cleanup
     // preserves them; a written `dashboard: true` or `queue_nudge_minutes: 60` is no longer the default and stays.
-    expect(stripped).toEqual({ ...template, health: dense.health, operator_profile: dense.operator_profile, artifacts: { dashboard: true, weekly_review: false, publish_authorized: null }, tasks: { queue_nudge_minutes: 60 } });
+    expect(stripped).toEqual({ ...template, health: dense.health, approvals: dense.approvals, operator_profile: dense.operator_profile, artifacts: { dashboard: true, weekly_review: false, publish_authorized: null }, tasks: { queue_nudge_minutes: 60 } });
   });
 
   test('custom, malformed, unknown and null-disable values stay', () => {

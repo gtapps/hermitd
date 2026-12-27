@@ -79,7 +79,7 @@ test('routes gives each kind its chat or the host', async () => {
     briefing: [{ route: 'home', to: 'host' }], technical: [{ route: 'lab', to: 'slack:C9' }], spend: [{ route: 'host', to: 'host' }],
     operator_question: [{ route: 'host', to: 'host' }], maintenance: [{ route: 'host', to: 'host' }], agent_login: [{ route: 'host', to: 'host' }],
   });
-  expect(view).toMatchObject({ approval_chat: null, dashboard_detail: 'summary' });
+  expect(view).toMatchObject({ dashboard_detail: 'summary' });
 });
 
 test('bad arguments fail with a token', async () => {

@@ -19,7 +19,6 @@ import { resolveHermitNowMs, todayYMD } from './time';
 import { collectToolUseIds, costLogPath, transcriptDirFor } from './cc-compat';
 import { accessPolicy, admitted, decidesHere, isActionName, isPerson, may, mayChange, type Sender } from './access';
 import { cachedParentChat, cachedThreadParent } from './channel-chats';
-import { approvalConsole, isApprover } from './approvers';
 import { appendEvent, respondedEvent } from './proposals/event';
 import { REVIEW_CALLS } from './learned-skills';
 import { askedIn, chosenChats, keepQuestionPrivate, lastGeneration, readDeliveryBudget, recordDecisionAttempts, taskView } from './decisions';
@@ -139,7 +138,7 @@ export function readTasks(dir: string): Task[] {
 
 export type Decision = {
   purpose: 'consent' | 'input' | 'result';
-  authority: 'admin' | 'requester' | 'chat' | 'approver';
+  authority: 'admin' | 'requester' | 'chat';
   options?: string[];
   generation: number;
   resume?: string;
@@ -168,8 +167,10 @@ const validRights = ({ rights, authority }: Record<string, unknown>): boolean =>
 
 export function decodeDecision(value: string): Decision {
   const decision = JSON.parse(value);
+  // Written by older versions, until the upgrade rewrites it (`migrateApprovers`). One unreadable record hides all the others.
+  if (decision?.authority === 'approver') Object.assign(decision, { authority: 'admin', rights: ['tool_confirm'] });
   if (!decision || !['consent', 'input', 'result'].includes(decision.purpose)
-    || !['admin', 'requester', 'chat', 'approver'].includes(decision.authority)
+    || !['admin', 'requester', 'chat'].includes(decision.authority)
     || !Number.isInteger(decision.generation) || decision.generation < 1
     || (decision.options !== undefined && (!Array.isArray(decision.options) || decision.options.some((x: unknown) => typeof x !== 'string')))
     || (decision.resume !== undefined && typeof decision.resume !== 'string')
@@ -494,9 +495,6 @@ function decider(dir: string, record: Task, flags: TaskFlags, decision: Decision
   try { checkKey(chat); } catch { return no; }
   const config = readSettledConfig(dir);
   const sender = claimedSender(dir, chat, user, senderParent);
-  // Only someone the permission relay reaches can answer an approval question, so the
-  // record never names a decider that approval would not reach.
-  if (decision.authority === 'approver') return { ...no, allowed: isApprover(approvalConsole(dir, config), sender.source, user) };
   const policy = accessPolicy(config);
   const can = (action: string) => may(config, policy, sender, action);
   // A change of settings is decided by who may make it, whoever else decides for the agent.
@@ -566,7 +564,7 @@ function answerTask(dir: string, records: Task[], id: string | undefined, flags:
   const asked = local ? () => [] : askedIn(dir);
   const adminRouted = (record: Task, decision = pendingDecision(record)) => decision?.authority === 'admin'
     && asked(record, decision).some(to => here.some(key => coversChat(to, key)));
-  // A refusal names the groups that may answer, so the reply can say who to ask. Approval and requester questions name nobody.
+  // A refusal names the groups that may answer, so the reply can say who to ask. A requester's question names nobody.
   const openTo = (record: Task) => decider(dir, record, flags, pendingDecision(record)!, senderParent).who;
   const refused = (record: Task) => {
     const who = openTo(record);
@@ -1166,6 +1164,22 @@ export function migrateWaitingOn(dir: string): { status: 'ok'; migrated: number 
       migrated++;
     }
     return { status: 'ok', migrated };
+  } finally { releaseLock(lock); }
+}
+
+// One-time rewrite of approval questions that only a paired approver could answer.
+export function migrateApprovers(dir: string): { status: 'ok'; migrated: number } {
+  const lock = path.join(dir, 'state', 'tasks.lock');
+  fs.mkdirSync(path.dirname(lock), { recursive: true });
+  if (!acquireLockWithWait(lock, 2000)) throw new Error('lock_unavailable');
+  try {
+    const old = readTasks(dir).filter(record => record.decision !== null && JSON.parse(record.decision).authority === 'approver');
+    for (const record of old) {
+      record.decision = JSON.stringify(decodeDecision(record.decision!));
+      if (record.waiting_on === 'approver') record.waiting_on = 'admin';
+      writeFileAtomic(path.join(dir, 'tasks', record.id + '.md'), encodeTask(record));
+    }
+    return { status: 'ok', migrated: old.length };
   } finally { releaseLock(lock); }
 }
 

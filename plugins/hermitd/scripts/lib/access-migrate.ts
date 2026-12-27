@@ -34,7 +34,7 @@ export function convertAccess(config: Json, directPersonOf: (source: string, cha
   const client = config.operator_profile === 'non-technical';
 
   // Older versions did not protect these names, so whatever stands there was not approved as an access setting.
-  for (const key of ACCESS_KEYS) {
+  for (const key of [...ACCESS_KEYS, 'approval_chat']) {
     const value = config[key];
     if (value !== undefined && value !== null && !(isPlainObject(value) && !Object.keys(value).length)) left(key, value);
     delete config[key];
@@ -141,6 +141,7 @@ export function convertAccess(config: Json, directPersonOf: (source: string, cha
   if (mainHome) send.maintenance = ['home'];
   if (client) grants.see_costs = [];
   else config.dashboard_detail = 'full';
+  // Read and removed by the next step, `migrate one-behavior`.
   if (mainLab) config.approval_chat = mainLab.lab;
   delete config.operator_profile;
 

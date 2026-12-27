@@ -87,7 +87,7 @@ The [`hermitd-relay`](../../hermitd-relay/README.md) plugin is a conforming chan
 
 For the connector, register `plugin` and the registered `marketplace` together with one approved `channel-register connector` write. On Docker include `docker_source: "gtapps/hermitd"` in that write. [Connector setup runbook](../../hermitd-connector/docs/setup.md)
 
-A channel needs the optional `claude/channel/permission` capability to relay native permission prompts to chat. Without it, chat replies cannot answer a prompt, which waits at the terminal. Core cannot tell whether a plugin relayed a prompt, so its waiting notice says to answer in the chat that shows the request, else at the terminal or in the Claude app. A channel that relays prompts shows `tool_name`, `description` and `input_preview` before the answer or one action away, then waits for the answer, and sends the prompt only to authenticated senders who may approve, since anyone who can reply can approve tool use. The answer carries only the request id and the verdict, never who gave it. See [permission relay](https://code.claude.com/docs/en/channels-reference#relay-permission-prompts).
+A channel needs the optional `claude/channel/permission` capability to relay native permission prompts to chat. Without it, nobody can answer a prompt from chat, and a step that needs one is [refused there at once](access-model.md#approvers). Core counts a channel as relaying when its access file has someone paired, or when the plugin declares it: see [permission relay](#permission-relay). It cannot tell whether one prompt was relayed, so its waiting notice says to answer in the chat that shows the request, else at the terminal or in the Claude app. A channel that relays prompts shows `tool_name`, `description` and `input_preview` before the answer or one action away, then waits for the answer, and sends the prompt only to authenticated senders who may approve, since anyone who can reply can approve tool use. The answer carries only the request id and the verdict, never who gave it. See [permission relay](https://code.claude.com/docs/en/channels-reference#relay-permission-prompts).
 
 Claude Code applies its own [channel controls](https://code.claude.com/docs/en/channels#enterprise-controls). For a personal installation, an administrator can create `/etc/claude-code/managed-settings.d/hermitd-channels.json` as root on Linux (use the platform's managed-settings directory elsewhere):
 
@@ -127,6 +127,16 @@ Use the plugin's documented marketplace source and the [recommended plugin schem
 At boot, channel keys whose uppercase `<KEY>_STATE_DIR` matches `^[A-Z_][A-Z0-9_]*$` receive a state directory environment variable. Keys containing hyphens do not. Set `state_dir` for the channel's documented location. Other non-secret variables belong in `config.env`. Store tokens in the plugin's documented ignored credential files. A send wrapper must explicitly load the credentials it needs.
 
 Core manages access for any configured channel plugin that uses the official `access.json` file. It recognizes a JSON object containing at least one of `dmPolicy` (string), `allowFrom` (array of string IDs), `pending` (object), or `groups` (chat IDs mapped to objects with optional boolean `requireMention` and string-array `allowFrom`). Every present field in that list must have the expected type. For another format, the plugin can ship an [access script](#access-script); without one, follow the plugin's own access and pairing procedures. State in the plugin's `README.md` how to let someone write, which file or place holds the list and whether a restart is needed: when someone asks for access in chat, the agent reads that file and passes the step on. Permission relay and live access reload depend on the plugin. See the [access model](access-model.md).
+
+## Permission relay
+
+A plugin that sends prompts by its own settings, not to the people in `allowFrom`, declares that in `.claude-plugin/hermit-meta.json`:
+
+```json
+{ "channel": { "permission_relay": true } }
+```
+
+A step from chat that opens a prompt then waits 60 seconds for an answer. Declare it only when the plugin has the `claude/channel/permission` capability. Without a declaration and with nobody paired, the step is refused at once.
 
 ## Access script
 

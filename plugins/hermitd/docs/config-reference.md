@@ -4,7 +4,7 @@ Use `/hermitd:hermit-settings` to see current values or change a setting. To loo
 
 | Question | Where to look |
 |---|---|
-| Who can give commands or approve work? | [Channels](#channels), [chat commands](#chat_commands) and [approvals](#approvals) |
+| Who can give commands or approve work? | [Channels](#channels), [chat commands](#chat_commands) and [permission prompts](access-model.md#approvers) |
 | Why did a change ask for permission? | [Settings from chat](security.md#settings-from-chat) and [unattended asks](security.md#unattended-asks) |
 | What wakes the agent or recovers a stalled session? | [Routines](#routines), [heartbeat](#heartbeat) and [watchdog](#watchdog) |
 | Which processes receive an environment variable? | [Environment variable flow](#environment-variable-flow) |
@@ -39,7 +39,6 @@ For a single value, [settings-edit.ts](../scripts/settings-edit.ts) with `get he
 | `chat_grants` | object | `{}` | The same map for one chat. See [Access and delivery](#access-and-delivery). |
 | `routes` | object | `{}` | Named chats that messages can go to. See [Access and delivery](#access-and-delivery). |
 | `send` | object | `{}` | Which routes each kind of message uses. See [Access and delivery](#access-and-delivery). |
-| `approval_chat` | string \| null | `null` | The one chat where team approvals are asked. See [Access and delivery](#access-and-delivery). |
 | `dashboard_detail` | `summary` \| `full` | `"summary"` | How much the dashboard page shows. See [Access and delivery](#access-and-delivery). |
 | `skill_actions` | object | `{}` | Reviewed scripts of lab skills and the action each one needs. See [Access and delivery](#access-and-delivery). |
 | `channels` | object | `{}` | Channel configuration keyed by channel name. See [`channels`](#channels) section. |
@@ -57,11 +56,9 @@ For a single value, [settings-edit.ts](../scripts/settings-edit.ts) with `get he
 | `shutdown_skill` | string \| null | `null` | Skill sent on resident stop (`hermitd-stop`, `hermitd-docker down`, container SIGTERM) after the running turn ends. It does not confirm, cancel, or archive task records. |
 | `always_on` | boolean | `false` | Set to `true` by `hermitd-start`. Affects routine framing and channel behavior. |
 | `push_notifications` | boolean | `true` | If `true`, fires `PushNotification` (desktop notification, plus mobile push if Remote Control is connected) on proactive alerts when no channel is enabled, when a configured channel is unreachable (no home chat, or empty `allowed_users`), or as a last-resort signal if a successful resolve's reply call fails. In always-on Docker / headless tmux only the Remote Control mobile push is visible. Push is one-way: you cannot reply to the notification itself. When no chat is reachable, the agent also posts the notice or question in its conversation, where a typed reply still answers it. Toggle via `/hermit-settings push-notifications`. |
-| `approvals` | `personal` \| `team` | `"personal"` | Approval policy in auto mode; see [`approvals`](#approvals). Takes effect at the next start. |
 | `ask_gate` | boolean | `true` | See [`ask_gate`](#ask_gate) below. |
 | `worktree_gate` | boolean | `true` | See [`worktree_gate`](#worktree_gate) below. |
 | `channel_mcp_gate` | boolean | `true` | See [`channel_mcp_gate`](#channel_mcp_gate) below. |
-| `unattended_prompts` | `ask` \| `deny` | `"ask"` | `deny` starts the agent with Claude Code's `permissions.denyInsteadOfPrompting`: anything that would open a permission prompt is refused at once and the model is told not to retry. Use it for an agent nobody answers at a terminal. It also turns off approving from chat through the permission relay, and questions and plan approvals stop appearing. Takes effect at the next start. |
 | `notices` | object | `{"prompt_waiting": true}` | Built-in operator notices. See [`notices`](#notices). |
 | `quality_gate` | object | `{"tier": "budget"}` | Post-implementation quality gate at step (e.5) of the shared proposal task apply procedure. `tier` is one of: `"budget"` (never runs `/simplify`; default), `"balanced"` (makes an inline per-implementation run/skip decision from the proposal category and touched files), `"quality"` (always runs `/simplify`). Cleanup cost depends on the native command, selected models, and target. Anything outside the enum or a missing key resolves to `budget` at runtime (default-safe). The run/skip decision itself is owned by `proposal.ts quality-gate`, which reads this key and the proposal's `category` and returns one verdict to every caller — the tiers above describe intent, the verb is the authority. Tune via `/hermit-settings quality-gate`. |
 | `budget` | object | `{"daily_usd": null, "weekly_usd": null, "monthly_usd": null, "action": "alert"}` | Spend caps checked at every Stop. See [`budget`](#budget) below. |
@@ -83,7 +80,6 @@ The lab names its own groups, says what each may do, and picks where messages go
   "chat_grants": { "slack:C7": { "admit": ["lab_team"], "resume": [] } },
   "routes": { "home": { "to": "slack:C7" }, "lab_chat": { "to": "slack:C9" } },
   "send": { "technical": ["lab_chat"], "operator_question": ["host"] },
-  "approval_chat": "slack:C9",
   "dashboard_detail": "summary"
 }
 ```
@@ -97,7 +93,7 @@ The lab names its own groups, says what each may do, and picks where messages go
 - `routes` names destinations as `{"to": "<channel>:<chat id>"}`. `home` is where briefings go. Channel setup asks for it. Without an answer it is saved once, from the paired DM when setup pairs, otherwise from the first chat the agent replies to, and no later message moves it. `host` is built in and means the machine the agent runs on. Every other name is the lab's own, `lab` included: an upgrade uses that one for the old maintainer chat. When a route's channel is off, its messages wait on the host. Making another channel primary moves no route, so change `routes.home` too.
 - `send` maps a kind of message to route names or `host`. An empty list means `host`. The built-in kinds are `briefing` (default `home`), `technical`, `spend`, `operator_question`, `maintenance` and `agent_login` (all default `host`).
 - To find a chat or user id: in Discord turn on Developer Mode, then right-click the chat or person and copy the id. In Telegram forward a message from it to `@userinfobot`. For another channel, see its plugin's guide.
-- No right lets someone answer Claude Code's own permission prompts. The channel plugin decides that: see [approvers](access-model.md#approvers).
+- `tool_confirm` decides whose message in chat can lead to one of Claude Code's own permission prompts. Who can tap Allow is the channel plugin's list: see [approvers](access-model.md#approvers).
 - `skill_actions` maps a project-relative script to the one action it needs. The agent runs it with `access run <action> [arguments]`, only while its text is the [reviewed one](security.md#script-pins).
 
 ### One agent or two
@@ -115,7 +111,7 @@ What each action covers, and who may do it when the lab says nothing. The owner 
 
 | Default | Actions |
 |---|---|
-| `members` | Commands: `help`, `mute`, `unmute`, `restart`, `status`, `scheduled`. Work: `work` (ask for work), `steer` (change work under way), `task_own` and `task_chat` (answer, close or cancel your own task, or one of the chat), `routine` and `watch` (one that belongs to the chat), `offer_chat` (accept a [listed offer](access-model.md#proposal-consent)), `chat_memory` (what the agent keeps for the chat) |
+| `members` | Commands: `help`, `mute`, `unmute`, `restart`, `status`, `scheduled`. Work: `work` (ask for work), `steer` (change work under way), `task_own` and `task_chat` (answer, close or cancel your own task, or one of the chat), `routine` and `watch` (one that belongs to the chat), `offer_chat` (accept a [listed offer](access-model.md#proposal-consent)), `chat_memory` (what the agent keeps for the chat), `tool_confirm` ([a step that opens a permission prompt](access-model.md#approvers)) |
 | `operators` | Commands: `pause`, `stop`, `resume`, `snooze`, `release`, `cancel`, `clear`, `compact`, `model`, `effort`, `advisor`, `doctor`, `mcp`, `context`, `reload-plugins`, and added commands (`command:<name>`) and lab skills (`skill:<name>`) |
 | | What an answer may include: `status_detail`, `scheduled_detail`, `see_costs`, `technical_detail` |
 | | Agent-wide work and decisions: `routine_global`, `watch_global`, `decide` (answer the agent's questions), `offer_agent` (accept any other proposal), `learned_skill_manage` |
@@ -321,24 +317,6 @@ Recovery actions and alerts (including context resets, nudges, restarts, re-arms
 Modify with `/hermit-settings watchdog`.
 
 ---
-
-## `approvals`
-
-Research preview for auto mode. `personal` (also the default when absent) preserves existing prompts with no extra approval process. `team` refuses approval-needing work unless it is the agent's main loop and the latest prompt was typed at the terminal or in the Claude app, or came from a DM-paired approver in a chat the agent listens in on the approval chat's channel, threads included. A change to `approvals` takes effect at the agent's next start. Subagents, helpers and background sessions opened from the app never prompt in team mode. A hand-launched interactive session keeps prompting the person at its keyboard.
-
-Typed turns have no deadline. A chat prompt closes after 60 seconds unanswered. The most recent message in a turn decides: a late approver message in an eligible chat can let earlier work prompt for up to 60 seconds; a late member message disables it. Only an Allow tap runs the step. DM-paired approvers receive Allow / Deny in their DMs for every prompt that appears.
-
-The chat in [`approval_chat`](#access-and-delivery) is the admin console, whatever else goes there. With none set, approvals happen at the terminal or in the Claude app. A refused chat request becomes one pending question bound to that conversation. Only a DM-paired approver can answer it; anyone else's reply records nothing, leaves the request open, and the agent says who can answer. An approver can also give the go-ahead in the chat where the work was asked for: the step runs once more there, the prompt reaches their DM, and the request is cancelled once the step has run. Set it to one admin's DM or a private admins channel; it must be a chat the agent listens in, with groups enrolled and the agent addressed under the channel's mention rule. Everyone there can read requests. If the console cannot be reached the request is not delivered, and the asking chat is told; an admin can also use the terminal or Claude app. Approving from chat requires a channel plugin with a pairing list and permission relay; without them chat requests are refused and approvals happen at the terminal or in the app. Unattended refusals send one technical notice and open no task.
-
-Native prompt approvers are set per channel, not per chat: the channel plugin owns delivery and pairing, and the answer Claude Code receives names no person, so the agent cannot narrow who taps Allow in a given chat. To limit approvals to one chat, use a channel that delivers prompts there, such as `hermitd-relay`'s `permission_chats`. To name who accepts the agent's offers in one chat, set `offer_chat` in `chat_grants`.
-
-Pair only people who may approve tool use. Who may talk in a chat, and removing an approver, are [rights of their own](security.md#settings-from-chat) and open no prompt. Existing `allowed_users` and `operators` values are kept during upgrades. See the [access model](access-model.md).
-
-A refusal before a prompt sends no approval DM. A prompt that still opens on any refused kind of turn is closed at once; its DM may already have gone out. Immediate and timed declines are deliberate dismissals toward deny only, including question and plan-approval dialogs. A failed approval check refuses and is reported. If the bridge cannot be reached at all and the mode cannot be loaded, the agent behaves as personal.
-
-With `approvals: "team"`, only an admin at the host terminal saves or deletes a browser login using `hermitd run browser-agent save-login` or `hermitd run browser-agent delete-login`.
-
-To stop a step asking, delete its entry from native `permissions.ask`; an approver can ask for this in the approval chat. It then stops asking for everyone, while classifier review still applies.
 
 ## `ask_gate`
 
@@ -935,4 +913,4 @@ Run `/hermitd:hermit-settings` to see every setting, including the defaults the 
 
 Native settings that config.json does not model go in the optional operator-owned `.hermit/claude-settings.json`. The resident launch overlay is read at launch only. Generated settings win; env merges by key with resolved Hermit values winning. Hooks merge additively per event, with the generated `pause-gate`, `ask-gate`, `worktree-gate`, and `permission-denied-notify` entries first and operator entries after them; operator-only events pass through. This array order does not guarantee execution order, because hooks on an event run in parallel. These four hooks are absent from the plugin manifest. Malformed hooks objects or event arrays are ignored with a warning. Project-wide settings stay in `.claude/settings*.json`.
 
-The operator `autoMode` lists `environment`, `allow`, `soft_deny`, and `hard_deny` merge individually after generated entries. When a generated list already contains `"$defaults"`, the operator's duplicate is dropped; without a generated list, the operator list is kept as written. A `hard_deny` without `"$defaults"` replaces Claude Code's built-in hard block and triggers a warning. Malformed lists are skipped independently with a warning. Operator-only keys pass through; generated non-array keys win. An `allow` cannot override native ask or deny rules. Use `/hermitd:hermit-settings rules` to request changes from chat; they take `agent_rules`, which nobody in chat has until the lab names someone on the host. Plugin scripts never write this operator file.
+The operator `autoMode` lists `environment`, `allow`, `soft_deny`, and `hard_deny` merge individually after generated entries. When a generated list already contains `"$defaults"`, the operator's duplicate is dropped; without a generated list, the operator list is kept as written. A `hard_deny` without `"$defaults"` replaces Claude Code's built-in hard block and triggers a warning. Malformed lists are skipped independently with a warning. Operator-only keys pass through; generated non-array keys win. An `allow` cannot override native ask or deny rules. Use `/hermitd:hermit-settings rules` to request changes from chat; they take `agent_rules`, which nobody in chat has until the lab names someone on the host. Plugin scripts write this operator file only to keep a person's [bypass mode acceptance](security.md#bypass-mode-on-a-host) and, once, to carry over a retired setting during an upgrade. Helpers follow one key in it, [`permissions.denyInsteadOfPrompting`](access-model.md#helpers-that-wait).

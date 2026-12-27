@@ -23,6 +23,10 @@ describe('access scripts', () => {
     for (const file of declared) expect(fs.statSync(path.join(PLUGINS, file)).isFile()).toBe(true);
   });
 
+  test('the relay declares that it delivers permission prompts, in the form core reads', () => {
+    expect(JSON.parse(fs.readFileSync(path.join(PLUGINS, 'hermitd-relay/.claude-plugin/hermit-meta.json'), 'utf8')).channel.permission_relay).toBe(true);
+  });
+
   test('the relay script serves show, add and remove through core', () => {
     // Nothing listens on the port, so an add is refused and a removal still works.
     fs.writeFileSync(path.join(dir, 'secret'), 'x');

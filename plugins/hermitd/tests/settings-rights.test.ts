@@ -71,7 +71,6 @@ const OPEN: [string, Call][] = [
   ['grants_manage', edit('unset channels.slack')],
   ['routes_manage', edit(`set routes.lab ${json({ to: 'discord:9' })}`)],
   ['routes_manage', edit(`set send.operator_question ${json(['home'])}`)],
-  ['routes_manage', edit('set approval_chat discord:9')],
   ['routes_manage', edit('set dashboard_detail full')],
   ['routes_manage', edit('set channels.primary slack')],
   ['command_manage', edit(`set chat_commands.deploy ${json({ script: 'tools/deploy.sh' })}`)],
@@ -110,8 +109,6 @@ const OPEN: [string, Call][] = [
 /** What nobody in chat may do unless the lab names someone. */
 const CLOSED: [string, Call][] = [
   ['permission-mode', edit('set permission_mode bypassPermissions')],
-  ['agent_rules', edit('set approvals team')],
-  ['agent_rules', edit('set unattended_prompts ask')],
   ['agent_rules', { tool: 'Edit', file: '.hermit/claude-settings.json' }],
   ['agent_rules', { tool: 'Write', file: '.claude/settings.json' }],
   ['agent_rules', '.hermit/bin/hermitd-run channel-access .hermit pair discord ABC123'],
@@ -121,6 +118,9 @@ const CLOSED: [string, Call][] = [
   ['credentials_manage', edit('set channels.discord.state_dir other')],
   ['credentials_manage', { tool: 'Write', file: '.env' }],
   ['credentials_manage', 'echo x > .claude.local/channels/discord/access.json'],
+  ['credentials_manage', `.hermit/bin/hermitd-run browser-agent save-login shop --url 'https://a.example/login' --username u <<< 'x'`],
+  ['credentials_manage', `printf '%s' x | agent-browser save-login shop --url 'https://a.example/login' --username u`],
+  ['credentials_manage', 'bun /p/scripts/browser-agent.ts delete-login shop'],
   ['isolation_manage', edit('set docker.fleet_mesh true')],
   ['isolation_manage', edit(`set docker.security.network ${json({ mode: 'off' })}`)],
 ];

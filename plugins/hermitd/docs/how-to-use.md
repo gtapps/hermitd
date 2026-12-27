@@ -260,7 +260,7 @@ hermitd run browser-agent save-login <name> --url '<login-url>' --username '<use
 hermitd run browser-agent delete-login <name>
 ```
 
-Use these two commands for vault writes. With team approvals, an admin runs them at the host terminal.
+Use these two commands for vault writes. From chat, both take the `credentials_manage` right.
 
 At login, `/hermitd:browser` can set up phone takeover, through [Take over links](#take-over-links) or a Tailscale address. The Tailscale setup collects admins and channel mentions, then runs the host command, which also declares the handback monitor. An admin opens the link, taps Take over, signs in and taps Hand back. On desktop, click a field in the picture to open the keyboard strip, then type or paste with Ctrl+V. On a phone, tap the keyboard button to open the strip and long-press it to paste. The keyboard button closes the strip. Shortcuts, arrow keys and Escape do not reach the remote page through the strip. The task continues on the same page. A missed turn can wait until someone speaks up. Setup and links use `browser.admins`, `browser.host` and `browser.port`, never a knowledge-file address. Reopen the task URL after a browser restart; a hard kill just after login can lose a fresh sign-in.
 

@@ -102,8 +102,7 @@ test('concurrent first calls and later calls use one private vault key instead o
 
 test('passthrough always denies vault writes and state loads, and also denies login when saved logins are off', async () => {
   const deny = ['auth_save', 'auth_delete', 'credentials_set', 'credentials_delete', 'state_load'];
-  for (const config of [undefined, { approvals: 'personal', browser: { saved_logins: true } },
-    { approvals: 'team' }, { browser: { saved_logins: false } }]) {
+  for (const config of [undefined, { browser: { saved_logins: true } }, { browser: { saved_logins: false } }]) {
     const { root, socket, run } = fixture();
     if (config) writeConfig(root, config);
     const result = await run(['--session', 'public', 'snapshot'], { AGENT_BROWSER_ACTION_POLICY: '/ambient.json' });
@@ -160,9 +159,8 @@ const deleteLogin = ['delete-login', 'example'];
 const authList = (...profiles: object[]) => ({ TEST_AUTH_LIST: JSON.stringify({ success: true, data: { profiles } }) });
 const savedCommand = ['auth', 'save', ...saveLogin.slice(1), '--password-stdin'];
 
-test('personal save sends the password only on stdin in a private session without admission or policy', async () => {
+test('save sends the password only on stdin in a private session without admission or policy', async () => {
   const { root, browserData, socket, calls, runCaptured } = fixture();
-  writeConfig(root, { approvals: 'personal' });
   const password = 'fixture password ';
   const result = await runCaptured(saveLogin, { AGENT_BROWSER_ACTION_POLICY: '/ambient.json' }, {}, password + '\n');
   expect(result).toMatchObject({ code: 0, stderr: '', data: { status: 'saved', login: 'example' } });
@@ -252,12 +250,8 @@ test('unreadable entries and malformed lists fail closed, and deleting a missing
   }
 });
 
-test('team login changes require a terminal and logins switched off can still be deleted', async () => {
+test('logins switched off cannot be saved and can still be deleted', async () => {
   const { root, calls, run } = fixture();
-  writeConfig(root, { approvals: 'team' });
-  for (const argv of [saveLogin, deleteLogin]) {
-    expect(await run(argv, {}, {}, 'fixture secret')).toMatchObject({ code: 0, data: { status: 'refused', reason: 'terminal_only' } });
-  }
   writeConfig(root, { browser: { saved_logins: false } });
   expect(await run(saveLogin, {}, {}, 'fixture secret')).toMatchObject({ code: 0, data: { status: 'refused', reason: 'saved_logins_off' } });
   expect(calls()).toEqual([]);
@@ -266,7 +260,6 @@ test('team login changes require a terminal and logins switched off can still be
 
 test('passthrough preserves raw auth arguments and strips attempts to replace the policy', async () => {
   const { root, socket, run } = fixture();
-  writeConfig(root, { approvals: 'personal' });
   const argv = ['--session', 'public', 'auth', 'save', 'n', '--url', 'u', '--username', 'x', '--password', 'p'];
   const result = await run([...argv, '--action-policy', '/other.json', '--action-policy=/other.json']);
   expect(result.data.argv).toEqual(argv);

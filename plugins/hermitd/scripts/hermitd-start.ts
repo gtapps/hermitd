@@ -623,6 +623,9 @@ function channelPluginId(channel: string, chCfg: Json): string | undefined {
 // enabled, --channels or not, and a second connection can take the resident's inbound
 // messages (Slack Socket Mode hands each event to one connection), so those sessions
 // get every enabled channel's plugin off.
+// Nobody watches a helper, so its permission prompts are refused instead of holding it, unless
+// the lab's own settings file says it waits. Sessions opened from the Claude app get their own
+// file without that: the person who opened one is there to answer.
 function writeHelperSettings(config: Json): void {
   const enabledPlugins: Record<string, false> = {};
   const enabled = getEnabledChannels(config);
@@ -630,7 +633,10 @@ function writeHelperSettings(config: Json): void {
     const id = enabled.includes(channel) ? channelPluginId(channel, chCfg) : undefined;
     if (id) enabledPlugins[id] = false;
   }
-  writeFileAtomic(path.resolve(STATE_DIR, 'helper-settings.json'), `${JSON.stringify({ enabledPlugins }, null, 2)}\n`);
+  const waits = readJson(hermitFile('claude-settings.json'))?.permissions?.denyInsteadOfPrompting === false;
+  const helper = { enabledPlugins, ...(waits ? {} : { permissions: { denyInsteadOfPrompting: true } }) };
+  writeFileAtomic(path.resolve(STATE_DIR, 'helper-settings.json'), `${JSON.stringify(helper, null, 2)}\n`);
+  writeFileAtomic(path.resolve(STATE_DIR, 'remote-control-settings.json'), `${JSON.stringify({ enabledPlugins }, null, 2)}\n`);
 }
 
 function bypassUnaccepted(config: Json): boolean {
@@ -1153,9 +1159,7 @@ function renderLaunchOverlay(config: Json): string | null {
   const language = sanitizeLanguage(config.language);
   if (language) overlay.language = language;
   if (!userScopeSetsInbound()) overlay.crossSessionInbound = 'accept';
-  // Opt-in: refuse what would prompt, for an agent nobody answers at a terminal.
-  if (config.unattended_prompts === 'deny') overlay.permissions = { denyInsteadOfPrompting: true };
-  if (publishesToClaude(config)) overlay.permissions = { ...overlay.permissions, allow: [...ARTIFACT_PUBLISH_ALLOW] };
+  if (publishesToClaude(config)) overlay.permissions = { allow: [...ARTIFACT_PUBLISH_ALLOW] };
 
   const overridePath = hermitFile('claude-settings.json');
   let operatorAutoMode: unknown;

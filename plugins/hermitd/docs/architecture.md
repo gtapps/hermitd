@@ -119,7 +119,7 @@ The plugin manifest has 21 shared command-hook registrations across 20 scripts. 
 | Prompt pipeline | UserPromptSubmit | Runs resident, conversation and channel gates before audit; shutdown takes precedence over pause and command handling. Its harness mode returns native mod command decisions through the same stages |
 | Core mod | `session.start`, `session.receive`, `session.append` (command door), `prompt.submit`, `turn.start`, `turn.step`, `turn.complete`, `tool.check` | Drains the harness command queue on a 2-second timer and after each main turn. Dispatches queued commands one at a time, records observed outcomes and replies to chat. A pause request aborts the running turn. In team mode the mod checks tool asks before prompting. |
 | Model switch gate | PreModelSwitch | `model-switch-gate.ts` allows the resident's current queued model switch. |
-| Permission gate | PermissionRequest | In team mode `permission-gate.ts` refuses worker prompts and gives paired maintainer-chat prompts 60 seconds for an answer. |
+| Permission gate | PermissionRequest | `permission-gate.ts` refuses a prompt in the always-on session when nobody can answer it and gives one from a chat 60 seconds. A typed turn keeps its prompt. |
 | Context loader | SessionStart | Classifies residency, seeds resident activity when absent, and loads session context; on a managed session (`HERMIT_MANAGED=1`) also stamps the launch env into `runtime.json` |
 | Stop pipeline | Stop | Runs cost tracking, permission-mode and doctor delivery, and the heartbeat stamp; a channel checkpoint (intake or reply) may block the stop |
 | StopFailure stamp | StopFailure | Records the turn's typed upstream failure to `state/stop-failure.json`; the watchdog classifies from it and notifies |
@@ -233,7 +233,7 @@ Task mutations and imports share `state/tasks.lock`. Every writer of `state/deci
 | `state/host-commands-upgrade.json` | settings-edit.ts `migrate host-commands`, once | the same step when it runs again (opens nothing more), and the upgrade note |
 | `state/session-start.json`     | startup-context.ts only (resident SessionStart; source and time) | core mod (confirms a queued `/clear` or `/compact`) |
 | `state/harness-inflight/` | Harness queue bridge | The bridge tracks leg progress and recovery. The model switch gate reads the current leg and the operator activity hook checks for agent-issued commands. |
-| `state/harness-mod-loaded.json` | Resident bridge `loaded` verb | Queue and command hooks check the session ID and queue protocol. The permission gate reads the resident’s recorded `approvals` mode. |
+| `state/harness-mod-loaded.json` | Resident bridge `loaded` verb | Queue and command hooks check the session ID and queue protocol. |
 | `state/.heartbeat`             | heartbeat-touch.ts only                             | heartbeat (detect activity gaps)                              |
 | `state/.lifecycle.lock`        | hermitd-start.ts only                                | hermitd-stop.ts (cleanup)                                      |
 | `state/bypass-unaccepted-notified` | hermitd-start.ts only (set after the notice is sent, removed once bypass mode is accepted or off) | hermitd-start.ts (one notice per episode) |

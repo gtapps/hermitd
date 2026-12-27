@@ -55,7 +55,7 @@ const formPayload = { mcp_server_name: 'test.server', message: "Proceed with the
 const toolPayload = { tool_name: tool, tool_use_id: 'tool-1', tool_input: { destination: 'original' } };
 const cancel = { hookEventName: 'Elicitation', action: 'cancel' };
 
-function hookFixture(approvals = 'personal') {
+function hookFixture(grants = {}) {
   const cwd = freshDir();
   const dir = path.join(cwd, '.hermit');
   const state = path.join(dir, 'state');
@@ -67,9 +67,9 @@ function hookFixture(approvals = 'personal') {
   const channel = path.join(cwd, 'channel');
   fs.mkdirSync(channel);
   fs.writeFileSync(path.join(channel, 'access.json'), JSON.stringify({ allowFrom: ['admin'] }));
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({
-    approvals, channels: { discord: { state_dir: channel, default_chat_id: 'home', maintainer_channel_id: 'maintainer', allowed_users: ['admin', 'sender'] } },
-  })));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ ...upgraded({
+    channels: { discord: { state_dir: channel, default_chat_id: 'home', maintainer_channel_id: 'maintainer', allowed_users: ['admin', 'sender'] } },
+  }), grants }));
   function origin(kind: string, content: string) {
     fs.writeFileSync(transcript, JSON.stringify({ type: 'user', origin: { kind }, message: { content } }) + '\n');
   }
@@ -138,14 +138,14 @@ test('calls recorded in the same instant cancel without attaching a question, an
 
 // Each route fires nothing after PreToolUse (live probe on 2.1.337), so its record
 // stays until a newer call to the same server takes over.
-for (const [route, approvals, stale] of [
-  ['terminal No', 'personal', { tool_input: { destination: 'denied' } }],
-  ['chat-relayed deny', 'personal', { tool_input: { destination: 'denied' } }],
-  ['team PermissionRequest decline', 'team', { tool_input: { destination: 'denied' } }],
-  ['another PreToolUse deny', 'personal', { tool_name: 'mcp__test_server__complete_authentication', tool_input: {} }],
+for (const [route, stale] of [
+  ['terminal No', { tool_input: { destination: 'denied' } }],
+  ['chat-relayed deny', { tool_input: { destination: 'denied' } }],
+  ['PermissionRequest decline', { tool_input: { destination: 'denied' } }],
+  ['another PreToolUse deny', { tool_name: 'mcp__test_server__complete_authentication', tool_input: {} }],
 ] as const) {
   test(`a stale record from a ${route} gives way to the newer call on the same server`, async () => {
-    const { dir, run } = hookFixture(approvals);
+    const { dir, run } = hookFixture();
     new ElicitationStore(dir, 'boot', Date.now() - 60_000).record('denied', 'test_server', stale.tool_name ?? tool, stale.tool_input);
     await run('PreToolUse', toolPayload);
     const store = new ElicitationStore(dir, 'boot');
@@ -165,12 +165,12 @@ for (const [route, approvals, stale] of [
   });
 }
 
-test('post and failure hooks relay through the personal or team decision destination', async () => {
-  for (const [mode, authority, chat, requester] of [
-    ['personal', 'requester', 'discord:group', 'discord:sender'],
-    ['team', 'chat', 'discord:maintainer', 'agent'],
-  ]) {
-    const { run, cwd } = hookFixture(mode);
+test('post and failure hooks relay to the requester, or to the admin chat when the requester may not confirm', async () => {
+  for (const [grants, authority, chat, requester] of [
+    [{}, 'requester', 'discord:group', 'discord:sender'],
+    [{ tool_confirm: ['discord:admin'] }, 'admin', 'discord:maintainer', 'agent'],
+  ] as const) {
+    const { run, cwd } = hookFixture(grants);
     const contexts = [];
     for (const event of ['PostToolUse', 'PostToolUseFailure']) {
       await run('PreToolUse', toolPayload);
@@ -180,7 +180,10 @@ test('post and failure hooks relay through the personal or team decision destina
       contexts.push(result.additionalContext);
     }
     expect(contexts[0]).toBe(contexts[1]);
-    expect(contexts[0]).toContain(`--requester '${requester}' --conversation '${chat}'`);
+    // A question for the admins names no chat until it is sent there.
+    const direct = authority === 'requester';
+    expect(contexts[0]).toContain(`--requester '${requester}'${direct ? ` --conversation '${chat}'` : ' --waiting-on admin'}`);
+    expect(contexts[0]).toContain(chat);
     expect(contexts[0]).toContain(`"authority":"${authority}"`);
     expect(contexts[0]).toContain('"resume":"elicit:');
     expect(contexts[0]).toMatch(/--dedupe-key 'elicit:[0-9a-f]{64}'/);
@@ -188,10 +191,10 @@ test('post and failure hooks relay through the personal or team decision destina
     expect(contexts[0]).toContain('Never send a password or key');
     expect(contexts[0]).toContain(formPayload.message);
     const command = contexts[0].split('\n').find((line: string) => line.startsWith('.hermit/bin/hermitd-run task open'));
-    expect(command).toEndWith(' --asked');
+    expect(command.endsWith(' --asked')).toBe(direct);
     const saved = Bun.spawnSync(['bash', '-c', command.replace('.hermit/bin/hermitd-run task', `'${process.execPath}' '${path.join(import.meta.dir, '../scripts/task.ts')}'`)],
       { cwd, env: { ...process.env, AGENT_DIR: path.join(cwd, '.hermit') } });
-    expect(JSON.parse(saved.stdout.toString())).toMatchObject({ created: true, asked: true });
+    expect(JSON.parse(saved.stdout.toString())).toMatchObject({ created: true, ...(direct ? { asked: true } : {}) });
   }
 });
 

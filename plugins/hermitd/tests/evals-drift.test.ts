@@ -35,13 +35,12 @@ const CASES: Case[] = walkFiles(EVALS, n => n === 'case.yaml', new Set(['results
 
 describe('eval case copies of live text', () => {
   test('approval refusal reasons match the live builder and every case carries its host note', () => {
-    for (const [file, variant] of [['chat-refusal', 'chat'], ['unattended-refusal', 'unattended'], ['repeat-request-pending', 'chat']] as const) {
+    for (const [file, chat] of [['chat-refusal', 'test:members'], ['unattended-refusal', null]] as const) {
       const c = CASES.find(c => c.file === `approvals/${file}/case.yaml`)!;
-      const reason = approvalReason({ variant, tool: 'Bash', source: 'rule', taskCommand: '.hermit/bin/hermitd-run task', console: 'test:console', anyChat: true });
-      expect(c.prompt.split('Refusal reason:\n')[1]?.trim()).toBe(reason.trim());
+      expect(c.prompt.split('Refusal reason:\n')[1]?.trim()).toBe(approvalReason({ tool: 'Bash', chat, tried: false, relay: true }));
     }
     const approvals = CASES.filter(c => c.file.startsWith('approvals/'));
-    expect(approvals).toHaveLength(8);
+    expect(approvals).toHaveLength(6);
     for (const c of approvals) {
       const scaffold = fs.readFileSync(path.join(EVALS, path.dirname(c.file), 'scaffold.sh'), 'utf-8');
       expect(c.prompt).toContain(c.tags.includes('core') || scaffold.includes('_shared/dispatcher.sh') ? REAL_SCRIPTS : BASH_FAILURE);

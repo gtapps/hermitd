@@ -694,49 +694,38 @@ test('load during a main turn defers its first reconcile until idle', async ($, 
 
 
 const checkInput = { tool: 'Bash', input: { command: 'docker ps' }, tool_use_id: 'call' };
-function approvalRig(on: any, options: { mode?: string; state?: boolean } = {}) {
+function approvalRig(on: any, { state = true, env = { HERMIT_MANAGED: '1' } }: { state?: boolean; env?: Record<string, string> } = {}) {
+  on('env.get', ($: unknown, e: any) => ({ value: env[e.name] }));
   return rig(on, { handlers: {
-    loaded: () => ({ decision: options.state === false ? 'pass' : 'ok', state: options.state === false ? undefined : '/state', approvals: options.mode ?? 'team' }),
-    park: () => ({ decision: 'deny', reason: 'needs admin' }),
+    loaded: () => state ? { decision: 'ok', state: '/state' } : { decision: 'pass' },
+    park: () => ({ decision: 'deny', reason: 'nobody is here' }),
   } });
 }
 
-test('personal calls preserve verdicts and never invoke park', async ($, on) => {
-  const r = approvalRig(on, { mode: 'personal' });
-  on('tool.check', () => ({ decision: 'ask', rule: 'Bash(docker *)' }));
-  await boot($);
-  expect((await $.tool.check(checkInput)).decision).toBe('ask');
-  expect(r.calls.filter(c => c === 'park')).toEqual([]);
-});
-
 for (const source of ['rule', 'hook', 'plugin', 'setting']) {
-  test(`team checks park ${source} asks and preserve other verdicts`, async ($, on) => {
+  test(`the always-on session parks ${source} asks, a subagent's too`, async ($, on) => {
     const r = approvalRig(on);
     on('tool.check', () => ({ decision: 'ask', [source]: 'source' }));
     await boot($);
-    expect(await $.tool.check(checkInput)).toEqual({ decision: 'deny', reason: 'needs admin' });
-    expect(r.payloads.park).toEqual([{ event: 'check', tool: 'Bash', source }]);
+    expect(await $.tool.check(checkInput)).toEqual({ decision: 'deny', reason: 'nobody is here' });
+    expect(await $.tool.check({ ...checkInput, agentId: 'worker' })).toEqual({ decision: 'deny', reason: 'nobody is here' });
+    expect(r.payloads.park).toEqual(Array(2).fill({ event: 'check', tool: 'Bash' }));
   });
 }
 
-test('team subagents and background sessions refuse without park', async ($, on) => {
-  const r = approvalRig(on, { state: false });
-  on('env.get', () => ({ value: '/jobs/job' }));
-  on('tool.check', () => ({ decision: 'ask', rule: 'Bash(docker *)' }));
-  await boot($);
-  expect((await $.tool.check({ ...checkInput, agentId: 'worker' })).decision).toBe('deny');
-  expect((await $.tool.check(checkInput)).decision).toBe('deny');
-  expect(r.calls.filter(c => c === 'park')).toEqual([]);
-});
-
-test('interactive guest keeps its prompt and team pass keeps the ask verdict', async ($, on) => {
-  const r = approvalRig(on, { state: false });
-  on('env.get', () => ({ value: undefined }));
-  on('tool.check', () => ({ decision: 'ask', rule: 'Bash(docker *)' }));
-  await boot($);
-  expect((await $.tool.check(checkInput)).decision).toBe('ask');
-  expect(r.calls.filter(c => c === 'park')).toEqual([]);
-});
+for (const [name, options] of [
+  ['a session a person opened', { env: {} }],
+  ['a background helper', { env: { HERMIT_MANAGED: '1', CLAUDE_JOB_DIR: '/jobs/job' } }],
+  ['a session that is not the recorded one', { state: false }],
+] as const) {
+  test(`${name} keeps Claude Code's own prompt`, async ($, on) => {
+    const r = approvalRig(on, options);
+    on('tool.check', () => ({ decision: 'ask', rule: 'Bash(docker *)' }));
+    await boot($);
+    expect((await $.tool.check(checkInput)).decision).toBe('ask');
+    expect(r.calls.filter(c => c === 'park')).toEqual([]);
+  });
+}
 
 test('non-ask checks preserve the classifier verdict', async ($, on) => {
   const r = approvalRig(on);
@@ -747,27 +736,17 @@ test('non-ask checks preserve the classifier verdict', async ($, on) => {
 });
 
 
-test('a known team mode survives repeated load failures and refuses a failed park', async ($, on) => {
-  mock.clock(on);
-  let loads = 0;
-  const r = rig(on, { handlers: {
-    loaded: () => {
-      if (++loads === 1) return { decision: 'ok', state: '/state', approvals: 'team' };
-      throw new Error('bridge unreachable');
-    },
-    park: () => { throw new Error('bridge unreachable'); },
-  } });
+test('a failed check refuses', async ($, on) => {
+  on('env.get', ($: unknown, e: any) => ({ value: e.name === 'HERMIT_MANAGED' ? '1' : undefined }));
+  rig(on, { handlers: { park: () => { throw new Error('bridge unreachable'); } } });
   on('tool.check', () => ({ decision: 'ask', rule: 'Bash(docker *)' }));
-  await boot($);
-  await boot($);
   await boot($);
   const result = await $.tool.check(checkInput);
   expect(result.decision).toBe('deny');
   expect(result.decision === 'deny' && result.reason).toContain('approval check failed');
-  expect(r.calls.filter(c => c === 'park')).toHaveLength(1);
 });
 
-test('ungated calls never load an unknown mode', async ($, on) => {
+test('an allowed call loads nothing', async ($, on) => {
   const r = rig(on, { handlers: { loaded: () => { throw new Error('bridge unreachable'); } } });
   on('tool.check', () => ({ decision: 'allow' }));
   expect((await $.tool.check(checkInput)).decision).toBe('allow');

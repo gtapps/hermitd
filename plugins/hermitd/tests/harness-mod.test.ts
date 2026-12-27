@@ -381,7 +381,7 @@ test('guest session and every nonresident verb leave state untouched', async () 
   markGuest(path.join(dir, 'state'), 'guest');
   const before = fs.readdirSync(path.join(dir, 'state'));
   for (const verb of ['intake', 'loaded', 'claim', 'recover', 'leg', 'finalize']) {
-    expect(await call(wd, verb, envelope('!clear'), 'guest')).toEqual(verb === 'loaded' ? { decision: 'pass', approvals: 'personal' } : { decision: 'pass' });
+    expect(await call(wd, verb, envelope('!clear'), 'guest')).toEqual({ decision: 'pass' });
   }
   expect(fs.readdirSync(path.join(dir, 'state'))).toEqual(before);
 });
@@ -403,9 +403,9 @@ test('worker-owned thread passes before audit; resident-owned thread queues', as
 test('loaded stamps the marker and names the state directory', async () => {
   const { wd, dir } = fixture();
   fs.rmSync(path.join(dir, 'state/harness-mod-loaded.json'));
-  expect(await call(wd, 'loaded')).toEqual({ decision: 'ok', state: path.join(dir, 'state'), session_id: 'resident', approvals: 'personal' });
+  expect(await call(wd, 'loaded')).toEqual({ decision: 'ok', state: path.join(dir, 'state'), session_id: 'resident' });
   expect(JSON.parse(fs.readFileSync(path.join(dir, 'state/harness-mod-loaded.json'), 'utf8'))).toEqual({
-    session_id: 'resident', queue: QUEUE_PROTOCOL, approvals: 'personal', version: VERSION, boot_id: null, root: fs.realpathSync(PLUGIN_ROOT),
+    session_id: 'resident', queue: QUEUE_PROTOCOL, version: VERSION, boot_id: null, root: fs.realpathSync(PLUGIN_ROOT),
   });
 });
 
@@ -1000,63 +1000,62 @@ test('park refuses mismatched sessions and malformed events without falling thro
   }
 });
 
-test('park classifies typed, admin console and other turns for both events', async () => {
+test('park shows a typed turn its prompt, gives a chat sender 60 seconds and refuses everything else', async () => {
   const { wd, dir } = fixture();
-  const config = { approvals: 'team', channels: { custom: { maintainer_channel_id: 'console', state_dir: path.join(wd.dir, 'channel') } } };
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded(config)));
+  const save = (channels: object, grants = {}) => fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ ...upgraded({ channels }), grants }));
+  const custom = { state_dir: path.join(wd.dir, 'channel'), allowed_users: ['member'] };
+  save({ custom });
   fs.mkdirSync(path.join(wd.dir, 'channel'), { recursive: true });
-  fs.writeFileSync(path.join(wd.dir, 'channel/access.json'), JSON.stringify({ allowFrom: ['admin'] }));
+  const pair = (allowFrom: string[]) => fs.writeFileSync(path.join(wd.dir, 'channel/access.json'), JSON.stringify({ allowFrom }));
+  pair(['admin']);
   const { transcriptDirFor } = await import('../scripts/lib/cc-compat');
   const configDir = path.join(wd.dir, 'claude');
   setRuntime(dir, { config_dir: configDir });
   const transcripts = transcriptDirFor(wd.dir, configDir);
   fs.mkdirSync(transcripts, { recursive: true });
+  const park = async (text: string, origin: string, event = 'check') => {
+    fs.writeFileSync(path.join(transcripts, 'resident.jsonl'), JSON.stringify({ type: 'user', origin: { kind: origin }, message: { content: text } }) + '\n');
+    return call(wd, 'park', JSON.stringify({ event, tool: 'Bash' }));
+  };
+  const from = (user: string) => `<channel source="custom" chat_id="group" user_id="${user}">run it</channel>`;
   for (const [text, origin, check, prompt] of [
     ['typed', 'human', 'pass', 'pass'],
-    ['<channel source="custom" chat_id="console" user_id="admin">yes</channel>', 'channel', 'pass', 'decline'],
-    ['<channel source="custom" chat_id="members" user_id="admin">go ahead</channel>', 'channel', 'pass', 'decline'],
-    ['<channel source="custom" chat_id="members" user_id="member">run it</channel>', 'channel', 'deny', 'deny'],
+    [from('member'), 'channel', 'pass', 'decline'],
+    [from('stranger'), 'channel', 'deny', 'deny'],
+    [from('member'), 'peer', 'deny', 'deny'],
     ['wake', 'plugin', 'deny', 'deny'],
   ]) {
-    fs.writeFileSync(path.join(transcripts, 'resident.jsonl'), JSON.stringify({ type: 'user', origin: { kind: origin }, message: { content: text } }) + '\n');
-    expect((await call(wd, 'park', JSON.stringify({ event: 'check', tool: 'Bash', source: 'rule' }))).decision).toBe(check);
-    const reply = await call(wd, 'park', '{"event":"prompt"}');
+    expect((await park(text, origin)).decision).toBe(check);
+    const reply = await park(text, origin, 'prompt');
     expect(reply.decision).toBe(prompt);
     if (prompt === 'decline') expect(reply.after_seconds).toBe(60);
   }
-  expect((await call(wd, 'loaded', '', 'guest')).approvals).toBe('team');
-
-  // A refused chat on the console's channel hears that an approver's go-ahead there can work; one on another channel does not.
-  const refusal = async (source: string) => {
-    fs.writeFileSync(path.join(transcripts, 'resident.jsonl'), JSON.stringify({ type: 'user', origin: { kind: 'channel' }, message: { content: `<channel source="${source}" chat_id="members" user_id="member">run it</channel>` } }) + '\n');
-    return (await call(wd, 'park', JSON.stringify({ event: 'check', tool: 'Bash', source: 'rule' }))).reason as string;
-  };
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ ...config, channels: { ...config.channels, other: {} } })));
-  expect(await refusal('custom')).toContain('gives the go-ahead for this step');
-  expect(await refusal('other')).not.toContain('gives the go-ahead for this step');
-
+  save({ custom }, { tool_confirm: ['custom:admin'] });
+  expect((await park(from('member'), 'channel')).decision).toBe('deny');
+  save({ custom });
+  pair([]);
+  const { decision, reason } = await park(from('member'), 'channel');
+  expect(decision).toBe('deny');
+  expect(reason).toContain('no one can approve it from chat');
 });
 
-test('approval reasons bind one approver-authority request to the console and reserve ask deletion for rules', () => {
-  const input = { tool: 'Bash', source: 'rule', taskCommand: 'hermitd-run task', console: 'custom:console', anyChat: true };
-  const chat = approvalReason({ ...input, variant: 'chat' });
-  for (const part of ['not run', 'Do not retry or reword', '--requester agent', '--dedupe-key', '--conversation "custom:console"', '"authority":"approver"', 'naming the request’s id', 'permissions.ask', 'undelivered']) expect(chat).toContain(part);
-  expect(decodeDecision(/--decision '([^']+)'/.exec(chat)![1])).toMatchObject({ purpose: 'input', authority: 'approver', closes_on: ['yes', 'no'] });
-  // An approver's later message in the asking chat runs the step; a chat on another channel says nothing of it.
-  expect(chat).toContain('gives the go-ahead for this step here, run it once more');
-  expect(approvalReason({ ...input, anyChat: false, variant: 'chat' })).not.toContain('gives the go-ahead for this step');
-  const console_ = approvalReason({ ...input, variant: 'console' });
-  expect(console_).toContain('Only a DM-paired approver’s own message leads to a prompt');
-  expect(console_).not.toContain('gives the go-ahead for this step');
-  expect(console_).not.toContain('Reopen');
-  expect(approvalReason({ ...input, anyChat: false, variant: 'console' })).toContain('reply in this console leads to a prompt');
-  const unattended = approvalReason({ ...input, source: 'hook', variant: 'unattended' });
-  expect(unattended).toContain('"fallback":"findings"');
-  expect(unattended).toContain('Open no task');
-  expect(unattended).not.toContain('permissions.ask');
-  const noConsole = approvalReason({ ...input, console: null, variant: 'chat' });
-  expect(noConsole).not.toContain(' open .hermit');
-  expect(noConsole).not.toContain('gives the go-ahead for this step');
+test('a refused step is saved as a question whose yes only starts it again, and only where Allow / Deny can arrive', () => {
+  const saved = (text: string) => decodeDecision(/--decision '([^']+)'/.exec(text)![1]);
+  const chat = approvalReason({ tool: 'Bash', chat: 'custom:group', tried: true, relay: true });
+  expect(chat).toContain('nobody answered its permission prompt in time');
+  expect(chat).toContain('offer once to save the request');
+  expect(chat).toContain("--conversation 'custom:group'");
+  expect(saved(chat)).toMatchObject({ purpose: 'input', authority: 'admin', rights: ['tool_confirm'], closes_on: ['no'] });
+  const routine = approvalReason({ tool: 'Bash', chat: null, tried: false, relay: true });
+  expect(routine).not.toContain('offer once');
+  expect(routine).not.toContain('--conversation');
+  expect(saved(routine)).toMatchObject({ authority: 'admin', rights: ['tool_confirm'] });
+  for (const chat of ['custom:group', null]) {
+    const nobody = approvalReason({ tool: 'Bash', chat, tried: false, relay: false });
+    expect(nobody).not.toContain('task open');
+    expect(nobody).toContain('Send one maintainer notice');
+  }
+  expect(approvalReason({ tool: 'AskUserQuestion', chat: null, tried: false, relay: true })).not.toContain('task open');
 });
 
 test('turn-end idles an interrupted resident turn and ignores other sessions', async () => {

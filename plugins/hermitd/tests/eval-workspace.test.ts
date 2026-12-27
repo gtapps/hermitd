@@ -11,7 +11,7 @@ const EXAMPLE = 'agent-evals/evals/example-reply/case.yaml';
 function project() {
   const wd = setupWorkdir();
   fs.writeFileSync(path.join(wd.dir, '.hermit', 'config.json'), JSON.stringify({
-    agent_name: 'ada', timezone: 'Europe/Lisbon', approvals: 'team',
+    agent_name: 'ada', timezone: 'Europe/Lisbon',
     channels: { discord: { bot_token: 'TOKEN-SHOULD-NOT-LEAK', allowed_users: ['42'] } },
   }));
   const skill = path.join(wd.dir, '.claude', 'skills', 'refund-policy');
@@ -69,7 +69,6 @@ describe('eval-workspace', () => {
       await build(wd.dir);
       const sh = fs.readFileSync(path.join(wd.dir, 'agent-evals/evals/example-reply/scaffold.sh'), 'utf-8');
       expect(sh).not.toContain('TOKEN-SHOULD-NOT-LEAK');
-      expect(sh).not.toContain('approvals');
       expect(sh).not.toContain('discord');
       expect(sh).toContain('"agent_name": "ada"');
     } finally { wd.cleanup(); }

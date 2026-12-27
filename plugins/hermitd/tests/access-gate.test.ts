@@ -46,7 +46,6 @@ describe('a protected change needs the right, and nothing more', () => {
     ['grants_manage', edit(`set groups.finance '["slack:MEM"]'`)],
     ['grants_manage', edit(`set channels.slack.operators '["MEM"]'`)],
     ['routes_manage', edit(`set send.spend '["home"]'`)],
-    ['routes_manage', edit(`set approval_chat '"slack:C1"'`)],
   ];
   for (const [right, command] of rows) {
     test(`${right}: ${command.slice(edit('').length, 90)}`, () => {

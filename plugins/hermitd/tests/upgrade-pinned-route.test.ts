@@ -13,7 +13,7 @@ function fixture(cwd: string, route: 'marketplace' | 'env', pinned: boolean) {
   const cfg = path.join(cwd, 'profile');
   const root = path.join(cfg, 'plugins', 'cache', 'mp', 'hermitd', '1.0.1');
   fs.mkdirSync(root, { recursive: true });
-  for (const folder of ['scripts', 'state-templates', '.claude-plugin']) {
+  for (const folder of ['scripts', 'mod', 'state-templates', '.claude-plugin']) {
     fs.cpSync(path.join(PLUGIN_ROOT, folder), path.join(root, folder), { recursive: true });
   }
   fs.writeFileSync(path.join(root, MANIFEST), '{"name":"hermitd","version":"1.0.1"}');

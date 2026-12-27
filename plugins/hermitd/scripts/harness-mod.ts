@@ -25,9 +25,14 @@ import { CANCELLED_FILE } from './lib/prompt-stages/cancel-note';
 import { loadMessages } from './lib/messages';
 import { writeFileAtomic } from './lib/md-write';
 import {
-  approvalReason, APPROVAL_CHECK_FAILED, APPROVAL_PROMPT_REFUSED, claim, enqueue, finalize, modLoadedForResident, MOD_LOADED_FILE, QUEUE_PROTOCOL, readInflight, recordLegs, recover, upgradePending, writeModState,
+  approvalReason, claim, enqueue, finalize, modLoadedForResident, MOD_LOADED_FILE, QUEUE_PROTOCOL, readInflight, recordLegs, recover, upgradePending, writeModState,
   type Leg, type QueueEntry, type ReplyTarget, type Unanswered,
 } from './lib/harness-mod';
+import { isKey } from './lib/conversation-key';
+import { APPROVAL_FAILURE } from '../mod/approval-messages';
+
+/** How long a prompt from a chat turn stays open. The PermissionRequest hook's timeout in hooks.json is longer. */
+const PROMPT_SECONDS = 60;
 
 // The version of the plugin copy this bridge runs from: the mod that called it lives
 // in the same copy, so a reload that replaced the mod also replaced this file.
@@ -191,27 +196,21 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
       const input = JSON.parse(payload);
       if (!['check', 'prompt'].includes(input.event)) throw new Error('invalid event');
       const { approvalTurn } = await import('./lib/turn-origin');
-      const { approvalConsole } = await import('./lib/approvers');
-      const { parseKey } = await import('./lib/conversation-key');
+      const { accessPolicy, may } = await import('./lib/access');
+      const { permissionRelayAvailable } = await import('./lib/permission-relay');
       const tDir = transcriptDirFor(path.dirname(dir), runtime.config_dir);
       const transcript = path.join(tDir, `${sessionId}.jsonl`);
       if (path.dirname(transcript) !== tDir) throw new Error('invalid session');
       const turn = approvalTurn({ transcript_path: transcript }, dir);
       if (turn.kind === 'typed') return { decision: 'pass' };
-      if (turn.kind === 'admin_chat') return input.event === 'check'
-        ? { decision: 'pass' } : { decision: 'decline', after_seconds: 60 };
-      if (input.event === 'prompt') return { decision: 'deny', reason: APPROVAL_PROMPT_REFUSED };
       const config = readSettledConfig(dir);
-      const console = approvalConsole(dir, config);
-      return { decision: 'deny', reason: approvalReason({
-        variant: turn.channel ? turn.conversation === console?.key ? 'console' : 'chat' : 'unattended',
-        tool: typeof input.tool === 'string' ? input.tool : 'approval', source: input.source,
-        taskCommand: '.hermit/bin/hermitd-run task', console: console?.key ?? null,
-        // Only the console's channel has approvers, so a chat elsewhere is never told a go-ahead there can work.
-        anyChat: !!turn.conversation && parseKey(turn.conversation).source === console?.channel,
-      }) };
+      const relay = permissionRelayAvailable(dir, config);
+      const shown = relay && turn.kind === 'chat' && may(config, accessPolicy(config), turn.sender!, 'tool_confirm').allowed;
+      if (shown && input.event === 'check') return { decision: 'pass' };
+      const reason = approvalReason({ tool: typeof input.tool === 'string' ? input.tool : 'approval', chat: isKey(turn.sender?.conversation) ? turn.sender.conversation : null, tried: shown, relay });
+      return shown ? { decision: 'decline', after_seconds: PROMPT_SECONDS, reason } : { decision: 'deny', reason };
     } catch {
-      return { decision: 'deny', reason: APPROVAL_CHECK_FAILED };
+      return { decision: 'deny', reason: APPROVAL_FAILURE };
     }
   }
   // Every session in the folder judges the agent's mods as they load, helpers too.
@@ -220,8 +219,7 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
     return checkMod(dir, payload, ownVersion());
   }
   const runtime = readRuntimeJson(path.join(dir, 'state'));
-  if (!fs.existsSync(dir) || !sessionId || runtime?.cc_session_id !== sessionId) return verb === 'loaded' && fs.existsSync(dir)
-    ? { decision: 'pass', approvals: readSettledConfig(dir).approvals } : { decision: 'pass' };
+  if (!fs.existsSync(dir) || !sessionId || runtime?.cc_session_id !== sessionId) return { decision: 'pass' };
   switch (verb) {
     case 'intake': {
       // Loaded only here: the other verbs need none of the stages.
@@ -255,15 +253,14 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
         : { decision: 'refuse', reason: REFUSALS[queued.reason] ?? queued.reason, reply_to: decision.reply_to };
     }
     case 'loaded': {
-      const { approvals } = readSettledConfig(dir);
       const version = ownVersion();
       const bootId = readBootId(dir);
       const root = fs.realpathSync(path.resolve(import.meta.dir, '..'));
-      writeModState(dir, MOD_LOADED_FILE, { session_id: sessionId, queue: QUEUE_PROTOCOL, approvals, version, boot_id: bootId, root });
+      writeModState(dir, MOD_LOADED_FILE, { session_id: sessionId, queue: QUEUE_PROTOCOL, version, boot_id: bootId, root });
       try { recordUpgradeBoot(dir, version, bootId); } catch { /* A later load can record the boot. */ }
       try { queueStartUpgrade(dir); } catch { /* doctor reports a version gap that stays */ }
       try { queueUpgradeReports(dir); } catch { /* Retry on the next load. */ }
-      return { decision: 'ok', state: path.join(dir, 'state'), session_id: sessionId, approvals };
+      return { decision: 'ok', state: path.join(dir, 'state'), session_id: sessionId };
     }
     case 'reconcile': {
       const options = payload ? JSON.parse(payload) : {};

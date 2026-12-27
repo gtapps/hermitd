@@ -879,12 +879,21 @@ describe('buildClaudeCommand channel resolution', () => {
     await runBuildClaudeCommand(config, CLAUDE_FETCH_FAILS);
     expect(JSON.parse(fs.readFileSync('.hermit/state/helper-settings.json', 'utf8'))).toEqual({
       enabledPlugins: { 'discord@claude-plugins-official': false, 'custom-plugin@custom-market': false },
+      permissions: { denyInsteadOfPrompting: true },
+    });
+    // A session opened from the app keeps its prompts: the person who opened it answers them.
+    expect(JSON.parse(fs.readFileSync('.hermit/state/remote-control-settings.json', 'utf8'))).toEqual({
+      enabledPlugins: { 'discord@claude-plugins-official': false, 'custom-plugin@custom-market': false },
     });
   });
 
-  test('boot writes an empty helper override without channels', async () => {
-    await runBuildClaudeCommand({}, CLAUDE_FETCH_FAILS);
-    expect(JSON.parse(fs.readFileSync('.hermit/state/helper-settings.json', 'utf8'))).toEqual({ enabledPlugins: {} });
+  test('helpers refuse a prompt at once unless the lab lets them wait', async () => {
+    for (const [own, waits] of [[undefined, false], [{ permissions: { denyInsteadOfPrompting: true } }, false], [{ permissions: { ask: ['Bash(x)'] } }, false], [{ permissions: { denyInsteadOfPrompting: false } }, true]] as const) {
+      if (own) fs.writeFileSync('.hermit/claude-settings.json', JSON.stringify(own));
+      await runBuildClaudeCommand({}, CLAUDE_FETCH_FAILS);
+      expect(JSON.parse(fs.readFileSync('.hermit/state/helper-settings.json', 'utf8')))
+        .toEqual({ enabledPlugins: {}, ...(waits ? {} : { permissions: { denyInsteadOfPrompting: true } }) });
+    }
   });
 
   test('third-party channel uses its configured plugin name', async () => {
@@ -1798,9 +1807,9 @@ describe('renderLaunchOverlay', () => {
 
   test('the publish permission keeps the operator permissions in claude-settings.json', () => {
     fs.writeFileSync('.hermit/claude-settings.json', JSON.stringify({ permissions: { allow: ['Bash(ls)'], deny: ['WebFetch'] } }));
-    renderLaunchOverlay({ artifacts: { delivery: 'link' }, unattended_prompts: 'deny' });
-    expect(readOverlay().permissions).toEqual({ allow: [...PUBLISH, 'Bash(ls)'], deny: ['WebFetch'], denyInsteadOfPrompting: true });
-    renderLaunchOverlay({ unattended_prompts: 'deny' });
+    renderLaunchOverlay({ artifacts: { delivery: 'link' } });
+    expect(readOverlay().permissions).toEqual({ allow: [...PUBLISH, 'Bash(ls)'], deny: ['WebFetch'] });
+    renderLaunchOverlay({});
     expect(readOverlay().permissions.allow).toEqual(['Bash(ls)']);
   });
 
@@ -2252,15 +2261,10 @@ describe('operator launch settings', () => {
       else process.env.FOO = previous;
     }
   });
-  test('unattended_prompts deny writes denyInsteadOfPrompting and keeps operator permissions', () => {
-    fs.writeFileSync(overridePath, JSON.stringify({ permissions: { ask: ['Bash(git push*)'], denyInsteadOfPrompting: false } }));
-    const overlay = JSON.parse(fs.readFileSync(renderLaunchOverlay({ unattended_prompts: 'deny' })!, 'utf8'));
-    expect(overlay.permissions).toEqual({ ask: ['Bash(git push*)'], denyInsteadOfPrompting: true });
-  });
-  test('unattended_prompts ask leaves permissions to the operator', () => {
-    fs.writeFileSync(overridePath, JSON.stringify({ permissions: { ask: ['Bash(git push*)'] } }));
-    expect(JSON.parse(fs.readFileSync(renderLaunchOverlay({ unattended_prompts: 'ask' })!, 'utf8')).permissions)
-      .toEqual({ ask: ['Bash(git push*)'] });
+  test("the lab's own permissions reach the launch as written", () => {
+    const permissions = { ask: ['Bash(git push*)'], denyInsteadOfPrompting: true };
+    fs.writeFileSync(overridePath, JSON.stringify({ permissions }));
+    expect(JSON.parse(fs.readFileSync(renderLaunchOverlay({})!, 'utf8')).permissions).toEqual(permissions);
     fs.rmSync(overridePath);
     expect(JSON.parse(fs.readFileSync(renderLaunchOverlay({})!, 'utf8')).permissions).toBeUndefined();
   });
@@ -2327,7 +2331,7 @@ describe('resident prompt launch requirement', () => {
   test('the local transport renders the same helper text byte for byte', () => {
     const template = fs.readFileSync(path.join(PLUGIN_ROOT, 'prompts/helper.md'), 'utf8');
     const local = renderHelperPrompt(template, 'local', { PROJECT_ROOT: '/example/project', RESIDENT_NAME: 'resident' }, REPORT_TEMPLATE);
-    expect(sha256(local)).toBe('111b16bb6ec2537e0e3653eb9ed1c9aa584b154c41a9c952daf5b0f557fac57a');
+    expect(sha256(local)).toBe('397d6fb5ca3117a87ffe271738205c4118bb981185460c4f8d0386391a6117bf');
     // Local helpers report by message to the resident, never through the resident's own script.
     expect(local).toContain('Send exactly one SendMessage to resident for each report.');
     expect(local).not.toContain('task report');

@@ -14,7 +14,7 @@
 // Spawned worktrees sit under this folder, so a spawned session loads the plugins
 // enabled here at local scope, the agent's channel plugins among them, and takes
 // its environment from this server's tmux session. `--settings` passes the file
-// boot writes for helpers (every enabled channel's plugin off), so a spawned
+// boot writes for these sessions (every enabled channel's plugin off), so a spawned
 // session never opens a second channel connection.
 //
 // Reached through the core operator skill or the opt-in cleanup routine.
@@ -39,9 +39,9 @@ type Json = Record<string, unknown>;
 // agents can have identical folder names or live under the same repo root.
 const PROJECT = fs.realpathSync(process.cwd());
 const SESSION = 'hermit-rc-' + sha256(PROJECT).slice(0, 32);
-const SETTINGS_FILE = path.join(PROJECT, '.hermit', 'state', 'helper-settings.json');
+const SETTINGS_FILE = path.join(PROJECT, '.hermit', 'state', 'remote-control-settings.json');
 // tmux user option on the gate's session: the hash of the settings file it opened with.
-const SETTINGS_OPTION = '@hermit_settings';
+const SETTINGS_OPTION = '@hermit_rc_settings';
 const READY_TIMEOUT_MS = 60_000;
 const POLL_MS = 1000;
 

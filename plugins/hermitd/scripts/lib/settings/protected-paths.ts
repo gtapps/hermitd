@@ -1,8 +1,6 @@
 /** The settings only someone with a right may change, and that right (lib/access.ts). Each entry covers everything under it. */
 export const PROTECTED_PATHS: Readonly<Record<string, string>> = {
   permission_mode: 'permission-mode',
-  approvals: 'agent_rules',
-  unattended_prompts: 'agent_rules',
   script_review: 'agent_rules',
   env: 'credentials_manage',
   auth_mode: 'credentials_manage',
@@ -19,7 +17,6 @@ export const PROTECTED_PATHS: Readonly<Record<string, string>> = {
   skill_actions: 'grants_manage',
   routes: 'routes_manage',
   send: 'routes_manage',
-  approval_chat: 'routes_manage',
   dashboard_detail: 'routes_manage',
   monitors: 'watch_global',
   chat_commands: 'command_manage',

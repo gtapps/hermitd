@@ -7,12 +7,11 @@ import { consumeAnswer, ElicitationStore, elicitationKey, type PendingQuestion }
 import { runHook } from './lib/hook-input';
 import { readBootId } from './lib/routines/registry';
 import { loadMessages } from './lib/messages';
-import { approvalConsole } from './lib/approvers';
 import { clip, safeForLLM } from './lib/sanitize';
 import type { Decision } from './lib/tasks';
 import { residentMarker } from './model-switch-gate';
 import { accessPolicy, destinationsFor } from './lib/access';
-import { turnConversation } from './lib/turn-origin';
+import { turnConversation, verdictOf } from './lib/turn-origin';
 
 const TERMINAL = "An admin must act at the agent's terminal.";
 const UNRELAYABLE = `This form cannot be relayed. ${TERMINAL}`;
@@ -47,18 +46,17 @@ function formContext(dir: string, payload: any, question: Extract<PendingQuestio
     authority = 'admin';
     who = 'Ask the terminal operator. Record the answer with task answer --local.';
     owner = 'operator';
-  } else if (requester && isKey(requester) && origin.kind === 'channel' && config.approvals !== 'team') {
+  } else if (requester && isKey(requester) && origin.kind === 'channel' && verdictOf(origin, 'tool_confirm')?.allowed) {
     authority = 'requester';
     chat = origin.key;
     who = `Ask the requester in ${chat}. Record their answer with task answer --chat and --user.`;
     owner = requester;
   } else {
-    // A team's approvals are asked in its approval chat, other administrative input where operating questions go.
+    // Whoever may not answer it leaves it to the people who decide for the agent, where the agent's questions go.
     // With no such chat the question waits on the host.
-    const team = requester && config.approvals === 'team' ? approvalConsole(dir, config)?.key ?? null : null;
-    chat = team ?? destinationsFor(config, accessPolicy(config), 'operator_question').chats[0]?.key ?? null;
-    authority = team ? 'chat' : 'admin';
-    who = chat ? `Ask in the admin chat ${chat}${team ? '' : ', only through the command below'}. Record the answer with task answer --chat and --user.`
+    chat = destinationsFor(config, accessPolicy(config), 'operator_question').chats[0]?.key ?? null;
+    authority = 'admin';
+    who = chat ? `Ask in the admin chat ${chat}, only through the command below. Record the answer with task answer --chat and --user.`
       : `No chat gets this question, so it waits on the host: name it in no chat. ${TERMINAL}`;
     owner = 'agent';
   }

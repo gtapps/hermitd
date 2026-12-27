@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { APPROVAL_FAILURE, APPROVAL_TIMEOUT, APPROVAL_WORKER } from '../mod/approval-messages';
+import { APPROVAL_FAILURE } from '../mod/approval-messages';
 import { transcriptDirFor } from '../scripts/lib/cc-compat';
 import { MAX_HOOK_STDIN } from '../scripts/lib/hook-input';
 import { permissionGate } from '../scripts/permission-gate';
@@ -11,9 +11,10 @@ import { upgraded } from './helpers/access';
 
 const { freshDir, cleanup } = freshDirFactory('permission-gate-');
 afterAll(cleanup);
-const resident = { session_id: 'resident' };
+const resident = { session_id: 'resident', tool_name: 'Bash' };
+const MEMBER = '<channel source="custom" chat_id="group" user_id="member">run it</channel>';
 
-function fixture(mode: string, marker: string | null = mode) {
+function fixture(settings: object = {}, paired = ['admin']) {
   const cwd = freshDir();
   const dir = path.join(cwd, '.hermit');
   const state = path.join(dir, 'state');
@@ -21,69 +22,99 @@ function fixture(mode: string, marker: string | null = mode) {
   const config = path.join(cwd, 'claude');
   fs.mkdirSync(state, { recursive: true });
   fs.mkdirSync(channel);
-  fs.writeFileSync(path.join(channel, 'access.json'), JSON.stringify({ allowFrom: ['admin'] }));
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ approvals: mode,
-    channels: { custom: { maintainer_channel_id: 'console', state_dir: channel } } })));
+  fs.writeFileSync(path.join(channel, 'access.json'), JSON.stringify({ allowFrom: paired }));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ ...upgraded({
+    channels: { custom: { maintainer_channel_id: 'console', state_dir: channel, allowed_users: ['admin', 'member'] } } }), ...settings }));
   fs.writeFileSync(path.join(state, 'runtime.json'), JSON.stringify({ cc_session_id: 'resident', config_dir: config }));
-  if (marker !== null) fs.writeFileSync(path.join(state, 'harness-mod-loaded.json'),
-    JSON.stringify({ ...resident, queue: 1, approvals: marker || undefined }));
   const transcripts = transcriptDirFor(cwd, config);
   fs.mkdirSync(transcripts, { recursive: true });
   function turn(kind: string, content: string) {
     fs.writeFileSync(path.join(transcripts, 'resident.jsonl'), JSON.stringify({ type: 'user', origin: { kind }, message: { content } }));
   }
-  async function call(input: string | object, job = '') {
-    const r = await runScript('permission-gate.ts', { cwd, env: { AGENT_DIR: dir, CLAUDE_JOB_DIR: job },
+  async function call(input: string | object, env: Record<string, string> = {}) {
+    const r = await runScript('permission-gate.ts', { cwd, env: { AGENT_DIR: dir, HERMIT_MANAGED: '1', CLAUDE_JOB_DIR: '', ...env },
       stdin: typeof input === 'string' ? input : JSON.stringify(input) });
     expect(r.exitCode).toBe(0);
     return r.stdout ? JSON.parse(r.stdout) : undefined;
   }
-  return { dir, turn, call };
-}
-
-function denied(message: string) {
-  return { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message } } };
-}
-
-test('resident uses its loaded mode, including legacy markers', async () => {
-  for (const marker of ['personal', '']) {
-    expect(await fixture('team', marker).call({ ...resident, agent_id: 'child' })).toBeUndefined();
-  }
-});
-
-test('typed resident and ordinary guest keep the prompt', async () => {
-  const f = fixture('team');
-  f.turn('human', 'typed');
-  expect(await f.call(resident)).toBeUndefined();
-  expect(await f.call({ session_id: 'guest' })).toBeUndefined();
-});
-
-test('background job without a marker and resident subagent are denied', async () => {
-  expect(await fixture('team', null).call({ session_id: 'job' }, 'job-dir')).toEqual(denied(APPROVAL_WORKER));
-  expect(await fixture('personal', 'team').call({ ...resident, agent_id: 'child' })).toEqual(denied(APPROVAL_WORKER));
-});
-
-test('paired maintainer prompt waits 60 seconds and a wait failure refuses', async () => {
-  const f = fixture('team');
-  f.turn('channel', '<channel source="custom" chat_id="console" user_id="admin">yes</channel>');
-  const before = process.env.AGENT_DIR;
-  process.env.AGENT_DIR = f.dir;
-  try {
+  /** The gate's answer in this process, with the time it waited first. */
+  async function gate(input: object = resident) {
+    const before = { AGENT_DIR: process.env.AGENT_DIR, HERMIT_MANAGED: process.env.HERMIT_MANAGED, CLAUDE_JOB_DIR: process.env.CLAUDE_JOB_DIR };
+    Object.assign(process.env, { AGENT_DIR: dir, HERMIT_MANAGED: '1' });
+    delete process.env.CLAUDE_JOB_DIR;
     const waits: number[] = [];
-    expect(await permissionGate(resident, f.dir, async ms => { waits.push(ms); })).toEqual(denied(APPROVAL_TIMEOUT));
-    expect(waits).toEqual([60_000]);
-    expect(await permissionGate(resident, f.dir, async () => { throw new Error('wait failed'); })).toEqual(denied(APPROVAL_FAILURE));
-  } finally {
-    if (before === undefined) delete process.env.AGENT_DIR;
-    else process.env.AGENT_DIR = before;
+    try {
+      const out: any = await permissionGate(input, dir, async ms => { waits.push(ms); });
+      return { waits, message: out?.hookSpecificOutput.decision.message as string | undefined };
+    } finally {
+      for (const [key, value] of Object.entries(before)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
+  return { cwd, dir, turn, call, gate };
+}
+
+const denied = (message: unknown) => ({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message } } });
+
+test('only the always-on session is gated', async () => {
+  const f = fixture();
+  f.turn('plugin', 'wake');
+  expect(await f.call({ ...resident, session_id: 'guest' })).toBeUndefined();
+  expect(await f.call(resident, { CLAUDE_JOB_DIR: '/jobs/x' })).toBeUndefined();
+  expect(await f.call(resident, { HERMIT_MANAGED: '' })).toBeUndefined();
+  expect(await f.call(resident)).toEqual(denied(expect.stringContaining('nobody who can answer one is here')));
+});
+
+test('a typed turn keeps its prompt, a subagent\'s too', async () => {
+  const f = fixture();
+  f.turn('human', 'typed');
+  expect(await f.gate()).toEqual({ waits: [], message: undefined });
+  expect(await f.gate({ ...resident, agent_id: 'child' })).toEqual({ waits: [], message: undefined });
+});
+
+test('a chat turn waits 60 seconds only when its sender may confirm and a channel can deliver the prompt', async () => {
+  for (const [settings, paired, waits] of [
+    [{}, ['admin'], [60_000]],
+    [{ grants: { tool_confirm: ['custom:member'] } }, ['admin'], [60_000]],
+    [{ grants: { tool_confirm: ['custom:admin'] } }, ['admin'], []],
+    [{ grants: { tool_confirm: [] } }, ['admin'], []],
+    [{}, [], []],
+  ] as const) {
+    const f = fixture(settings, [...paired]);
+    f.turn('channel', MEMBER);
+    const { waits: waited, message } = await f.gate();
+    expect(waited).toEqual([...waits]);
+    expect(message).toContain(waits.length ? 'nobody answered its permission prompt in time' : 'nobody who can answer one is here');
   }
 });
 
-for (const mode of ['team', 'personal']) {
-  test(`malformed and oversized input use ${mode} config`, async () => {
-    const f = fixture(mode);
-    for (const input of ['{', JSON.stringify({ data: 'a'.repeat(MAX_HOOK_STDIN) })]) {
-      expect(await f.call(input)).toEqual(mode === 'team' ? denied(APPROVAL_FAILURE) : undefined);
+test('a turn nobody started is refused at once, a subagent\'s prompt too', async () => {
+  const f = fixture();
+  for (const [kind, text] of [['plugin', 'wake'], ['task-notification', 'done'], ['peer', MEMBER]]) {
+    f.turn(kind, text);
+    for (const input of [resident, { ...resident, agent_id: 'child' }]) {
+      const { waits, message } = await f.gate(input);
+      expect([waits, message]).toEqual([[], expect.stringContaining('was not run')]);
     }
-  });
-}
+  }
+});
+
+test('a plugin that declares its own prompt relay counts as one that can deliver', async () => {
+  const f = fixture({}, []);
+  const root = path.join(f.cwd, 'plugin');
+  const claude = path.join(f.cwd, 'claude');
+  const meta = (channel: object) => fs.writeFileSync(path.join(root, '.claude-plugin/hermit-meta.json'), JSON.stringify({ channel }));
+  fs.mkdirSync(path.join(root, '.claude-plugin'), { recursive: true });
+  fs.mkdirSync(path.join(claude, 'plugins'), { recursive: true });
+  fs.writeFileSync(path.join(claude, 'plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: {
+    'custom@claude-plugins-official': [{ scope: 'local', projectPath: f.cwd, installPath: root, version: '1.0.0' }] } }));
+  f.turn('channel', MEMBER);
+  meta({ permission_relay: true });
+  expect((await f.gate()).waits).toEqual([60_000]);
+  meta({ permission_relay: 'yes' });
+  expect((await f.gate()).waits).toEqual([]);
+});
+
+test('input the gate cannot read is refused', async () => {
+  const f = fixture();
+  for (const input of ['{', JSON.stringify({ data: 'a'.repeat(MAX_HOOK_STDIN) })]) expect(await f.call(input)).toEqual(denied(APPROVAL_FAILURE));
+});

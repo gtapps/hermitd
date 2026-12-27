@@ -302,10 +302,6 @@ test('hold_notes maps snake_case codes to short notes and needs a script prechec
   expect(check({ hold_notes: { mail_token: 'x' } }).warnings.some(w => w.includes('hold_notes'))).toBe(false);
 });
 
- test('approvals accepts only the two modes', () => {
-  for (const approvals of ['personal', 'team']) expect(validate({ approvals }).errors.filter(e => e.startsWith('approvals:'))).toEqual([]);
-  for (const approvals of ['', null, 1, 'custom']) expect(validate({ approvals }).errors.some(e => e.startsWith('approvals:'))).toBe(true);
-});
 
 test('timezone validation names unusable values and accepts null', () => {
   for (const timezone of ['WEST', 'CEST', '+01:00', 'Lisbon', '']) {
@@ -377,10 +373,6 @@ test('a block holding only some of its tunables validates clean', () => {
   }
 });
 
-test('unattended_prompts accepts ask or deny and nothing else', () => {
-  for (const value of ['ask', 'deny']) expect(validate({ unattended_prompts: value }).errors.filter(e => e.startsWith('unattended_prompts'))).toEqual([]);
-  expect(validate({ unattended_prompts: 'never' }).errors).toContain('unattended_prompts: "never" not in [ask, deny]');
-});
 
 test('channel_mcp_gate must be a boolean', () => {
   expect(validate({ channel_mcp_gate: false }).errors.filter(e => e.startsWith('channel_mcp_gate'))).toEqual([]);

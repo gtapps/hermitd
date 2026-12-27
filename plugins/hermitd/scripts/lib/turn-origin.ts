@@ -4,7 +4,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { accessPolicy, admitted, may, type AccessPolicy, type Sender, type Verdict } from './access';
-import { approvalConsole, isApprover } from './approvers';
 import { agentId, hermitDir as resolveHermitDir, readTurn, readWideTurn, transcriptPath, dispatchIndex, dispatchTool, isTurnBoundary, turnPromptText } from './cc-compat';
 import { cachedParentChat } from './channel-chats';
 import { parseChannelEnvelope, type ChannelEnvelope } from './channel-envelope';
@@ -277,7 +276,7 @@ export function turnConversation(payload: Json): RoutineOrigin {
   }
 }
 
-export type ApprovalTurn = { kind: 'typed' | 'admin_chat' | 'other'; channel: boolean; conversation?: string; command?: string; args?: string };
+export type ApprovalTurn = { kind: 'typed' | 'chat' | 'other'; sender?: Sender; command?: string; args?: string };
 
 function isLaunchPrompt(text: string, launch: unknown): boolean {
   if (typeof launch !== 'string' || !launch) return false;
@@ -289,9 +288,9 @@ function isLaunchPrompt(text: string, launch: unknown): boolean {
   return name === command[1] && args === (command[2] ?? '').trim();
 }
 
-/** Approval provenance follows only the latest prompt, never an earlier eligible sender. */
+/** Whose message a permission prompt would answer: only the latest one counts, never an earlier sender. */
 export function approvalTurn(payload: Json, dir = hermitDir()): ApprovalTurn {
-  const other: ApprovalTurn = { kind: 'other', channel: false };
+  const other: ApprovalTurn = { kind: 'other' };
   if (isInjected(payload)) return other;
   try {
     const tPath = transcriptPath(payload);
@@ -315,18 +314,16 @@ export function approvalTurn(payload: Json, dir = hermitDir()): ApprovalTurn {
     const config = readConfigOrNull(dir);
     const envelope = parseChannelEnvelope(text, config);
     if (envelope) {
-      const conversation = conversationKey(envelope.sourceKey, envelope.chatId, envelope.thread);
-      const console = approvalConsole(dir, config);
+      const sender: Sender = { ...senderOf(envelope), alone: true };
       // A peer can post a forged envelope; only a real channel delivery counts.
-      const approver = origin?.kind === 'channel' && isApprover(console, envelope.sourceKey, envelope.userId);
-      return { kind: approver && !background ? 'admin_chat' : 'other', channel: true, conversation };
+      return { kind: origin?.kind === 'channel' && !background ? 'chat' : 'other', sender };
     }
     const runtime = JSON.parse(fs.readFileSync(path.join(dir, 'state/runtime.json'), 'utf8'));
     if (origin?.kind !== 'human' || background || isLaunchPrompt(text, runtime.launch_prompt)) return other;
     const parsed = /^<command-message>[^<]*<\/command-message>\n<command-name>\/([^<\s]+)<\/command-name>(?:\n<command-args>([\s\S]*?)<\/command-args>)?/.exec(text);
     const command = parsed?.[1];
     const args = command ? (parsed?.[2]?.trim() ?? '') : undefined;
-    return { kind: 'typed', channel: false, command, args };
+    return { kind: 'typed', command, args };
   } catch { return other; }
 }
 

@@ -85,7 +85,6 @@ Handle wrapper results before continuing. When a result or the `disabled` state 
 | `browser_display_missing` | Read `reason` and `detail`. Docker `image_missing` or `image_rebuild_pending`: run `hermitd update` on the host; if the Docker files lack the generated header, follow `/hermitd:docker-customize "Convert"` first. `display_setup_pending`: complete the one-time setup with `hermitd run browser-host` in the host terminal. `display_start_failed`: Docker, report the startup failure and run `hermitd update`; tmux, run `hermitd run browser-host`. `unsupported`: interactive hosts support anonymous public browsing only; use always-on tmux for a host display. |
 | `metadata_url_refused` | Report the blocked cloud metadata destination; do not retry through another browser or URL spelling. |
 | `docker_host_session` | Run browser work inside the hermit container. |
-| `terminal_only` | Have an admin run the save or delete command at the host terminal. |
 | `name_taken` | On a save, ask for another login name. On a delete, the login belongs to another agent or cannot be read with this agent's key; leave it. |
 | `vault_not_linked` | Report that the Docker vault is outside the persistent volume. See the browser section in troubleshooting. |
 | `browser_arg_refused:<flag>` | Report that `browser.chrome_args` holds a flag the browser refuses, naming it; the operator removes it with `/hermitd:hermit-settings browser-chrome-args`. |

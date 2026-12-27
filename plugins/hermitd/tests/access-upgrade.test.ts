@@ -165,10 +165,9 @@ describe('what each old setting becomes', () => {
     const matrix = { channels: { primary: 'matrix', matrix: { default_chat_id: '!h:example.org', maintainer_channel_id: '!room:example.org', operators: ['@ana:example.org'] }, slack: { maintainer_channel_id: 'C1' } } };
     expect(sends(upgraded(matrix))).toMatchObject({ briefing: 'matrix:!h:example.org', technical: 'matrix:!room:example.org', spend: 'matrix:!room:example.org' });
     const { routes, chat_grants } = upgraded(matrix);
-    const now: any = { channels: { primary: 'matrix', matrix: { operators: ['@ana:example.org'] }, slack: {} }, routes, chat_grants, send: { technical: ['lab'] }, approval_chat: 'matrix:!room:example.org', chat_commands: { $access: 1 } };
+    const now: any = { channels: { primary: 'matrix', matrix: { operators: ['@ana:example.org'] }, slack: {} }, routes, chat_grants, send: { technical: ['lab'] }, chat_commands: { $access: 1 } };
     expect(accessProblems(now)).toEqual({ errors: [], warnings: [] });
     expect(sends(now).technical).toBe('matrix:!room:example.org');
-    expect(accessPolicy(now).approval_chat).toBe('matrix:!room:example.org');
     const far = 'x'.repeat(256); // the old settings had no length limit either
     expect(sends({ ...now, routes: { home: { to: `matrix:${far}` } } }).briefing).toBe(`matrix:${far}`);
     // The old lists never matched an id with a colon in it, and had no length limit.
@@ -187,7 +186,7 @@ describe('the two rules', () => {
     const converted: any = structuredClone(planted);
     convertAccess(converted, () => null);
     expect(converted).toEqual(upgraded(CLIENT));
-    expect(names(planted).slice(0, 8)).toEqual(['groups', 'grants', 'chat_grants', 'routes', 'send', 'approval_chat', 'dashboard_detail', 'skill_actions']);
+    expect(names(planted).slice(0, 8)).toEqual(['groups', 'grants', 'chat_grants', 'routes', 'send', 'dashboard_detail', 'skill_actions', 'approval_chat']);
   });
 
   test('until the upgrade runs, members keep their defaults and everything else is the host\'s', () => {
@@ -196,7 +195,6 @@ describe('the two rules', () => {
       expect(allowed(config, at('discord:300', 'LAB'), `status work ${OPERATOR}`)).toEqual(['status', 'work']);
       expect(may(config, accessPolicy(config), 'host', 'grants_manage').allowed).toBe(true);
       expect(new Set(Object.values(sends(config)))).toEqual(new Set(['host']));
-      expect(accessPolicy(config).approval_chat).toBeNull();
     }
     expect(allowed(CLIENT, at('discord:300', 'LAB'), `status ${OPERATOR}`)).toEqual(['status']);
   });

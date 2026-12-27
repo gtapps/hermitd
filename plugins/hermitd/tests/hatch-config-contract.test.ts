@@ -33,16 +33,6 @@ async function runHatchConfig(projectRoot: string, answers: any, reinit = false)
 }
 
 describe('hatch-config.ts', () => {
-  test('approvals-only reinit preserves every other field and omission preserves approvals', async () => {
-    const dir = freshDir();
-    expect((await runHatchConfig(dir, { project_name: 'x' })).exitCode).toBe(0);
-    const before = JSON.parse(fs.readFileSync(configPathFor(dir), 'utf8'));
-    expect((await runHatchConfig(dir, { approvals: 'team' }, true)).exitCode).toBe(0);
-    const team = JSON.parse(fs.readFileSync(configPathFor(dir), 'utf8'));
-    expect(team).toEqual({ ...before, approvals: 'team' });
-    expect((await runHatchConfig(dir, {}, true)).exitCode).toBe(0);
-    expect(JSON.parse(fs.readFileSync(configPathFor(dir), 'utf8'))).toEqual(team);
-  });
   test('reinit overlays state_dir, preserves omitted values, and is byte-idempotent', async () => {
     const dir = freshDir();
     expect((await runHatchConfig(dir, { project_name: 'x', channels: { discord: {} } })).exitCode).toBe(0);
@@ -606,12 +596,6 @@ test('a new agent keeps its home chat and the lab\'s routes when setup runs agai
   expect(read()).toEqual(edited);
   expect((await runHatchConfig(dir, { channels: { slack: { home: 'B2' } } }, true)).exitCode).toBe(0);
   expect(read().routes).toEqual({ ...edited.routes, home: { to: 'slack:B2' } });
-});
-
-test('fresh hatch stores team approvals in the initial config', async () => {
-  const dir = freshDir();
-  expect((await runHatchConfig(dir, { project_name: 'team', approvals: 'team' })).exitCode).toBe(0);
-  expect(JSON.parse(fs.readFileSync(configPathFor(dir), 'utf8')).approvals).toBe('team');
 });
 
 test('only a fresh hatch creates first-chat evidence', async () => {
