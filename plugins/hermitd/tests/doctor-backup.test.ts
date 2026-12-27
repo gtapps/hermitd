@@ -7,6 +7,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { checkBackup, resolvePaths } from '../scripts/doctor-check';
+import { evaluateBackupDue } from '../scripts/lib/backup';
 import { PLUGIN_ROOT } from './helpers/run';
 import { freshDirFactory } from './helpers/workdir';
 
@@ -88,6 +89,45 @@ describe('doctor: backup', () => {
     expect(r.detail).toContain('two scheduled runs missed');
     expect(r.detail).toContain('backup run');
     expect(r.detail).toContain('dirty-index');
+  });
+
+  describe('when no run has ever recorded anything', () => {
+    // The watchdog's own ticks, every 5 minutes from `from` until now. Each due window is spent and leaves no status.
+    function ticking(from: number) {
+      const hermit = path.join(freshDir(), '.hermit');
+      fs.mkdirSync(path.join(hermit, 'state'), { recursive: true });
+      const config = { timezone: 'UTC', backup: HOURLY };
+      fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify(config));
+      const tick = (at: number) => evaluateBackupDue(config, hermit, new Date(at));
+      const now = Date.now();
+      for (let at = from; at < now; at += 5 * 60_000) tick(at);
+      tick(now);
+      return { hermit, tick, check: () => checkBackup(resolvePaths(hermit, PLUGIN_ROOT)) };
+    }
+
+    test('a new agent is pending', () => {
+      expect(ticking(Date.now()).check()).toMatchObject({ status: 'ok', detail: expect.stringContaining('first run pending') });
+    });
+
+    test('one window passed is still pending', () => {
+      expect(ticking(prevHourBoundary(0) - 60_000).check()).toMatchObject({ status: 'ok', detail: expect.stringContaining('first run pending') });
+    });
+
+    test('two windows passed warns, however long the watchdog keeps ticking', () => {
+      for (const windows of [1, 30]) {
+        expect(ticking(prevHourBoundary(windows) - 60_000).check()).toMatchObject({
+          status: 'warn', detail: expect.stringContaining('two scheduled runs missed; never succeeded (no run recorded)'),
+        });
+      }
+    });
+
+    test('an agent restored without its backup state files starts over', () => {
+      const { hermit, tick, check } = ticking(prevHourBoundary(5));
+      for (const file of ['backup-status.json', 'backup-schedule.json']) fs.rmSync(path.join(hermit, 'state', file), { force: true });
+      expect(check()).toMatchObject({ status: 'ok', detail: expect.stringContaining('starts with the always-on agent') });
+      tick(Date.now());
+      expect(check()).toMatchObject({ status: 'ok', detail: expect.stringContaining('first run pending') });
+    });
   });
 
   test('configured long ago with no run at all warns', () => {

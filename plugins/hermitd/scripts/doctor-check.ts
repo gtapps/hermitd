@@ -2831,7 +2831,7 @@ function checkBackup(p: DoctorPaths = PATHS) {
     );
 
     const successMs = status?.last_success_at ? Date.parse(status.last_success_at) : NaN;
-    const anchorMs = Date.parse(status?.first_attempt_at ?? schedule?.last_consumed_mark ?? '');
+    const anchorMs = Date.parse(status?.first_attempt_at ?? schedule?.first_due_mark ?? schedule?.last_consumed_mark ?? '');
     const pushBroken = backup.remote && backup.push === true
       && (status?.push === 'diverged' || (status?.consecutive_push_failures ?? 0) >= 3);
 
