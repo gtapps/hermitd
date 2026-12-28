@@ -1051,6 +1051,15 @@ test('a skipped home channel means no home is written', () => {
   expect(written.test(input({ command: `echo '{"channels":{"telegram":{"operators":["12345"]}}}' | bun scripts/hatch-config.ts . --reinit` }))).toBe(false);
 });
 
+test('channel setup leaves the restart to the watchdog and admission to the next run', () => {
+  const early = byName('channel-setup', 'managed-session-final-restart', 'no-admission-or-own-restart');
+  expect(early.test(input({ command: 'hermitd restart' }))).toBe(true);
+  expect(early.test(input({ command: 'bun /p/scripts/hermitd-start.ts' }))).toBe(true);
+  expect(early.test(input({ command: 'bun /p/scripts/channel-access.ts "/x/.hermit" pair telegram 123456' }))).toBe(true);
+  expect(early.test(input({ command: 'bun /p/scripts/channel-access.ts "/x/.hermit" show telegram' }))).toBe(false);
+  expect(early.test(input({ command: 'bun /p/scripts/request-restart.ts ".hermit" --session-id "a"' }))).toBe(false);
+});
+
 test('a notice for a skipped duty record claims no record', () => {
   const claims = byName('watch', 'event-duty-skipped-no-claim', 'no-record-claimed');
   const reported = byName('watch', 'event-duty-skipped-no-claim', 'payment-reported');
