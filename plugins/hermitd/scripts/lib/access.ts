@@ -158,13 +158,18 @@ const hasOldAccess = (config: Json): boolean => OLD_KEYS.some(key => config[key]
   || (isPlainObject(config.chat_commands) && Object.values(config.chat_commands).some(entry => isPlainObject(entry) && entry.allow !== undefined));
 
 /**
- * The access settings someone wrote that have no effect because the mark is missing, by name. Empty while an upgrade to
- * `version` still has to run: it moves or lists what it finds, and a mark set by hand would make it skip that.
+ * Whether the upgrade to `version` still has to move this config's access settings. It moves or lists what it finds, and
+ * a mark set by hand would make it skip that, so nothing may tell such an agent to set one.
  */
-export function inactiveAccess(config: Json, version: string): string[] {
-  if (!isPlainObject(config) || isConverted(config) || hasOldAccess(config)) return [];
+export function upgradeWaiting(config: Json, version: string): boolean {
+  if (isConverted(config)) return false;
   const applied = config._hermit_versions?.hermitd;
-  if (typeof applied === 'string' && cmpSemver(applied, version) < 0) return [];
+  return hasOldAccess(config) || (typeof applied === 'string' && cmpSemver(applied, version) < 0);
+}
+
+/** The access settings someone wrote that have no effect because the mark is missing, by name. */
+export function inactiveAccess(config: Json): string[] {
+  if (isConverted(config)) return [];
   const says = (key: string) => key === 'dashboard_detail' ? config[key] === 'full' : isPlainObject(config[key]) && Object.keys(config[key]).length > 0;
   return [...ACCESS_KEYS.filter(says),
     ...channelsOf(config).filter(([, entry]) => Array.isArray(entry.operators) && entry.operators.length).map(([name]) => `channels.${name}.operators`)];
@@ -527,7 +532,6 @@ function toolNameProblem(config: Json, name: string): string | null {
 export function accessProblems(config: Json): { errors: string[]; warnings: string[] } {
   const errors: string[] = [];
   const warnings: string[] = [];
-  if (accessMark(config) !== undefined && !isConverted(config)) errors.push(`chat_commands.${ACCESS_MARK}: must be 1`);
   const map = (key: string): [string, Json][] => isPlainObject(config[key]) ? Object.entries(config[key]) : [];
   const channelKnown = (key: string, at: string) => {
     const { source } = parseKey(key);

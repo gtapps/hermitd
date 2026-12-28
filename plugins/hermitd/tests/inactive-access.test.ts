@@ -62,10 +62,24 @@ describe('access settings that are not turned on', () => {
     expect(doctor(config).config.detail).toContain(FIX);
   });
 
-  test('a mark with another value: the config check says where to set it, or to finish the upgrade', () => {
-    const wrong = { ...UNMARKED, chat_commands: { $access: true } };
-    expect(doctor(at(CURRENT, wrong)).config.detail).toEndWith('$access: must be 1. Set it in .hermit/config.json on the host');
-    expect(doctor(at('1.0.0', wrong)).config.detail).toEndWith('$access: must be 1. Finish the upgrade on the host, which sets it');
+  describe('a mark with another value', () => {
+    const wrong = { chat_commands: { $access: true } };
+    const SET = 'chat_commands.$access: must be 1. Set it in .hermit/config.json on the host';
+    const FINISH = 'chat_commands.$access: only the upgrade may set this. Remove it, then finish the upgrade on the host';
+    for (const [name, config, message] of [
+      ['access settings', at(CURRENT, { ...UNMARKED, ...wrong }), SET],
+      ['no access settings', at(CURRENT, wrong), SET],
+      ['an older version', at('1.0.0', { ...UNMARKED, ...wrong }), FINISH],
+      ['an old setting left at this version', at(CURRENT, { approvals: 'personal', channels: { discord: { operators: ['1'], default_chat_id: '9' } }, ...wrong }), FINISH],
+    ] as const) test(`with ${name}: both checks say what to do`, () => {
+      expect(validate(config).errors).toEqual([message]);
+      const { config: check, access } = doctor(config);
+      expect(check.detail).toBe(`1 error(s): ${message}`);
+      expect(access.detail).toContain(message === FINISH ? 'finish the upgrade on the host' : 'in .hermit/config.json on the host');
+      if (message === FINISH) for (const row of [check, access]) expect(row.detail).not.toMatch(/must be 1|: 1 under/);
+      else expect(access.detail).not.toContain('upgrade');
+      if (message === SET) expect(doctor({ ...config, chat_commands: { $access: 1 } })).toMatchObject({ config: { status: 'ok' }, access: { status: 'ok' } });
+    });
   });
 
   test('the check that runs when the file is edited prints it', async () => {

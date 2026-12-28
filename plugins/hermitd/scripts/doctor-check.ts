@@ -4,7 +4,7 @@ import { composeFiles } from './lib/compose-files';
 import { readTaskInventory } from './lib/tasks';
 import { isLoggingEnabled } from './lib/channel-log';
 import { readAccess } from './channel-access';
-import { ACCESS_MARK, accessPolicy, admitted, destinationsFor, isPerson, may, questionChats, ruleFor, SEND_KINDS, toolGrants } from './lib/access';
+import { accessPolicy, admitted, destinationsFor, isPerson, may, questionChats, ruleFor, SEND_KINDS, toolGrants } from './lib/access';
 import { parseKey } from './lib/conversation-key';
 // Fail-open: a failing check records "fail" in its own entry; the orchestrator
 // never crashes and the process always exits 0.
@@ -17,7 +17,7 @@ import net from 'node:net';
 import { execFileSync } from 'node:child_process';
 
 import { globDir, readFrontmatter } from './lib/frontmatter';
-import { inactiveAccessWarning, validate } from './validate-config';
+import { accessMarkError, inactiveAccessWarning, validate } from './validate-config';
 import { kStr } from './lib/format';
 import { costIndexPath, readCostIndex, scanKeepaliveWindow, scanRoutineLedger } from './lib/cost-log';
 import { costLogPath, resolveProjection, transcriptDirFor, memoryDirFor } from './lib/cc-compat';
@@ -148,10 +148,9 @@ function checkConfig(p: DoctorPaths = PATHS) {
     const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
     const { errors, warnings } = validate(config);
     if (errors.length > 0) {
-      // No command writes the mark that turns the access settings on.
-      const fix = !errors[0].startsWith(`chat_commands.${ACCESS_MARK}:`) ? 'Fix it with /hermitd:hermit-settings'
-        : inactiveAccessWarning(config) ? 'Set it in .hermit/config.json on the host' : 'Finish the upgrade on the host, which sets it';
-      return { id: 'config', status: 'fail', detail: `${errors.length} error(s): ${errors[0]}. ${fix}` };
+      // No command writes the mark that turns the access settings on, and the error says what to do instead.
+      const fix = errors[0] === accessMarkError(config) ? '' : '. Fix it with /hermitd:hermit-settings';
+      return { id: 'config', status: 'fail', detail: `${errors.length} error(s): ${errors[0]}${fix}` };
     }
     if (warnings.length > 0) {
       // That command cannot turn the access settings on, and the warning says what does.
@@ -2031,7 +2030,8 @@ function checkChatAccess(p: DoctorPaths = PATHS) {
     const config = readConfigOrNull(p.hermitDir) ?? {};
     const policy = accessPolicy(config);
     // As written: settling drops an old command list, which shows the upgrade is still to come.
-    const inactive = inactiveAccessWarning(readConfigRaw(p.hermitDir) ?? {});
+    const written = readConfigRaw(p.hermitDir) ?? {};
+    const inactive = inactiveAccessWarning(written) ?? accessMarkError(written);
     if (inactive) return { id, tier, status: 'warn', detail: inactive };
     if (policy.state !== 'configured') return { id, tier, status: 'warn', detail: 'the upgrade has not moved the access settings yet, so only member rights work in chat and the agent\'s own messages stay on the host; finish the upgrade on the host' };
     const warnings: string[] = [];

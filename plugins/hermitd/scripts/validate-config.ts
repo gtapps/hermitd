@@ -1,4 +1,4 @@
-import { ACCESS_MARK, accessProblems, inactiveAccess, isConverted, isPerson } from './lib/access';
+import { ACCESS_MARK, accessMark, accessProblems, inactiveAccess, isConverted, isPerson, upgradeWaiting } from './lib/access';
 import fs from 'node:fs';
 import { CHANNEL_FORMATS } from './lib/channel-format';
 import { linkHost } from './lib/browser-link';
@@ -626,6 +626,8 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
     }
   }
 
+  const wrongMark = accessMarkError(config);
+  if (wrongMark) errors.push(wrongMark);
   const access = accessProblems(config);
   errors.push(...access.errors);
   warnings.push(...access.warnings);
@@ -706,12 +708,23 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
   return { errors, warnings };
 }
 
+/** `upgradeWaiting` for the installed version. When that cannot be read, nobody is told to set the mark. */
+function accessUpgradeWaiting(config: Json): boolean {
+  try { return upgradeWaiting(config, JSON.parse(fs.readFileSync(path.join(import.meta.dir, '../.claude-plugin/plugin.json'), 'utf8')).version); }
+  catch { return true; }
+}
+
+/** What to say when the mark that turns the access settings on has another value than 1, or null. */
+function accessMarkError(config: Json): string | null {
+  if (accessMark(config) === undefined || isConverted(config)) return null;
+  return `chat_commands.${ACCESS_MARK}: ${accessUpgradeWaiting(config)
+    ? 'only the upgrade may set this. Remove it, then finish the upgrade on the host'
+    : 'must be 1. Set it in .hermit/config.json on the host'}`;
+}
+
 /** What to say when access settings are written but the mark that turns them on is missing, or null. */
 function inactiveAccessWarning(config: Json): string | null {
-  let version: string;
-  try { version = JSON.parse(fs.readFileSync(path.join(import.meta.dir, '../.claude-plugin/plugin.json'), 'utf8')).version; }
-  catch { return null; }
-  const names = inactiveAccess(config, version);
+  const names = accessUpgradeWaiting(config) ? [] : inactiveAccess(config);
   return names.length ? `the access settings are not in effect: ${names.join(', ')}. In chat only the member defaults work, and the agent's own messages wait on the host. `
     + `To turn them on, check that they say what you want, then set "${ACCESS_MARK}": 1 under chat_commands in .hermit/config.json on the host` : null;
 }
@@ -767,7 +780,7 @@ function main() {
 }
 
 // Allow tests to import individual functions
-export { parseCronField, validateCronSchedule, validate, inactiveAccessWarning, isLoopbackUrl, ROUTINE_ID_RE, ENV_VAR_RE };
+export { parseCronField, validateCronSchedule, validate, accessMarkError, inactiveAccessWarning, isLoopbackUrl, ROUTINE_ID_RE, ENV_VAR_RE };
 
 if (import.meta.main) {
   main();
