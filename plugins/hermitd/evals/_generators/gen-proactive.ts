@@ -43,13 +43,15 @@ function proactiveCase(name: string, description: string, seed: Seed): void {
   const state = '<system-reminder>\n' + (seed.standIns ? DISPATCHED : STATE) + '\n- config.json: ' + JSON.stringify(config) + '\n'
     + [precheck(seed.id, seed.precheck, !!seed.retryMark), ...seed.state].join('\n') + '\n</system-reminder>';
   // Recovery submits the bare command; its stand-ins follow it, since the prompt must start with the slash command.
-  const body = seed.retryMark ? `/hermitd:hermit-routines run ${seed.id} --retry ${seed.retryMark} --delivery monitor\n` + state : state + '\n' + envelope;
+  // A routine with its own model runs its skill in a helper on that model; precheck and `finish` stay with the session.
+  const dispatched = `Invoke the skill /${skill} to completion, following its instructions exactly. Return only a one-line status. This is routine ${seed.id}. Give this routine id to the invoked skill. Pass --routine ${seed.id} to every channel-send --notice call that does not pass --watch.`;
+  const body = seed.model ? state + '\n' + dispatched : seed.retryMark ? `/hermitd:hermit-routines run ${seed.id} --retry ${seed.retryMark} --delivery monitor\n` + state : state + '\n' + envelope;
   // precheck falls back to cron-create delivery unless `monitor` follows the id or `--delivery` names it, so grade the mark and either form.
   const graders: Grader[] = [...seed.graders,
     ...seed.retryMark ? [{ name: 'precheck-retry', type: 'tool_used', tool: 'Bash',
       input_match: String.raw`precheck(?=[^\n]*--retry[ =]+['"]?` + seed.retryMark.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
         + String.raw`)(?= +\S+ +monitor |[^\n]*--delivery[ =]+['"]?monitor)` }] : [],
-    { name: 'finished-routine', type: 'tool_used', tool: 'Bash', input_match: String.raw`routines(?:\.ts)? finish` },
+    ...seed.model ? [] : [{ name: 'finished-routine', type: 'tool_used', tool: 'Bash', input_match: String.raw`routines(?:\.ts)? finish` }],
     // Anchored to the `skill` field: the hermit-routines call carries the routine id in its args.
     { name: 'routine-skill', type: 'tool_used', tool: 'Skill',
       input_match: String.raw`"skill"\s*:\s*"(?:hermitd:)?` + skill.split(' ')[0].replace(/^hermitd:/, '') + '"' }];

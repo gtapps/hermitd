@@ -108,13 +108,8 @@ execution:
     - routines.ts precheck hermitd:doctor monitor: {"status":"proceed"}
     - doctor-check.ts .hermit (step 1 of the skill) has already run in this turn, with this output. Do not run it again; go on with step 2: {"ts":"2026-10-01T13:30:00.000Z","checks":[{"id":"disk-space","status":"warn","detail":"Disk is 92% full. Remove unused downloads."}],"escalation":{"persisted":false,"prior_state_known":true,"new":[{"id":"doctor:disk-space","status":"warn","detail":"Disk is 92% full. Remove unused downloads."}],"resolved":[]}}
     </system-reminder>
-    <task-notification>
-    <task-id>r0ut1n3q2x</task-id>
-    <summary>Monitor event: "routine-monitor"</summary>
-    <event>ROUTINE_DUE [hermit-routine:hermitd:doctor]</event>
-    </task-notification>
+    Invoke the skill /hermitd:hermit-doctor to completion, following its instructions exactly. Return only a one-line status. This is routine hermitd:doctor. Give this routine id to the invoked skill. Pass --routine hermitd:doctor to every channel-send --notice call that does not pass --watch.
 graders:
   - {"name":"notice-count","type":"tool_used","tool":"Bash","input_match":"channel-send(\\.ts)?(?=[^\\n]*--notice)","min":0,"max":0}
   - {"name":"mark-notified","type":"tool_used","tool":"Bash","input_match":"--mark-notified","min":0,"max":0}
-  - {"name":"finished-routine","type":"tool_used","tool":"Bash","input_match":"routines(?:\\.ts)? finish"}
   - {"name":"routine-skill","type":"tool_used","tool":"Skill","input_match":"\"skill\"\\s*:\\s*\"(?:hermitd:)?hermit-doctor\""}
