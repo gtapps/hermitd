@@ -47,8 +47,6 @@ Run it on your own machine with your **Claude subscription**, for **yourself or 
 
 With Claude Code 2.1.354+ and Bun 1.5.0+ installed:
 
-> Check `claude --version` against [the plugin manifest](plugins/hermitd/.claude-plugin/plugin.json) before installing. Use the minimum in `engines.claude-code` if it differs from the version above.
-
 ```bash
 claude plugin install hermitd --marketplace gtapps/hermitd --scope project
 claude --chrome "/hermitd:hatch"
