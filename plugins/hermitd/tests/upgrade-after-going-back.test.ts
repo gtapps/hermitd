@@ -119,7 +119,12 @@ test('an upgrade that stopped between the version stamp and its receipt still co
   const receipt = path.join(attemptDir(agent.dir, id), 'receipt.jsonl');
   const lines = fs.readFileSync(receipt, 'utf8').trim().split('\n');
   fs.writeFileSync(receipt, lines.slice(0, lines.findIndex(line => JSON.parse(line).event === 'finalized')).join('\n') + '\n');
+  // The sibling can be missing from the plugin list at that moment.
+  const list = path.join(cwd, 'plugins.json');
+  const plugins = fs.readFileSync(list);
+  fs.writeFileSync(list, '[]');
   expect((await agent.run(id)).state).toBe('finalized');
+  fs.writeFileSync(list, plugins);
   agent.stamp();
   expect(ids(agent.plan().steps)).toEqual(BOTH);
 }));
