@@ -124,7 +124,7 @@ Moving from OpenClaw, Hermes, or any other agent? Run this in Claude Code from y
 
 - **Continuity.** Persistent working state and archived session handoffs carry progress across compaction and restarts. An external watchdog recovers failed sessions, while context management keeps long-running sessions manageable.
 
-- **Proactive work.** Heartbeats regularly check the responsibilities you give the agent. Routines run scheduled work, and watches surface changes. Together, they let the agent follow up without waiting for another request.
+- **Proactive work.** Does the work you agreed, without waiting to be asked. Heartbeats regularly check the responsibilities you give the agent. Routines run scheduled work, and watches surface changes.
 
 - **Work through chat.** Assign work and receive results in your connected chat. Longer assignments get threaded progress updates, with a separate reply when the agent needs a decision. Assignments can also carry a persistent task record with requester, due date, result confirmation, and a dashboard view by person.
 
