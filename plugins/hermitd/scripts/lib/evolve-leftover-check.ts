@@ -3,6 +3,7 @@
 // the subjects and those declarations, so a later Fix re-checks exactly what was asked.
 import fs from 'node:fs';
 import path from 'node:path';
+import { LEFTOVER_DIRS } from './backup';
 import { readConfigOrNull } from './config-read';
 import { resolveGate } from './routines/gate';
 import { writeFileAtomic } from './md-write';
@@ -73,6 +74,30 @@ function expandSubjects(given: Subject[]): Subject[] {
   return subjects;
 }
 
+// What the agent wrote about its work, and what hermitd itself puts there. An old name in it is history, not a use.
+const RECORD_DIRS = ['bin', 'compiled', 'helper-reports', 'memory-mirror', 'proposals', 'raw', 'sessions', 'state', 'tasks', 'templates'];
+const SCRIPT_NAME = /\.(?:[cm]?[jt]s|bash|fish|lua|php|pl|ps1|py|rb|sh|zsh)$/;
+/** Text read in one check. What is over it is left out and the result says `truncated`. */
+const MAX_SCAN_BYTES = 32 * 1024 * 1024;
+
+/** Words in `text` that can name a script. The second pattern finds a path inside a sentence written without spaces. */
+function pathWords(text: string): string[] {
+  const plain = text.replace(/\\[nrt]/g, ' ');
+  return [/[^\s"'`()<>[\],;|&=]+/g, /[\w.@+~/-]+/g].flatMap(pattern => plain.match(pattern) ?? [])
+    .map(word => word.replace(/^\$\{?\w+\}?(?=\/)/, '').replace(/[^\p{L}\p{N}_]+$/u, ''))
+    .filter(word => SCRIPT_NAME.test(word) || /\/.*\p{L}/u.test(word));
+}
+
+function startsWith(file: string, test: (head: Buffer) => boolean): boolean {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const head = Buffer.alloc(8192);
+    return test(head.subarray(0, fs.readSync(fd, head)));
+  } finally { fs.closeSync(fd); }
+}
+const isScript = (head: Buffer) => head.toString('latin1', 0, 2) === '#!';
+const isBinary = (head: Buffer) => head.includes(0);
+
 export function leftoverCheck(hermitDir: string, subjects: Subject[]) {
   const root = fs.realpathSync(path.dirname(path.resolve(hermitDir)));
   const walked = ['.claude/skills', '.claude/commands', '.claude/agents', '.claude/rules'];
@@ -109,9 +134,11 @@ export function leftoverCheck(hermitDir: string, subjects: Subject[]) {
   for (const file of [...owned, 'TASKS.md', 'dashboard-render.ts']) add(path.join(hermitDir, file));
   for (const file of ['CLAUDE.md', '.claude/CLAUDE.md', 'CLAUDE.local.md', '.claude/settings.json', '.claude/settings.local.json']) add(file);
   let routineIds: Set<string> | null = null;
+  let ownFolder = false;
   try {
     const config = readConfigOrNull(hermitDir);
     if (!config) throw new Error('unreadable_config');
+    ownFolder = config.backup?.folder === 'agent';
     routineIds = new Set((config.routines ?? []).map((routine: { id?: string }) => routine?.id));
     for (const routine of config.routines ?? []) {
       const gate = resolveGate(routine.precheck, root);
@@ -136,14 +163,48 @@ export function leftoverCheck(hermitDir: string, subjects: Subject[]) {
   }
   // Git marks shared files (paths are relative to root, so a project inside a larger repo works too) and drops
   // ignored files under the walked folders; the fixed files above are often ignored on purpose and stay.
-  const listed = Bun.spawnSync(['git', '--literal-pathspecs', '-C', root, 'ls-files', '-z', '--', ...files]);
+  const listed = Bun.spawnSync(['git', '-C', root, 'ls-files', '-z']);
   const hasGit = listed.exitCode === 0;
-  const tracked = new Set(hasGit ? listed.stdout.toString().split('\0') : []);
+  const tracked = new Set(hasGit ? listed.stdout.toString().split('\0').filter(Boolean) : []);
+  const ignored = new Set<string>();
   if (hasGit) {
     const walkedFiles = [...files].filter(file => walked.some(folder => file.startsWith(folder + '/')));
-    const ignored = Bun.spawnSync(['git', '-C', root, 'check-ignore', '--stdin', '-z'], { stdin: Buffer.from(walkedFiles.join('\0')) });
-    for (const file of ignored.stdout.toString().split('\0')) files.delete(file);
+    const result = Bun.spawnSync(['git', '-C', root, 'check-ignore', '--stdin', '-z'], { stdin: Buffer.from(walkedFiles.join('\0')) });
+    for (const file of result.stdout.toString().split('\0')) { ignored.add(file); files.delete(file); }
   }
+  const hermitName = path.basename(path.resolve(hermitDir));
+  const record = (file: string) => {
+    const parts = file.split('/');
+    return (parts[0] === hermitName && RECORD_DIRS.includes(parts[1])) || parts.some(part => LEFTOVER_DIRS.includes(part)) || /\.(?:log|jsonl)$/.test(file);
+  };
+  // A lab keeps scripts anywhere, so its agent's own folder is searched whole, small files first. A shared one holds a
+  // project too: there only a script that a searched file names by path is added (below).
+  const queue = new Set([...files].sort());
+  if (ownFolder) {
+    const sizes = new Map<string, number>();
+    for (const file of tracked) {
+      if (queue.has(file) || excluded(file) || nested(file) || record(file)) continue;
+      try {
+        const stat = fs.lstatSync(path.join(root, file));
+        // Pictures and documents are expected in a whole folder, so they are not listed as skipped.
+        if (stat.isFile() && !startsWith(path.join(root, file), isBinary)) sizes.set(file, stat.size);
+      } catch {}
+    }
+    for (const [file] of [...sizes].sort((a, b) => a[1] - b[1])) queue.add(file);
+  }
+  const looked = new Set<string>();
+  const addNamedScripts = (from: string, text: string) => {
+    for (const word of pathWords(text)) {
+      // From the project root, or beside the file that names it.
+      for (const abs of [path.resolve(root, word), path.join(root, word), path.join(root, path.dirname(from), word)]) {
+        if (looked.has(abs)) continue;
+        looked.add(abs);
+        const file = path.relative(root, abs);
+        if (!file || file.startsWith('../') || queue.has(file) || ignored.has(file) || excluded(file) || nested(file) || record(file)) continue;
+        try { if (fs.statSync(abs).isFile() && (SCRIPT_NAME.test(file) || startsWith(abs, isScript))) queue.add(file); } catch {}
+      }
+    }
+  };
   const counts: Record<string, number> = {};
   const contextFiltered: Record<string, number> = {};
   const examples: Record<string, Candidate[]> = {};
@@ -169,7 +230,11 @@ export function leftoverCheck(hermitDir: string, subjects: Subject[]) {
   for (const subject of live) { counts[subject.id] = 0; contextFiltered[subject.id] = 0; examples[subject.id] = []; }
   const configFile = path.join(path.basename(path.resolve(hermitDir)), 'config.json');
   const scannedReal = new Set<string>();
-  for (const file of [...files].sort()) {
+  const texts = new Map<string, string>();
+  let bytes = 0;
+  let overBudget = false;
+  // Set iteration sees the scripts added on the way.
+  for (const file of queue) {
     const abs = path.join(root, file);
     let data: Buffer;
     try {
@@ -180,11 +245,18 @@ export function leftoverCheck(hermitDir: string, subjects: Subject[]) {
       const stat = fs.statSync(real);
       if (!stat.isFile()) continue;
       if (stat.size > 1024 * 1024) { skipped.push({ file, reason: 'oversized' }); continue; }
+      if (bytes + stat.size > MAX_SCAN_BYTES) { overBudget = true; continue; }
       data = fs.readFileSync(real);
     } catch { if (fs.existsSync(abs)) skipped.push({ file, reason: 'unreadable' }); continue; }
     if (data.includes(0)) { skipped.push({ file, reason: 'binary' }); continue; }
+    bytes += data.length;
+    const text = data.toString('utf8');
+    texts.set(file, text);
+    addNamedScripts(file, text);
+  }
+  for (const [file, content] of [...texts].sort(([a], [b]) => a < b ? -1 : 1)) {
     filesScanned++;
-    data.toString('utf8').split('\n').forEach((text, index) => {
+    content.split('\n').forEach((text, index) => {
       let spans: [number, number][] | null = null;
       for (const subject of live) {
         if (!subject.terms.some(term => text.includes(term))) continue;
@@ -207,7 +279,7 @@ export function leftoverCheck(hermitDir: string, subjects: Subject[]) {
     });
   }
   return { status: 'ok', git: hasGit, files_scanned: filesScanned, counts, context_filtered: contextFiltered,
-    context_filtered_examples: examples, candidates, truncated: Object.values(counts).reduce((a, b) => a + b, 0) > candidates.length,
+    context_filtered_examples: examples, candidates, truncated: overBudget || Object.values(counts).reduce((a, b) => a + b, 0) > candidates.length,
     ...(notLive.length ? { not_live: notLive } : {}),
     ...(skipped.length ? { skipped } : {}) };
 }

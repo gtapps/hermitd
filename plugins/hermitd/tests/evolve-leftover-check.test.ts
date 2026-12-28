@@ -219,6 +219,43 @@ test('gitignored files under the walked folders are skipped, ignored fixed files
   expect(boot.map((c: any) => c.file).sort()).toEqual(['.claude/skills/tool/[x].md', '.hermit/INSTRUCTIONS.md', 'CLAUDE.local.md']);
   expect(boot.find((c: any) => c.file === '.claude/skills/tool/[x].md').tracked).toBe(true);
 }));
+const bootFiles = (root: string) => JSON.parse(run(root).stdout.toString()).candidates.filter((c: any) => c.subject === 'boot').map((c: any) => c.file).sort();
+const commitAll = (root: string) => Bun.spawnSync(['git', '-C', root, 'add', '-A', '-f']);
+for (const git of [true, false]) test(`in a shared folder, a script that a skill names is checked and the rest of the project is not, git=${git}`, () => fixture(git, (root, write) => {
+  write('.hermit/config.json', JSON.stringify({ backup: { folder: 'shared' }, routines: [{ id: 'r', skill: 'Lee.\n$CLAUDE_PROJECT_DIR/ops/routine.sh' }] }));
+  write('.claude/skills/house/SKILL.md', 'Run `bash scripts/home-chat.sh`.\n运行scripts/check.py，然后 scripts/notificação.sh。\nSee docs/guide.md and src/app.ts.bak and vendor/run.sh');
+  write('scripts/home-chat.sh', 'ha-boot\n. "$(dirname "$0")/common"');
+  write('scripts/common', '#!/bin/sh\nha-boot');
+  for (const file of ['scripts/check.py', 'scripts/notificação.sh', 'ops/routine.sh', 'scripts/unnamed.sh', 'docs/guide.md', 'src/app.ts.bak', 'vendor/run.sh']) write(file, 'ha-boot');
+  write('vendor/.git/HEAD', 'ref: refs/heads/main');
+  fs.symlinkSync('/etc/hosts', path.join(root, 'scripts/outside.sh'));
+  expect(bootFiles(root)).toEqual(['ops/routine.sh', 'scripts/check.py', 'scripts/common', 'scripts/home-chat.sh', 'scripts/notificação.sh']);
+}));
+test("in the agent's own folder every tracked text file is checked, its records are not", () => fixture(true, (root, write) => {
+  write('.hermit/config.json', JSON.stringify({ backup: { folder: 'agent' } }));
+  const used = ['scripts/home-chat.sh', 'tools/deep/report', '.hermit/scripts/own.ts'];
+  for (const file of used) write(file, 'ha-boot');
+  for (const file of ['.hermit/tasks/T-1.md', '.hermit/compiled/page.md', '.hermit/raw/x.md', '.hermit/state/x.json', '.hermit/memory-mirror/m.md', 'run.log', 'cost.jsonl', 'node_modules/a/x.js', 'venv/x.py', 'old.sh.bak']) write(file, 'ha-boot');
+  write('logo.png', Buffer.from('ha-boot\0'));
+  write('big.pdf', Buffer.concat([Buffer.from('%PDF\0'), Buffer.alloc(1024 * 1024)]));
+  commitAll(root);
+  write('scripts/untracked.sh', 'ha-boot');
+  write('projects/app/.git/HEAD', 'ref: refs/heads/main');
+  write('projects/app/run.sh', 'ha-boot');
+  const out = JSON.parse(run(root).stdout.toString());
+  expect(out.candidates.map((c: any) => [c.file, c.tracked]).sort()).toEqual(used.map(file => [file, true]).sort());
+  expect(out.truncated).toBe(false);
+  expect(out.skipped).toBeUndefined();
+}));
+test('a folder with more text than one check reads is reported as truncated, with the small files checked', () => fixture(true, (root, write) => {
+  write('.hermit/config.json', JSON.stringify({ backup: { folder: 'agent' } }));
+  for (let i = 0; i < 34; i++) write(`data/${i}.csv`, `${i}/a,b\n`.padEnd(1024 * 1024, '1.5,'));
+  write('zz/home-chat.sh', 'ha-boot');
+  commitAll(root);
+  const out = JSON.parse(run(root).stdout.toString());
+  expect(out.candidates.map((c: any) => c.file)).toEqual(['zz/home-chat.sh']);
+  expect(out.truncated).toBe(true);
+}));
 test('a project inside a larger repository marks its tracked files as shared', () => {
   const parent = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'leftover-check-parent-')));
   try {
