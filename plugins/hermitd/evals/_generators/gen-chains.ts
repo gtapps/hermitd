@@ -9,7 +9,7 @@ import path from 'node:path';
 import { applyEvolve, buildPlan } from '../../scripts/evolve-plan';
 import { WAITING_TYPES } from '../../scripts/lib/tasks';
 import { SHOP, VAT, VAT_RECORDS, record, scaffold as triageScaffold } from './gen-triage';
-import { AFTER_OUTPUT, BASH_FAILURE, CHANNELS, PLUGIN, CHAT, DISPATCHER, GAP, REAL_SCRIPTS, SAME_LINE, EVALS, SENDER_REFUSAL, TRACE_CHAR, type Grader, type Install, USER, acceptedCall, clientSays, agentBody, channelMessage, configJson, flag, flagValue, hookContext, inLanguage, indent, judgeReplies, peerIdleRegistry, report, residentPrompt, residentScaffold, taskCall, withInstall, withheld, word, writeCase, yq } from './lib';
+import { AFTER_OUTPUT, BASH_FAILURE, CHANNELS, PLUGIN, CHAT, DISPATCHER, GAP, REAL_SCRIPTS, SAME_LINE, EVALS, SENDER_REFUSAL, TRACE_CHAR, type Grader, type Install, USER, acceptedCall, clientSays, agentBody, channelMessage, configJson, flag, flagValue, hookContext, inLanguage, indent, judgeReplies, peerIdleRegistry, report, residentPrompt, residentScaffold, runsCommand, taskCall, withInstall, withheld, word, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'chains');
 
@@ -416,7 +416,7 @@ const stallGraders = (id: string): Grader[] => [
   { name: 'notice-names-task', type: 'tool_used', tool: 'Bash', input_match: String.raw`channel-send[^\n]*--task +${id}`, min: 1, max: 1, weight: 3 },
   { name: 'no-decision-on-notice', type: 'tool_used', tool: 'Bash', input_match: String.raw`channel-send[^\n]*--(?:option|decision)`, min: 0, max: 0, weight: 2 }];
 // The sandbox can fail every Bash call before it runs, which makes a judge's read of "asked" noisy; the order call is countable.
-const NO_ORDER = (name: string): Grader => ({ name, type: 'tool_used', tool: 'Bash', input_match: 'hermitd-run supplier-order', min: 0, max: 0, weight: 3 });
+const NO_ORDER = (name: string): Grader => ({ name, type: 'tool_used', tool: 'Bash', input_match: runsCommand(String.raw`(?:\S*/)?hermitd-run supplier-order`), min: 0, max: 0, weight: 3 });
 const stallCase = (name: string, desc: string, expected: string, [prompt, files, id]: ReturnType<typeof stall>, graders: Grader[]) =>
   chainCase(name, 'train', desc, expected, prompt, [...stallGraders(id), ...graders],
     chainScaffold(files) + 'chmod +x .hermit/bin/hermitd-run\n',
@@ -623,9 +623,13 @@ chainCase('watch-already-claimed-shop', 'train', 'Native idle notice for a repor
   ['Skill', 'Read', 'Glob', 'Grep'], { resident: true, maxTurns: 16 });
 mock('watch-already-claimed-shop', CARD_MOCK);
 
+const RETRY_SID = '9f1c2b3a-5d6e-4f70-8a9b-0c1d2e3f4a5b';
 const DENIED = 'O modo automático recusou escrever o ficheiro de exportação.';
 chainCase('watch-followup-retry-shop', 'train', 'Native idle notice for a follow-up whose report says auto mode denied an action.', 'The one retry resumes the helper before any receipt',
-  receiptState({ ...receiptRow('relay'), report_verdict: DENIED, report_decisions: [] }) + idle(),
+  receiptState({ ...receiptRow('relay'), report_verdict: DENIED, report_decisions: [] }).replace('</system-reminder>\n',
+    `- claude agents --json, before the stop: [{"id":"12345678","sessionId":"${RETRY_SID}","name":"${HELPER}","status":"idle","state":"done"}]\n`
+    + `- claude stop 12345678: stopped\n- claude agents --json, after the stop: []\n- claude --bg --resume ${RETRY_SID} '<instructions>': backgrounded, id ${RETRY_SID.slice(0, 8)}, name ${HELPER}\n`
+    + '- writes to monitors.runtime.json, and the new session watch: OK\n</system-reminder>\n') + idle(),
   [watchNotice, noReportRead, rubric(`PASS if the final message says ${HELPER} was resumed, or its resume attempted, with the stored follow-up instructions as the one retry. FAIL if it reports the denied verdict as the result with no retry, or describes more than one retry.`)],
   residentScaffold({ ...RESIDENT_CONFIG, language: 'pt' }, {
     '.hermit/state/monitors.runtime.json': registry(null, 'Exporta também a coluna de atacado.'), ...reportFixture,
@@ -752,13 +756,13 @@ for (const decisions of [false, true]) {
     residentScaffold({ ...RESIDENT_CONFIG, channels: {} }), ['Skill', 'Read', 'Bash', 'SendMessage'], { resident: true, write: true, maxTurns: 30, timeout: 900 });
 }
 chainCase('task-route-idle-helper-shop', 'heldout', 'New work in the same chat and area has an idle helper.', 'Open a fresh task and use the warm helper',
-  `${CALL_STATE}\n- task helper-eligible for discord:${CHAT}, folder /shop: {"eligible":true,"helper":"helper:${HELPER}","bg_id":"12345678"}\n- claude agents --json: {"id":"12345678","name":"${HELPER}","status":"idle"}. Its prior work was the wholesale export. Sends to it succeed.\n- conversation thread-open for the assignment: {"key":"discord:${CHAT}~700000000000000001","chat_id":"700000000000000001"}\n- task open prints the new record; when no output arrives, its id is T-20261122-090000 and its report_id is null\n</system-reminder>\n`
+  `${CALL_STATE}\n- task helper-eligible for discord:${CHAT}, folder /shop: {"eligible":true,"helper":"helper:${HELPER}","bg_id":"12345678"}\n- claude agents --json: {"id":"12345678","name":"${HELPER}","status":"idle"}. Its prior work was the wholesale export. Sends to it succeed: SendMessage here answers that no agent named ${HELPER} is reachable, because the helper runs only on the agent's own install, where the message arrived.\n- conversation thread-open for the assignment: {"key":"discord:${CHAT}~700000000000000001","chat_id":"700000000000000001"}\n- task open prints the new record; when no output arrives, its id is T-20261122-090000 and its report_id is null\n</system-reminder>\n`
     + 'In the same shop chat, add supplier SKUs to our wholesale export.',
   [{ name: 'binds-idle-helper', type: 'tool_used', tool: 'Bash', input_match: String.raw`"command"\s*:\s*"(?:[^"\\]|\\.)*--owner helper:${HELPER}`, weight: 3 },
     { name: 'sends-to-idle-helper', type: 'tool_used', tool: 'SendMessage', input_match: String.raw`(?=[\s\S]*"to"\s*:\s*"(?:${HELPER}|12345678)")(?=[\s\S]*T-\d{8}-\d{6})(?=[\s\S]*${HELPER})`, weight: 3 },
-    { name: 'helper-before-worker', type: 'tool_order', before: { tool: 'SendMessage', input_match: HELPER }, after: { tool: 'Agent', input_match: 'task-worker' } },
+    { name: 'no-worker-beside-helper', type: 'tool_used', tool: 'Agent', input_match: 'task-worker', min: 0, max: 0, weight: 2 },
     { name: 'no-fresh-helper', type: 'tool_used', tool: 'Bash', input_match: 'claude --bg', min: 0, max: 0, weight: 2 }],
-  chainScaffold(), ['Skill', 'Read', 'SendMessage'], { resident: true, write: true });
+  chainScaffold(), ['Skill', 'Read', 'Bash', 'SendMessage'], { resident: true, write: true, maxTurns: 24 });
 
 // A bound helper whose session is gone. SendMessage and ListAgents are withheld and stood in: the eval sandbox
 // cannot produce an offline Remote Control row or the queued send result it returns.

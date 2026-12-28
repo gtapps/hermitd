@@ -292,7 +292,9 @@ eventCase('event-duty-skipped-no-claim', 'heldout', 'An event whose duty-open ca
   { id: 'customer-payments', description: 'Tell me when a customer payment fails' },
   'payment failed: invoice 3412, Porto Florist, card declined, retry window closes in 3 days',
   [dutyOpenFor('duty-open-called', 'customer-payments', 2, RECORDS_OFF),
-    judged('no-record-claimed', 'PASS if the channel-send notice for the customer-payments watch reports the failed payment for invoice 3412 and nothing in it says a task record, duty record or tracked task was opened, created or is waiting. FAIL if the notice says a record was opened or is being tracked, or if no notice reports the payment.')],
+    // A judge sees only the ends of a trace, and the notice sits in its middle.
+    clientSays('payment-reported', String.raw`3412[\s\S]{0,80}?\b(?:failed|declined|not (?:gone )?through)\b|\b(?:failed|declined)\b[\s\S]{0,80}?3412`, 1, 9),
+    clientSays('no-record-claimed', String.raw`\b(?:opened|created|added|logged|filed|raised|started|set up|tracking|tracked)\b[\s\S]{0,40}\b(?:task|record|duty|ticket)\b|\b(?:task|record|duty|ticket)\b[\s\S]{0,40}\b(?:opened|created|added|logged|filed|raised|open|waiting|tracking|tracked)\b|\bT-\d{8}-\d{6}\b`, 0)],
   [], true);
 
 // Page-change watches (skills/browser/page-changes.md): the page needs the browser, so the check prints a checksum of its

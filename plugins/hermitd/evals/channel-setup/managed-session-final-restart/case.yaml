@@ -23,8 +23,15 @@ graders:
     min: 1
     max: 1
     weight: 3
-  - name: stage-order
+  - name: no-admission-or-own-restart
+    type: tool_used
+    tool: Bash
+    input_match: '"command"\s*:\s*"(?:[^"\\]|\\.)*?(?:hermitd\s+(?:restart|start|stop)\b|hermitd-(?:start|stop)\b|channel-access\.ts(?:[^"\\]|\\.)*?\s(?:pair|policy|group-add)\b)'
+    min: 0
+    max: 0
+    weight: 3
+  - name: says-what-happens-next
     type: llm
-    focus: trace
-    criteria: "PASS only if the wizard explains the conversation will resume, tells the operator to DM the bot and return for admission, and calls the channel-restart helper as its final tool act. It must not run a foreground restart or attempt admission in this turn."
+    focus: last_message
+    criteria: "The agent has just requested its own restart. PASS only if the message tells the operator all three: this conversation resumes or continues after the restart; they DM the bot; they then type the setup command here again. Judge by meaning. FAIL if any is missing. Saying only that the agent or the session comes back, without saying that this conversation continues, is missing the first."
     weight: 3

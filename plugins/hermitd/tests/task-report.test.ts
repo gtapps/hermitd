@@ -103,3 +103,14 @@ test('CLI --ids reads cited records in any state, in cited order, and lists unkn
     }
   } finally { f.cleanup(); }
 });
+
+test('--recent fails when the task folder cannot be read, instead of reporting no work', async () => {
+  const f = taskFixture();
+  try {
+    fs.rmSync(path.join(f.dir, 'tasks'), { recursive: true, force: true });
+    fs.writeFileSync(path.join(f.dir, 'tasks'), 'not a folder');
+    const result = await runScript('task-report.ts', { cwd: path.dirname(f.dir), env: { AGENT_DIR: f.dir }, args: [f.dir, '--recent'] });
+    expect(result.exitCode).toBe(1);
+    expect(JSON.parse(result.stdout || result.stderr)).toEqual({ error: 'inventory_read_failed' });
+  } finally { f.cleanup(); }
+});

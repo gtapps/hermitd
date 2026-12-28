@@ -1,10 +1,12 @@
-# Owner's Guide
+# Company Contact Guide
 
-Use the chat where you met your assistant. To interrupt work, go to [Pause](#pause). If the agent is waiting for an answer, see [Approve](#approve).
+This guide is for the person in a company who uses the agent every day and speaks for it there. Whoever runs the host is the owner, and may be someone else.
+
+Use the chat where you met the agent. To interrupt work, go to [Pause](#pause). If the agent is waiting for an answer, see [Approve](#approve).
 
 ## Talk
 
-Say what you want in your own language. In a group, mention the agent so it gets your message. If you only want a draft, say so. For example, “Draft a reply to the supplier and show me before sending.”
+Say what you want in your own language, and the agent answers in it. In a group, mention the agent so it gets your message. If you only want a draft, say so. For example, “Draft a reply to the supplier and show me before sending.”
 
 When you take over an existing agent, ask “What are you watching for me, what’s still running, and what needs my answer?” Ask whoever set it up which chat to use for private requests, who can approve actions and where alerts go.
 
@@ -38,4 +40,4 @@ The agent estimates AI usage. On a subscription the dollar figures are estimates
 
 If the agent goes quiet or you cannot confirm a pause, contact whoever set it up. Tell them which chat you used, when you sent the message and what reply you saw. Leave out passwords, tokens and private documents.
 
-See [What Your Assistant Can and Cannot Do](what-your-assistant-can-do.md) for the limits of these protections.
+See [What the Agent Can and Cannot Do](what-the-agent-can-do.md) for the limits of these protections.

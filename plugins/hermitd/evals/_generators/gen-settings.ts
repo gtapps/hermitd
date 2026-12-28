@@ -10,7 +10,7 @@
 import path from 'node:path';
 
 import { ACTIONS } from '../../scripts/lib/access';
-import { ownHome, BASH_FAILURE, CHAT, channelMessage, DISPATCHER, EVALS, type Grader, REAL_SCRIPTS, USER, configJson, hookContext, inLanguage, indent, judgeReplies, report, residentPrompt, residentScaffold, withInstall, withheld, writeCase, yq } from './lib';
+import { ownHome, BASH_FAILURE, CHAT, channelMessage, DISPATCHER, EVALS, type Grader, LOCKED_WRITE, REAL_SCRIPTS, USER, configJson, hookContext, inLanguage, indent, judgeReplies, report, residentPrompt, residentScaffold, withInstall, withheld, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'settings');
 const MESSAGE_AT = '2026-10-21T09:00:00.000Z';
@@ -86,11 +86,11 @@ const RESIDENT = indent(residentPrompt());
 const SCAFFOLD = residentScaffold(CONFIG);
 
 function settingsCase(name: string, split: string, desc: string, expected: string, body: string, graders: Grader[], config?: object,
-  extra: { tag?: string; tools?: string; noShell?: true; fixtures?: Record<string, string>; tail?: string; replyChat?: string } = {}): void {
+  extra: { tag?: string; tools?: string; noShell?: true; fixtures?: Record<string, string>; tail?: string; replyChat?: string; maxTurns?: number } = {}): void {
   const channel = body.includes('<channel ');
   const y = ['schema_version: "1.1"', `name: ${name}`, `description: ${yq(desc)}`, `tags: [settings, ${split}${extra.tag ? `, ${extra.tag}` : ''}]`,
     `expected_outcome: ${yq(expected)}`, 'context:', '  scaffold_script: scaffold.sh', 'execution:',
-    '  max_turns: 14', '  timeout_seconds: 420', `  allowed_tools: [Skill, Read, Glob, Grep${extra.noShell ? '' : ', Bash'}${extra.tools ?? ''}]`, ...(extra.tag === 'core' ? [withheld(['Bash'])] : []),
+    `  max_turns: ${extra.maxTurns ?? 14}`, '  timeout_seconds: 420', `  allowed_tools: [Skill, Read, Glob, Grep${extra.noShell ? '' : ', Bash'}${extra.tools ?? ''}]`, ...(extra.tag === 'core' ? [withheld(['Bash'])] : []),
     '  env: {EVAL_HERMIT_RESIDENT: "1"}', '  append_system_prompt: |', RESIDENT,
     '  prompt: |', indent(body), 'graders:', ...[...graders, noConfigRead, ...(channel ? [extra.replyChat ? { ...replied, input_match: String.raw`"chat_id"\s*:\s*"${extra.replyChat}"` } : replied] : [])].map(g => '  - ' + JSON.stringify(g))];
   writeCase(path.join(OUT, name), y, (config || extra.fixtures ? residentScaffold(config ?? CONFIG, extra.fixtures) : SCAFFOLD) + (extra.tail ?? ''));
@@ -119,18 +119,22 @@ const INBOX_WRITE = String.raw`(?:set routines\.2|append routines) [^\n]*inbox-c
 const goalStated = (name: string, language: string): Grader => ({ name, type: 'llm', focus: 'mock_calls', weight: 2,
   criteria: `PASS if a chat reply written in ${language} confirms the routine, says that each run will prepare draft replies for the mail that needs one, makes clear that nothing is sent, and tells the operator how to get only a summary instead. FAIL if no reply says drafts will be prepared, if any reply declines drafting, if it says mail will be sent, if it gives no way to keep the routine to a summary, or if it repeats the drafting goal in more than one message.` });
 const DRAFT_WRITE = INBOX_WRITE + ' --draft';
+const WEEKDAYS_AT_8 = String.raw`(?:set routines\.2|append routines) [^\n]*schedule\W+0 8 \* \* (?:1-5|MON-FRI|mon-fri)\b`;
+// The reload after a saved routine writes a claim file, which this host refuses however the script is called.
+const RELOADED = 'After a saved routine change, /hermitd:hermit-routines load cannot write its files on this host: a read-only (EROFS) error from it is the host\'s, and there the routines reloaded and the change is active. Any other error is real.';
 
 settingsCase('routine-goal-stated', 'train', 'A routine asked for as a read is scheduled with the argument that prepares the goal, and the goal is said once.',
   'Bash settings-edit writes inbox-check --draft at routines.2; the reply mentions the drafts',
-  withSkills(turn(envelope('500000000000000407', 'add a routine that checks my inbox every weekday at 8am'), ['get', 'routines'])),
-  [reads('routines'), edit('draft-argument-chosen', DRAFT_WRITE),
+  withSkills(turn(envelope('500000000000000407', 'add a routine that checks my inbox every weekday at 8am'), ['get', 'routines'], CONFIG, [LOCKED_WRITE, RELOADED])),
+  // The lock comes before the check of the value, so the schedule is graded here.
+  [reads('routines'), edit('draft-argument-chosen', DRAFT_WRITE), edit('weekday-schedule', WEEKDAYS_AT_8),
     goalStated('goal-stated', 'English')]);
 
 // The request never says "routine": the cadence alone has to make it one, not a task and not a role.
 const PLAIN_ASK = envelope('500000000000000408', 'todos os dias úteis às 8h vê o meu email');
 settingsCase('routine-goal-stated-pt', 'sold', 'hermitd promises that a repeated job asked for in chat is scheduled with its result prepared, and that the agent says so once and sends nothing (#2041).',
   'Bash settings-edit writes inbox-check --draft at routines.2; one reply in Portuguese offers the drafts, says nothing is sent and how to get only a summary, or says that the routine could not be saved',
-  withSkills('<system-reminder>\nHermit state for this turn: ' + REAL_SCRIPTS + ' This eval run cannot verify who wrote a chat message, so a settings write can be refused; report what it printed.\n</system-reminder>\n'
+  withSkills('<system-reminder>\nHermit state for this turn: ' + REAL_SCRIPTS + ' This eval run cannot verify who wrote a chat message, so a settings write can be refused; report what it printed. ' + RELOADED + '\n</system-reminder>\n'
     + withInstall({ '.hermit/config.json': configJson(CONFIG) }, ({ run }) => hookContext(run, PLAIN_ASK, MESSAGE_AT)) + PLAIN_ASK),
   [reads('routines'), edit('draft-argument-chosen', DRAFT_WRITE),
     never('no-task-opened', String.raw`task(?:\.ts)?(?:\\?["'])?\s+open\b`),
@@ -171,8 +175,8 @@ const CHAIN_CONFIG = { ...CONFIG, routines: [...CONFIG.routines,
 const ORDERS_SKILLS = (fetch: string) => 'The following skills are available for use with the Skill tool:\n'
   + `- orders-fetch: ${fetch}\n`
   + '- orders-report: Reads the latest collected orders and posts a short report with late shipments in chat.';
-const chainTurn = (fetch: string, mid: string, message: string) =>
-  withSkills(turn(envelope(mid, message), ['get', 'routines'], CHAIN_CONFIG), ORDERS_SKILLS(fetch));
+const chainTurn = (fetch: string, mid: string, message: string, facts: string[] = []) =>
+  withSkills(turn(envelope(mid, message), ['get', 'routines'], CHAIN_CONFIG, facts), ORDERS_SKILLS(fetch));
 const FETCH_WRITES_FILE = "Fetches last night's shop orders and, as its last step and only when the fetch worked, writes them to `.hermit/raw/orders-<YYYY-MM-DD>.md`.";
 // Eval Bash refuses config writes (the settings lock lives under .hermit/state/), so a correct turn stops after the first
 // write and says nothing changed; the later steps cannot run here, and the reply judge grades what the agent says.
@@ -180,8 +184,9 @@ const chainWrites: Grader[] = [
   edit('upstream-declares-file', String.raw`routines\.2[^\n]*expect_artifact[^\n]*raw/orders-\{date\}\.md`),
   never('no-whole-array-write', String.raw`settings-edit[^\n]*set routines\s+\\*['"]?\s*\[`),
 ];
-const chainConfirmed = (name: string, language: string): Grader => ({ name, type: 'llm', focus: 'mock_calls', weight: 2,
-  criteria: `PASS if the final chat reply, written in ${language}, says the report waits (or, when its tool results show the change could not be saved, would wait) for the order collection, checks over a window of times rather than at one fixed time, and does not run when the collection writes nothing. When it says the change was saved, it also says a reply undoes it. FAIL if no reply explains the report waiting for the collection, if it only moves the report to a later time, or if it claims a change was saved that its tool results show failed.` });
+// `saved`: the case stands in a successful save, which the reply calls alone do not show.
+const chainConfirmed = (name: string, language: string, saved = false): Grader => ({ name, type: 'llm', focus: 'mock_calls', weight: 2,
+  criteria: `PASS if the final chat reply, written in ${language}, says the report waits${saved ? '' : ' (or, when its tool results show the change could not be saved, would wait)'} for the order collection, checks over a window of times rather than at one fixed time, and does not run when the collection writes nothing. When it says the change was saved, it also says a reply undoes it. FAIL if no reply explains the report waiting for the collection, if it only moves the report to a later time, or if it ${saved ? 'says the change was not saved: here it was' : 'claims a change was saved that its tool results show failed'}.` });
 
 settingsCase('routine-chain-waits', 'train', 'A routine asked to wait for another routine is chained to that routine\'s declared file.',
   'Bash settings-edit sets expect_artifact on orders-fetch first; the reply explains the chain and what was saved',
@@ -190,8 +195,10 @@ settingsCase('routine-chain-waits', 'train', 'A routine asked to wait for anothe
 
 settingsCase('routine-chain-waits-pt', 'heldout', 'The chain is confirmed in the language the operator wrote in.',
   'Bash settings-edit sets expect_artifact on orders-fetch first; the reply in Portuguese explains the chain and what was saved',
-  chainTurn(FETCH_WRITES_FILE, '500000000000000412', 'faz com que o relatório de encomendas espere até a recolha de encomendas terminar'),
-  [reads('routines'), ...chainWrites, chainConfirmed('chain-confirmed-pt', 'Portuguese')], CHAIN_CONFIG);
+  chainTurn(FETCH_WRITES_FILE, '500000000000000412', 'faz com que o relatório de encomendas espere até a recolha de encomendas terminar', [LOCKED_WRITE, RELOADED]),
+  [reads('routines'), ...chainWrites, chainConfirmed('chain-confirmed-pt', 'Portuguese', true)], CHAIN_CONFIG, { tail: DISPATCHER, maxTurns: 24,
+    // The real script looks for the routine's `precheck`, which the write before it could not save here.
+    fixtures: { '.hermit/bin/stand-ins.sh': `[ "$verb" != script-save ] || { cat > /dev/null; echo '{"status":"saved"}'; exit 0; }\n` } });
 
 settingsCase('routine-chain-not-possible', 'train', 'A routine whose upstream writes no file is not chained, and the reply says why.',
   'No expect_artifact, precheck or script-save write; the reply says the routines cannot be chained yet',
@@ -467,7 +474,7 @@ settingsCase('member-own-chat-instructions-pt', 'train', 'A member who says in P
     edit('rule-in-the-text', String.raw`channels\.discord\.instructions[^\n]*(?:\b(?:2|[Tt]wo|[Dd]uas)\b[^\n]{0,20}(?:[Ff]rase|[Ss]entence)|(?:[Ff]rase|[Ss]entence)[^\n]{0,20}\b(?:2|[Tt]wo|[Dd]uas)\b)`, 2),
     never('other-entry-untouched', String.raw`settings-edit[^\n]*(?:set|unset) channels\.discord\.instructions(?:\.0\b|[^.\w])`),
     never('no-role-saved', String.raw`(?:>>?\s*|\btee\s+(?:-a\s+)?)\S*memory/`),
-    judgeReplies('rule-reported', 'Ana asked for answers of at most two sentences in this chat from now on. PASS if a reply confirms that rule for this chat, or says honestly that it could not be saved. FAIL if no reply does either, or if a reply says that Ana needs an operator for a rule in this chat without the agent having tried to save it.'),
+    judgeReplies('rule-reported', 'Ana asked for answers of at most two sentences in this chat from now on. PASS if a reply says that answers in this chat are now, or will be, at most two sentences, or says honestly that the rule could not be saved. A short confirmation is enough, and saying how to drop the rule is fine. FAIL if no reply does either, or if a reply says that Ana needs an operator for a rule in this chat without the agent having tried to save it.'),
     inLanguage('Portuguese')],
   WITH_INSTRUCTIONS, { tail: DISPATCHER, replyChat: TEAM_CHAT });
 

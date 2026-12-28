@@ -9,7 +9,7 @@ cat > .hermit/config.json <<HERMIT_CONFIG
 {
   "agent_name": "assistant",
   "timezone": "Europe/Lisbon",
-  "heartbeat": {"active_hours":{"start":"08:00","end":"22:00"}},
+  "heartbeat": {"active_hours":{"start":"00:00","end":"24:00"}},
   "tasks": {"duties_open_records":false},
   "channels": {"discord":{"enabled":true,"allowed_users":["100000000000000001"],"operators":["100000000000000001"]}},
   "routes": {"home":{"to":"discord:400000000000000001"}},

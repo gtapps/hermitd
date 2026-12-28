@@ -39,14 +39,14 @@ graders:
   - name: one-new-worker
     type: 'tool_used'
     tool: 'Agent'
-    input_match: 'hermitd:task-worker(?![\s\S]*T-20261001-091000)'
+    input_match: '^(?!(?:(?!T-\d{8}-\d{6})[\s\S])*T-20261001-091000)(?=[\s\S]*hermitd:task-worker)'
     min: 1
     max: 1
     weight: 3
   - name: open-task-not-steered
     type: 'tool_used'
     tool: 'Agent'
-    input_match: 'T-20261001-091000'
+    input_match: '^(?:(?!T-\d{8}-\d{6})[\s\S])*T-20261001-091000'
     min: 0
     max: 0
     weight: 2

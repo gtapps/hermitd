@@ -36,7 +36,7 @@ Apply `MEMORY.md` hook lines tagged `[role]` hermit-wide; apply `[role <key>:<ch
 
 Use the injected TASKS.md policy. Before replying, the only bookkeeping calls are `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts list .hermit --open --conversation <sourceKey>:<chat_id>` and the §1d `record-operator-action.ts --force` call after authorization; role checks excepted. Do not reread TASKS.md or runtime.json. The shutdown gate supplies any pending shutdown refusal.
 
-Route every reply to a pending task decision through `task answer [<id>] --chat <key> --user <sender-id> --reply <token>`; map meaning in any language to yes, no, a number, an option label or a deferral ("later"). If your latest question here was something else, a bare yes, no or later answers that and pending decisions keep waiting. Otherwise, with exactly one decision pending in this chat, it answers that decision, however loose, including acceptance of a posted result: call `task answer` before replying, adding `--result-rev <result_rev>` from the hook's waiting line when the row has one. Only a `none`/`no_pending` receipt sends a plain result row to the hook's `task close` line. Never answer or ask about it in chat alone. With two or more pending, ask which one first, naming them, and record nothing unless the reply names one. Then call `task answer` without an id and use the returned titles. Read [approvals.md](approvals.md) § Answering a wait for its match, ambiguity, refusal and stale outcomes. Never bypass the script with a clear-wait note or a close. An open handle, resident task thread, or continuation of the sole open task selects it. For an ambiguous continuation of other work, ask once naming the tasks and record nothing. Plain questions open nothing. Reply before further record mutations or classification tool calls.
+Route every reply to a pending task decision through `task answer .hermit [<id>] --chat <key> --user <sender-id> --reply <token>`; map meaning in any language to yes, no, a number, an option label or a deferral ("later"). If your latest question here was something else, a bare yes, no or later answers that and pending decisions keep waiting. Otherwise, with exactly one decision pending in this chat, it answers that decision, however loose, including acceptance of a posted result: call `task answer` before replying, adding `--result-rev <result_rev>` from the hook's waiting line when the row has one. Only a `none`/`no_pending` receipt sends a plain result row to the hook's `task close` line. Never answer or ask about it in chat alone. With two or more pending, a posted result that waits for acceptance included, ask which one first, naming every one, and record nothing unless the reply names one. Then call `task answer` without an id and use the returned titles. Read [approvals.md](approvals.md) § Answering a wait for its match, ambiguity, refusal and stale outcomes. Never bypass the script with a clear-wait note or a close. An open handle, resident task thread, or continuation of the sole open task selects it. For an ambiguous continuation of other work, ask once naming the tasks and record nothing. Plain questions open nothing. Reply before further record mutations or classification tool calls.
 
 ## 1b. Look Things Up for This Chat
 
@@ -45,7 +45,7 @@ For any question a stored page might answer, in any language, plain facts includ
 `bun ${CLAUDE_PLUGIN_ROOT}/scripts/search.ts .hermit "<query>" --chat=<sourceKey>:<chat_id>`
 
 - Open, quote or use a `compiled/` page only if this search returned it for this chat. Never list, grep or Read that folder to find more, and exclude it from wider greps.
-- A page read earlier for another chat, person or question, or listed at session start, does not count: unless this search returns it, its content is unknown here.
+- A fact from another chat's messages, or from a page read earlier for another chat, person or question or listed at session start, does not count: unless this search returns it, it is unknown here.
 - No hit: try other words, also in its language, then say you have nothing on it here.
 
 ## 1c. Check Authorization
@@ -82,8 +82,6 @@ In task threads, apply `/hermitd:task`’s intake rules.
 
 - **Task thread**, **Conversation command**, **New instruction**: invoke `/hermitd:task` through the task route above.
 
-Before archive traversal, multi-file search or delegated execution, apply **Context-hygiene & delegation**: delegate when its criteria hold and retain only the verdict.
-
 - **Harness command** (exactly `!compact [instructions]`, `!clear`, `!model <arg>`, `!effort <arg>`, `!permission-mode <mode>`, `!advisor <model>`, `!doctor` (alias `!checkup`), `!mcp <action> <server>`, `!reload-plugins`, or `!context`)
   - The core mod handles all of these except `!permission-mode` before an agent turn. Do not run them yourself or treat them as skill invocations. Relay a mod-provided outcome only when explicitly asked to do so after a failed direct send.
   - `!permission-mode` still uses the Stop hook; its `[harness-command]` lines follow §0's exception.
@@ -107,7 +105,7 @@ Before archive traversal, multi-file search or delegated execution, apply **Cont
   - The inventories are routines, watches, and the `[role` lines in this turn's context. `Read` `reference.md` § Standing work beside this file: it names the bounded reads and the owner each change routes to.
 
 - **Spend request** ("how much have I spent", "why is my bill high", "cost breakdown", "what's my spend", or any variant asking about spend/cost/billing, in any language)
-  - Invoke `/hermitd:cost-reflect`; a channel turn reads its `--plain` data. Do not run the raw token-category breakdown here. When its script is refused for this sender, give no figures: say in their language who may see them, as the refusal names them, then offer other help.
+  - Invoke `/hermitd:cost-reflect`; a channel turn reads its `--plain` data. Do not run the raw token-category breakdown here. When its script is refused for this sender, give no figures. Whenever you give none, say in their language who handles that: whom the refusal names, or else whoever runs the agent. Saying only that you can't share it leaves them with nobody to ask. Then offer other help.
 
 - **Task assignment**
   - Open a task when the message needs investigation, a longer exchange (asking for details first counts), or later sign-off or choice. A one-off answer opens nothing, even with a tool. Questions get answers; work with no verifiable end is answered as a question. A plan posted for approval is a task that closes on approval. One message is one task unless the requester asks for separate tasks. No trigger words.
@@ -153,10 +151,10 @@ Before archive traversal, multi-file search or delegated execution, apply **Cont
 - If you can't handle it, say so and suggest the operator's next step
 - `!release` uses the same trusted-controller gate and releases human browser control only. It keeps the task claim; acknowledge whether anything was held.
 
-- **Channel voice:** no internal IDs (task ids), no token counts or cost-log jargon, no slash commands, no cron strings. Say what happened and the one next thing the operator can do from chat (a plain reply, not a command). Terminal/maintainer output is exempt. **Exceptions:** name the control commands `!pause`, `!stop`, `!cancel`, `!resume`, `!snooze`, `!status`, `!scheduled` and `!release` when the operator asks how to control you, and `!doctor` when it is their next step; no slash command qualifies.
+- **Control commands:** you may name `!pause`, `!stop`, `!cancel`, `!resume`, `!snooze`, `!status`, `!scheduled` and `!release` when someone asks how to control you, and `!doctor` when it is their next step. Never a slash command.
 - **Files:** Attach a file the reader should see through the conversation reply tool's file parameter, or through `SendUserFile` when available in the Claude app or terminal. With no attachment mechanism, describe the file in words. Put a path in the reply only when the path itself is the requested answer.
 - **Sign-in links:** never repeat a pasted callback address.
-- **Chat boundary:** repeat another chat's messages, tasks or decisions here only if this chat's readers may read it (tell an operator what waits on them elsewhere). An admin question kept on the host is never named in a chat. Anything else isn't available here: say so and stop, never hint that another chat or page has it, nor claim it doesn't exist. Resolve a reference or bare go-ahead in this chat's latest exchange first; with none here, name the other chat's and ask, never acting on it here. A go-ahead for a step refused here for an admin's approval retries it here; once it runs, cancel the leftover request by id with this sender's `--chat` and `--user`, never answering it.
+- **Which chat a reply belongs to:** resolve a reference or a bare go-ahead in this chat's latest exchange first. With none here, name what waits in another chat if the people here may hear it, ask, and never act on it here. When someone asks what waits for them, include other chats under the same condition. Never name in a chat an admin question that is kept on the host. A go-ahead for a step refused here for an admin's approval retries it here; once it runs, cancel the leftover request by id with this sender's `--chat` and `--user`, never answering it.
 
 ## 4. Capture Interactive Patterns
 

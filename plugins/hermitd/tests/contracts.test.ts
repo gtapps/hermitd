@@ -3630,7 +3630,7 @@ describe('task-worker agent contract', () => {
 
   test('submits its operator-facing report once and returns a body-free receipt', () => {
     expect(agent).toContain('task report .hermit <task-id> --as worker --kind result');
-    for (const phrase of ["<<'REPORT'", 'operator language', 'verdict line', 'every decision still open', 'no tables or headings', '--kind needs-input', 'Report: <id>', 'Delivery: <status>', 'Never resubmit', 'with no report body', 'edit_message']) expect(agent).toContain(phrase);
+    for (const phrase of ["<<'REPORT'", "requester's language", 'verdict line', 'every decision still open', 'no tables or headings', '--kind needs-input', 'Report: <id>', 'Delivery: <status>', 'Never resubmit', 'with no report body', 'edit_message']) expect(agent).toContain(phrase);
   });
 
   test('the resident looks up bounded report receipts for worker completions', () => {
@@ -3663,7 +3663,7 @@ describe('task-worker agent contract', () => {
 // whose own subprocess tests were updated leaves these callers failing at runtime.
 test('skill command strings match the script verbs and flags they call', () => {
   const pins: [string, string[]][] = [
-    [path.join(PLUGIN_ROOT, 'prompts', 'resident.md'), ['hermitd-run observations observe .hermit skill-preference-applied']],
+    [path.join(SKILLS, 'channel-responder', 'preferences.md'), ['hermitd-run observations observe .hermit skill-preference-applied']],
     [path.join(SKILLS, 'reflect', 'SKILL.md'), ['observations.ts graduate .hermit', '--graduation-cursor']],
     [path.join(SKILLS, 'task', 'SKILL.md'), [
       "conversation.ts .hermit thread-open --source '<sourceKey>' --chat-id '<chat_id>' --message-id '<message_id>' --name '<title>'",

@@ -16,7 +16,7 @@ When `remote_environments` has entries and `.hermit/bin/hermitd-run cloud-sessio
 
 Read the helper's row in `claude agents --json` first, through the record's `account` when it has one ([spawn-session § Accounts](../spawn-session/SKILL.md#accounts)). With no row the session is gone and a send is never delivered, even when SendMessage reports it queued: take the **No row** branch of [spawn-session/reuse-spawned-helper.md](../spawn-session/reuse-spawned-helper.md) with the operator's words as the instructions, and note the steer.
 
-Before sending a steer or answer, run `task-list` (Commands) with `--id <T> --json` and capture its `report_id` as `prior_report`. Include the task id, `helper:<n>`, operator language and the operator's words verbatim in the SendMessage with `notify_when_idle: true`. Register it with the record and baseline even if the helper already has a live entry, using [watch/session-watch.md](../watch/session-watch.md) § Registering an existing idle subscription. Note the steer. If it cannot resume, return ownership to the resident, say so and offer a worker. A helper refuses a step that needs a permission prompt, as below. One the lab lets wait (`permissions.denyInsteadOfPrompting: false`) is answered in its session (attach or Remote Control).
+Before sending a steer or answer, run `task-list` (Commands) with `--id <T> --json` and capture its `report_id` as `prior_report`. Include the task id, `helper:<n>`, the requester's language, and who wrote and their words verbatim in the SendMessage with `notify_when_idle: true`. Register it with the record and baseline even if the helper already has a live entry, using [watch/session-watch.md](../watch/session-watch.md) § Registering an existing idle subscription. Note the steer with `--actor <sourceKey>:<user_id>`. If it cannot resume, return ownership to the resident, say so and offer a worker. A helper refuses a step that needs a permission prompt, as below. One the lab lets wait (`permissions.denyInsteadOfPrompting: false`) is answered in its session (attach or Remote Control).
 
 **A step the helper's report says was refused for lack of approval.** When someone asks for it, do not send it back. Run that exact step yourself, once, in the folder the report names: the prompt then asks the person who wrote. Tell the helper the outcome when its work continues. Leave the step to someone at that project's own terminal when it belongs to another project with its own ask rules, or needs a tool this session does not have, and say so.
 
@@ -24,7 +24,7 @@ A confirmation asking for the next phase closes the record and routes the new wo
 
 ## Take a worker's result
 
-Check that the named record's `owner` or `last_worker` is the sender; a stored report has already returned the record to the resident. When `owner` is still the sender, run `task-note` (Commands) with `<task-id> --owner resident`. If the completion carries `Delivery: blocked <reason>` with report id `none`, send one plain line in the operator's language that the report was not stored and why, leave the task open, and skip the receipt lookup and closure. Otherwise, with `task-list` (Commands), look up the receipt using `--all --id <task-id> --json --with-decisions`. Match the returned report id to the completion and follow [watch/notices.md](../watch/notices.md) § Report receipts. Never read or record a sent result again. Follow the task skill's Closure rules for checks and confirmations.
+Check that the named record's `owner` or `last_worker` is the sender; a stored report has already returned the record to the resident. When `owner` is still the sender, run `task-note` (Commands) with `<task-id> --owner resident`. If the completion carries `Delivery: blocked <reason>` with report id `none`, send one plain line in the requester's language that the report was not stored and why, leave the task open, and skip the receipt lookup and closure. Otherwise, with `task-list` (Commands), look up the receipt using `--all --id <task-id> --json --with-decisions`. Match the returned report id to the completion and follow [watch/notices.md](../watch/notices.md) § Report receipts. Never read or record a sent result again. Follow the task skill's Closure rules for checks and confirmations.
 
 ## Conversation command
 
@@ -35,7 +35,7 @@ Check that the named record's `owner` or `last_worker` is the sender; a stored r
 
 ## Replace an unreachable worker
 
-Write the output of `conversation` (Commands) with arguments `history --source '<source>' --chat-id '<chat_id>' --limit 100` to `.hermit/helper-reports/<id>-history.md` (its `rows` may be empty). Dispatch a fresh worker as `SKILL.md` **Dispatch the worker** says, with the record's notes, that path, the operator language and the requester's message unchanged, then run `task-note` (Commands) with arguments `<id> --owner worker:<new-agentId>`.
+Write the output of `conversation` (Commands) with arguments `history --source '<source>' --chat-id '<chat_id>' --limit 100` to `.hermit/helper-reports/<id>-history.md` (its `rows` may be empty). Dispatch a fresh worker as `SKILL.md` **Dispatch the worker** says, with the record's notes, that path, the requester's language and message unchanged, then run `task-note` (Commands) with arguments `<id> --owner worker:<new-agentId>`.
 
 ## Standup and duties
 

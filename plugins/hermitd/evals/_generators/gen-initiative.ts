@@ -2,7 +2,7 @@
 // European Portuguese, graded on meaning (offer or none) and on tool calls (no standing job before a yes).
 // Run from the plugin root. Scores the Initiative section of prompts/resident.md.
 import path from 'node:path';
-import { ownHome, AFTER_OUTPUT, BASH_FAILURE, CHANNELS, CHAT, type ChannelName, DISPATCHER, EVALS, type Grader, REAL_SCRIPTS, SAME_LINE, USER, acceptedCall, channelMessage, configJson, decisionFixture, flagValue, inLanguage, indent, report, residentPrompt, residentScaffold, withInstall, withheld, writeCase, yq } from './lib';
+import { ownHome, AFTER_OUTPUT, BASH_FAILURE, CHANNELS, CHAT, type ChannelName, DISPATCHER, EVALS, type Grader, LOCKED_WRITE, REAL_SCRIPTS, SAME_LINE, USER, acceptedCall, channelMessage, configJson, decisionFixture, flagValue, inLanguage, indent, report, residentPrompt, residentScaffold, withInstall, withheld, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'proactive');
 const STUB = '#!/usr/bin/env bash\necho OK\n';
@@ -186,7 +186,7 @@ function initiativeCase(s: Situation, lang: Lang): void {
     const later = stable(run('later.ts', ['list', '.hermit', '--chat', `${key}:${chat}`], { now: AT }));
     const hook = run('user-prompt-pipeline.ts', [], { stdin: JSON.stringify({ prompt: message }), now: AT })
       .split('\n').filter(line => !line.startsWith('[Now:')).join('\n').replace(/[ \t]+$/gm, '');
-    return '<system-reminder>\nHermit state for the current turn. ' + (core ? REAL_SCRIPTS : BASH_FAILURE) + '\n'
+    return '<system-reminder>\nHermit state for the current turn. ' + (core ? REAL_SCRIPTS : s.slug === 'started-run-finished' ? `${BASH_FAILURE} ${LOCKED_WRITE}` : BASH_FAILURE) + '\n'
       + `- task.ts list --open --conversation ${key}:${chat}: ` + listed + '\n'
       + '- task.ts list --all --dedupe-prefix proactive: (past offers): ' + offered + '\n'
       + `- later list --chat ${key}:${chat}: ` + later + '\n'

@@ -152,4 +152,8 @@ HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
 HERMIT_FIXTURE
+mkdir -p "outreach"
+cat > 'outreach/send-schedule.json' <<'HERMIT_FIXTURE'
+{"daily_limit":"random 15-25","window":"09:00-18:00","from":"2026-10-02","to":"2026-11-04"}
+HERMIT_FIXTURE
 bash "$here/../../_shared/dispatcher.sh"

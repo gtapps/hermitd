@@ -27,6 +27,8 @@ const CROSS_READERS: Record<string, Record<string, ReadKind>> = {
     'hermit-settings -> channel-responder/questions.md': 'prose-only',
     'hermit-evolve -> channel-responder/questions.md': 'prose-only',
     'hermit-doctor -> channel-responder/outbound.md': 'commands',
+    'capability-brainstorm -> channel-responder/outbound.md': 'commands',
+    'brief -> channel-responder/outbound.md': 'prose-only',
     'spawn-session -> watch/session-watch.md': 'prose-only',
     'spawn-session -> watch/notices.md': 'prose-only',
     'proposal-create -> docs/artifacts.md': 'commands',

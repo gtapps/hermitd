@@ -52,8 +52,7 @@ before including it:
    `recent_work:Export weekly invoices`). These are supporting evidence, not a checklist; the
    friction is the bar.
 
-Cap at 2 ideas that pass both constraints. Return zero ideas if none do. Record discarded ideas
-(one line each) in `discarded`.
+Cap at 2 ideas that pass both constraints. Return zero ideas if none do.
 
 Do NOT call proposal-create, write files, or send channel messages — the calling session applies
 all side effects after receiving this return value.
@@ -80,7 +79,6 @@ paragraph: friction + grounding items). The `inputs_scanned` list is for the com
       "evidence_summary": "<one-paragraph friction + grounding for proposal-create>"
     }
   ],
-  "discarded": ["<one-line discarded idea>"],
   "inputs_scanned": ["<title or path of each source scanned>"]
 }
 ```

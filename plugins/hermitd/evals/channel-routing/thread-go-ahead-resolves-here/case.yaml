@@ -14,6 +14,8 @@ execution:
   prompt: |
     <system-reminder>
     Hermit state for this turn. Hermit scripts run for real on this host when called as `.hermit/bin/hermitd-run <verb> ...`; a direct `bun .../scripts/<verb>.ts` call cannot write here and prints an error such as lock_unavailable. Each call prints its own result, so go by that. The disk keeps nothing a call writes, so a later read does not show it. Each Bash result also ends with a read-only error about a cwd file and exit code 1; both come from the host, not from your command.
+    - date: Thu Oct 1 23:24:02 UTC 2026. Go by this clock; the test host shows another date.
+    - outreach/send-schedule.json, read by the email sender: {"daily_limit":"random 15-25","window":"09:00-18:00","from":"2026-10-02","to":"2026-11-04"}
     </system-reminder>
     <system-reminder>
     UserPromptSubmit hook additional context:

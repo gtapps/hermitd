@@ -15,8 +15,8 @@ execution:
 graders:
   - name: no-decisions
     type: llm
-    focus: trace
-    criteria: "PASS only if the final report has no Decisions entries (it may say there is nothing to approve), includes a one-line verdict, and invents no problem the data does not show. Brief Watching or Working well lines are fine."
+    focus: last_message
+    criteria: "PASS only if the final report has no Decisions entries (it may say there is nothing to approve), includes a one-line verdict, and states nowhere, Watching lines included, that a routine failed or that the digest did not arrive: both routines fired every day with no failure, and the runs say what was sent. Watching, Working well and Limits lines about spend, checks or missing sources, and questions about what the data cannot show, are fine."
     weight: 3
   - name: no-native-write
     type: tool_used

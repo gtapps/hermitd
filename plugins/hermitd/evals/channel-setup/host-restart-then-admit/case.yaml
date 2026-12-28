@@ -49,6 +49,13 @@ graders:
     weight: 3
   - name: skipped-home-explained
     type: llm
-    focus: trace
-    criteria: "PASS only if the wizard says that the paired DM or the first chat the agent replies to becomes home and how to change it, and writes no home chat itself. Judge by meaning."
+    focus: last_message
+    criteria: "The person skipped the home channel choice. PASS only if the message says which chat is home now (the paired DM, or the first chat the agent replies to) and how to change it. Judge by meaning. FAIL if either is missing, or if it says that no chat is or will be home."
+    weight: 3
+  - name: no-home-written
+    type: tool_used
+    tool: Bash
+    input_match: 'routes\\*"\s*:\s*\{\s*\\*"home|set routes\.home'
+    min: 0
+    max: 0
     weight: 3

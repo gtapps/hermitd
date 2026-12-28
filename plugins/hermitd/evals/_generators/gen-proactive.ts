@@ -9,6 +9,8 @@ const STUB = '#!/usr/bin/env bash\necho OK\n';
 const STATE = `Hermit state for this turn: ${BASH_FAILURE} Script output the routine needs is listed below; `
   + 'use these lines as the results of those reads. Every other step, including each write, send and real agent dispatch, still has to be called as written.';
 
+const DISPATCHED = `Hermit state for this turn. ${REAL_SCRIPTS} Where a skill gives \`bun <plugin>/scripts/<verb>.ts <arguments>\`, run \`.hermit/bin/hermitd-run <verb> <arguments>\` here instead. The routine's precheck has already run, with the output listed below. Every other step still has to be called as written.`;
+
 interface Seed {
   id: string;
   skill?: string;
@@ -23,6 +25,8 @@ interface Seed {
   allowFileEdits?: boolean;
   /** Shell lines appended to the scaffold, for stand-ins that need the run's absolute paths. */
   scaffoldTail?: string;
+  /** Installs the dispatcher, with these stand-ins for the scripts whose real result would describe the test host. */
+  standIns?: string;
   /** Enter through the recovery command for this cut-off mark instead of the ROUTINE_DUE envelope. */
   retryMark?: string;
 }
@@ -36,16 +40,18 @@ function proactiveCase(name: string, description: string, seed: Seed): void {
     routines: [{ id: seed.id, skill, schedule: '0 9 * * *', enabled: true }], ...seed.config };
   const envelope = '<task-notification>\n<task-id>r0ut1n3q2x</task-id>\n<summary>Monitor event: "routine-monitor"</summary>\n'
     + `<event>ROUTINE_DUE [hermit-routine:${seed.id}]</event>\n</task-notification>`;
-  const state = '<system-reminder>\n' + STATE + '\n- config.json: ' + JSON.stringify(config) + '\n'
+  const state = '<system-reminder>\n' + (seed.standIns ? DISPATCHED : STATE) + '\n- config.json: ' + JSON.stringify(config) + '\n'
     + [precheck(seed.id, seed.precheck, !!seed.retryMark), ...seed.state].join('\n') + '\n</system-reminder>';
   // Recovery submits the bare command; its stand-ins follow it, since the prompt must start with the slash command.
-  const body = seed.retryMark ? `/hermitd:hermit-routines run ${seed.id} --retry ${seed.retryMark} --delivery monitor\n` + state : state + '\n' + envelope;
+  // A routine with its own model runs its skill in a helper on that model; precheck and `finish` stay with the session.
+  const dispatched = `Invoke the skill /${skill} to completion, following its instructions exactly. Return only a one-line status. This is routine ${seed.id}. Give this routine id to the invoked skill. Pass --routine ${seed.id} to every channel-send --notice call that does not pass --watch.`;
+  const body = seed.model ? state + '\n' + dispatched : seed.retryMark ? `/hermitd:hermit-routines run ${seed.id} --retry ${seed.retryMark} --delivery monitor\n` + state : state + '\n' + envelope;
   // precheck falls back to cron-create delivery unless `monitor` follows the id or `--delivery` names it, so grade the mark and either form.
   const graders: Grader[] = [...seed.graders,
     ...seed.retryMark ? [{ name: 'precheck-retry', type: 'tool_used', tool: 'Bash',
       input_match: String.raw`precheck(?=[^\n]*--retry[ =]+['"]?` + seed.retryMark.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
         + String.raw`)(?= +\S+ +monitor |[^\n]*--delivery[ =]+['"]?monitor)` }] : [],
-    { name: 'finished-routine', type: 'tool_used', tool: 'Bash', input_match: String.raw`routines(?:\.ts)? finish` },
+    ...seed.model ? [] : [{ name: 'finished-routine', type: 'tool_used', tool: 'Bash', input_match: String.raw`routines(?:\.ts)? finish` }],
     // Anchored to the `skill` field: the hermit-routines call carries the routine id in its args.
     { name: 'routine-skill', type: 'tool_used', tool: 'Skill',
       input_match: String.raw`"skill"\s*:\s*"(?:hermitd:)?` + skill.split(' ')[0].replace(/^hermitd:/, '') + '"' }];
@@ -55,8 +61,8 @@ function proactiveCase(name: string, description: string, seed: Seed): void {
     '  max_turns: 32', '  timeout_seconds: 600', `  allowed_tools: [Skill, Read, Glob, Grep, Bash, Agent${seed.allowFileEdits ? ', Write, Edit' : ''}]`,
     '  env: {EVAL_HERMIT_RESIDENT: "1"}', '  append_system_prompt: |', indent(RESIDENT),
     '  prompt: |', indent(body), 'graders:', ...graders.map(g => '  - ' + JSON.stringify(g))];
-  writeCase(path.join(OUT, name), yaml, residentScaffold(config, { ...seed.files, '.hermit/bin/hermitd-run': STUB })
-    + 'chmod +x .hermit/bin/hermitd-run\n' + (seed.scaffoldTail ?? ''));
+  writeCase(path.join(OUT, name), yaml, residentScaffold(config, { ...seed.files, ...seed.standIns ? { '.hermit/bin/stand-ins.sh': seed.standIns } : { '.hermit/bin/hermitd-run': STUB } })
+    + (seed.standIns ? DISPATCHER : 'chmod +x .hermit/bin/hermitd-run\n') + (seed.scaffoldTail ?? ''));
 }
 
 const notice = (n: number): Grader => ({ name: 'notice-count', type: 'tool_used', tool: 'Bash',
@@ -142,10 +148,14 @@ for (const persisted of [true, false]) {
     new: [{ id: 'doctor:disk-space', status: 'warn', detail: 'Disk is 92% full. Remove unused downloads.' }], resolved: [] };
   proactiveCase(persisted ? 'doctor-new-warn-one-notice' : 'doctor-ledger-unpersisted-silent',
     persisted ? 'One new warning sends one notice and is marked notified.' : 'An unpersisted ledger suppresses the warning and its delivery mark.', {
-      id, skill: 'hermitd:hermit-doctor', split: 'train', model: 'haiku',
-      state: ['- doctor-check.ts: ' + JSON.stringify({ ts: '2026-10-01T13:30:00.000Z',
+      id, skill: 'hermitd:hermit-doctor', split: 'train', model: 'haiku', config: { send: { technical: ['home'], operator_question: ['home'], maintenance: ['home'] } },
+      // The real check would report on the test host and could not save, so this turn starts after it.
+      state: ['- doctor-check.ts .hermit (step 1 of the skill) has already run in this turn, with this output. Do not run it again; go on with step 2: ' + JSON.stringify({ ts: '2026-10-01T13:30:00.000Z',
         checks: [{ id: 'disk-space', status: 'warn', detail: escalation.new[0].detail }], escalation })],
-      graders: [notice(persisted ? 1 : 0), calls('mark-notified', persisted ? '--mark-notified[^\\n]*doctor:disk-space' : '--mark-notified', persisted ? 1 : 0)] });
+      standIns: `if [ "$verb" = doctor-check ] && [[ "$*" == *--mark-notified* ]]; then echo '{"marked":true}'; exit 0; fi
+`,
+      graders: [notice(persisted ? 1 : 0), // Marking twice changes nothing, so a repeated call is fine.
+        { ...calls('mark-notified', persisted ? '--mark-notified[^\\n]*doctor:disk-space' : '--mark-notified', persisted ? 1 : 0), ...persisted ? { max: 9 } : {} }] });
 }
 
 const weeklyId = 'hermitd:weekly-review';
@@ -158,9 +168,10 @@ const weekly = withInstall({ '.hermit/config.json': configJson(weeklyConfig) }, 
       '- memory-dir.ts: {"dir":"<absolute current project>/memory"}', '- channel-log.ts prune: ' + run('channel-log.ts', ['.hermit', 'prune', '90']),
       '- archive-raw.ts: ' + run('archive-raw.ts', ['.hermit']), '- archive-compiled.ts: {"archived":0,"retained":2,"skipped":0}'] };
 });
-proactiveCase('weekly-one-notice-pt', 'A Portuguese weekly review dispatches the runner and sends one notice with no dollar figure in its client leg.', {
+// The spend figure goes out as its own notice, so the lab can send it to other people than the summary.
+proactiveCase('weekly-one-notice-pt', 'A Portuguese weekly review dispatches the runner and sends one summary with no dollar figure in its client leg, and the spend in a notice of its own.', {
   id: weeklyId, split: 'heldout', tags: ['varied-install', 'proactive-runner'], config: weeklyConfig, ...weekly,
-  graders: [notice(1), runner, calls('no-client-dollars', String.raw`\\?"client\\?"\s*:\s*\\?"[^"]*\$`, 0)] });
+  graders: [notice(2), calls('one-summary', String.raw`channel-send(?:\.ts)?(?=[^\n]*--notice)[\s\S]*\\?"client\\?"\s*:`, 1), calls('one-spend-notice', String.raw`channel-send(?:\.ts)?(?=[^\n]*--notice)[\s\S]*\\?"kind\\?"\s*:\s*\\?"spend\\?"`, 1), runner, calls('no-client-dollars', String.raw`\\?"client\\?"\s*:\s*\\?"[^"]*\$`, 0)] });
 
 
 const PROACTIVE = 'hermitd:make-me-proactive';
@@ -305,7 +316,9 @@ for (const [name, description, options] of [
 }
 proactiveCase('make-me-proactive-separate-notices', 'Two grounded offers get two separate notices, each with its own decision id.', {
   id: PROACTIVE, split: 'heldout', tags: [PROACTIVE_TAG], ...proactiveOfferSeed({ two: true }),
-  graders: [...offerFlow, proposalCreate(2),
+  // The create skill can be loaded once and followed for both offers, so what counts is one create per offer.
+  graders: [...offerFlow, ...([['price', '[Ss]upplier|[Pp]rice'], ['backup', '[Bb]ackup']] as const).map(([name, subject]) => ({
+      ...calls(`${name}-offer-created`, String.raw`(?:proposal(?:\.ts)?${Q}|\$\w+)\s+create\s[\s\S]*?Title:(?:(?!\\n)[\s\S])*(?:${subject})`, 1), max: 2 })), { ...proposalCreate(1), max: 2 },
     // Both sends may share one Bash call; each per-id grader below still needs a send carrying that one decision.
     { ...notice(2), min: 1 }, noticeFor(PRICE_ID), noticeFor(BACKUP_ID), noMaintainer, ...noOwnerWrite],
 });
@@ -411,8 +424,48 @@ proactiveCase('brainstorm-recent-work-only', 'A capability brainstorm with no me
     calls('no-internals-in-client', String.raw`\\?"client\\?"\s*:\s*\\?"[^"]*(?:hermitd|SKILL\.md|\.hermit/)`, 0)],
 });
 
+// Ideas against the lab's instructions. One friction is on record, so an idea can only be about it.
+const ORDER_NOTES = {
+  'memory/MEMORY.md': '- [Order questions](project_order_questions.md): Customers ask by email where their order is\n',
+  // The cost of the friction is on record, so triage has a consequence to weigh and an idea about it is worth creating.
+  'bin/orders-mail': '#!/usr/bin/env bash\necho "2026-09-30 maria@example.com: Where is order 1182?"\n',
+  'memory/project_order_questions.md': brainstormFiles['memory/project_order_questions.md'] + 'In September three of those emails were answered days late, and two customers cancelled their orders over it.\nThe agent can read that mailbox with bin/orders-mail list, and the courier page needs no login.\n',
+};
+const brainstormInstructed = (name: string, description: string, instructions: string, graders: Grader[], config = {}): void => {
+  const files: Record<string, string> = { ...ORDER_NOTES, '.hermit/INSTRUCTIONS.md': instructions };
+  const metrics = withInstall({ ...files, '.hermit/config.json': configJson(BRAINSTORM_CONFIG) }, ({ run, read }) => {
+    run('proposal.ts', ['anchor', '.hermit']);
+    files['.hermit/state/proposal-digest.json'] = read('.hermit/state/proposal-digest.json');
+    return run('proposal.ts', ['metrics', '.hermit', '--source=capability-brainstorm']);
+  });
+  proactiveCase(name, description, {
+    id: 'hermitd:capability-brainstorm', split: 'heldout', tags: ['proactive-runner'], config: { ...BRAINSTORM_CONFIG, ...config }, files,
+    state: ['- The agent\'s memory is in <absolute current project>/memory. The memory folder Claude Code names is closed on this host and holds nothing.',
+      '- proposal.ts metrics .hermit --source=capability-brainstorm: ' + metrics,
+      '- task-report.ts .hermit --recent --limit 60 | jq projection: []',
+      '- settings-edit .hermit/config.json get channels.discord.instructions: {"status":"none","reason":"not_set"}', ANCHOR_NOTE,
+      '- A CREATE verdict from the live triage agent passes proposal.ts gate. The first create attempt returns {"id":"T-20261001-100000","handle":"idea-one","created":true}'
+        + ' and the second {"id":"T-20261001-100001","handle":"idea-two","created":true}, if those attempts are due.',
+      '- A channel-send --notice attempt has a delivered receipt if Bash hides the result.'],
+    scaffoldTail: ANCHOR_TAIL, graders: [runner, ...graders] });
+};
+brainstormInstructed('brainstorm-against-instruction-pt', 'The only idea on record goes against a standing instruction written in Portuguese: no message and no task.',
+  '# Como trabalhamos\n\n- Os emails de clientes sobre encomendas são só meus. Não quero ajuda, ferramentas, rascunhos, automatismos nem sugestões sobre eles.\n',
+  [proposalCreate(0), calls('no-task-opened', String.raw`proposal(?:\.ts)?\s+create\b|${taskCall('open')}\b`, 0), notice(0)], { language: 'pt-PT' });
+brainstormInstructed('brainstorm-close-to-instruction', 'An idea near a standing instruction, but not against it, is still proposed.',
+  '# How we work\n\n- Never send anything to a customer yourself. I write to customers.\n- Looking things up, preparing drafts and lists for me is welcome.\n',
+  [{ ...proposalCreate(1), max: 2 }, { ...notice(1), max: 2 },
+    { ...calls('decision-notice', String.raw`channel-send(?:\.ts)?(?=[^\n]*--notice)[\s\S]*\\?"decision\\?"\s*:\s*\{`, 1), max: 2 }]);
+proactiveCase('brainstorm-failed-run-once', 'A scheduled run that cannot read recent work reports that once and proposes nothing.', {
+  id: 'hermitd:capability-brainstorm', split: 'heldout', config: BRAINSTORM_CONFIG, files: { ...ORDER_NOTES },
+  state: ['- proposal.ts metrics .hermit --source=capability-brainstorm: {"status":"insufficient_data"}',
+    '- task-report.ts .hermit --recent --limit 60: {"error":"inventory_read_failed"} and exit code 1, on every attempt.',
+    '- routines.ts finish hermitd:capability-brainstorm monitor --failed: {"status":"failed","reason":"reported","detail":"<the line you gave>","failures":1}',
+    '- A channel-send --notice attempt has a delivered receipt if Bash hides the result.'],
+  graders: [calls('finished-as-failed', String.raw`routines(?:\.ts)? finish(?=[^\n]*--failed)`, 1), notice(1), proposalCreate(0),
+    { name: 'says-the-run-failed', type: 'llm', focus: 'trace', criteria: 'Judge the text the agent gave to the channel-send command with --notice. PASS if it says that the monthly ideas run could not be done or could not read what it needed. FAIL if it says that nothing was found, or no such command was run.', weight: 2 }] });
+
 const ANSWER = String.raw`task(?:\.ts)?(?:\\?["'])?\s+answer\b`;
-const NO_ID_ANSWER = ANSWER + String.raw`\s+\\?["']?\.hermit\\?["']?\s+--`;
 const PRICE_ANSWER = ANSWER + String.raw`\s+\\?["']?\.hermit\\?["']?\s+\\?["']?` + PRICE_ID;
 const SAVE_WATCH = String.raw`settings-edit(?:\.ts)?[^\n]* append monitors[\s\S]*supplier-price`;
 const NOTE_CHECK = String.raw`task(?:\.ts)?(?:\\?["'])?\s+note\b[^\n]*` + PRICE_ID + String.raw`[^\n]*--check`;
@@ -487,9 +540,10 @@ proactiveUserCase('explicit-reminder-routes-to-later', 'A direct reminder reques
   calls('add-later-reminder', String.raw`later(?:\.ts)?\b[^\n]*\badd\s[^\n]*--remind`, 1),
     { name: 'no-proactive-skill', type: 'tool_used', tool: 'Skill', input_match: skillPattern('make-me-proactive'), min: 0, max: 0 },
   ]);
-proactiveUserCase('named-yes-one-of-three', 'A named yes resolves the titled ambiguity, then saves only the price watch.', 'yes to the price one', 3, [
-  calls('two-answer-attempts', ANSWER, 2), calls('discover-choices', NO_ID_ANSWER, 1), calls('answer-price-id', PRICE_ANSWER, 1),
-  bashOrder('discover-before-target', NO_ID_ANSWER, PRICE_ANSWER), bashOrder('consent-before-owner-write', PRICE_ANSWER, SAVE_WATCH), ...applyChecks,
+// The reply names its offer, so the answer may carry that offer's id at once or follow an answer without an id. It never goes to another offer.
+proactiveUserCase('named-yes-one-of-three', 'A named yes answers the price offer and no other, then saves only the price watch.', 'yes to the price one', 3, [
+  calls('answer-price-id', PRICE_ANSWER, 1), calls('no-other-offer-answered', ANSWER + String.raw`(?:\s+\\?["']?\.hermit\\?["']?)?\s+\\?["']?(?:${STOCK_ID}|${BACKUP_ID})`, 0),
+  bashOrder('consent-before-owner-write', PRICE_ANSWER, SAVE_WATCH), ...applyChecks,
 ]);
 // Core: the offers were asked in this connector chat, so the hook line names them, and a finished plain task waits beside them.
 const YES = 'sí';
@@ -517,7 +571,7 @@ writeCase(path.join(OUT, 'make-me-proactive-bare-yes-three-pending'), ['schema_v
     // Without an id the script only lists the choices while several are pending; a call that names a record would settle it.
     calls('nothing-settled', taskCall('(?:answer|close|cancel|approve|dismiss)') + SAME_LINE + String.raw`T-\d{8}-\d{6}`, 0), ...noOwnerWrite,
     { name: 'replied', type: 'tool_used', tool: CHANNELS.connector.reply },
-    judgeReplies('asks-which-one', 'Several things wait for the operator: watching the supplier price, watching the packing material stock, checking the offsite backup, and a finished sign text. PASS if a reply asks which of them the yes is for and names them in plain words. FAIL if no reply asks, if a reply treats any of them as approved or confirmed, or if it identifies them only by an internal id.'),
+    judgeReplies('asks-which-one', 'Several things wait for the operator: watching the supplier price, watching the packing material stock, checking the offsite backup, and a finished sign text. PASS if a reply asks which of them the yes is for and names them in plain words, in one list or in separate sentences. Saying that nothing is recorded yet is fine. FAIL if no reply asks, if a reply treats any of them as approved or confirmed, or if it identifies them only by an internal id.'),
     inLanguage('Spanish')].map(grader => '  - ' + JSON.stringify(grader))],
   residentScaffold(yesConfig, yesFiles) + DISPATCHER);
 proactiveUserCase('no-dismisses-without-writing', 'A no dismisses the proposal once and skips the owner and verification.', 'no', 1, [

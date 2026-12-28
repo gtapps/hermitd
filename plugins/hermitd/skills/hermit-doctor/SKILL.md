@@ -13,7 +13,7 @@ Pick the mode from the argument or the operator's request:
 
 - **Checks (default, for any argument not listed below):** run the diagnostic check flow below.
 - **`--fix` (safe repairs, typed by the operator):** follow [fix.md](fix.md).
-- **`health` (state-of-the-hermit snapshot, alerts, pending decisions, routine engagement, knowledge lint, fragile zones, recent learnings):** follow [health.md](health.md).
+- **`health` (state-of-the-hermit snapshot, alerts, pending decisions, routine engagement, knowledge lint, fragile zones, recent learnings):** follow [health.md](health.md). A plain question about how the agent is doing, with nothing named as wrong, is this mode.
 - **`trends` (cost trend, proposal velocity, monthly evolution report, top outputs, growth since hatch):** follow [trends.md](trends.md).
 
 Runs health checks against the current hermitd install (`channel-liveness`
@@ -69,15 +69,15 @@ is unreachable fails closed to that file and never spills into the primary chat.
 5. **Escalation.** The script already computed this — do not recompute it, and do not write alert
    state yourself. Read the `escalation` object from the step-1 JSON:
 
+   - `escalation.persisted: false`: the ledger could not be written. `prior_state_known: false`:
+     the ledger was unreadable and had to be rebuilt, so what was already announced is unknown.
+     **On either, send no notice and mark nothing**, whatever `new` holds: a notification you cannot dedup would repeat
+     every run. The per-check lines you return still carry the findings.
    - `escalation.new` — findings owed to the operator, each `{id, status, detail}` plus an
      optional `tier`. Empty means everything currently failing has already been announced; say
      nothing.
    - `escalation.resolved` — check ids whose finding cleared. Recorded, never announced: there is
      no "recovered" ping.
-   - `escalation.persisted: false` — the ledger could not be written. `prior_state_known: false` —
-     the ledger was unreadable and had to be rebuilt, so what was already announced is unknown.
-     **On either, send nothing**: a notification you cannot dedup would repeat every run. The per-check
-     lines you return still carry the findings.
 
    **When `escalation.new` is non-empty.** Compose one complete, concise summary covering every
    listed check, its detail, and a named next action, in the operator's configured language.

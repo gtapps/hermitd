@@ -16,7 +16,7 @@ For `apply [<id>]`, read [apply.md](apply.md) and follow it immediately. Skip th
 
 ## 1. Gather existing jobs and past offers
 
-Run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/proposal.ts anchor .hermit` first. It refreshes the proposal digest and returns `root` and `memory_dir`. Stop if it fails.
+Run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/proposal.ts anchor .hermit` first. It refreshes the proposal digest and returns `root` and `memory_dir`. If it fails, the run failed.
 
 Then run:
 
@@ -24,9 +24,9 @@ Then run:
 bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts list .hermit --all --dedupe-prefix proactive: --json --limit 1000 | jq -c '[.rows[] | {dedupe_key, title, closed_by}]'
 ```
 
-Count rows with `closed_by: null` as open. Free slots are 3 minus that count, floored at zero. At zero, stop silently on the routine or tell the operator in one line that three offers are already waiting. Stop on an inventory error.
+Count rows with `closed_by: null` as open. Free slots are 3 minus that count, floored at zero. At zero, stop silently on the routine or tell the operator in one line that three offers are already waiting. An inventory error is a failed run.
 
-Run `.hermit/bin/hermitd-run duties summary .hermit` and `.hermit/bin/hermitd-run later list .hermit` in the main session. An inventory read failure ends the run.
+Run `.hermit/bin/hermitd-run duties summary .hermit` and `.hermit/bin/hermitd-run later list .hermit` in the main session. A failed read here is a failed run.
 
 ## 2. Dispatch the eval runner
 
@@ -38,7 +38,9 @@ Dispatch `hermitd:skill-eval-runner` once with the absolute path to [reference.m
 - `slots` as the free slot count
 - `skills_list` as the harness available-skills list, one skill per line
 
-Treat malformed output as zero ideas. Accept at most `slots` ideas. Skip ideas with `proactive:<subject_key>` in any past row, and keep only one idea per subject in this batch.
+Malformed output, `gate_failed` or a creation error is a failed run too. On a failed run, stop and say so once: in the reply when someone asked, or through the routine's `finish --failed`.
+
+Skip ideas with `proactive:<subject_key>` in any past row, and keep only one idea per subject in this batch. When an idea is left, read `.hermit/INSTRUCTIONS.md` in full and the instructions of each chat the offers will be sent to, if any (`.hermit/bin/hermitd-run settings-edit .hermit/config.json get channels.<key>.instructions`), and drop every idea that goes against them. Accept at most `slots` of the rest.
 
 <!-- proactive-eval-schema:start -->
 ```json

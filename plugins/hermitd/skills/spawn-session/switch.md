@@ -37,7 +37,7 @@ For a record with an `account` (`task list --id <T-id> --json`), run every
    helper's worktree when it has one) as its own Bash call. As the next call, run
    `claude --bg --resume <sid> <flags> '<continuation>'`, then `cd` back to
    the project root as the next call whatever the launch returned.
-   The continuation includes the task id, `helper:<n>` and operator language, says the model or effort was switched, to reply only
+   The continuation includes the task id, `helper:<n>` and the requester's language, says the model or effort was switched, to reply only
    `ok` as a session-only switch acknowledgement, with no work request or report. Apply the launch limits'
    apostrophe quoting rule to the continuation and folder paths; the script's
    flags are already quoted. A "started a copy" note is the expected output.

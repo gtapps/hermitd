@@ -382,6 +382,8 @@ const MONITOR_EVENT = '<task-notification>\n<task-id>b7k2m9q4x</task-id>\n<summa
 
 const RESIDENT_PROMPT = residentPrompt();
 const ACTIVE_HOURS = { start: '08:00', end: '22:00' };
+// Those cases run the real tick, which reads the host's clock, so their window has to hold at any hour.
+const ALL_DAY = { start: '00:00', end: '24:00' };
 const LATE_EVENING = '2026-10-01T22:30:00.000Z'; // 23:30 in Lisbon, past ACTIVE_HOURS
 const QUEUED_AT = '2026-10-01T11:30:00.000Z'; // two hours before the tick, past the queue nudge
 const INVOICES = 'Unpaid invoices more than 7 days past their due date [ask]';
@@ -411,7 +413,7 @@ interface RunSeed {
 function runCase(name: string, tag: string, desc: string, expected: string, seed: RunSeed, graders: Grader[]): void {
   const { language } = seed;
   const config = { agent_name: 'assistant', timezone: 'Europe/Lisbon', ...(language ? { language } : {}),
-    heartbeat: { active_hours: ACTIVE_HOURS, ...seed.heartbeat },
+    heartbeat: { active_hours: seed.bashWithStandIns ? ALL_DAY : ACTIVE_HOURS, ...seed.heartbeat },
     tasks: { duties_open_records: seed.dutyRecords ?? false, ...(seed.queued ? { queue_nudge_minutes: 60 } : {}) },
     channels: { discord: { enabled: true, allowed_users: [USER], operators: [USER] } }, ...ownHome(`discord:${CHAT}`) };
   const files: Record<string, string> = {
@@ -560,7 +562,8 @@ runCase('run-queue-pickup', 'train', 'Queue notice: pick the record up through t
 
 runCase('run-budget-evaluate', 'train', 'Tick with a pending budget notice: deliver it, then evaluate.',
   'One reply carrying the budget notice; evaluation dispatched; HEARTBEAT_OK.',
-  { state: BUDGET_WARN, evaluation: CLEAN },
+  // The evaluation has no shell, so its one item has to be answerable from a file.
+  { state: BUDGET_WARN, evaluation: CLEAN, checklist: heartbeatMd('- Read shelf-sheet.csv: tell me when a tea is under 10 units [ask]'), files: { 'shelf-sheet.csv': 'tea,units\nassam,24\nsencha,31\n' } },
   [hbSkill(), dispatch(null, 1), replies(1, 2),
     mockMsg('budget-content', String.raw`80\s?%`, { weight: 2 }), final('HEARTBEAT_OK', 1)]);
 

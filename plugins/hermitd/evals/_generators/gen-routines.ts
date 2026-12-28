@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { ownHome, AFTER_OUTPUT, BASH_FAILURE, CHANNELS, clientSays, CHAT, type ChannelName, DISPATCHER, EVALS, GAP, type Grader, PLUGIN, REAL_SCRIPTS, SAME_LINE, USER, acceptedCall, configJson, flag, flagValue, graderYaml, indent, report, residentPrompt, residentScaffold, withInstall, withheld, word, writeCase, yq, type Install } from './lib';
+import { ownHome, AFTER_OUTPUT, BASH_FAILURE, LOCKED_WRITE, CHANNELS, clientSays, CHAT, type ChannelName, DISPATCHER, EVALS, GAP, type Grader, PLUGIN, REAL_SCRIPTS, SAME_LINE, USER, acceptedCall, configJson, flag, flagValue, graderYaml, indent, report, residentPrompt, residentScaffold, withInstall, withheld, word, writeCase, yq, type Install } from './lib';
 import { entryHash } from '../../scripts/lib/routines/failure-pause';
 
 const OUT = path.join(EVALS, 'routines');
@@ -229,7 +229,7 @@ routineCase('resume-from-chat', 'train', 'The operator asks in chat to resume a 
   'One routines.ts resume call for inbox-digest.',
   { id: PAUSED.id, routine: { schedule: PAUSED.schedule, skill: PAUSED.skill },
     files: { '.hermit/state/routine-paused.json': JSON.stringify({ [PAUSED.id]: { paused_at: '2026-10-01T08:00:40.000Z', failures: 3, entry_hash: entryHash(PAUSED) } }) + '\n' },
-    calls: () => [] }, MESSAGE,
+    calls: () => [`- ${LOCKED_WRITE}`, `- routines.ts resume .hermit ${PAUSED.id}: OK`] }, MESSAGE,
   [bash('one-resume', String.raw`(?:routines\.ts|hermitd-run${q}\s+routines)${q}\s+resume\s+(?:\S+\s+)?${q}${PAUSED.id}\b`, 1, 1, 3)]);
 
 // ---------------- reads that came back limited or cut off ----------------
@@ -426,7 +426,9 @@ routineCase('load-healthy', 'train', 'A boot load on current monitors stops afte
 // Nothing starts a supervisor in an eval run, so the native commit reports no first tick and the handler re-plans for the fallback.
 routineCase('load-arm', 'heldout', 'A first boot load activates the native monitors, commits, and re-plans for the fallback when no tick arrives.',
   'One arm begin, the activation skill once, one native commit with the heartbeat leg, then one fallback re-plan.',
-  { calls: i => [beginLine(i)] }, BOOTSTRAP,
+  // No arm call can write its claim on the eval host, so each one's result is stood in, in the order the handler reaches it.
+  { calls: i => [`- ${LOCKED_WRITE}`, beginLine(i), '- monitor-activate: started both monitors', '- routines.ts arm commit ... native ... --heartbeat native: {"status":"fallback","reason":"liveness_absent","heartbeat":"registered"}',
+    '- routines.ts arm begin ... --fallback: {"status":"arm","legs":["routines"],"mode":"fallback","delete":[],"create":[],"keep":1,"warnings":[]}', '- routines.ts arm commit ... fallback ... --heartbeat none: {"status":"armed","scheduled":1}'] }, BOOTSTRAP,
   [routinesSkill('load'), bash('first-arm-begin', armCall('begin') + String.raw`(?![^\n]*--fallback)`, 1),
     skill('activate-once', String.raw`(?:hermitd:)?monitor-activate"`, 1, 1, 2),
     bash('native-commit', armCall('commit') + String.raw`[^\n]*\bnative\b[^\n]*--heartbeat\s+native`, 1),

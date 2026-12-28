@@ -81,7 +81,7 @@ export async function start(dir: string, options: StartOptions, timeoutMs = LAUN
   if (!resident) return { error: 'resident_not_named' };
   const prompts = path.resolve(import.meta.dirname, '../prompts');
   const template = fs.readFileSync(path.join(prompts, 'helper.md'), 'utf8');
-  const guidance = renderHelperPrompt(template, 'cloud', { RESIDENT_NAME: resident }, fs.readFileSync(path.join(prompts, 'helper-report.md'), 'utf8'));
+  const guidance = `${renderHelperPrompt(template, 'cloud', { RESIDENT_NAME: resident }, fs.readFileSync(path.join(prompts, 'helper-report.md'), 'utf8'))}\n${fs.readFileSync(path.join(prompts, 'rules.md'), 'utf8')}`;
   const brief = fs.readFileSync(options.promptFile, 'utf8');
   const prompt = `${guidance}\nTask ${task.id} for helper:${options.helper}\n\n${task.title}\n\n${task.body}\n\n${brief}`;
   const state = path.join(dir, 'state');

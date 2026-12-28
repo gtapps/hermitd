@@ -38,7 +38,7 @@ Pass the capability signals from Step 1 and that digest in the dispatch prompt. 
 - `skills_list`: the harness available-skills list (one skill per line)
 - `mcp_tools`: the `ListMcpResourcesTool` output
 - `channels_keys`: the `channels` key list from config.json
-- `recent_work`: the projected JSON array from the command above (pass `[]` and still dispatch when empty; if the command fails, pass `[]`, include the read error in a maintainer notice at step 4, and never pass raw error text)
+- `recent_work`: the projected JSON array from the command above (pass `[]` when there is none; if the command fails, the run failed)
 
 The runner reads memory topic files and compiled artifacts alongside the passed capability signals and recent work in an isolated context, generates ≤2 ideas (applying the friction + grounding constraints), and returns the structured result.
 
@@ -57,13 +57,14 @@ The runner reads memory topic files and compiled artifacts alongside the passed 
       "evidence_summary": "<one-paragraph friction + grounding for proposal-create>"
     }
   ],
-  "discarded": ["<one-line discarded idea>"],
   "inputs_scanned": ["<title or path of each source scanned>"]
 }
 ```
 <!-- brainstorm-eval-schema:end -->
 
-**Failure policy:** if the runner returns null or malformed JSON, treat as a zero-ideas result and proceed to Steps 3–5 with `ideas: []`, `discarded: []`, `inputs_scanned: []`, and note the failure in step 4's maintainer line as `0 ideas emitted (analysis-runner failed)`.
+**Failed run:** when a read fails, the runner returns null or malformed JSON, or `proposal-create` returns `gate_failed` or an error, stop and say so once. When someone asked, tell them in the reply. On the routine, `finish --failed` reports it, so send nothing here.
+
+Before step 3, when an idea is left, read `.hermit/INSTRUCTIONS.md` in full and the instructions of each chat the ideas will be sent to, if any (`.hermit/bin/hermitd-run settings-edit .hermit/config.json get channels.<key>.instructions`). Drop every idea that goes against them.
 
 ## 3. Create proposals (single-pass via `/hermitd:proposal-create`)
 
@@ -99,9 +100,9 @@ Effort: <hours|days>
 Want me to go ahead?
 ```
 
-Suppressed and duplicate ideas, and a run that created no proposal, are bookkeeping for whoever maintains the agent. Send them once as `{"maintainer":"<lines>"}`, one line per idea (`<short title>: suppressed, <code>` or `<short title>: duplicate of <task-id>`), or for a run with nothing created, `Capability brainstorm: 0 ideas emitted (<thin context | all suppressed | all duplicates>)`.
+Send nothing about dropped, suppressed or duplicate ideas. A scheduled run that created no proposal sends nothing at all.
 
-Follow [Operator Notification](../../prompts/resident.md#operator-notification) when no channel is enabled; the host keeps what a send could not deliver. When the operator asked for ideas, also answer the asking turn in one line that says the ideas went to whoever decides them, without repeating them.
+Follow [outbound.md](../channel-responder/outbound.md) when no channel is enabled; the host keeps what a send could not deliver. When the operator asked for ideas, also answer the asking turn in one line that says the ideas went to whoever decides them, without repeating them, or that there is nothing worth suggesting now.
 
 ## 5. Write compiled artifact (non-empty runs only)
 
@@ -124,8 +125,6 @@ proposals_created: [T-..., ...]
 
 Body (cover the substance, no filler sections):
 - Ideas that passed generation and triage — one paragraph each.
-- Discarded ideas — one line each (no grounding, no concrete friction).
-- Triage verdicts for each emitted idea (CREATE / SUPPRESS — code / DUPLICATE:ID).
 - Inputs scanned — titles/paths only, no content.
 
 Do not tag `foundational` — this is a time-bounded ideation snapshot.

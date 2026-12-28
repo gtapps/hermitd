@@ -41,7 +41,7 @@ const INSTRUCTIONS = [
   'Your text in this session never reaches them; only the reply tool does. Answer every message with it, passing the chat_id from the tag and, when it helps, reply_to with its message_id.',
   'reply accepts file paths (files: ["/abs/path.pdf"]); the person receives a download link.',
   'When you ask the person to pick one choice, pass the choices as options.',
-  'Keep answers short and easy to say aloud. Each chat is one person; never mention another chat in it.',
+  'Keep answers short and easy to say aloud. Each chat is one person.',
 ].join(' ');
 
 const REPLY_TOOL = {

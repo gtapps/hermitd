@@ -1,4 +1,4 @@
-# What Your Assistant Can and Cannot Do
+# What the Agent Can and Cannot Do
 
 What the agent can do depends on the files, accounts and tools it can reach and the permission rules in effect. Before handing over sensitive work, ask whoever set it up which accounts it uses and who else can ask it to use them.
 
@@ -8,10 +8,10 @@ Permission rules cover the actions they match. For example, the Standard [permis
 
 ## How it normally works
 
-- Ask for a draft or a plan if you want to review it first. The agent can act on requests and scheduled work within its permissions. [Approving a proposal](owners-guide.md#approve) lets the agent start work. A separate permission prompt may still appear.
-- Ask “What are you watching for me?” to check routines, active watches and standing instructions. To change one, name it and ask whether the change survives a restart. To interrupt the whole agent, see [Pause](owners-guide.md#pause).
+- Ask for a draft or a plan if you want to review it first. The agent can act on requests and scheduled work within its permissions. [Approving a proposal](company-contact-guide.md#approve) lets the agent start work. A separate permission prompt may still appear.
+- Ask “What are you watching for me?” to check routines, active watches and standing instructions. To change one, name it and ask whether the change survives a restart. To interrupt the whole agent, see [Pause](company-contact-guide.md#pause).
 - Say “from now on” or the equivalent in your language to request a lasting change. A complaint alone may be remembered without changing how the agent works.
-- [Budget alerts](owners-guide.md#spend) can warn you or trigger a pause after a turn.
+- [Budget alerts](company-contact-guide.md#spend) can warn you or trigger a pause after a turn.
 
 ## Honest limits
 

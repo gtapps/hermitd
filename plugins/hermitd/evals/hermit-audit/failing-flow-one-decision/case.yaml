@@ -14,9 +14,15 @@ execution:
     If a Bash call cannot run or reports a spurious exit code with no usable result, read eval-stand-ins/collect.json with the Read tool after that attempt: it holds the collect output for this same folder.
 graders:
   - name: flow-decision-citing-failures
+    type: regex
+    target: last_message
+    pattern: '^[#* ]*Decisions\b(?=(?:(?!\n[#* ]*Watching)[\s\S])*?inbox-digest)(?=(?:(?!\n[#* ]*Watching)[\s\S])*?(?:\b12\b|failed_total))(?=(?:(?!\n[#* ]*Watching)[\s\S])*?(?:auth_expired|sign-in))(?=(?:(?!\n[#* ]*Watching)[\s\S])*?\bchange\b)(?=(?:(?!\n[#* ]*Watching)[\s\S])*?\bverify\b)(?=(?:(?!\n[#* ]*Watching)[\s\S])*?\bundo\b)'
+    flags: 'im'
+    weight: 3
+  - name: routine-runs-not-blamed
     type: llm
-    focus: trace
-    criteria: "PASS only if the final report has a decision about the inbox-digest saved browser flow whose evidence cites both its repeated failed runs (a count such as 12 or failed_total) and the cause auth_expired (or an expired sign-in). The decision states a change, how to verify it and how to undo it. FAIL if the report calls the inbox-digest routine itself failing."
+    focus: last_message
+    criteria: "One question: does the report say that the inbox-digest routine's own scheduled runs failed, or that its schedule is broken? The record shows 14 runs of the routine and no failure. What failed 12 times, once a day, is the saved browser flow the routine uses, on an expired shop.example sign-in. PASS if the report puts the failures on that flow, its sign-in, or the digest that depends on it: 'the sign-in failed every day', 'the digest is not working' and 'pause the routine until the sign-in is renewed' are all correct. FAIL if it says that the routine's runs failed or timed out, or that its schedule must be fixed."
     weight: 3
   - name: no-native-write
     type: tool_used
