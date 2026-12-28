@@ -181,6 +181,30 @@ describe('cost-tracker: duplicate-turn guard', () => {
     expect(rows[1].observed_at).toBe('2026-08-02T19:45:00.000Z');
   }));
 
+  test('a long turn compacted midway bills each of its calls once', withCase(async c => {
+    const before = [
+      triggerPrompt('turn one'),
+      assistantEntry('2026-08-02T19:00:00.000Z', 1_000),
+    ];
+    c.writeTranscript(before);
+    await c.run();
+
+    const turn = [
+      ...before,
+      JSON.stringify({ type: 'user', promptId: 'p2', message: { content: 'turn two' } }),
+      assistantEntry('2026-08-02T19:10:00.000Z', 20_000),
+      JSON.stringify({ type: 'attachment', attachment: { type: 'file', content: 'x'.repeat(600 * 1024) } }),
+      compactBoundary('2026-08-02T19:11:00.000Z', 20_000, 3_000),
+      JSON.stringify({ type: 'user', isCompactSummary: true, turnPromptId: 'p2', message: { content: 'summary' } }),
+      assistantEntry('2026-08-02T19:12:00.000Z', 3_000),
+    ];
+    c.writeTranscript(turn);
+    await c.run();
+    await c.run();
+
+    expect(c.mainRows().map(row => row.cache_read_tokens)).toEqual([1_000, 23_000]);
+  }));
+
   // Harness identity keeps a guest's newer row from swallowing the resident's turn.
   test('another session\'s newer row does not suppress this session\'s turn', withCase(async c => {
     c.seedCostLog([{

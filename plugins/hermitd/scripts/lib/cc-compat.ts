@@ -529,8 +529,9 @@ function isSkillInjection(entry: Json): boolean {
 }
 
 /**
- * A turn-opening user entry: the delivered prompt itself, not a tool_result carrier
- * and not a structured mid-turn injection. This is the boundary both consumers of
+ * A turn-opening user entry: the delivered prompt itself, not a tool_result carrier,
+ * not a structured mid-turn injection and not a compaction summary, which the running
+ * turn goes on after. This is the boundary both consumers of
  * turn segmentation share — `turnPromptText` (which prompt classifies the turn) and
  * transcript-digest's turn counter — so they cannot drift apart on what a turn is.
  *
@@ -541,7 +542,7 @@ function isSkillInjection(entry: Json): boolean {
  * @returns {boolean}
  */
 function isTurnBoundary(entry: Json): boolean {
-  return entry.type === 'user' && !isToolResult(entry) && !isSkillInjection(entry);
+  return entry.type === 'user' && entry.isCompactSummary !== true && !isToolResult(entry) && !isSkillInjection(entry);
 }
 
 /**
@@ -563,16 +564,26 @@ function isTurnBoundary(entry: Json): boolean {
  * session's launch prompt is stamped human with `sessionKind: 'bg'`. `joined` is true when
  * a prompt other than human input arrived after the boundary: CC records a prompt
  * queued mid-turn as an attachment, so the model acts on it with no new boundary.
+ *
+ * A compaction summary names the prompt of the turn it interrupted (`turnPromptId`, CC
+ * 2.1.332 to 2.1.358; a typed /compact names none). Only that prompt opened the turn: with
+ * another one in its place, or no name, the opener is not found, so no one's rights are borrowed.
  * @param {string[]} lines
  * @param {number} billedIndex
  * @returns {{ text: string, boundaryFound: boolean, index: number, typed: boolean, joined: boolean }}
  */
 function turnPromptText(lines: string[], billedIndex: number): { text: string; boundaryFound: boolean; index: number; typed: boolean; joined: boolean } {
   let joined = false;
+  let interrupted: string | undefined;
   for (let j = billedIndex - 1; j >= 0; j--) {
     try {
       const prev = JSON.parse(lines[j]);
+      if (prev.isCompactSummary === true) {
+        if (!prev.turnPromptId || (interrupted && prev.turnPromptId !== interrupted)) break;
+        interrupted = prev.turnPromptId;
+      }
       if (isTurnBoundary(prev)) {
+        if (interrupted && prev.promptId !== interrupted) break;
         return { text: entryText(prev), boundaryFound: true, index: j, typed: prev.origin?.kind === 'human' && prev.sessionKind !== 'bg', joined };
       }
       if (prev.attachment?.type === 'queued_command' && prev.attachment.origin?.kind !== 'human') joined = true;

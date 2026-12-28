@@ -48,8 +48,8 @@ function refusal(covered: string[], { what, it, others, report }: Words, payload
   // Only a folder set up as an agent has people to tell apart.
   if (!covered.length || !fs.existsSync(path.join(hermitDir(), 'config.json'))) return null;
   const o = origin();
-  // Whoever types in a session, or opened one by hand, has the host already.
-  if (o.kind !== 'channel' && (!unattendedSession() || (o.kind === 'terminal' && o.proven))) return null;
+  // Whoever types in a session, or opened one by hand, has the host already. A turn whose opener is lost may be a chat's.
+  if (o.kind !== 'channel' && !(o.kind === 'unknown' && o.lost) && (!unattendedSession() || (o.kind === 'terminal' && o.proven))) return null;
   const by = 'by' in o ? o.by ?? [] : [];
   if (by.includes('host')) return null;
   const place = placeOf(o);
