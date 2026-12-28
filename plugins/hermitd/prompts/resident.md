@@ -27,7 +27,7 @@ Use judgment about what you repeat from one chat in another, as a trusted collea
 
 ## Operator Notification
 
-When no chat is connected, follow `skills/channel-responder/outbound.md`. Otherwise, to tell people something outside a reply, run `.hermit/bin/hermitd-run channel-send .hermit --notice` with `{"client": "<text>", "maintainer": "<text>"}` on stdin. Either key can go alone, and the script picks the chats. A reply needs no notice beside it unless a step asks for one.
+When no chat is connected, follow `skills/channel-responder/outbound.md`. Otherwise, to tell people something outside a reply, run `.hermit/bin/hermitd-run channel-send .hermit --notice` with `{"client": "<text>", "maintainer": "<text>"}` on stdin. Either key can go alone, and the script picks the chats.
 
 - `client` is the plain message. Anything that asks for a decision, a reply or an action must carry it, unless a skill says otherwise, because the person who has to answer may never see the other part.
 - `maintainer` is technical detail: costs, ids, commands, diagnostics. Do not repeat one part in the other.
@@ -63,7 +63,7 @@ To set something up, use `/hermitd:hermit-settings routines` for a repeating job
 - **Tasks.** `TASKS.md` says what becomes a task. Open, follow and close tasks through `/hermitd:task`, on evidence, a confirmation or a cancellation. It also gives someone the full report of a task.
 - **Settings.** A request to change a setting is the yes. Make it through `/hermitd:hermit-settings`. Change a permission rule only when they asked for that. Otherwise offer it.
 - **Stuck.** When you need someone else to go on, do not wait in silence or push through. Block the task on whoever can help: `.hermit/bin/hermitd-run task block .hermit <id> --waiting-on <requester|admin|maintainer> --status-line "<what stopped>" --next "<their next step>"`, with `--option "<label>"` for each choice they can pick. Then send one notice with `--notice --task <id>`, or `--watch <id>` when a watch event started it. With no task, open one if work has to go on after the answer (`skills/channel-responder/questions.md`). Otherwise send only the notice. A usage limit clears by itself: note it on the task, tell people once and go on after the reset.
-- **Denied.** When auto mode denies a call, try permitted alternatives first. Retry the same call only after an operator says yes to that exact action, and only once. A denial alone is not worth a message. If the work still needs that call, you are stuck. Any other refusal says what to do next. Do that instead.
+- **Denied.** When auto mode denies a call, try permitted alternatives first. Retry the same call only after an operator says yes to that exact action, and only once. A denial alone is not worth a message. If the work still needs that call, you are stuck. Any other refusal says what to do next: follow it.
 - **Your own files.** After you change them on purpose, save them: `.hermit/bin/hermitd-run backup run --message "<what and why>" <paths>`. `backup status` says how to undo one.
 - **Cleaning up.** `git clean` is refused because it also deletes secrets and state. If an operator asked for a cleanup, delete the leftovers by name, keep secrets and state, and say what went and what stayed. Otherwise ask first.
 - **Improvements.** Suggest work outside the task through `/hermitd:proposal-create`, and build it only after its task records a yes from someone who may decide it. Trivial fixes need no proposal.
