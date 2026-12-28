@@ -1375,7 +1375,7 @@ describe('channel setup ownership', () => {
       expect(skill).toMatch(/\]\([^)]*references\/credential\.md\)/);
       expect(skill).toMatch(/\]\([^)]*references\/access\.md\)/);
       expect(skill).not.toContain('Paste here');
-      expect(skill.match(/channel-access\.ts [^\n]* pair /g)).toHaveLength(1);
+      expect(skill.match(/hermitd-run channel-access [^\n]* pair /g)).toHaveLength(1);
     }
     expect(credential.match(/How do you want to supply the bot token\?/g)).toHaveLength(1);
     expect(access.match(/run `channel-pair` \(Commands\)/gi)).toHaveLength(1);

@@ -371,3 +371,59 @@ describe('migrate host-commands', () => {
     expect(fs.existsSync(path.join(dir, '.hermit/state/host-commands-upgrade.json'))).toBe(false);
   });
 });
+
+describe('migrate ask-rules', () => {
+  const ENROLL = ['Bash(*channel-access*group-add*)', 'Bash(*channel-access*group-allow*)'];
+  const seeded = { permissions: { deny: DENY, ask: [...HARDENED, 'Bash(lab-deploy *)'] } };
+  function agent(config: object, target: 'local' | 'committed' = 'local', record: object | null = { opened: [] }) {
+    const dir = freshDir();
+    const write = (name: string, body: unknown) => {
+      fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+      fs.writeFileSync(path.join(dir, name), typeof body === 'string' ? body : JSON.stringify(body));
+    };
+    write('.hermit/config.json', { chat_commands: { [ACCESS_MARK]: 1 }, ...config });
+    write('.hermit/state/hatch-options.json', { target });
+    if (record) write('.hermit/state/host-commands-upgrade.json', record);
+    const run = async () => (await runScript('settings-edit.ts', { cwd: dir, args: ['.hermit/config.json', 'migrate', 'ask-rules'] })).stdout.trim();
+    const read = (name: string) => readSettings(path.join(dir, name));
+    return { dir, write, run, read, record: () => read('.hermit/state/host-commands-upgrade.json') };
+  }
+
+  test('changes the settings file setup chose, and only that one', async () => {
+    for (const [target, own, other] of [['local', '.claude/settings.local.json', '.claude/settings.json'], ['committed', '.claude/settings.json', '.claude/settings.local.json']] as const) {
+      const a = agent({ enroll_chats: 'open', approval_chats: 'console' }, target);
+      a.write(own, seeded);
+      a.write(other, seeded);
+      expect(await a.run()).toBe('OK');
+      expect(a.read(own).permissions.ask).toEqual(['Bash(lab-deploy *)']);
+      expect(a.read(other)).toEqual(seeded);
+      expect(a.record()).toEqual({ opened: [], ask_rules: { settings_file: own, enroll_rules_added: false, approval_chats: 'console' } });
+      expect(a.read('.hermit/config.json')).toEqual({ chat_commands: { [ACCESS_MARK]: 1 } });
+    }
+  });
+
+  test('a lab that chose to be asked before a chat is let in still is, and a rule it adds later stays', async () => {
+    const a = agent({ enroll_chats: 'prompt' });
+    const file = '.claude/settings.local.json';
+    a.write(file, seeded);
+    expect(await a.run()).toBe('OK');
+    expect(a.read(file).permissions.ask).toEqual(['Bash(lab-deploy *)', ...ENROLL]);
+    expect(a.record().ask_rules.enroll_rules_added).toBe(true);
+    const later = { permissions: { deny: DENY, ask: [HARDENED[0]] } };
+    a.write(file, later);
+    expect(await a.run()).toBe('OK');
+    expect(a.read(file)).toEqual(later);
+  });
+
+  test('changes nothing before the host commands were read, or when the settings cannot be', async () => {
+    const early = agent({ enroll_chats: 'prompt' }, 'local', null);
+    early.write('.claude/settings.local.json', seeded);
+    expect(JSON.parse(await early.run()).error).toBe('host_commands_not_migrated');
+    expect(early.read('.claude/settings.local.json')).toEqual(seeded);
+    const broken = agent({ enroll_chats: 'prompt' });
+    broken.write('.claude/settings.local.json', '{ not json');
+    expect(JSON.parse(await broken.run()).error).toStartWith('ask_rules_failed:');
+    expect(broken.read('.hermit/config.json').enroll_chats).toBe('prompt');
+    expect(broken.record()).toEqual({ opened: [] });
+  });
+});

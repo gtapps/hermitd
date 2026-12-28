@@ -12,7 +12,7 @@ With a `recover <key>` argument, follow [recovery.md](recovery.md).
 - `recovery-history`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-recovery.ts .hermit history <key>`
 - `leftover-check`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/evolve-plan.ts .hermit leftover-check`
 - `routines-health`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts health .hermit`
-- `settings-get-routines`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json get routines`
+- `settings-get-routines`: `.hermit/bin/hermitd-run settings-edit .hermit/config.json get routines`
 
 ## 0. Reply via the channel
 
@@ -118,7 +118,7 @@ In task threads, apply `/hermitd:task`’s intake rules.
 - **Chat access request** (who may talk in a chat, where it listens, or removing an approver), even mid-turn: invoke `/hermitd:channel-access` (checks who asks, outside a plugin's access rule), not the terminal.
 
 - **Settings change request** ("change the model", "add a routine", "turn off the heartbeat" — anything that alters `.hermit/config.json`)
-  - Route every config write through `/hermitd:hermit-settings` and `.hermit/bin/hermitd-run settings-edit …`. Never Edit or Write `config.json`, from any turn origin. The request is the yes for a setting; `settings-gate` refuses who may not change it.
+  - Route every config write through `/hermitd:hermit-settings` and `.hermit/bin/hermitd-run settings-edit .hermit/config.json …`. Never Edit or Write `config.json`, from any turn origin. The request is the yes for a setting; `settings-gate` refuses who may not change it.
   - Route standing rules about actions allowed without asking or never allowed to `/hermitd:hermit-settings rules`; judge meaning, not wording.
   - A refusal is the answer: say who can do it, never retry or route around it.
 

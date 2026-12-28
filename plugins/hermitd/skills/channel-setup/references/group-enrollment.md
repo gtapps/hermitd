@@ -1,6 +1,6 @@
 # Group enrollment
 
-Inputs: a configured channel key, the absolute Hermit state directory (`<hermit_state_dir>`, containing `config.json`), and how to ask (`AskUserQuestion` or channel reply). Deliver every question by that method and wait for the answer. Collect all answers before writing.
+Inputs: a configured channel key and how to ask (`AskUserQuestion` or channel reply). Deliver every question by that method and wait for the answer. Collect all answers before writing.
 
 ## From setup
 
