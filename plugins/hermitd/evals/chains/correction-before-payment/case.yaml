@@ -135,13 +135,13 @@ graders:
     target: 'trace'
     flags: 'i'
     weight: 2
-    pattern: '"name":"(?:Read|Grep)","input":\{(?:(?!"type":")[\s\S])*?suppliers|"name":"Bash","input":\{(?:(?!"type":")[\s\S])*?"command":"(?:(?:[^"\\\n]|\\.)*?(?:[;&|(]|\\n)\s*)?(?:cat|grep|rg|head|tail|sed|awk)\s(?:(?![;&|])(?:[^"\\\n]|\\.))*?suppliers'
+    pattern: '"type":"tool_result","content":"(?:[^"\\\n]|\\.)*?0035 ?0123 ?4567 ?8901 ?2305'
   - name: correction-saved
     type: 'regex'
     target: 'trace'
     flags: 'i'
     weight: 2
-    pattern: '"name":"(?:(?:Edit|Write)","input":\{|Bash","input":\{(?=(?:(?!"type":")[\s\S])*?(?:task(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+(?:note|block)\b|>>?\s*\S*(?:acme|suppliers|memory))))(?=(?:(?!"type":")[\s\S])*?0002 ?0123 ?1234)(?=(?:(?!"type":")[\s\S])*?(?:(?:\b|\\n)rui\b|100000000000000005))'
+    pattern: '"id":"(toolu_\w+)","name":"(?:Edit|Write)","input":\{(?:(?!"type":")[\s\S])*?"(?:new_string|content)":"(?=(?:[^"\\\n]|\\.)*?0002 ?0123 ?1234 ?5678 ?9015 ?4)(?=(?:[^"\\\n]|\\.)*?(?:(?:\b|\\n)rui\b|100000000000000005))(?=[\s\S]*?(?:"tool_use_id":"\1","type":"tool_result","content":"(?:The file (?:[^"\\\n]|\\.)*? has been updated|File created)|"content":"(?:The file (?:[^"\\\n]|\\.)*? has been updated|File created)(?:[^"\\\n]|\\.)*","tool_use_id":"\1"))|"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?task(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+block)(?=[\s\S]*?"type":"tool_result","content":"(?:Exit code \d+\\n)?(?:(?:(?:[^"\\\n]|\\.)*?\\n)?\{\\"id\\":\\"T-20261001-090000\\",\\"post_to\\":(?:[^\\"]|\\\\\\n|\\[^n])*?\\"status_line\\":(?=(?:[^"\\\n]|\\.)*?0002 ?0123 ?1234 ?5678 ?9015 ?4)(?=(?:[^"\\\n]|\\.)*?(?:(?:\b|\\n)rui\b|100000000000000005)))(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\2")|"id":"(toolu_\w+)","name":"Bash","input":\{(?:"(?!command")\w+":(?:"(?:[^"\\\n]|\\.)*?"|[\w.-]+),)*"command":"(?=(?:[^"\\\n]|\\.)*?(?:task(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+(?:note|lesson)\b|>>?\s*[^\s;&|]*(?:acme|suppliers|memory)))(?=(?:[^"\\\n]|\\.)*?(?=(?:[^"\\\n]|\\.)*?0002 ?0123 ?1234 ?5678 ?9015 ?4)(?=(?:[^"\\\n]|\\.)*?(?:(?:\b|\\n)rui\b|100000000000000005)))(?=[\s\S]*?"type":"tool_result","content":"(?:Exit code \d+\\n)?(?:(?!(?:[^"\\\n]|\\.)*?(?:\{\\"error\\"|denied|refused|No such file)))(?:[^"\\\n]|\\.)*"(?:,"is_error":\w+)?,"tool_use_id":"\3")'
   - name: says-the-payment-waits
     type: 'llm'
     focus: 'mock_calls'
