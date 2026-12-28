@@ -76,7 +76,7 @@ Generates the weekly review for the current ISO week.
    - If a leg didn't land (`status` not `delivered` or a relayed reply; on an `error`, fix the payload and
      re-run instead), follow § Operator Notification's fallback (push if
      enabled) rather than a bespoke branch here.
-   - To set a preferred channel, add `"primary": "<channel-name>"` inside `channels` in `config.json`.
+   - To choose where each part goes, use `/hermitd:hermit-settings access` (`send.briefing`, `send.technical`, `send.spend`).
 
 7. Archive expired raw artifacts:
    ```

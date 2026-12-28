@@ -144,7 +144,7 @@ Moving from OpenClaw, Hermes, or any other agent? Run this in Claude Code from y
 
 **Part of your team's channels.** Team members can assign work, receive results and manage the routines that belong to their chat. Each channel keeps its own instructions, [access controls and approval policies](plugins/hermitd/docs/access-model.md). On supported channels, passive mode captures group messages without model calls and wakes on mentions from people you allow. Fixed policies you set for a chat change only when someone you gave that right asks, and an optional scheduled review proposes rule updates when the same correction keeps coming up.
 
-**Work that belongs to a chat.** Routines, watches, and reminders created from a chat report back to that chat. A team chat lists and edits its own routines, and changing one it does not own asks for approval. [Third-party channel plugins](plugins/hermitd/docs/channel-plugins.md) can join in: a small send script gives them proactive notices and routine chats, and Docker approves them for you.
+**Work that belongs to a chat.** Routines, watches, and reminders created from a chat report back to that chat. People in a team chat can list and edit that chat's routines. By default, only an operator can change another chat's. [Third-party channel plugins](plugins/hermitd/docs/channel-plugins.md) can join in: a small send script gives them proactive notices and routine chats, and Docker approves them for you.
 
 ## Build your own agent
 
@@ -205,7 +205,6 @@ Tune from a terminal with `/hermit-settings`, or change permitted settings from 
 | `permission_mode` | how freely the unattended agent acts: **`auto`** |
 | `AGENT_HOOK_PROFILE` | guardrail profile: `minimal` / **`standard`** (interactive) / **`strict`** (always-on) |
 | `channels` | Discord / Telegram / iMessage / third-party channel plugins (+ `allowed_users`) |
-| `channels.primary` | which channel gets outbound pings |
 | `routes`, `send` | which chat gets briefings, technical detail, spending and the agent's questions; everything but briefings stays on the **host** until you choose |
 | `push_notifications` | native/mobile push on alerts: **`true`** |
 | `remote` | remote control; `false` also requires approval for cross-machine peer messages; **`true`** |
@@ -290,7 +289,7 @@ a learned skill           Remember  Note it  Candidate
 
 With skill learning enabled, the agent can recognize repeated browser lookups across completed tasks and [save a skill](plugins/hermitd/docs/task-records.md) that reuses the flow.
 
-Reflection runs daily when something is due, after routines configured to reflect, and on scheduled skill checks. Suggestion paths check memory first, so nothing memory already records is proposed again. Close-time learning reviews delegated and longer tasks and edits only learned skills; a needed routine or agent becomes a proposal. Proposals are [task records](plugins/hermitd/docs/task-records.md) waiting for admin consent.
+Reflection runs daily when something is due, after routines configured to reflect, and on scheduled skill checks. Suggestion paths check memory first, so nothing memory already records is proposed again. Close-time learning reviews delegated and longer tasks and edits only learned skills; a needed routine or agent becomes a proposal. Proposals are [task records](plugins/hermitd/docs/task-records.md) waiting for a yes from whoever decides them.
 
 ## Cost
 

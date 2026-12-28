@@ -114,7 +114,7 @@ Once the file exists, your agent can delegate to it by name. For more on [sub-ag
 
 ## Adding Skills
 
-Skills are multi-step workflows invoked with a slash command. Create a directory in `.claude/skills/` with a `SKILL.md` file; the directory name becomes the command. A skill you write yourself is tracked like any project file; one you ask your agent to create for you follows the project's hatch visibility choice instead, private to this install by default.
+Skills are multi-step workflows invoked with a slash command. Create a directory in `.claude/skills/` with a `SKILL.md` file; the directory name becomes the command. Git tracks a skill you write and one your agent creates in the same way, unless a line in `.gitignore` or `.git/info/exclude` hides it.
 
 `.claude/skills/deploy/SKILL.md` -> `/deploy`:
 

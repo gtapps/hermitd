@@ -24,7 +24,7 @@ Run `channel-show` (Commands) for the channel first. If its `access.json` is mis
    | Mention required | Require an @mention for this chat? | **Yes, require @mention** (default); **No, respond to all messages** |
    | Shared history | Let every other chat recall what is said here? | **No, private to this chat** (default); **Yes, shared with every chat** |
    | Trigger nicknames | Which nickname regexes should also trigger replies? | **None**, no new patterns (default); Other: regex list |
-   | Who can trigger | Who may trigger replies in this chat? | **Anyone in the chat** (recommended for team agents); Other with specific user IDs |
+   | Who can trigger | Who may trigger replies in this chat? | **Anyone in the chat** (recommended); Other with specific user IDs |
 
    Shared history means any chat on any channel can recall what is said here. Nickname triggers are channel-wide and never wake a passive chat.
 3. Passive wakes on an @mention. Allowed senders need no mention in the agent's task threads, or while a task is open in a chat without threads.

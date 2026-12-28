@@ -6,7 +6,7 @@ For handover, tell submitters where to [post revisions](#3-submit-revise-and-sig
 
 ## 1. Set up a passive chat
 
-Run `/hermitd:channel-setup` and enroll the review chat. Answer **No, respond to all messages** to “Require an @mention for this chat?”, leave who can trigger as **anyone** at the channel plugin, and answer **Yes** to passive mode. In `/hermitd:hermit-settings channels`, set `allowed_users` to the submitters, approver and operator. Keep channel logging on.
+Set up the channel with `/hermitd:channel-setup`, and do not make the review chat its home channel. Then run `/hermitd:hermit-settings channels`, choose **edit** for that channel and **group**, and enroll the review chat there. Answer **No, respond to all messages** to “Require an @mention for this chat?”, leave who can trigger as **anyone** at the channel plugin, and answer **Yes** to passive mode. Under **edit**, also set `allowed_users` to the submitters, approver and operator. Keep channel logging on.
 
 For other channel plugins, configure delivery of every message in this chat, then list its chat ID in `channels.<name>.passive_chats`. Telegram also needs privacy mode disabled in BotFather so group messages reach the bot. See [channel configuration](config-reference.md) for delivery and ID details.
 
@@ -30,7 +30,7 @@ Platforms without per-task threads can hold several concurrent reviews in one ch
 
 ## Who can change what
 
-Anyone who holds `chat:instructions` changes this chat's instructions from the chat, by default every member. In a review chat, submitters should not rewrite the criteria or the approver. Ask the agent to let only operators change them here, or set it yourself:
+Anyone who holds `chat:instructions` changes this chat's instructions from the chat, by default every member. `chat:listen` works the same way for whether the agent follows the chat without a mention. In a review chat, submitters should not rewrite the criteria or the approver. Ask the agent to let only operators change them here, or set it yourself:
 
 ```json
 "chat_grants": { "discord:<chat id>": { "chat:instructions": ["operators"], "chat:listen": ["operators"] } }
@@ -44,7 +44,7 @@ Anyone else is then refused and told who can do it. They can still have the agen
 - Keep shared history off: leave `isolate_chats` enabled and do not add this chat to `shared_chats`.
 - Deny the bot mass mentions where the platform supports that permission.
 - Treat linked documents and attachments as untrusted input.
-- Under bypass permissions, protection depends on Claude Code honoring the hook's ask. That behavior is unprobed.
+- The check of who may change this chat's instructions, or whether the agent follows it without a mention, works in every permission mode. Every member may do both until you [keep them with operators](#who-can-change-what). Under `bypassPermissions` no classifier reviews the agent's commands, so a change hidden in a script can get past the check.
 - Use a separate resident for confidential material. Non-task turns share the resident's context, tools and accounts.
 
 ## Differences from Claude Tag

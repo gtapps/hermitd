@@ -47,9 +47,9 @@ the `spend` kind, as the `maintainer` leg only (no `client` leg):
 ```
 bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-send.ts .hermit --notice
 ```
-with `{"kind": "spend", "maintainer": "<report>"}` on stdin. The script sends it to the chats the lab picked for spending, else the home chat, or keeps it on the host. If nothing was delivered, follow § Operator Notification's fallback (push if enabled).
+with `{"kind": "spend", "maintainer": "<report>"}` on stdin. The script sends it to the chats the lab picked for spending, or keeps it on the host when it picked none. If nothing was delivered, follow § Operator Notification's fallback (push if enabled).
 
-To set a preferred channel, add `"primary": "<channel-name>"` inside `channels` in `config.json`.
+To choose where spending goes, use `/hermitd:hermit-settings access` (`send.spend`).
 
 ## Notes
 

@@ -1,6 +1,6 @@
 # Connector
 
-The connector lets people you pair talk to the agent from their own AI app: Claude, ChatGPT, Grok or Gemini, typed or, where the app has it, by voice. Each person adds the agent as a custom connector; the assistant in their app calls the agent's tools and shows or speaks what the agent answers. The agent works in its usual session, with its memory and tools, and treats every connector sender as a plain member.
+The connector lets people you pair talk to the agent from their own AI app: Claude, ChatGPT, Grok or Gemini, typed or, where the app has it, by voice. Each person adds the agent as a custom connector; the assistant in their app calls the agent's tools and shows or speaks what the agent answers. The agent works in its usual session, with its memory and tools, and treats every sender as a member unless you [give them more](#what-it-covers).
 
 For your own typed steering from the Claude app, use [Remote Control](https://code.claude.com/docs/en/remote-control) instead: it gives you the full session. The connector is for voice, and for other people.
 
@@ -41,11 +41,11 @@ Another app can connect only once its sign-in callback address is added to the t
 ## Limits
 
 - On a tmux install the agent runs as the same user as the trusted server, so the split is not a boundary there, and nothing restarts the server if it dies until the next `hermitd start`; `/hermit-doctor` reports it meanwhile.
-- A separate chat is not a private agent. Every person talks to the same session, which holds all its chats, its memory and the operator profile it loads, and uses the same tool accounts. The agent can repeat any of it to any paired person. People who must not see each other's work, or yours, need separate agents.
+- A separate chat is not a private agent. Every person talks to the same session, which holds all its chats, its memory and its instructions, and uses the same tool accounts. The agent uses judgment about what it repeats in another chat, but nothing enforces that. People who must not see each other's work, or yours, need separate agents.
 - A pairing is not a verified app account: it is whoever completed the sign-in page with the code you approved.
 - Replies are an outbound path to every paired person.
 - A file the agent sends is a link that works for anyone holding it until it expires, 24 hours after the person's app receives it. The file is removed then, or when the person is revoked. Each file can be up to 25 MB, with 10 files per reply.
-- The words reaching the agent are written by the assistant in the person's app, which may also read web pages and mail. Member authority caps what such a turn can do; it does not prevent one.
+- The words reaching the agent are written by the assistant in the person's app, which may also read web pages and mail. The sender's rights cap what such a turn can do; it does not prevent one.
 - A tool result contains the agent's new messages in that chat. Those messages may answer an earlier turn. Claude voice and other apps that do not follow background tasks wait briefly and can check again. Voice mode may paraphrase a long message. A background task stops waiting for a reply after 30 minutes.
 - Webhook updates go to built-in AI app hosts and exact hosts you add with `--event-host`. Apps without a subscription can check for replies by calling the connector again, unless the same person has a subscription elsewhere: a reply nobody is waiting for then goes to the subscribed app only. A background form nobody answers completes with the text already shown after 30 minutes.
 - An app that unsubscribes while its own subscribe is still verifying the callback stays subscribed; it unsubscribes again to stop updates.

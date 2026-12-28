@@ -36,8 +36,8 @@ A finding gets one notification per unresolved episode: the check script records
 once, and it stays silent until it resolves. A send that never reached the operator is re-offered
 on the next run rather than counted as delivered.
 Every run sends the same two-leg notice and `channel-send.ts` resolves each leg against this
-install's own config: the plain part is `maintenance`, the technical part goes where the lab sends technical detail,
-else the home chat, and either stays on the host (`state/watchdog-events.jsonl`) when the lab picked no chat for it. A chat that
+install's own config: the plain part is `maintenance`, the technical part is `technical`,
+and either stays on the host (`state/watchdog-events.jsonl`) when the lab picked no chat for it. A chat that
 is unreachable fails closed to that file and never spills into the primary chat.
 
 ## Steps

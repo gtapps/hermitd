@@ -45,7 +45,7 @@ Every write operation goes through **surface-then-approve**: the canonical targe
 
 ## Quick Start
 
-> **Prerequisites:** [Claude Code](https://code.claude.com) v2.1.318+, a paid Claude plan (Pro, Max, Teams, or Enterprise), PHP 8.5+ with `ext-json` and `ext-curl`, Composer (for the SDK install at hatch time), and a [Laravel Forge API token](https://forge.laravel.com/profile/api).
+> **Prerequisites:** [Claude Code](https://code.claude.com) v2.1.354+ (required by hermitd core), a paid Claude plan (Pro, Max, Teams, or Enterprise), PHP 8.5+ with `ext-json` and `ext-curl`, Composer (for the SDK install at hatch time), and a [Laravel Forge API token](https://forge.laravel.com/profile/api).
 
 ### 1. Install
 
@@ -105,7 +105,7 @@ Project ask rules match visible command text, including quoted script paths. The
 |-----|-------------|
 | `FORGE_API_TOKEN` | Laravel Forge API token, in the gitignored `.env` |
 
-Everything else — model, heartbeat, idle behavior, per-routine model — is core, tuned with `/hermit-settings`: see core's [Configure it](https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/README.md#configure-it) and [Tips & tuning](https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/README.md#tips--tuning).
+Everything else — model, heartbeat, idle behavior, per-routine model — is core, tuned with `/hermit-settings`: see core's [Configure](https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/README.md#configure).
 
 ---
 

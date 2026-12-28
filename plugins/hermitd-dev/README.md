@@ -41,7 +41,7 @@ Two hooks, hatch, and three generic development skills.
 
 ## Quick Start
 
-> **Prerequisites:** [Claude Code](https://code.claude.com) v2.1.318+, a Claude plan (Pro, Max, Teams, or Enterprise), [Bun](https://bun.sh) (the Bun version hermitd core requires; it runs the hook scripts), a forge CLI when publishing PRs through the project's workflow.
+> **Prerequisites:** [Claude Code](https://code.claude.com) v2.1.354+ (required by hermitd core), a Claude plan (Pro, Max, Teams, or Enterprise), [Bun](https://bun.sh) (the Bun version hermitd core requires; it runs the hook scripts), a forge CLI when publishing PRs through the project's workflow.
 
 ### 1. Install
 
@@ -91,7 +91,7 @@ Set by `/hatch`; keys live under `hermitd-dev` in `.hermit/config.json` (except 
 | `protected_branches` | branches the push guard blocks — **`["main","master"]`** (globs ok) |
 | `AGENT_HOOK_PROFILE` | gates `git-push-guard` — `minimal` / `standard` / **`strict`** |
 
-Full safety model in [Git Safety](#git-safety). Everything else — model, heartbeat, idle behavior, per-routine model — is core, tuned with `/hermit-settings`: see core's [Configure it](https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/README.md#configure-it) and [Tips & tuning](https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/README.md#tips--tuning).
+Full safety model in [Git Safety](#git-safety). Everything else — model, heartbeat, idle behavior, per-routine model — is core, tuned with `/hermit-settings`: see core's [Configure](https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/README.md#configure).
 
 ---
 
@@ -122,7 +122,7 @@ See [docs/GIT-SAFETY.md](docs/GIT-SAFETY.md) for the full safety model and the t
 
 ## What's Included
 
-- **`worktree-boundary-guard` hook**: Blocks edits outside a linked worktree.
+- **`worktree-boundary-guard` hook**: In a linked worktree, blocks `Edit` and `Write` to files that belong to the main checkout, except its shared `.hermit/` state.
 - **`git-push-guard` hook** — Strict-profile-only `PreToolUse` Bash hook. Blocks the dangerous git operations listed above.
 - **`hatch` skill** : One-time setup wizard. Idempotent and re-runnable. Captures protected branches and hook profile. Installs `git-push-guard` at strict by default.
 

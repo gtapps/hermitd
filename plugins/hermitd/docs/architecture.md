@@ -104,15 +104,16 @@ Workers submit operator-facing text through `task report`, inline for auto-mode 
 
 ### Hooks
 
-The plugin manifest has 21 shared command-hook registrations across 20 scripts. The five resident-only hooks (`pause-gate`, `ask-gate`, `worktree-gate`, `permission-denied-notify`, and `prompt-waiting-notify`) ride the resident's launch overlay with absolute script paths. Claude Code reads this overlay at launch only, so a rewritten overlay needs a resident restart. Guest and helper sessions launched without it never load the five hooks. `hermitd-start` seeds workspace trust before launch and refuses to boot without a written overlay; `hermit-doctor` checks the overlay and trust configuration with `overlay-hooks`.
+[`hooks/hooks.json`](../hooks/hooks.json) registers the shared hooks; the table lists the main ones. The five resident-only hooks (`pause-gate`, `ask-gate`, `worktree-gate`, `permission-denied-notify`, and `prompt-waiting-notify`) ride the resident's launch overlay with absolute script paths. Claude Code reads this overlay at launch only, so a rewritten overlay needs a resident restart. Guest and helper sessions launched without it never load the five hooks. `hermitd-start` seeds workspace trust before launch and refuses to boot without a written overlay; `hermit-doctor` checks the overlay and trust configuration with `overlay-hooks`.
 
 | Hook | Event and matcher | What it does |
 | ---- | ----------------- | ------------ |
 | Cache edit guard | PreToolUse `Edit\|Write` | Warns (or blocks) when Edit/Write targets a marketplace cache copy |
-| Settings gate | PreToolUse `Bash\|Edit\|Write` | Lets a protected setting, a chat enrollment or an access change through when the person who asked holds its right, and refuses it otherwise; opens no permission prompt |
+| Settings gate | PreToolUse `Bash\|Edit\|Write` and PreSkillShellCommand `Bash` | Lets a protected setting, a chat enrollment or an access change through when the person who asked holds its right, and refuses it otherwise; opens no permission prompt |
+| Connected tool grants | PreToolUse `^mcp__` | Refuses a connected tool that a grant covers to anyone the grant does not name |
 | Artifact guard | PreToolUse `Artifact`, `ArtifactData`, `ArtifactComments` | Denies calls that create or change a claude.ai page when `artifacts.backend` is not claude, or when requested pages are sent as files and the dashboard is off; reads pass |
 | Channel responder invoked | PostToolUse `Skill` | Resident-only evidence that the channel responder was invoked |
-| Channel hook | PostToolUse `(discord\|telegram\|imessage).*reply` | Captures outbound reply text and saves the home chat, when there is none yet, only for replies to a matching inbound message (channel setup or pairing usually sets it first) |
+| Channel hook | PostToolUse `(reply\|__send_message)$` | Captures outbound reply text and saves the home chat, when there is none yet, only for replies to a matching inbound message (channel setup or pairing usually sets it first) |
 | Config validator | PostToolUse `Edit\|Write` | Validates `config.json`'s required keys, types, routine time formats, and channel structure |
 | Summary generator | PostToolUse `Edit\|Write` | Regenerates `state-summary.md` when a `state/` file is edited |
 | Usage tracker | PostToolUse `Read` | Appends a usage event to `state/usage-metrics.jsonl` when a `compiled/` artifact is read |
@@ -121,12 +122,13 @@ The plugin manifest has 21 shared command-hook registrations across 20 scripts. 
 | Model switch gate | PreModelSwitch | `model-switch-gate.ts` allows the resident's current queued model switch. |
 | Permission gate | PermissionRequest | `permission-gate.ts` refuses a prompt in the always-on session when nobody can answer it and gives one from a chat 60 seconds. A typed turn keeps its prompt. |
 | Context loader | SessionStart | Classifies residency, seeds resident activity when absent, and loads session context; on a managed session (`HERMIT_MANAGED=1`) also stamps the launch env into `runtime.json` |
+| Host questions | SessionStart | Shows questions waiting on the host in the terminal, outside the model's context |
 | Stop pipeline | Stop | Runs cost tracking, permission-mode and doctor delivery, and the heartbeat stamp; a channel checkpoint (intake or reply) may block the stop |
 | StopFailure stamp | StopFailure | Records the turn's typed upstream failure to `state/stop-failure.json`; the watchdog classifies from it and notifies |
 | Subagent cost | SubagentStop | Captures async-dispatched subagent token cost from the subagent transcript |
 | PreCompact stamp | PreCompact | Marks the resident execution unknown and stamps its context reset |
 | Pause gate | PreToolUse `*` (launch overlay) | Binding pause/stop/resume gate: while `state/pause.json` says paused, denies every tool call except channel `reply` and PushNotification |
-| Ask gate | PreToolUse `AskUserQuestion` (launch overlay) | Denies AskUserQuestion on unattended sessions with a redirect to the channel reply tool and a task record holding an admin `input` decision, answered with `task answer` |
+| Ask gate | PreToolUse `AskUserQuestion` (launch overlay) | Denies AskUserQuestion on unattended sessions with a redirect to the channel reply tool and a task record holding an `input` decision for whoever must answer, answered with `task answer` |
 | Worktree gate | PreToolUse `EnterWorktree` (launch overlay) | Denies EnterWorktree on the managed resident, including its subagents, and points the model at a `--worktree` helper or Agent worktree isolation, so the resident's working folder never leaves its launch folder. Helpers launch without the overlay and keep worktrees. Off with `worktree_gate: false` |
 | Prompt waiting notify | Notification `permission_prompt` (launch overlay) | When a permission prompt has waited unanswered, when no enabled channel's `access.json` lists a paired user, one notice per minute naming the waiting step (tool and description, never the command) and saying to answer in the chat that shows the request, else at the terminal or in the Claude app; goes where `send.technical` says, else `state/watchdog-events.jsonl`. Off with `notices.prompt_waiting: false` |
 | PermissionDenied notify | PermissionDenied `*` (launch overlay) | Technical diagnostic (tool + reason), one 30-min window per tool with a suppressed count; goes where `send.technical` says, else `state/watchdog-events.jsonl`; no plain message |
@@ -199,13 +201,13 @@ Task mutations and imports share `state/tasks.lock`. Every writer of `state/deci
 
 **The single-session guarantee does not extend to hooks.** Claude Code does not serialise hook invocations: one assistant turn issuing parallel tool calls spawns several hook processes that run concurrently (probed 2026-08-28 — four denials, four pids, every `START` before the first `END`). A hook that owns a state file therefore cannot rely on the rule above, and must either append rather than read-modify-write (`lib/denial-log.ts`) or take the advisory lock (`lib/lockfile.ts`, as `permission-denied-notify.ts` does).
 
-`startup-context.ts`'s session stamp is the one read-modify-write on `runtime.json` from a hook, and it is exempt by timing rather than by locking: `SessionStart` fires once per session, seconds after `hermitd-start` has finished its own write (which lands within milliseconds of `tmux new-session`, before Claude Code has booted). It is also idempotent: every later `SessionStart` in the same session recomputes the same four fields and skips the write when nothing moved, which keeps `updated_at` from drifting forward on a mere compaction and hiding a wedged session from doctor's liveness check.
+`startup-context.ts`'s session stamp is the one read-modify-write on `runtime.json` from a hook, and it is exempt by timing rather than by locking: a session's first `SessionStart` fires seconds after `hermitd-start` has finished its own write (which lands within milliseconds of `tmux new-session`, before Claude Code has booted). It is also idempotent: every later `SessionStart` in the same session recomputes the same five fields and skips the write when nothing moved, which keeps `updated_at` from drifting forward on a mere compaction and hiding a wedged session from doctor's liveness check.
 
 | File                           | Owner (sole writer)                                 | Readers                                                       |
 | ------------------------------ | --------------------------------------------------- | ------------------------------------------------------------- |
 | `state/runtime.json`           | hermitd-start + cost-tracker + startup-context.ts (process stamp) | heartbeat, resident-start, /hermit-routines, hermitd-watchdog (config/env, registry, inbox), hermit-doctor (peer inbox) |
 | `state/alert-state.json`       | heartbeat only                                      | heartbeat     |
-| `state/reflection-state.json`  | reflect                                             | heartbeat (debounce) |
+| `state/reflection-state.json`  | reflect                                             | reflect precheck, observations, doctor, audit, health snapshot, state summary |
 | `state/channel-responder-invoked.json` | channel-responder-invoked.ts only (resident Skill PostToolUse; session id and invocation time) | channel-reply-reminder stage (compares session and context-reset stamp) |
 | `state/channel-activity.json`  | channel-hook.ts only                                | channel-responder, heartbeat                                  |
 | `state/channel-replies.jsonl`  | channel-hook.ts (append only)                       | none — reflect's engagement join was removed (the ledger records outbound sends only, so it could not measure operator engagement) |
@@ -295,7 +297,7 @@ Per-conversation recovery reads the chat log to answer unfinished channel turns;
 
 INSTRUCTIONS.md is human-curated: your hermit changes it only when someone with the `settings:instructions` right asks. Auto-memory is Claude Code's built-in [persistent memory](https://code.claude.com/docs/en/sub-agents) and the primary input to learning. `compiled/` is for durable domain outputs the operator wants surfaced across sessions — distinct from auto-memory, which handles operational lessons. Task records hold progress and lessons. Readers consume normalized outcomes; operator policy lives in TASKS.md. `channel-log.sqlite` is the episodic substrate below all of the above: it captures the operator's actual DM text (deterministically, at hook level) so a concluded channel thread survives context compaction even before anything from it gets promoted. It's feature-detected everywhere it's read — a hermit with no channel traffic never creates the file, and recall simply sees nothing from this source.
 
-A reflect candidate passes one agent gate before the admin is asked. Scripts check what a script can decide (`proposal.ts gate --gate ledger` for a ledger pattern, `--gate citation` for a quoted memory line or a cited state file), then `proposal-triage` decides once, reading the cited task records. The agent has read-only tools and no private memory. Every gate verdict is a row in `state/proposal-metrics.jsonl`: doctor's reflect line counts the suppressions and the reflect Component Health check bounds over-suppression. To add a gate of your own, run your skill as a routine through `reflect --check-id <id> --check <skill>` or point the `reflect` routine at your own skill; admin consent stays the last step either way.
+A reflect candidate passes one agent gate before anyone is asked for consent. Scripts check what a script can decide (`proposal.ts gate --gate ledger` for a ledger pattern, `--gate citation` for a quoted memory line or a cited state file), then `proposal-triage` decides once, reading the cited task records. The agent has read-only tools and no private memory. Every gate verdict is a row in `state/proposal-metrics.jsonl`: doctor's reflect line counts the suppressions and the reflect Component Health check bounds over-suppression. To add a gate of your own, run your skill as a routine through `reflect --check-id <id> --check <skill>` or point the `reflect` routine at your own skill; consent from whoever decides the proposal stays the last step either way.
 
 ### Knowledge directories
 
@@ -327,16 +329,16 @@ A legacy `procedure-brief` (`type: procedure-brief`) is the boundary case: it li
 ## Learning Loop
 
 ```text
-Evidence -> script citation check -> triage -> proposal task waiting on admin consent
+Evidence -> script citation check -> triage -> proposal task waiting on its decider's consent
 Question outliving its turn -> task input decision with authority and resume procedure
-Reply -> task answer --chat --user -> decider/admin check -> recorded answer
+Reply -> task answer --chat --user -> check that this person may answer -> recorded answer
 Consent yes -> normal task intake -> shared apply procedure -> executable check or result decision
 Consent no -> cancelled task with a dedupe latch
 ```
 
 Task records own proposals and durable questions. Reflect never applies a change on an evidence label alone. Pending decisions receive at most two confirmed deliveries per generation; a send that reaches no chat counts as one, because the agent asks in its conversation instead, and other failed sends consume none. A question sent with the reply tool counts when its record is saved with `--asked`. After that they remain in scoped briefs, status and the dashboard without expiring. Admin decisions go where `send.operator_question` says, and otherwise wait on the host; other inputs reach their owning chat. Delivery does not grant authority.
 
-Hermit provides the **timing infrastructure** (when to reflect), the **proposal pipeline** (structured proposals with an operator gate), and the **tier classification** (which proposals need what level of approval). Claude handles the intelligence — noticing patterns, assessing confidence, formulating proposals.
+Hermit provides the **timing infrastructure** (when to reflect), the **proposal pipeline** (structured proposals that wait for a yes from someone who may give it), and the **tier classification** (which proposals need what level of approval). Claude handles the intelligence — noticing patterns, assessing confidence, formulating proposals.
 
 ### Daily Rhythm
 

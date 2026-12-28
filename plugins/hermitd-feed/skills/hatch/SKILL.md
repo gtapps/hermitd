@@ -64,7 +64,7 @@ Ask the operator (use `AskUserQuestion`, one prompt per decision or batched):
 1. **Slots** — morning brief time and evening brief time (24h `HH:MM`, operator's local timezone). Defaults: morning `09:00`, evening `21:30`. Either slot can be disabled.
 2. **Weekly digest** — day + time. Default: Sunday `10:30`. Can be disabled.
 3. **Tone preset** — free-form label stored for the `feed-brief` skill (e.g. `default`, `concise`, `deep`). Default `default`. (The full voice lives in `FEEDS.md`; this is a coarse dial.)
-4. **Enrichments** — `story_arcs` (cross-reference developing stories into briefs) on/off; `follow_up_cta` (append a `/deep-dive` reply prompt to top-tier items) on/off. Defaults: both off.
+4. **Enrichments** — `story_arcs` (cross-reference developing stories into briefs) on/off; `follow_up_cta` (append a `deep dive: <topic-slug>` reply prompt to top-tier items) on/off. Defaults: both off.
 5. **Reaction feedback** — track 👍/👎 reactions on delivered briefs for the weekly source signal, on/off. Default off. (Note: the reaction→feedback-line producer is a channel-layer concern; enabling this only turns on the message-registry write and weekly aggregation — see `docs/schema.md`.)
 
 Convert each `HH:MM` to a cron expression for Step 4 (`M H * * *` for daily slots; `M H * * 0` for a Sunday weekly). Hold the answers in context.

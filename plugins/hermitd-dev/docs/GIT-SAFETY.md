@@ -1,6 +1,6 @@
 # Git Safety
 
-Git safety uses core's native approval prompts and the `git-push-guard` hook (strict profile only).
+Git safety uses core's check of who asked for a risky command and the `git-push-guard` hook (strict profile only).
 
 ## git-push-guard Hook (Strict Profile)
 

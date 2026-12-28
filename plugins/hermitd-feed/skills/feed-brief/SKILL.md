@@ -126,7 +126,7 @@ c. **Follow-up CTA** — run only if `config.feed.enrichments.follow_up_cta === 
    (from `feed-categories.md`), append a CTA as a new line directly after the item's last content line,
    before the next item or section heading:
    ```
-   → Reply `/deep-dive <topic-slug>` for full analysis
+   → Reply `deep dive: <topic-slug>` for full analysis
    ```
    `<topic-slug>` is 1–3 lowercase hyphenated words uniquely identifying the item, short enough to type
    on mobile. Top-tier P1 items only — no CTAs on Watch or secondary sections.

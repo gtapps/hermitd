@@ -56,7 +56,7 @@ After `/hermitd:hatch`, type the following command in Claude Code.
 
 **Already running this hermit in tmux on this box?** Stop it first with `hermitd stop`. Both instances share the same `.hermit/` state dir, so the container's entrypoint refuses to boot beside a live host instance and goes inert instead. The wizard checks for this before it builds anything and will tell you to stop the host hermit.
 
-The resident launch overlay carries `pause-gate`, `ask-gate`, `worktree-gate`, and `permission-denied-notify` instead of the plugin manifest. It is read at launch only; `hermitd update` restarts the resident, which applies migrations when it starts and then restarts once more when quiet to load the rewritten overlay. Resume keeps the conversation only when the resident prompt is unchanged.
+The resident launch overlay carries `pause-gate`, `ask-gate`, `worktree-gate`, `permission-denied-notify` and `prompt-waiting-notify` instead of the plugin manifest. It is read at launch only; `hermitd update` restarts the resident, which applies migrations when it starts and then restarts once more when quiet to load the rewritten overlay. Resume keeps the conversation only when the resident prompt is unchanged.
 
 The wizard scans your project for dependencies, asks about auth, and generates four hermit-namespaced files (so they don't clash with your own Docker setup):
 
@@ -295,7 +295,7 @@ A tool that keeps a live view of each agent, such as one terminal pane per agent
 
 ## Graceful Shutdown
 
-For complete removal rather than a graceful stop, see [How do I uninstall a hermit?](faq.md#how-do-i-uninstall-a-hermit).
+For complete removal rather than a graceful stop, see [How do I uninstall an agent?](faq.md#how-do-i-uninstall-an-agent).
 
 The entrypoint traps SIGTERM and runs `hermitd-run graceful-shutdown` within its 30-second timeout: it waits until `state/execution.json` is no longer `in_flight`, queues the configured `shutdown_skill`, if any, for the core mod, and waits for the turn that skill started to settle. A skill that fails or is skipped still lets the shutdown proceed. `hermitd-docker down` runs the same verb with a 60-second timeout before removing the container, and the SIGTERM that follows finds that operation instead of running the skill again.
 
@@ -350,7 +350,7 @@ Reasoning cost follows `effort` (session, delegation, per routine and heartbeat)
 
 ## Moving to a new host
 
-See [How do I move my hermit to another machine?](faq.md#how-do-i-move-my-hermit-to-another-machine) for the base steps, then handle these Docker-specific additions:
+See [How do I move my agent to another machine?](faq.md#how-do-i-move-my-agent-to-another-machine) for the base steps, then handle these Docker-specific additions:
 
 1. **Stop the container before leaving the source:** `hermitd stop`
 2. **Auth credentials are in the named volume** (`claude-config`) — they do not migrate with the project. Re-authenticate on the destination with `hermitd-docker login` after the container is up

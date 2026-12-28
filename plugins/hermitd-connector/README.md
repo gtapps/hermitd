@@ -2,7 +2,7 @@
 
 Talk to your agent from **Claude, ChatGPT, Grok or Gemini**, by voice or text. It supports multiple users. Each user adds the agent as a custom connector in their own AI app. The app passes on what they say, then shows or speaks the agent's answer.
 
-The agent works in its usual session, with its memory and tools. Everyone who comes in through the connector is a **plain member**: they can ask for work, but they can't pause, steer or reconfigure the agent, unless you [list them as an operator](../hermitd/docs/connector.md#what-it-covers).
+The agent works in its usual session, with its memory and tools. Everyone who comes in through the connector is a **member**: they can ask for work and steer it, but they can't pause the agent or change its protected settings, unless you [list them as an operator](../hermitd/docs/connector.md#what-it-covers) or [grant them that right](../hermitd/docs/config-reference.md#who-may-do-what).
 
 For your own typed work, [Remote Control](https://code.claude.com/docs/en/remote-control) gives you the full session; use the connector for voice and for other people.
 

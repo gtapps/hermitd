@@ -12,7 +12,7 @@ The rest of this guide is for code changes.
 
 These are non-negotiable. Read them before making any changes.
 
-- **No runtime dependencies.** Nothing under `plugins/` may import from `node_modules` outside `*.test.ts` — shipped code uses Bun built-ins and `node:*` stdlib only. The repo-root `package.json` exists for the dev toolchain (`bun check` types, the TypeScript compiler API for a boundary test, test-only fuzzing); it is not an opening to add runtime deps.
+- **No runtime dependencies.** Nothing under `plugins/` may import from `node_modules` outside `*.test.ts`: shipped code uses Bun built-ins and `node:*` stdlib only. Two imports the host provides are exempt: type-only `claude-code` under `plugins/hermitd/mod/`, and `openclaw/plugin-sdk/*` under `plugins/hermitd-relay/openclaw/`. The repo-root `package.json` exists for the dev toolchain (`bun check` types, the TypeScript compiler API for a boundary test, test-only fuzzing); it is not an opening to add runtime deps.
 - **No build step.** Skills are plain markdown. Hooks are standalone `.ts` / `.sh` scripts.
 - **Hooks fail open on transient errors.** Catch errors, `process.exit(0)`. Never exit non-zero on transient failures. An intentional policy gate may block through its documented denial contract.
 - **Consume stdin.** Every hook must read stdin to completion even if unused, to avoid broken pipe errors from Claude Code.
@@ -28,7 +28,7 @@ Test the plugin against a target project using `--plugin-dir`:
 
 ```bash
 cd /path/to/your-project
-claude --plugin-dir /path/to/hermitd
+claude --plugin-dir /path/to/hermitd/plugins/hermitd
 ```
 
 Then run `/hermitd:hatch` to create the state directory. Edits to hook and helper scripts take effect on their next run. Skill text loads at session start, so relaunch or run `/reload-plugins` after editing a skill.
@@ -43,7 +43,9 @@ claude plugin marketplace add /path/to/hermitd --scope project
 claude plugin install hermitd-feed@hermitd --scope project
 ```
 
-The `@hermitd` suffix disambiguates when both a user-scoped and a project-scoped marketplace share the same name. Remove the project marketplace when done (`claude plugin marketplace remove hermitd --scope project`).
+The `@hermitd` suffix names the marketplace. Claude Code registers [one marketplace per name](https://code.claude.com/docs/en/plugins/marketplace-reference), so on a machine that already uses `hermitd`, set `CLAUDE_CONFIG_DIR` to a separate folder for this test.
+
+Remove the project marketplace when done (`claude plugin marketplace remove hermitd --scope project`). If no other scope declares it, that also [uninstalls every plugin installed from it and deletes their saved options, secrets and data](https://code.claude.com/docs/en/plugins/cli-reference#plugin-marketplace-remove).
 
 ## Testing
 
@@ -70,7 +72,7 @@ See [Testing](plugins/hermitd/docs/testing.md) for hook test details, fixtures, 
 ### Branching
 
 - **Default: PR feature branches to `main`.** Use Conventional-Commits prefixes — `fix/<N>-<slug>`, `feat/<N>-<slug>`, or `chore/<slug>` (`<N>` is the GH issue number, omit if no issue; `<slug>` is a short kebab-case descriptor). Examples: `fix/44-self-update-race`, `feat/57-cortex-tagging`, `chore/upgrade-node-24`. Regular merge to `main`.
-- **`main` is safe as staging.** Claude Code's `/plugin update` only fires when `version` in `plugin.json` changes ([docs](https://code.claude.com/docs/en/plugins-reference#version-management)) — and `version` only bumps when a maintainer runs `/release <slug>`. Commits merged to `main` between releases are not pushed to operators on the standard install path. Their changelog entries wait in `plugins/<slug>/changelog.d/` until release time.
+- **`main` is safe as staging.** Claude Code's `/plugin update` only fires when `version` in `plugin.json` changes ([docs](https://code.claude.com/docs/en/plugins/loading#versions-and-updates)) — and `version` only bumps when a maintainer runs `/release <slug>`. Commits merged to `main` between releases are not pushed to operators on the standard install path. Their changelog entries wait in `plugins/<slug>/changelog.d/` until release time.
 - **Exception — plugin-scoped batching branch.** For explicit multi-commit features where `main` HEAD shouldn't sit half-built, branch as `<short-slug>/vX.Y.Z` (e.g. `hermit/v1.0.36`). Most contributions don't need this — when in doubt, target `main`.
 
 ### Steps
@@ -123,7 +125,7 @@ To add a first-party (pattern 1) hermit:
 1. Create `plugins/<your-hermit>/` with `.claude-plugin/plugin.json` (set `name`, `version`, `description`, `author`) and `.claude-plugin/hermit-meta.json` (set `required_core_version`, `requires`).
 2. Add the matching entry to the root `.claude-plugin/marketplace.json` `plugins[]` array — keep `name`, `version`, and the URL fields in sync.
 3. Add tests under `tests/` (bun test `*.test.ts` files, or a `tests/run-all.sh` runner — see the per-plugin pattern below).
-4. Cut releases via `/release <your-hermit>` — the skill bumps versions in both manifest and marketplace, tags as `<your-hermit>-vX.Y.Z`, and pushes.
+4. Cut releases via `/release <your-hermit>` — the skill bumps versions in both manifest and marketplace, tags as `<your-hermit>--vX.Y.Z`, and pushes.
 
 ## The `required_core_version` Convention
 
@@ -140,7 +142,7 @@ Every plugin in this fleet that depends on the core hermit declares three versio
 "dependencies": [{ "name": "hermitd", "version": "^1.0.21" }]
 ```
 
-`required_core_version` is the canonical fleet contract. It is read by the core plugin's `hermit-doctor` (the `dependencies` check) and `hermit-evolve`, and by external/third-party hermits that live outside this monorepo. The parallel `requires.hermit` field mirrors it — the two must agree, and `tests/hooks.contract.test.ts` enforces this on every CI run (test `sibling manifests: required_core_version vs requires consistency`). When you bump one, bump all three.
+`required_core_version` is the canonical fleet contract. It is read by the core plugin's `hermit-doctor` (the `dependencies` check) and `hermit-evolve`, and by external/third-party hermits that live outside this monorepo. The other two mirror it, and `tests/cross-plugin/domain-hatch.contract.test.ts` checks that all three agree. When you bump one, bump all three.
 
 When releasing core and a domain plugin together, use `/fleet-release` — it updates all three fields automatically after the core prep commit, before the domain plugin's release runs.
 

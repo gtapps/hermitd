@@ -3,7 +3,7 @@ name: deep-dive
 description: >-
   Handles "deep dive: <slug>" follow-up requests. Resolves the referenced item from
   recent briefs, does targeted web research on its primary source, and delivers a
-  focused ~10-15 line analysis via the configured channel. General follow-up by default;
+  focused ~10-15 line analysis in the conversation that asked. General follow-up by default;
   a security variant when the item is security-tagged. Invoke with /hermitd-feed:deep-dive <slug>.
 ---
 
