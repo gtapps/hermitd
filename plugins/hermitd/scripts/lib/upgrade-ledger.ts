@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { appendJsonlLine } from './append-jsonl';
+import { readConfigOrNull } from './config-read';
 import { extractSection } from './md-write';
 import { cmpSemver } from './semver';
 import { decodeDecision, mutateTask, readTasks, type Task } from './tasks';
@@ -18,6 +19,8 @@ export interface LedgerRow {
   attempt_id: string;
   touched: string[];
   at: string;
+  /** The plugin's version stamp when the row was written. */
+  applied?: string;
 }
 
 export type PendingStep = UpgradeStep & { interrupted?: true; resume_task_id?: string; plugin_root: string };
@@ -25,7 +28,7 @@ export type StepSource = { plugin: string; from: string; to: string | null; root
 
 export const ledgerPath = (dir: string) => path.join(upgradeRoot(dir), 'ledger.jsonl');
 
-export function readLedger(dir: string): LedgerRow[] {
+function readRows(dir: string): LedgerRow[] {
   let text: string;
   try { text = fs.readFileSync(ledgerPath(dir), 'utf8'); }
   catch (error) {
@@ -41,13 +44,67 @@ export function readLedger(dir: string): LedgerRow[] {
   });
 }
 
+/** The version stamps, or null when config.json cannot be read. */
+const appliedVersions = (dir: string): Record<string, unknown> | null => readConfigOrNull(dir)?._hermit_versions ?? null;
+
+const stampOf = (versions: Record<string, unknown>, plugin: string) =>
+  typeof versions[plugin] === 'string' ? versions[plugin] : '0.0.0';
+
+function stepTarget(stepId: string): { plugin: string; version: string } | null {
+  const match = /^(.+)@([^@#]+)#/.exec(stepId);
+  return match && { plugin: match[1], version: match[2] };
+}
+
+/**
+ * The outcomes that hold for the versions this agent has now. Only going back to an older version lowers a stamp, and it
+ * takes the effect of the newer steps with it. So a step above the stamp loses the rows from before its version was
+ * reached. A question that is still open stays, because its step never ran. An upgrade that has not reached its version
+ * yet keeps its rows, so it resumes where it stopped.
+ */
+export function readLedger(dir: string): LedgerRow[] {
+  const ledger = readRows(dir);
+  const versions = appliedVersions(dir);
+  if (!versions) return ledger;
+  const above = new Map<string, LedgerRow[]>();
+  for (const row of ledger) {
+    const target = stepTarget(row.step_id);
+    if (!target || cmpSemver(stampOf(versions, target.plugin), target.version) >= 0) continue;
+    above.set(row.step_id, [...above.get(row.step_id) ?? [], row]);
+  }
+  if (!above.size) return ledger;
+
+  const receipts = new Map(listAttempts(dir).map(({ attempt_id }) => [attempt_id, readReceipt(dir, attempt_id)]));
+  const finalized = [...receipts.values()].flat().filter(event => event.event === 'finalized');
+  let tasks: Task[] | undefined;
+  const dropped = new Set<LedgerRow>();
+  for (const [stepId, rows] of above) {
+    const { plugin, version } = stepTarget(stepId)!;
+    const reached = (stamp: unknown) => typeof stamp === 'string' && cmpSemver(stamp, version) >= 0;
+    // With its receipt gone nothing shows that the row is current, and repeating a step is safer than losing it.
+    const last = rows.findLastIndex(row => reached(row.applied) || !receipts.get(row.attempt_id)?.length ||
+      finalized.some(({ ts, core, siblings_confirmed }) => ts >= row.at && reached(plugin === 'hermitd'
+        ? (core as { confirmed?: unknown } | undefined)?.confirmed
+        : (siblings_confirmed as Record<string, unknown> | undefined)?.[plugin])));
+    if (last < 0) continue;
+    if (last === rows.length - 1 && rows[last].status === 'deferred') {
+      const question = stepDeferral(dir, rows)?.task_id;
+      tasks ??= readTasks(dir);
+      if (question && tasks.some(task => task.id === question && task.status === 'open')) continue;
+    }
+    for (const row of rows.slice(0, last + 1)) dropped.add(row);
+  }
+  return ledger.filter(row => !dropped.has(row));
+}
+
 export function latestLedgerRows(dir: string): Map<string, LedgerRow> {
   return new Map(readLedger(dir).map(row => [row.step_id, row]));
 }
 
 export function recordLedgerRow(dir: string, row: LedgerRow): void {
   withLock(dir, 'ledger', () => {
-    const error = appendJsonlLine(ledgerPath(dir), JSON.stringify(row));
+    const plugin = stepTarget(row.step_id)?.plugin;
+    const versions = plugin && appliedVersions(dir);
+    const error = appendJsonlLine(ledgerPath(dir), JSON.stringify(versions ? { ...row, applied: stampOf(versions, plugin) } : row));
     if (error) throw new Error(error);
   }, { attemptId: row.attempt_id });
 }
@@ -154,7 +211,8 @@ export function planLedger(dir: string, sources: StepSource[]) {
   const ledger = readLedger(dir);
   const latest = new Map(ledger.map(row => [row.step_id, row]));
   const receipts = listAttempts(dir).map(attempt => readReceipt(dir, attempt.attempt_id));
-  const interrupted = interruptedSteps(receipts, latest);
+  // An old start that a later row settled is not an interruption, even when going back dropped that row.
+  const interrupted = interruptedSteps(receipts, new Map(readRows(dir).map(row => [row.step_id, row])));
   const resumed = new Map<string, string>();
   const deferred = [...latest.values()].filter(row => row.status === 'deferred');
   if (deferred.length) {

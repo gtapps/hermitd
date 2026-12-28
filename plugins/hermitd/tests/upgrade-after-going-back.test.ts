@@ -1,0 +1,192 @@
+import { expect, test } from 'bun:test';
+import fs from 'node:fs';
+import path from 'node:path';
+import { buildPlan } from '../scripts/evolve-plan';
+import { nextStep, pendingStepWork, recordStep, resumeStep } from '../scripts/evolve-steps';
+import { upgradeRun } from '../scripts/upgrade-run';
+import { appendEvent, attemptDir, mint, readReceipt } from '../scripts/lib/upgrade-attempt';
+import { listTasks, mutateTask, readTasks } from '../scripts/lib/tasks';
+import { hermit, withDir } from './helpers/workdir';
+
+const SCRIPT = '- [script] Move the setting.\n  run: state-tmp-sweep .hermit\n  verify: state-tmp-sweep .hermit --check\n';
+const ASK = '- Ask which one to keep.\n';
+const OLD = { hermitd: '1.0.0', 'hermitd-example': '2.0.0' };
+
+/** Core 1.0.0 to 1.0.1 and a sibling 2.0.0 to 2.0.1. The core script moves `config.old` to `config.moved` and logs each run. */
+function fixture(cwd: string, core = SCRIPT, sibling = ASK) {
+  const dir = hermit(cwd);
+  const config = path.join(dir, 'config.json');
+  const root = path.join(cwd, 'core');
+  const example = path.join(cwd, 'example');
+  for (const [folder, version, steps] of [[root, '1.0.1', core], [example, '2.0.1', sibling]]) {
+    fs.mkdirSync(path.join(folder, '.claude-plugin'), { recursive: true });
+    fs.writeFileSync(path.join(folder, '.claude-plugin/plugin.json'), JSON.stringify({ version }));
+    fs.writeFileSync(path.join(folder, 'CHANGELOG.md'), `## [${version}]\n\n### Upgrade Instructions\n\n${steps}`);
+  }
+  for (const folder of ['state-templates/bin', 'scripts']) fs.mkdirSync(path.join(root, folder), { recursive: true });
+  fs.writeFileSync(path.join(root, 'state-templates/config.json.template'), '{}');
+  const log = path.join(cwd, 'runs');
+  fs.writeFileSync(path.join(root, 'scripts/state-tmp-sweep.ts'), `
+    import fs from 'node:fs';
+    const config = JSON.parse(fs.readFileSync(${JSON.stringify(config)}, 'utf8'));
+    if (!process.argv.includes('--check')) {
+      fs.appendFileSync(${JSON.stringify(log)}, 'x');
+      delete config.old;
+      config.moved = true;
+      fs.writeFileSync(${JSON.stringify(config)}, JSON.stringify(config));
+    }
+    console.log(config.moved ? 'OK' : 'FAIL');`);
+  const list = path.join(cwd, 'plugins.json');
+  fs.writeFileSync(list, JSON.stringify([
+    { id: 'hermitd-example@test', version: '2.0.1', scope: 'project', enabled: true, projectPath: cwd, installPath: example },
+  ]));
+  const stamp = (versions: object = OLD) => fs.writeFileSync(config, JSON.stringify({ _hermit_versions: versions, old: true }));
+  stamp();
+  const plan = () => buildPlan({ hermitDir: dir, pluginRoot: root, pluginListJsonPath: list });
+  const steps = () => pendingStepWork(dir, plan(), root);
+  const attempt = () => mint(dir, { source: 'evolve' }).attempt_id;
+  const run = (id: string) => upgradeRun(dir, id, 'full', root, list);
+  return {
+    dir, stamp, plan, steps, attempt, run,
+    config: () => JSON.parse(fs.readFileSync(config, 'utf8')),
+    runs: () => fs.existsSync(log) ? fs.readFileSync(log, 'utf8').length : 0,
+    /** Runs one attempt to its end, recording each prose step as `outcome`. */
+    async upgrade(outcome: 'done' | 'skipped' = 'done') {
+      const id = attempt();
+      let result = await run(id);
+      while (result.needs_model) {
+        const [step] = steps();
+        nextStep(dir, id, [step]);
+        recordStep(dir, id, step, outcome);
+        result = await run(id);
+      }
+      expect(result.state).toBe('finalized');
+      return id;
+    },
+  };
+}
+
+const UPGRADED = { _hermit_versions: { hermitd: '1.0.1', 'hermitd-example': '2.0.1' }, moved: true };
+const BOTH = ['hermitd@1.0.1#1', 'hermitd-example@2.0.1#1'];
+const ids = (steps: { id: string }[]) => steps.map(step => step.id);
+
+for (const outcome of ['done', 'skipped'] as const) {
+  test(`every upgrade after going back runs every step again: ${outcome}`, withDir(async cwd => {
+    const agent = fixture(cwd);
+    for (const round of [1, 2, 3]) {
+      agent.stamp();
+      expect(ids(agent.plan().steps)).toEqual(BOTH);
+      const id = await agent.upgrade(outcome);
+      expect(agent.config()).toEqual(UPGRADED);
+      expect(agent.runs()).toBe(round);
+      expect(readReceipt(agent.dir, id).find(event => event.event === 'plan')).toMatchObject({ from: '1.0.0', steps_pending: 2 });
+      expect(agent.plan().steps).toEqual([]);
+    }
+  }));
+}
+
+test('only the plugin that went back runs its steps again', withDir(async cwd => {
+  const agent = fixture(cwd);
+  await agent.upgrade();
+  agent.stamp({ hermitd: '1.0.1', 'hermitd-example': '2.0.0' });
+  expect(ids(agent.plan().steps)).toEqual([BOTH[1]]);
+  agent.stamp({ hermitd: '1.0.0', 'hermitd-example': '2.0.1' });
+  expect(ids(agent.plan().steps)).toEqual([BOTH[0]]);
+}));
+
+test('an interrupted upgrade resumes without repeating a finished step, also after going back', withDir(async cwd => {
+  const agent = fixture(cwd);
+  for (const round of [1, 2]) {
+    expect(await agent.run(agent.attempt())).toMatchObject({ needs_model: true });
+    expect(ids(agent.plan().steps)).toEqual([BOTH[1]]);
+    await agent.upgrade();
+    expect(agent.runs()).toBe(round);
+    agent.stamp();
+  }
+}));
+
+test('steps finished by an attempt that never finalized run again once a later one did', withDir(async cwd => {
+  const agent = fixture(cwd);
+  await agent.run(agent.attempt());
+  await agent.upgrade();
+  agent.stamp();
+  expect(ids(agent.plan().steps)).toEqual(BOTH);
+}));
+
+test('going back after the receipts are gone still runs every step again', withDir(async cwd => {
+  const agent = fixture(cwd);
+  const id = await agent.upgrade();
+  fs.rmSync(attemptDir(agent.dir, id), { recursive: true });
+  expect(agent.plan().steps).toEqual([]);
+  agent.stamp();
+  expect(ids(agent.plan().steps)).toEqual(BOTH);
+}));
+
+test('core work that has no changelog entry is offered again', withDir(async cwd => {
+  const agent = fixture(cwd);
+  const entrypoint = path.join(cwd, 'docker-entrypoint.hermit.sh');
+  const templates = path.join(cwd, 'core/state-templates/docker');
+  fs.mkdirSync(templates);
+  fs.writeFileSync(path.join(templates, 'docker-entrypoint.hermit.sh.template'), 'new\n');
+  fs.writeFileSync(entrypoint, 'mine\n');
+  fs.writeFileSync(path.join(agent.dir, 'state/template-manifest.json'), JSON.stringify({
+    version: 1, files: { 'docker/docker-entrypoint.hermit.sh': { sha256: '0'.repeat(64) } },
+  }));
+  await agent.upgrade();
+  agent.stamp();
+  expect(ids(agent.steps())).toContain('hermitd@1.0.1#docker-entrypoint');
+}));
+
+/** Defers the question step, finalizes, and opens its task. */
+async function asked(agent: ReturnType<typeof fixture>) {
+  const id = agent.attempt();
+  await agent.run(id);
+  const [step] = agent.steps();
+  nextStep(agent.dir, id, [step]);
+  const options = ['A', 'B'];
+  recordStep(agent.dir, id, step, 'deferred', { deferred: { options } });
+  const task = mutateTask(agent.dir, 'open', undefined, {
+    requester: 'agent', title: 'Which one?', done: 'Applied', 'waiting-on': 'admin', 'dedupe-key': `upgrade:${id}:${step.id}`,
+    decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1, options, resume: 'hermit-evolve/deferred-step.md#resume' }),
+  }, '') as { id: string };
+  appendEvent(agent.dir, id, 'deferred', { step_id: step.id, task_id: task.id, generation: 1 });
+  expect((await agent.run(id)).state).toBe('finalized');
+  return { id, step, task: task.id };
+}
+
+test('a question still open after going back is not asked twice, and its answer is applied', withDir(async cwd => {
+  const agent = fixture(cwd);
+  const { step, task } = await asked(agent);
+  agent.stamp();
+  expect(ids(agent.plan().steps)).toEqual([BOTH[0]]);
+  await agent.upgrade();
+  expect(listTasks(agent.dir).total).toBe(1);
+  mutateTask(agent.dir, 'answer', task, { local: true, reply: 'B' }, '');
+  const [pending] = agent.plan().steps;
+  expect(pending).toMatchObject({ id: step.id, resume_task_id: task });
+  const id = agent.attempt();
+  await agent.run(id);
+  expect(resumeStep(agent.dir, id, step.id)).toMatchObject({ answer: 'B' });
+  recordStep(agent.dir, id, pending, 'done');
+  expect(listTasks(agent.dir).total).toBe(0);
+}));
+
+test('a question whose task was moved away is asked again', withDir(async cwd => {
+  const agent = fixture(cwd);
+  const { task } = await asked(agent);
+  fs.rmSync(path.join(agent.dir, 'tasks', `${task}.md`));
+  agent.stamp();
+  expect(ids(agent.plan().steps)).toEqual(BOTH);
+}));
+
+test('an answer applied after the upgrade finished is asked again after going back', withDir(async cwd => {
+  const agent = fixture(cwd);
+  const { id, step, task } = await asked(agent);
+  mutateTask(agent.dir, 'answer', task, { local: true, reply: 'A' }, '');
+  recordStep(agent.dir, id, agent.plan().steps[0], 'done');
+  expect(readTasks(agent.dir)[0].status).toBe('closed');
+  expect(agent.plan().steps).toEqual([]);
+  agent.stamp();
+  expect(agent.plan().steps[1]).toMatchObject({ id: step.id });
+  expect(agent.plan().steps[1].resume_task_id).toBeUndefined();
+}));
