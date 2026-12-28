@@ -17,11 +17,10 @@ const append = fs.readFileSync(APPEND_PATH, 'utf8');
 
 describe('Resident prompt size budget', () => {
   test('block stays under the post-trim ceiling', () => {
-    // 10,450 held until the Stuck rule named `--option` and `--notice --task` (10,533 B).
-    // The ceiling stays put: a new rule goes in the skill that runs at that moment, or
+    // The ceiling is the size of the reworked prompt plus a small margin, and it stays put: a new rule goes in the skill that runs at that moment, or
     // in the JSON a script the turn already runs prints. Text a skill or script result
     // carries leaves this file.
-    expect(Buffer.byteLength(append, 'utf8')).toBeLessThanOrEqual(10540);
+    expect(Buffer.byteLength(append, 'utf8')).toBeLessThanOrEqual(8300);
   });
 });
 
@@ -32,26 +31,23 @@ describe('Resident prompt load-bearing anchors', () => {
   const anchors = [
     '## Operator Notification',                        // referenced by reflect + hermit-evolve
     '## Watches',
-    '## Knowledge Discipline',
-    '## Rules',
     // The unified proactive-notify invocation. Routed through bin/hermitd-run,
     // not `bun ${CLAUDE_PLUGIN_ROOT}/scripts/…`: this file is copied verbatim
     // into the operator's CLAUDE.md, where that token never expands, so the
     // model had to hand-derive a plugin-cache path to run it.
     'hermitd-run channel-send .hermit --notice',
     // A notice no chat could take stays on the host: its text never goes to a chat nobody chose.
-    'never its text in another chat',
+    'Never put its text in another chat',
     'HEARTBEAT_EVALUATE',                              // heartbeat notification trigger
     'ROUTINE_DUE',                                      // routine-monitor notification trigger
     'idle notice',                                      // cross-session idle notification trigger
-    'covered-by-memory',                               // canonical memory-suppression code
     // The audience rule: decision-seeking notices must reach the client chat.
     // Composed maintainer-only, they misroute (maintainer chat configured) or
     // vanish to Findings (non-technical, none configured) — live-fleet incident.
-    'must carry a plain-language `client` leg',
-    'not itself an operator alert',
+    'Anything that asks for a decision, a reply or an action must carry it',
+    'A denial alone is not worth a message',
     'permitted alternatives first',
-    'never retry',
+    'only after an operator says yes to that exact action, and only once',
     'hermitd-run task block',
   ];
   for (const a of anchors) {
@@ -183,9 +179,8 @@ describe('relocation targets received the moved content', () => {
   });
 
   test('proposal-triage owns the covered-by-memory protocol', () => {
-    // The APPEND states the memory-first rule in one sentence and defers the
-    // protocol (paths, exemptions, quote-the-match) to the one gate that
-    // executes it. If triage loses the code, the rule has no enforcer.
+    // The one gate that checks memory before a proposal is created. If triage
+    // loses the code, the rule has no enforcer.
     const body = fs.readFileSync(path.join(AGENTS_DIR, 'proposal-triage.md'), 'utf8');
     expect(body.includes('covered-by-memory')).toBe(true);
     expect(body.includes('## Step 1.5 — Operator memory cross-reference')).toBe(true);
@@ -195,8 +190,9 @@ describe('relocation targets received the moved content', () => {
 describe('push-format constant has exactly one owner', () => {
   // The ≤200-char push rule had 9 prose copies across 4 plugins and zero code
   // backing (the code-enforced limits are Telegram 4096 / Discord 2000 in
-  // lib/channel-send.ts, a different path). The APPEND is the single owner —
-  // it is always loaded, so every skill's pointer resolves. Each domain plugin
+  // lib/channel-send.ts, a different path). channel-responder/outbound.md is the
+  // single owner: the resident prompt sends every notice without a channel there.
+  // Each domain plugin
   // guards its own notification skills in its own suite, because CI is
   // path-filtered per plugin and a cross-plugin assertion here would never run
   // for the edits it exists to catch.
@@ -204,18 +200,17 @@ describe('push-format constant has exactly one owner', () => {
   // restatement, and this guard exists to catch exactly that.
   const CONSTANT = /≤\s*200\s*chars/;
 
-  test('core APPEND states the constant', () => {
-    expect(CONSTANT.test(append)).toBe(true);
+  test('outbound.md states the constant and the resident prompt points there', () => {
+    expect(CONSTANT.test(fs.readFileSync(CHANNEL_RESPONDER, 'utf8'))).toBe(true);
+    expect(CONSTANT.test(append)).toBe(false);
+    expect(append).toContain('When no chat is connected, follow `skills/channel-responder/outbound.md`');
   });
 
-  for (const skill of ['brief', 'channel-responder']) {
-    test(`${skill} defers to the APPEND instead of restating it`, () => {
-      const file = skill === 'channel-responder' ? 'outbound.md' : 'SKILL.md';
-      const body = fs.readFileSync(path.join(SKILLS_DIR, skill, file), 'utf8');
-      expect(CONSTANT.test(body)).toBe(false);
-      expect(body.includes('Operator Notification push format')).toBe(true);
-    });
-  }
+  test('brief defers to outbound.md instead of restating it', () => {
+    const body = fs.readFileSync(path.join(SKILLS_DIR, 'brief', 'SKILL.md'), 'utf8');
+    expect(CONSTANT.test(body)).toBe(false);
+    expect(body.includes('push format in `skills/channel-responder/outbound.md`')).toBe(true);
+  });
 
   test('brief keeps its own condensation priorities', () => {
     // The pointer replaces the shared constant, never the producer-owned

@@ -290,7 +290,7 @@ for (const source of ['startup', 'compact']) {
         expect(res.stdout).not.toContain('operator_profile');
         expect(res.stdout).not.toContain('agent_name:');
         if (source === 'compact') {
-          const index = lines.findIndex(line => line.startsWith('operator language:'));
+          const index = lines.findIndex(line => line.startsWith('language for messages nobody asked for:'));
           expect(index).toBeGreaterThan(-1);
           expect(lines.findIndex(line => line.startsWith('channel format:'))).toBeGreaterThan(index);
           expect(res.stdout.length).toBeLessThanOrEqual(1200);
@@ -336,7 +336,7 @@ for (const source of ['startup', 'compact']) {
         expect(res.exitCode).toBe(0);
         if (['discord', 'telegram'].includes(key)) {
           expect(res.stdout).toContain(`channel format: ${key}:`);
-          expect(res.stdout.indexOf('channel format:')).toBeGreaterThan(res.stdout.indexOf(source === 'compact' ? 'operator language:' : 'operator_language:'));
+          expect(res.stdout.indexOf('channel format:')).toBeGreaterThan(res.stdout.indexOf('language for messages nobody asked for:'));
         } else expect(res.stdout).not.toContain('channel format:');
         if (source === 'compact') expect(res.stdout.length).toBeLessThanOrEqual(1200);
       } finally { wd.cleanup(); }

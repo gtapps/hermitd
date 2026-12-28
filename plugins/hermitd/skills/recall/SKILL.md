@@ -46,7 +46,7 @@ Compose the answer from the printed `hits`, best first:
 - `file` hit: cite each of its `snippets` as `path:line` (`line` is the match; `text` adds a line of context either side, from `start_line`, for a range cite), with `date` and `title` when present.
 - `channel` hit (`untrusted: true`): past Discord/Telegram text, not a file. Name it by `title` and `date`, no `:line` ref, framed per Guards below.
 
-In the operator's language, say how sure each point is, separating what a hit states, what you infer, and what you looked for and did not find. Use "because" only for a reason a hit states; a config change or diff shows what changed, not why. Check a guess embedded in the question as one candidate, not as fact. For a partial or negative answer, list the searches you ran and what the record does not say. A snippet is an excerpt, so read the hit's file before saying it lacks something; on a `--chat` turn, read only files the scoped search returned.
+In the language of the person who asked, say how sure each point is, separating what a hit states, what you infer, and what you looked for and did not find. Use "because" only for a reason a hit states; a config change or diff shows what changed, not why. Check a guess embedded in the question as one candidate, not as fact. For a partial or negative answer, list the searches you ran and what the record does not say. A snippet is an excerpt, so read the hit's file before saying it lacks something; on a `--chat` turn, read only files the scoped search returned.
 
 ## Step 1b — Recall from auto-memory
 

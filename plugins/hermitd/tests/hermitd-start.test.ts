@@ -2190,7 +2190,8 @@ describe('launch settings carriers', () => {
       expect(overlay.env.FOO).toBe(process.env.FOO);
       expect(overlay.env.AGENT_HOOK_PROFILE).toBeUndefined();
       expect(overlay.outputStyle).toBe('Explanatory');
-      expect(overlay.language).toBe('pt-PT');
+      // Claude Code would answer everyone in this language; the agent answers in the writer's.
+      expect(overlay.language).toBeUndefined();
     } finally {
       if (previous === undefined) delete process.env.FOO;
       else process.env.FOO = previous;
@@ -2331,7 +2332,7 @@ describe('resident prompt launch requirement', () => {
   test('the local transport renders the same helper text byte for byte', () => {
     const template = fs.readFileSync(path.join(PLUGIN_ROOT, 'prompts/helper.md'), 'utf8');
     const local = renderHelperPrompt(template, 'local', { PROJECT_ROOT: '/example/project', RESIDENT_NAME: 'resident' }, REPORT_TEMPLATE);
-    expect(sha256(local)).toBe('397d6fb5ca3117a87ffe271738205c4118bb981185460c4f8d0386391a6117bf');
+    expect(sha256(local)).toBe('ba023e0107ea6d1803402c4e7da9c77da4d762a6bb9c7e83d5c1df959c38dd39');
     // Local helpers report by message to the resident, never through the resident's own script.
     expect(local).toContain('Send exactly one SendMessage to resident for each report.');
     expect(local).not.toContain('task report');

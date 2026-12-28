@@ -196,7 +196,7 @@ Tune from a terminal with `/hermit-settings`, or change permitted settings from 
 
 | Key | Default / options (default **bold**) |
 |-----|--------------------------------------|
-| `agent_name` | your assistant's name |
+| `agent_name` | the agent's name |
 | `groups`, `grants` | the lab's own groups, and who may do what |
 | `timezone` | machine's zone stored at setup; must be usable by the scheduler |
 | `language` | unset until chosen or learned in the first conversation |
@@ -372,7 +372,7 @@ hermitd update <name>
 ## Guides
 
 - **Configure:** the [Config Reference](plugins/hermitd/docs/config-reference.md) covers the full schema and tuning details.
-- **Use:** [Getting Started](plugins/hermitd/docs/how-to-use.md) and the [Owner's Guide](plugins/hermitd/docs/owners-guide.md) cover everyday work, decisions, and controls.
+- **Use:** [Getting Started](plugins/hermitd/docs/how-to-use.md) and the [Company Contact Guide](plugins/hermitd/docs/company-contact-guide.md) cover everyday work, decisions, and controls.
 - **Build:** the [Extension Contract](plugins/hermitd/docs/extension-contract.md) covers extension points, the stable public surface, turning features off, and evals.
 - **Automate:** [Routine Authoring](plugins/hermitd/docs/routine-authoring.md) covers schedules and prechecks. [Channel configuration](plugins/hermitd/docs/config-reference.md#channels) includes third-party channel plugins.
 - **Observe:** [Artifacts](plugins/hermitd/docs/artifacts.md) explains the dashboard, pending decisions, and pages published on request. [OpenTelemetry](plugins/hermitd/docs/opentelemetry.md) explains how to export each step to a collector you run. Event names and attributes are in [Claude Code's monitoring docs](https://code.claude.com/docs/en/monitoring-usage).

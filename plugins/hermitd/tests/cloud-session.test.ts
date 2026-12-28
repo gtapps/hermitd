@@ -7,7 +7,7 @@ import { start } from '../scripts/cloud-session';
 import { readCloudBindings } from '../scripts/lib/cloud-bindings';
 import { isContainer } from '../scripts/lib/container';
 import { mutateTask, readTasks, encodeTask } from '../scripts/lib/tasks';
-import { runPinnedScript } from './helpers/run';
+import { PLUGIN_ROOT, runPinnedScript } from './helpers/run';
 import { writeRegistryEntry } from './helpers/registry-fixture';
 import { withDir, writeConfig } from './helpers/workdir';
 
@@ -95,6 +95,7 @@ test('start uses argv settings and registers the helper; lookup skips a closed t
   expect(prompt).toStartWith('# Helper session\n');
   expect(prompt).toContain('TASK_REPORT <task-id> <result|needs-input|note>');
   expect(prompt).toContain('SendMessage to resident-at-home');
+  expect(prompt).toContain(fs.readFileSync(path.join(PLUGIN_ROOT, 'prompts/rules.md'), 'utf8'));
   expect(prompt).toContain('Example task title');
   expect(prompt).toContain('Task record details.');
   expect(prompt).toEndWith('Work on this task.');

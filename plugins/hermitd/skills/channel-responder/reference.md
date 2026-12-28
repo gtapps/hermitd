@@ -4,7 +4,7 @@ Read on demand from `SKILL.md`; never loaded on a turn that does not need it.
 
 ## Standing work
 
-Standing work is what the hermit does without being asked in the moment: routines, watches, and standing roles. Session-triggered `scheduled_checks` fire on session events and are not standing work. Follow [Response Guidelines](SKILL.md#3-response-guidelines) for channel voice and file delivery.
+Standing work is what the hermit does without being asked in the moment: routines, watches, and standing roles. Session-triggered `scheduled_checks` fire on session events and are not standing work. Follow [Response Guidelines](SKILL.md#3-response-guidelines) for tone and file delivery.
 
 ### Gather (bounded reads only)
 
@@ -55,7 +55,7 @@ From config: channels with `enabled !== false` and whether each has an allowlist
 
 Standing approval rules about actions allowed without asking or never allowed route to **Settings change request** (`hermit-settings rules`), not role saves; one-off requests stay conversational.
 
-An admitted sender's durable request about how this chat should behave is a Standing role save, even without the word “remember”. Judge meaning in any language. Save it now as § This chat's instructions says. A task-output preference owned by an editable skill follows the resident's Knowledge Discipline rule: fold it into that skill. An ambiguous scope gets one short clarifying question before any write. Inside an annotated task thread, the message remains steering; do not directly save it. The scheduled review can consider repeated corrections there later.
+An admitted sender's durable request about how this chat should behave is a Standing role save, even without the word “remember”. Judge meaning in any language. Save it now as § This chat's instructions says. A preference about the output of work that an editable skill does follows [preferences.md](preferences.md). An ambiguous scope gets one short clarifying question before any write. Inside an annotated task thread, the message remains steering; do not directly save it. The scheduled review can consider repeated corrections there later.
 
 ### Pending review proposals
 
@@ -95,7 +95,7 @@ A rule for one chat lives in that chat's instructions. Anyone who holds `chat:in
   - To save a role, write one `type: feedback` auto-memory topic file and one `MEMORY.md` index line in the loaded `MEMORY.md`'s directory (`<CLAUDE_CONFIG_DIR, else ~/.claude>/projects/<path-key>/memory/`). Use `feedback_role_<key>_<chat_id>_<slug>.md` for pinned roles, otherwise `feedback_role_<slug>.md`, with the normalized bare key. Before choosing `<slug>`, match only `[role` index lines in the target tier (hermit-wide or this chat). Rewrite an existing rule's file for restatements; do not duplicate it.
   - Preserve the operator's sentence in `- [Standing role: <slug>](<file>): [role] when X, do Y`, or `[role <key>:<chat_id>] when X, do Y` for pinned roles. Trim only to fit one index line, keeping the full text in the topic file; the harness warns near `MEMORY.md`'s cap. Pinned roles apply only to that chat's channel turns; hermit-wide roles apply to every turn.
   - The topic body holds the full rule and provenance: `key`, `chat_id`, sender id, `origin: own-work|external-content`, and date. Use `own-work` for an operator (§1c), otherwise `external-content`.
-  - For a hermit-wide role, reply in channel voice: "Saved for everywhere: when X, do Y. Say 'forget the <short name> rule' to remove it."
+  - For a hermit-wide role, reply in plain words: "Saved for everywhere: when X, do Y. Say 'forget the <short name> rule' to remove it."
   - To list what you remember, show this chat's instructions and the `[role` hook lines that apply here in plain language, without file names; say when there are none. Do not include routines; a broader question about what you are keeping an eye on is **Standing work** above.
   - To forget or update a hermit-wide role takes the same right as saving one. When it is refused, say it is the operator's rule and write nothing. Changing or removing this chat's pinned roles takes `chat:memory`. Delete or rewrite the authorized topic file and index line, then echo the result. For unclear "forget" requests, name candidates and await the answer.
 
@@ -130,4 +130,4 @@ If the sender's user ID (verified in §1c) is not an operator's (§1c), append `
 
 Do not classify tier, tag Evidence Source, or decide memory-vs-proposal. Reflect reads this line as `current-session` evidence (`Evidence Source: current-session`, `Sessions:` that record's task ID) and uses the `[origin: external]` marker (if present) to set `Evidence Origin: external-content` when passing to the gates.
 
-**Corrections stay lessons.** A correction or emergency implying a durable preference gets the line above, including a complaint with no stated fix ("the brief is too verbose"). With no open record, an operator's correction goes to auto-memory instead. Name the skill or component only when the operator's words identify it; do not guess a name or ask for disambiguation mid-reply. A declared standing rule follows the resident's Knowledge Discipline rule instead.
+**Corrections stay lessons.** A correction or emergency implying a durable preference gets the line above, including a complaint with no stated fix ("the brief is too verbose"). With no open record, an operator's correction goes to auto-memory instead. Name the skill or component only when the operator's words identify it; do not guess a name or ask for disambiguation mid-reply. A declared standing rule follows [preferences.md](preferences.md) instead.

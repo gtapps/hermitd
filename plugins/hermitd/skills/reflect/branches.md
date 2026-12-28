@@ -90,7 +90,7 @@ Reflect-generated inferences **never** use recurrence-skipping Evidence Sources 
 
 ### Evidence Validation
 
-Before acting on any proposal candidate, validate its evidence. Collect **all** candidates first, including `routine_candidates` and `procedure_candidates` from the eval runner alongside think-hard candidates, and dedup by title-slug (verdicts are matched by title; duplicates would produce ambiguous routing). Then gate them in this order:
+Before acting on any proposal candidate, validate its evidence. Collect **all** candidates first, including `routine_candidates` and `procedure_candidates` from the eval runner alongside think-hard candidates, and dedup by title-slug (verdicts are matched by title; duplicates would produce ambiguous routing). Read `.hermit/INSTRUCTIONS.md` in full and drop every candidate that goes against it, with no message and no record; one that proposes to change an instruction because the operators corrected it stays. Then gate the rest in this order:
 
 1. **Script gate** for every candidate that cites no task record: the ledger gate for a ledger-graduated candidate (built in SKILL.md step 3b from a `graduate` entry, `skill-preference:*` placements on the ledger path included), the citation gate for every other candidate with `Sessions: none`. A runner `settled-memory` candidate takes the citation gate, even when § `skill-preference:*` routing gave it an `Artifact: state/observations.jsonl` line. A candidate whose `Sessions:` names task records skips this step: triage reads the records.
 2. **Triage** for every candidate still standing, in one batch (§ Proposal triage gate). It is the only agent gate.

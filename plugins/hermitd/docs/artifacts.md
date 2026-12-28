@@ -13,7 +13,7 @@ core pre-creates no page, so an agent's pages are the operator's or lab's choice
 disable Artifacts entirely via Claude Code's own `disableArtifact`,
 `CLAUDE_CODE_DISABLE_ARTIFACT`, or `permissions.deny`). Only reachable from the
 interactive TUI session (`hermitd-start`'s surface); absent under `claude -p`.
-Main owns publishing, the same as `prompts/resident.md` § Operator Notification; step 3
+Main owns publishing; step 3
 hands one piece, a republish this session has not made yet, to a runner subagent.
 
 `config.artifacts.delivery` (`/hermit-settings page-delivery`) decides how a page someone asks for

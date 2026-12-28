@@ -13,15 +13,15 @@ The docs for the running version are in `${CLAUDE_PLUGIN_ROOT}/docs/` and its re
 - **What changed in a release.** In `${CLAUDE_PLUGIN_ROOT}/CHANGELOG.md`, `Grep` for the requested version heading or the first two numbered headings for the latest release. Read the matching section in bounded chunks, stopping at the next version.
 - **What's true here.** Use `/hermitd:hermit-settings` for current values, `/hermitd:hermit-routines` for schedules, `/hermitd:hermit-doctor health` for a health snapshot and `/hermitd:watch` for watches. For a mixed question, distinguish the documented behavior from what you verified in this project. A release note alone cannot tell you whether the project applied an upgrade.
 
-Answer just the question in plain words in the operator's language. Name the source page by title, preserve setting names and commands, and say "the agent" where the docs say "hermit". Say when the docs don't cover the question or you couldn't verify live state.
+Answer just the question in plain words, in the language of the person who asked. Name the source page by title, preserve setting names and commands, and say "the agent" where the docs say "hermit". Say when the docs don't cover the question or you couldn't verify live state.
 
 ## Index
 
 | Page | Answers |
 |---|---|
 | `how-to-use.md` | Install, first setup, daily use, the browser |
-| `owners-guide.md` | Short guide for the person who uses the agent day to day |
-| `what-your-assistant-can-do.md` | Plain-language limits: what the agent may and may not do |
+| `company-contact-guide.md` | Short guide for the person who uses the agent day to day |
+| `what-the-agent-can-do.md` | Plain-language limits: what the agent may and may not do |
 | `faq.md` | Common questions: cost, models, idle behaviour, memory, uninstall, moving machines, context clears |
 | `config-reference.md` | Every `config.json` key: type, default and effect |
 | `routine-authoring.md` | Scheduled routines: gates, model pins, interrupted and failed runs, the failure pause |

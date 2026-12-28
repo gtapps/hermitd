@@ -120,6 +120,9 @@ function operatorLanguage(agentDir: string): string | null {
     scanHits.push({ source: 'config.json:language', reason }));
 }
 
+/** Replies follow the writer; this is only the default for messages nobody asked for. */
+const languageLine = (lang: string): string => `language for messages nobody asked for: ${safe(lang)}`;
+
 function identityLines(config: ReturnType<typeof readSettledConfig>): string[] {
   const lines: string[] = [];
   const raw = config.agent_name;
@@ -172,7 +175,7 @@ function buildCompactionPointers(agentDir: string): string {
   // late is what a state-heavy hermit loses. Language is the one fact here
   // that has no other post-compaction source.
   const lang = operatorLanguage(agentDir);
-  if (lang) parts.push(`operator language: ${safe(lang)} (reply in this language)`);
+  if (lang) parts.push(languageLine(lang));
 
   const config = readSettledConfig(agentDir);
   parts.push(...identityLines(config));
@@ -477,7 +480,7 @@ function emitFullContext(source: string | null) {
   const lang = operatorLanguage(AGENT_DIR);
   const settled = readSettledConfig(AGENT_DIR);
   const preferences = [
-    ...(lang ? [`operator_language: ${safe(lang)}\nAll operator-facing prose uses this language.`] : []),
+    ...(lang ? [languageLine(lang)] : []),
     ...identityLines(settled),
     ...channelFormatHints(settled),
     ...actSurface(settled),

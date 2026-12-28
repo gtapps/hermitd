@@ -37,7 +37,6 @@ import { chromeAuthNote } from './lib/credential-probe';
 import { pyTruthy, isDict, iterChannelConfigs, getEnabledChannels, channelStateDirKey, SHELL_NAME_RE } from './lib/channel-config';
 import { clearLeakedProjectEnv, projectExports, withoutProjectEnv } from './lib/project-env';
 import { cmpSemver } from './lib/semver';
-import { sanitizeLanguage } from './lib/operator-language';
 import { outputStyleFor } from './lib/voice';
 import { generatedAutoMode, mergeOperatorAutoMode, operatorAutoModeFingerprint } from './lib/settings/operator-auto-mode';
 import { overlayHooks } from './lib/settings/overlay-hooks';
@@ -1156,8 +1155,6 @@ function renderLaunchOverlay(config: Json): string | null {
   const overlay: Json = { autoMode, env: resolveHermitEnv(config), hooks: overlayHooks(PLUGIN_ROOT) };
   const style = outputStyleFor(config.voice);
   if (style !== null) overlay.outputStyle = style;
-  const language = sanitizeLanguage(config.language);
-  if (language) overlay.language = language;
   if (!userScopeSetsInbound()) overlay.crossSessionInbound = 'accept';
   if (publishesToClaude(config)) overlay.permissions = { allow: [...ARTIFACT_PUBLISH_ALLOW] };
 

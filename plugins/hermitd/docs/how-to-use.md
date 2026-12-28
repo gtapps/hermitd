@@ -97,7 +97,7 @@ Rule of thumb: `CLAUDE.md` is read by every session in the project, helpers and 
 
 ### Replacing the resident prompt
 
-The hermit's built-in behavior rules come from the plugin's resident prompt. INSTRUCTIONS.md and memory already take precedence over those rules; to replace the rules themselves, create `.hermit/resident-prompt.md`. At every start the hermit then uses that file as its whole resident prompt instead of the shipped one. Claude Code's own system prompt stays underneath, and spawned helper sessions keep their own prompt (see [Replacing the helper prompt](#replacing-the-helper-prompt)). Empty or delete the file to go back to the shipped prompt. Changes take effect at the next restart, and a write by the hermit to this file asks for your approval first.
+The hermit's built-in behavior rules come from the plugin's resident prompt. INSTRUCTIONS.md comes first, then the instructions of a chat, then memory, and all of them take precedence over those rules. To replace the rules themselves, create `.hermit/resident-prompt.md`. At every start the hermit then uses that file as its whole resident prompt instead of the shipped one. Claude Code's own system prompt stays underneath, and spawned helper sessions keep their own prompt (see [Replacing the helper prompt](#replacing-the-helper-prompt)). Empty or delete the file to go back to the shipped prompt. Changes take effect at the next restart, and a write by the hermit to this file asks for your approval first.
 
 Start from a copy of the prompt the hermit runs today:
 
@@ -184,7 +184,7 @@ Hermit isn't just a work engine. During any session, you can ask it to reflect a
 
 You're always in control. Hermit suggests. You decide.
 
-**Handing this off to a non-developer owner?** Give them the [Owner's Guide](owners-guide.md) (talk, approve, pause, spend, who to call) and [What Your Assistant Can and Cannot Do](what-your-assistant-can-do.md), both written for someone who'll never open a terminal.
+**Handing this off to a company's contact?** Give them the [Company Contact Guide](company-contact-guide.md) (talk, approve, pause, spend, who to call) and [What the Agent Can and Cannot Do](what-the-agent-can-do.md), both written for someone who'll never open a terminal.
 
 ---
 

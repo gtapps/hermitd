@@ -159,7 +159,7 @@ alternate invocation, or weaker permission mode. The exceptions are
    plain words: `unknown_account` lists the configured `accounts`, and
    `signed_out` gives the account owner its `sign_in` command, then `then`.
 
-   Before `claude --bg`, bind a record. With `--task`, open or reuse the named source task's helper-work record using `--dedupe-key "helper:<task-id>"` and the authorized requester. Otherwise bind the current open record or open a helper-work record with a title naming the work, requester and definition of done. Work asked for in a chat binds the record the task skill opened for it, with its thread and card; a record with no conversation is for terminal and unattended work. If opening it without a source task and without a conversation, pass `--tags '["task","<requester>","auto-close"]'` with the actual requester. It closes on a decision-free result; a report with decisions waits for the operator. Bind with `task.ts note <abs>/.hermit <T-id> --owner helper:<n>`, adding `--account <name>` with `--account`, and honor any refusal before launch. Read the record's `report_id` via `task list --id <T-id> --json` as `prior_report`. Include the task id, `helper:<n>` and operator language in the brief. The helper submits once and ends on a line naming the stored report per the helper prompt. Never reopen a closed record; route later work as a new record.
+   Before `claude --bg`, bind a record. With `--task`, open or reuse the named source task's helper-work record using `--dedupe-key "helper:<task-id>"` and the authorized requester. Otherwise bind the current open record or open a helper-work record with a title naming the work, requester and definition of done. Work asked for in a chat binds the record the task skill opened for it, with its thread and card; a record with no conversation is for terminal and unattended work. If opening it without a source task and without a conversation, pass `--tags '["task","<requester>","auto-close"]'` with the actual requester. It closes on a decision-free result; a report with decisions waits for the operator. Bind with `task.ts note <abs>/.hermit <T-id> --owner helper:<n>`, adding `--account <name>` with `--account`, and honor any refusal before launch. Read the record's `report_id` via `task list --id <T-id> --json` as `prior_report`. Include the task id, `helper:<n>` and the requester's language in the brief. The helper submits once and ends on a line naming the stored report per the helper prompt. Never reopen a closed record; route later work as a new record.
 
 3. `cd <dir>` as its own Bash call, then run the command in Usage as the next
    one, so the launch stands alone in the transcript and in any approval that
@@ -226,7 +226,7 @@ on the record, and never fall back to the agent's own account.
 
 ## Follow-ups
 
-Send follow-ups using [reuse-spawned-helper.md](reuse-spawned-helper.md). Capture `prior_report` before dispatch and include the task id, `helper:<n>` and operator language. The watch relay
+Send follow-ups using [reuse-spawned-helper.md](reuse-spawned-helper.md). Capture `prior_report` before dispatch and include the task id, `helper:<n>` and the requester's language. The watch relay
 retries a blocked or declined follow-up once with that stored request.
 
 For new instructions that need a resume rather than a message (an operator follow-up, or a blocked helper the watch relay names), follow [resume.md](resume.md).

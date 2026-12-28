@@ -1,0 +1,30 @@
+### Added
+
+- The agent's prompt says whose word counts when two instructions disagree: a request from someone who may change that instruction, `INSTRUCTIONS.md`, the chat's own instructions, remembered preferences, then the defaults.
+- An instruction whose facts changed, such as a person it names who has left, holds that work and asks whoever can change it, instead of the agent choosing.
+- Before a payment, a deletion or anything else hard to undo, the agent checks the source itself, not its memory or a message.
+- A summary based on data older than its reader would expect gives the date of the data.
+- A preference about how a piece of work is done is written where that work is defined, a skill or a routine included, and the reply says where it is.
+- Cloud helpers get the shared rules that local helpers already had.
+
+### Changed
+
+- The agent's prompt, and the first reply to someone new, are shorter and in plain words. Each rule is stated once.
+- Replies use the language of the person who wrote. `language` is only for messages nobody asked for, and is no longer passed to Claude Code, which made every reply use it.
+- Asked who can read a chat, the agent says the people in it and whoever runs the agent. What it repeats from one chat in another is a matter of discretion, stated once for every channel.
+- An idea that goes against an instruction is dropped before it is reviewed, recorded or sent.
+- Monthly ideas and proactive offers send nothing when there is nothing to suggest, and report a failed run once.
+- A member who writes first is asked about their work, not about the agent's settings.
+- The two printable guides are now `docs/company-contact-guide.md` and `docs/what-the-agent-can-do.md`.
+
+### Fixed
+
+- A worker repeated an interrupted step without checking first whether it had taken effect.
+- The connector and the chat instructions disagreed on whether one chat may be mentioned in another.
+
+### Upgrade Instructions
+
+1. Read `.hermit/resident-prompt.md` and `.hermit/helper-prompt.md`. When both are missing or empty, skip this step. Never edit either file. Write one `upgrade-attempt note` with `maintainer_only: true`, in plain words, with only what applies here:
+   - `.hermit/resident-prompt.md` is non-empty: the agent runs on its own copy of the prompt, so the new text does not reach it. Two rules used to come from the chat skill or from Claude Code's language setting and now come only from the prompt, so give the first and third paragraphs of `<plugin_root>/prompts/resident.md` § Talking to people word for word, to add to that file. Without the first, replies may not follow the language of the person who wrote. Without the third, nothing tells the agent to use discretion about what it repeats between chats. Say that the rest of the new prompt can be compared with their file too.
+   - `.hermit/helper-prompt.md` is non-empty: the shared rules in `<plugin_root>/prompts/rules.md` changed, and helpers on this computer get them only when that file has them. Name the new ones: old data, hard to undo, and an instruction that no longer fits.
+   - End with: changes to these files take effect at the next restart.

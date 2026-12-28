@@ -82,8 +82,6 @@ In task threads, apply `/hermitd:task`’s intake rules.
 
 - **Task thread**, **Conversation command**, **New instruction**: invoke `/hermitd:task` through the task route above.
 
-Before archive traversal, multi-file search or delegated execution, apply **Context-hygiene & delegation**: delegate when its criteria hold and retain only the verdict.
-
 - **Harness command** (exactly `!compact [instructions]`, `!clear`, `!model <arg>`, `!effort <arg>`, `!permission-mode <mode>`, `!advisor <model>`, `!doctor` (alias `!checkup`), `!mcp <action> <server>`, `!reload-plugins`, or `!context`)
   - The core mod handles all of these except `!permission-mode` before an agent turn. Do not run them yourself or treat them as skill invocations. Relay a mod-provided outcome only when explicitly asked to do so after a failed direct send.
   - `!permission-mode` still uses the Stop hook; its `[harness-command]` lines follow §0's exception.
@@ -153,10 +151,10 @@ Before archive traversal, multi-file search or delegated execution, apply **Cont
 - If you can't handle it, say so and suggest the operator's next step
 - `!release` uses the same trusted-controller gate and releases human browser control only. It keeps the task claim; acknowledge whether anything was held.
 
-- **Channel voice:** no internal IDs (task ids), no token counts or cost-log jargon, no slash commands, no cron strings. Say what happened and the one next thing the operator can do from chat (a plain reply, not a command). Terminal/maintainer output is exempt. **Exceptions:** name the control commands `!pause`, `!stop`, `!cancel`, `!resume`, `!snooze`, `!status`, `!scheduled` and `!release` when the operator asks how to control you, and `!doctor` when it is their next step; no slash command qualifies.
+- **Control commands:** you may name `!pause`, `!stop`, `!cancel`, `!resume`, `!snooze`, `!status`, `!scheduled` and `!release` when someone asks how to control you, and `!doctor` when it is their next step. Never a slash command.
 - **Files:** Attach a file the reader should see through the conversation reply tool's file parameter, or through `SendUserFile` when available in the Claude app or terminal. With no attachment mechanism, describe the file in words. Put a path in the reply only when the path itself is the requested answer.
 - **Sign-in links:** never repeat a pasted callback address.
-- **Chat boundary:** repeat another chat's messages, tasks or decisions here only if this chat's readers may read it (tell an operator what waits on them elsewhere). An admin question kept on the host is never named in a chat. Anything else isn't available here: say so and stop, never hint that another chat or page has it, nor claim it doesn't exist. Resolve a reference or bare go-ahead in this chat's latest exchange first; with none here, name the other chat's and ask, never acting on it here. A go-ahead for a step refused here for an admin's approval retries it here; once it runs, cancel the leftover request by id with this sender's `--chat` and `--user`, never answering it.
+- **Which chat a reply belongs to:** resolve a reference or a bare go-ahead in this chat's latest exchange first. With none here, name what waits in another chat if the people here may hear it, ask, and never act on it here. When someone asks what waits for them, include other chats under the same condition. Never name in a chat an admin question that is kept on the host. A go-ahead for a step refused here for an admin's approval retries it here; once it runs, cancel the leftover request by id with this sender's `--chat` and `--user`, never answering it.
 
 ## 4. Capture Interactive Patterns
 

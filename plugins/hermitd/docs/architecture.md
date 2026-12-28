@@ -383,7 +383,7 @@ For saved and effective values see the [configuration reference](config-referenc
 ```
 config.env + channel state dirs -> hermitd-start -> launch overlay env -> Claude Code -> hooks, Bash
                                             -> shell env (tmux env file) -> MCP servers
-config.voice + config.language -> hermitd-start -> launch overlay outputStyle + language
+config.voice -> hermitd-start -> launch overlay outputStyle
 ```
 
 Truthy ambient values win over configured environment values in every carrier.
@@ -392,7 +392,7 @@ Truthy ambient values win over configured environment values in every carrier.
 
 **Operator user or managed settings:** Claude Code may resolve its own config directory from these scopes inside the session. The startup hook records the effective config directory so the watchdog can use the resident's value.
 
-**Launch overlay and process environment:** `config.env` and every channel's derived `*_STATE_DIR` reach only the launched resident through the overlay and shell environment. Relative state dirs resolve against the project root; an omitted channel state dir defaults to `.claude.local/channels/<name>`. The overlay also carries `outputStyle` and `language`; these are native settings, not environment variables.
+**Launch overlay and process environment:** `config.env` and every channel's derived `*_STATE_DIR` reach only the launched resident through the overlay and shell environment. Relative state dirs resolve against the project root; an omitted channel state dir defaults to `.claude.local/channels/<name>`. The overlay also carries `outputStyle`, a native setting and not an environment variable.
 
 **Process-scoped profile:** `AGENT_HOOK_PROFILE` remains outside the overlay. The launcher resolves it per boot and forwards it in process environment, including the tmux env file. It is removed from shared local settings.
 

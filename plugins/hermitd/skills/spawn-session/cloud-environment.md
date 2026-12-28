@@ -11,7 +11,7 @@
 
 1. Parse the environment name, optional `--name`, `--task`, `--model` and `--effort`, and the work request. Refuse before launch if any local-only flag appears. Derive a name as in [SKILL.md](SKILL.md) step 1 when absent. Read `remote` and `remote_environments` from config. If remote is off or the environment is unknown, say so and stop. Explicit model and effort win. Fill either omitted value from `delegation.model` or `delegation.effort` when set.
 2. Resolve the hermit project root and bind a task before launch as in [SKILL.md](SKILL.md) § Plan. With `--task`, validate the open source task and open or reuse its helper-work record with `--dedupe-key "helper:<task-id>"` and the authorized requester. Otherwise bind the current open task or open a record with a title, requester and definition of done; work asked for in a chat binds the record the task skill opened for it. For a new task with no source or conversation, use the local procedure's auto-close tags. Set `--owner helper:<n>` on the bound task and honor a refusal.
-3. Say which helper will run on which environment. Write the requested work and operator language as plain text in a temporary brief file inside `.hermit/state/`. The launch command reads the task title and body itself. Include any additional material it needs inline. Keep resident file paths and `@` file mentions out of the brief.
+3. Say which helper will run on which environment. Write the requested work and the requester's language as plain text in a temporary brief file inside `.hermit/state/`. The launch command reads the task title and body itself. Include any additional material it needs inline. Keep resident file paths and `@` file mentions out of the brief.
 4. From the project root, call this command with only the resolved optional flags. Pass each argument as one shell-quoted value.
 
    ```bash
@@ -26,4 +26,4 @@ Run `.hermit/bin/hermitd-run cloud-session lookup .hermit --task <T>` to find th
 
 An offline Remote Control row means that machine no longer runs the helper's session: a message to it is reported queued, but a restarted machine starts new sessions and never delivers it. For another request on the same open task, do not send to an offline helper: offer the operator a new helper on the same environment for this record (steps 1-4, with the request as its work) and say the stopped one can be resumed on that machine.
 
-For another request to a helper that is not offline, send it to the bound helper by name with the task id, `helper:<n>` and operator language. An idle row indicates the helper is available for reuse. Omit `notify_when_idle` and let the report hook announce the next receipt.
+For another request to a helper that is not offline, send it to the bound helper by name with the task id, `helper:<n>` and the requester's language. An idle row indicates the helper is available for reuse. Omit `notify_when_idle` and let the report hook announce the next receipt.
