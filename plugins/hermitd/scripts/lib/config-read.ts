@@ -103,7 +103,7 @@ export const TABLE: Record<string, Spec> = {
   env: map,
   boot_skill: str(null),
   shutdown_skill: str(null),
-  scheduled_checks: arr, // Session-triggered checks; preserve operator-authored entry fields.
+  scheduled_checks: arr, // Deprecated, nothing runs these; preserve operator-authored entry fields.
   docker: shape({ packages: arr, recommended_plugins: arr, fleet_mesh: bool(false), git_identity_mount: bool(true) }),
   browser: shape({ enabled: bool(true, { nullable: true }), default: str('agent-browser', { enum: ['agent-browser', 'chrome'] }), use_when_fetch_fails: bool(true), admins: arr, port: count(null, 1, 65535), host: str(null), temporary_links: bool(false), link_url: str(null, { pattern: 'https_origin' }), link_port: count(null, 1, 65535), inactivity_timeout: num(900, { range: [0, Infinity], nullable: true }), viewport: str(null, { pattern: 'viewport' }), saved_logins: bool(true, { nullable: true }), software_webgl: bool(true, { nullable: true }), chrome_args: arr, executable_path: str(null), chrome: str('chrome', { enum: CHROME_BUILDS }), engine: str('chrome', { enum: ['chrome', 'firefox', 'lightpanda', 'obscura'] }), engine_path: str(null), default_args: bool(true, { nullable: true }), unsafe: arr, options: map }),
   transcription: shape({ enabled: bool(true), echo: bool(true) }),
