@@ -155,6 +155,20 @@ describe('subagent-cost: happy path — async heartbeat dispatch', () => {
   test('row does not carry session_id', () => expect(rows[0]).not.toHaveProperty('session_id'));
 });
 
+test('subagent-cost: a launch whose opening prompt is gone never lands on an earlier task', async () => {
+  const layout = buildLayout();
+  try {
+    fs.writeFileSync(layout.subagentTranscriptPath, assistantEntry('claude-haiku-4-5-20251001', 1000, 400) + '\n');
+    fs.writeFileSync(layout.logPath, JSON.stringify({ cc_session_id: 'hook-session', observed_at: '2026-08-02T10:00:00.000Z', task_id: 'T-20260802-100000', bucket: 'tasks' }) + '\n');
+    fs.writeFileSync(layout.parentTranscriptPath, [
+      JSON.stringify({ type: 'user', isCompactSummary: true, turnPromptId: 'p1', timestamp: '2026-08-02T11:00:00.000Z', message: { content: 'summary' } }),
+      JSON.stringify({ ...JSON.parse(asyncLaunchEntry(layout.agentId, 'claude-haiku-4-5-20251001')), timestamp: '2026-08-02T11:01:00.000Z' }),
+    ].join('\n') + '\n');
+    const row = (await runHookAndReadLog(layout)).find(entry => entry.subagent);
+    expect(row).toMatchObject({ task_id: null });
+  } finally { fs.rmSync(layout.root, { recursive: true }); }
+});
+
 // Regression guard for the original ship-blocker: the hook summed payload.transcript_path
 // (the PARENT) instead of agent_transcript_path (the subagent). Give the two transcripts
 // unmistakably different usage and assert the row reflects the SUBAGENT.

@@ -36,7 +36,7 @@ type Joined = 'message' | 'other' | false;
 
 /**
  * `joined` says someone or something else wrote into the turn; `forged` that the channel did not deliver the message that opened it;
- * `lost` that the prompt which opened it is not in what can be read, so anyone may have asked and nothing is allowed on their account.
+ * `lost` that the prompt which opened it cannot be read, so anyone may have asked and nothing is allowed on their account.
  */
 export type RoutineOrigin = { kind: 'terminal'; proven: boolean; joined?: Joined; by?: string[] }
   | { kind: 'unknown'; lost?: true }
@@ -255,10 +255,10 @@ export function turnConversation(payload: Json): RoutineOrigin {
   if (isInjected(payload)) return { kind: 'unknown' };
   try {
     const tPath = transcriptPath(payload);
-    if (!tPath) return { kind: 'unknown' };
+    if (!tPath) return LOST;
     let { lines, prompt } = currentTurn(tPath);
-    if (!prompt.boundaryFound) return LOST;
     const agent = agentId(payload);
+    if (agent == null && !prompt.boundaryFound) return LOST;
     if (agent != null) {
       let own = launchTurn(lines, agent);
       if (!own?.boundaryFound) {
@@ -288,7 +288,7 @@ export function turnConversation(payload: Json): RoutineOrigin {
       throw error;
     }
   } catch {
-    return { kind: 'unknown' };
+    return LOST;
   }
 }
 

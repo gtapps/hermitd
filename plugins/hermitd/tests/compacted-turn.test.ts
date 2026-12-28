@@ -44,13 +44,13 @@ const compacts = (turnPromptId?: string) => [
   { type: 'user', isCompactSummary: true, isVisibleInTranscriptOnly: true, ...(turnPromptId ? { turnPromptId } : {}), message: { role: 'user', content: 'Resumo da conversa até aqui.' } },
 ];
 
-function gate(lines: object[], input: string | { file_path: string; content: string }, agent?: string) {
+function gate(lines: object[] | null, input: string | { file_path: string; content: string }, agent?: string) {
   const dir = freshDir();
   const hermit = path.join(dir, '.hermit');
   fs.mkdirSync(path.join(hermit, 'state'), { recursive: true });
   fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify(config));
   const transcript = path.join(dir, 'turn.jsonl');
-  fs.writeFileSync(transcript, lines.map(line => JSON.stringify(line)).join('\n') + '\n');
+  if (lines) fs.writeFileSync(transcript, lines.map(line => JSON.stringify(line)).join('\n') + '\n');
   return decideSettingsGate({ hook_event_name: 'PreToolUse', ...(typeof input === 'string' ? { tool_name: 'Bash', tool_input: { command: input } } : { tool_name: 'Write', tool_input: input }), cwd: dir, ...(agent ? { agent_id: agent } : {}), permission_mode: 'auto', transcript_path: transcript }, { dir: hermit });
 }
 const verdicts = (lines: object[]) => Object.fromEntries(Object.entries(CALLS).map(([name, input]) => [name, gate(lines, input)?.decision ?? 'allowed']));
@@ -96,11 +96,15 @@ for (const [session, managed] of SESSIONS) {
         [...compacts('p1'), works],
         [from('BOSS', 'p0'), works, ...compacts('p1'), works],
         [from('BOSS', 'p0'), works, ...compacts(), works],
-        [from('BOSS', 'p0'), works, ...compacts('p1'), works, ...compacts('p0'), works],
+        [from('BOSS', 'p0'), works, ...compacts('p0'), works, ...compacts('p1'), works],
       ]) {
         expect(verdicts(lines)).toEqual(every('deny'));
         expect(gate(lines, `${RUN} search .hermit salary`)?.decision).toBe('deny');
       }
+    });
+
+    test('a transcript that cannot be read shows nobody', () => {
+      expect(Object.values(CALLS).map(input => gate(null, input)?.decision)).toEqual(Object.values(CALLS).map(() => 'deny'));
     });
 
     test('work handed back by a turn whose opening message is gone belongs to nobody', () => {
@@ -118,6 +122,9 @@ for (const [session, managed] of SESSIONS) {
       expect(gate([from('MEM'), works, ...compacts('p1'), started, ...later], CALLS.costs, 'a1')?.decision).toBe('deny');
       expect(gate([from('BOSS'), works, ...compacts('p1'), started, from('MEM', 'p2'), works], CALLS.costs, 'a1')).toBeNull();
       expect(gate([...compacts('p1'), started, ...later], CALLS.costs, 'a1')?.decision).toBe('deny');
+      // The main session's own compaction says nothing about work already under way.
+      expect(gate([from('BOSS'), started, ...compacts()], CALLS.costs, 'a1')).toBeNull();
+      expect(gate([from('MEM'), started, ...compacts()], CALLS.costs, 'a1')?.decision).toBe('deny');
       // One whose start is not on record is no lost message: it reads as it always did.
       expect(gate(later, CALLS.costs, 'a1')).toBeNull();
     });
