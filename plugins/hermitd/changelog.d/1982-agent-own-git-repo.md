@@ -4,6 +4,7 @@
 - `backup.folder` says whose folder it is: `agent`, or `shared` when it is also a project. Until someone answers, or when it is shared, Git is never touched.
 - A private copy of the agent's files, state and secrets included, is made each night and before each upgrade in the Claude config folder, and kept for 7 days. In the agent's own folder it also covers files Git refuses, except nested project repositories, dependencies, caches and work files over 100 MB. It never goes in Git. `backup.enabled: false` turns both off.
 - `hermitd run backup adopt` prepares the repository of a folder saved as `agent`. In a folder that is already a repository, setup asks first whether it is only for the agent, and in a project it stops and shows how to give the agent its own folder.
+- The upgrade report says when the agent's folder could not be fully saved, why, and what to do. The upgrade itself goes on.
 - `hermitd run backup run --message "<text>" <path>...` saves only those files at once, so one change can be undone alone. Staged work and other changes stay as they are.
 - `hermitd run backup status` and the doctor say whose folder it is. The doctor warns when a remote is set and nothing is sent there.
 - `git clean` is refused, because it also deletes the agent's secrets and live state. When an operator asks for a cleanup, the agent removes the leftovers by name and says what it kept. A script that calls `git clean` gets past the rule.

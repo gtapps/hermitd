@@ -431,7 +431,13 @@ function doAdopt(agent: Agent, upgrade: boolean): Json {
   const waiting = (reason: string, detail = status.last_error) => {
     status.last_result ??= 'error';
     status.last_error = detail;
-    return { status: 'waiting', reason, detail };
+    if (!upgrade) return { status: 'waiting', reason, detail };
+    // The step counts as done, so that this never holds up the upgrade. The report is where the operator reads it.
+    const what = reason.startsWith('config_') ? "The agent's settings are not saved in Git yet" : "The agent's files are not all saved yet";
+    const next = ours
+      ? 'Once that is fixed, ask the agent to run `backup adopt`. The nightly backup alone does not finish this setup.'
+      : 'The nightly backup tries again.';
+    return { status: 'waiting', reason, detail, note: `${what}: ${detail ?? reason}. ${next}` };
   };
   try {
     if (!ours) {
