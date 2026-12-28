@@ -2,7 +2,7 @@ import { pinStateDirOrExit } from './lib/cc-compat';
 import { exitError, failJson } from './lib/cli';
 import { readTaskCostTotals, readTaskReports, taskReport } from './lib/task-report';
 import { tasksFor } from './lib/decisions';
-import { readTasks } from './lib/tasks';
+import { readTaskInventory, readTasks } from './lib/tasks';
 
 // `--ids <id,...>` reads the cited records in any state, open ones included, in the order given;
 // an id with no record is listed under `missing`.
@@ -30,7 +30,10 @@ try {
     console.log(JSON.stringify({ rows: cited.map(record => taskReport(dir, record, totals[record.id]?.cost)), missing: ids.filter(id => !byId.has(id)) }));
   } else {
     const max = limit ?? 20;
-    const rows = readTaskReports(dir, tasksFor(dir, 'agent'))
+    // An unreadable folder must not look like a quiet month.
+    const inventory = readTaskInventory(dir);
+    if (!inventory.ok) throw new Error('inventory_read_failed');
+    const rows = readTaskReports(dir, tasksFor(dir, 'agent', inventory.records))
       .filter(record => !recent || record.outcome !== 'open')
       .sort((a, b) => (b.closed_at ?? b.opened_at).localeCompare(a.closed_at ?? a.opened_at));
     console.log(JSON.stringify({ rows: rows.slice(0, max), total: rows.length, omitted: Math.max(0, rows.length - max) }));

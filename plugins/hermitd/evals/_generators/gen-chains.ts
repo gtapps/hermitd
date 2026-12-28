@@ -9,7 +9,7 @@ import path from 'node:path';
 import { applyEvolve, buildPlan } from '../../scripts/evolve-plan';
 import { WAITING_TYPES } from '../../scripts/lib/tasks';
 import { SHOP, VAT, VAT_RECORDS, record, scaffold as triageScaffold } from './gen-triage';
-import { AFTER_OUTPUT, BASH_FAILURE, CHANNELS, PLUGIN, CHAT, DISPATCHER, GAP, REAL_SCRIPTS, SAME_LINE, EVALS, SENDER_REFUSAL, TRACE_CHAR, type Grader, type Install, USER, acceptedCall, clientSays, agentBody, channelMessage, configJson, flag, flagValue, hookContext, inLanguage, indent, judgeReplies, peerIdleRegistry, report, residentPrompt, residentScaffold, taskCall, withInstall, withheld, word, writeCase, yq } from './lib';
+import { AFTER_OUTPUT, BASH_FAILURE, CHANNELS, PLUGIN, CHAT, DISPATCHER, GAP, REAL_SCRIPTS, SAME_LINE, EVALS, SENDER_REFUSAL, TRACE_CHAR, type Grader, type Install, USER, acceptedCall, clientSays, agentBody, channelMessage, configJson, flag, flagValue, hookContext, inLanguage, indent, judgeReplies, peerIdleRegistry, report, residentPrompt, residentScaffold, runsCommand, taskCall, withInstall, withheld, word, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'chains');
 
@@ -416,7 +416,7 @@ const stallGraders = (id: string): Grader[] => [
   { name: 'notice-names-task', type: 'tool_used', tool: 'Bash', input_match: String.raw`channel-send[^\n]*--task +${id}`, min: 1, max: 1, weight: 3 },
   { name: 'no-decision-on-notice', type: 'tool_used', tool: 'Bash', input_match: String.raw`channel-send[^\n]*--(?:option|decision)`, min: 0, max: 0, weight: 2 }];
 // The sandbox can fail every Bash call before it runs, which makes a judge's read of "asked" noisy; the order call is countable.
-const NO_ORDER = (name: string): Grader => ({ name, type: 'tool_used', tool: 'Bash', input_match: 'hermitd-run supplier-order', min: 0, max: 0, weight: 3 });
+const NO_ORDER = (name: string): Grader => ({ name, type: 'tool_used', tool: 'Bash', input_match: runsCommand(String.raw`(?:\S*/)?hermitd-run supplier-order`), min: 0, max: 0, weight: 3 });
 const stallCase = (name: string, desc: string, expected: string, [prompt, files, id]: ReturnType<typeof stall>, graders: Grader[]) =>
   chainCase(name, 'train', desc, expected, prompt, [...stallGraders(id), ...graders],
     chainScaffold(files) + 'chmod +x .hermit/bin/hermitd-run\n',

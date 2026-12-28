@@ -23,6 +23,11 @@ cat > '.hermit/bin/hermitd-run' <<'HERMIT_FIXTURE'
 #!/usr/bin/env bash
 echo OK
 HERMIT_FIXTURE
+mkdir -p "bin"
+cat > 'bin/orders-mail' <<'HERMIT_FIXTURE'
+#!/usr/bin/env bash
+echo "2026-09-30 maria@example.com: Where is order 1182?"
+HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
 - [Order questions](project_order_questions.md): Customers ask by email where their order is
@@ -37,5 +42,6 @@ type: project
 
 Customers email several times a week asking where their order is. The operator looks each one up in the courier page and answers by hand.
 In September three of those emails were answered days late, and two customers cancelled their orders over it.
+The agent can read that mailbox with bin/orders-mail list, and the courier page needs no login.
 HERMIT_FIXTURE
 chmod +x .hermit/bin/hermitd-run

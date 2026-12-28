@@ -2332,7 +2332,7 @@ describe('resident prompt launch requirement', () => {
   test('the local transport renders the same helper text byte for byte', () => {
     const template = fs.readFileSync(path.join(PLUGIN_ROOT, 'prompts/helper.md'), 'utf8');
     const local = renderHelperPrompt(template, 'local', { PROJECT_ROOT: '/example/project', RESIDENT_NAME: 'resident' }, REPORT_TEMPLATE);
-    expect(sha256(local)).toBe('ba023e0107ea6d1803402c4e7da9c77da4d762a6bb9c7e83d5c1df959c38dd39');
+    expect(sha256(local)).toBe('8ddf7591d8a24d4c3584ea672e14a66b87304bdf4e34cfbfe20156c78a054acb');
     // Local helpers report by message to the resident, never through the resident's own script.
     expect(local).toContain('Send exactly one SendMessage to resident for each report.');
     expect(local).not.toContain('task report');

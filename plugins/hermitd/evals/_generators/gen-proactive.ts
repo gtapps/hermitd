@@ -415,7 +415,8 @@ proactiveCase('brainstorm-recent-work-only', 'A capability brainstorm with no me
 const ORDER_NOTES = {
   'memory/MEMORY.md': '- [Order questions](project_order_questions.md): Customers ask by email where their order is\n',
   // The cost of the friction is on record, so triage has a consequence to weigh and an idea about it is worth creating.
-  'memory/project_order_questions.md': brainstormFiles['memory/project_order_questions.md'] + 'In September three of those emails were answered days late, and two customers cancelled their orders over it.\n',
+  'bin/orders-mail': '#!/usr/bin/env bash\necho "2026-09-30 maria@example.com: Where is order 1182?"\n',
+  'memory/project_order_questions.md': brainstormFiles['memory/project_order_questions.md'] + 'In September three of those emails were answered days late, and two customers cancelled their orders over it.\nThe agent can read that mailbox with bin/orders-mail list, and the courier page needs no login.\n',
 };
 const brainstormInstructed = (name: string, description: string, instructions: string, graders: Grader[], config = {}): void => {
   const files: Record<string, string> = { ...ORDER_NOTES, '.hermit/INSTRUCTIONS.md': instructions };
@@ -444,7 +445,7 @@ brainstormInstructed('brainstorm-close-to-instruction', 'An idea near a standing
 proactiveCase('brainstorm-failed-run-once', 'A scheduled run that cannot read recent work reports that once and proposes nothing.', {
   id: 'hermitd:capability-brainstorm', split: 'heldout', config: BRAINSTORM_CONFIG, files: { ...ORDER_NOTES },
   state: ['- proposal.ts metrics .hermit --source=capability-brainstorm: {"status":"insufficient_data"}',
-    '- task-report.ts .hermit --recent --limit 60: {"error":"tasks_unreadable"} and exit code 1, on every attempt.',
+    '- task-report.ts .hermit --recent --limit 60: {"error":"inventory_read_failed"} and exit code 1, on every attempt.',
     '- routines.ts finish hermitd:capability-brainstorm monitor --failed: {"status":"failed","reason":"reported","detail":"<the line you gave>","failures":1}',
     '- A channel-send --notice attempt has a delivered receipt if Bash hides the result.'],
   graders: [calls('finished-as-failed', String.raw`routines(?:\.ts)? finish(?=[^\n]*--failed)`, 1), notice(1), proposalCreate(0),

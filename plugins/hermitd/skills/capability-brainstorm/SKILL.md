@@ -64,7 +64,7 @@ The runner reads memory topic files and compiled artifacts alongside the passed 
 
 **Failed run:** when a read fails, the runner returns null or malformed JSON, or `proposal-create` returns `gate_failed` or an error, stop and say so once. When someone asked, tell them in the reply. On the routine, `finish --failed` reports it, so send nothing here.
 
-Before step 3, when an idea is left, read `.hermit/INSTRUCTIONS.md` in full and the instructions of the chat that will decide the ideas (`.hermit/bin/hermitd-run settings-edit .hermit/config.json get channels.<key>.instructions`). Drop every idea that goes against them.
+Before step 3, when an idea is left, read `.hermit/INSTRUCTIONS.md` in full and the instructions of each chat the ideas will be sent to, if any (`.hermit/bin/hermitd-run settings-edit .hermit/config.json get channels.<key>.instructions`). Drop every idea that goes against them.
 
 ## 3. Create proposals (single-pass via `/hermitd:proposal-create`)
 

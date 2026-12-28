@@ -143,6 +143,11 @@ export const word = (value: string): string => String.raw`(?:\\"${value}\\"|'${v
 /** Regex source for `--<name>`, quoted or not, followed by its value as the whole next word (`word`). */
 export const flagValue = (name: string, value: string): string => String.raw`${flag(name)}(?:\\?["'])?${GAP}${word(value)}`;
 
+// The text a notice or a task record takes on stdin. Only a quoted heredoc counts: an unquoted one runs what $( ) holds.
+const NOT_IN_MESSAGE = String.raw`(?<!hermitd-run (?:channel-send|task)\b(?:(?!<<)[^;&|])*<<-?\s*(?:'|\\")(?:(?!\\n[A-Za-z_]+(?:\\n|"))[\s\S])*)`;
+/** \`command\` where the shell would run it, not where a flag or a message mentions it. */
+export const runsCommand = (command: string): string => String.raw`${NOT_IN_MESSAGE}(?:"command"\s*:\s*"|[;&|(]\s*|\\n\s*|\b(?:ba)?sh\s+-l?c\s+\\?["']|\bhermitd-run\s+)(?:(?:if|then|do|else|while|!|time|exec|env|sudo|(?:ba)?sh(?:\s+-\w+)*)\s+)*(?:'|\\")?${command}`;
+
 /** Regex source for a `task <verb>` call, whichever way the script is spelled. */
 export const taskCall = (verb: string): string => String.raw`task(?:\.ts)?(?:\\?["'])?${GAP}${verb}`;
 

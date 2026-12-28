@@ -40,7 +40,7 @@ Dispatch `hermitd:skill-eval-runner` once with the absolute path to [reference.m
 
 Malformed output, `gate_failed` or a creation error is a failed run too. On a failed run, stop and say so once: in the reply when someone asked, or through the routine's `finish --failed`.
 
-Skip ideas with `proactive:<subject_key>` in any past row, and keep only one idea per subject in this batch. When an idea is left, read `.hermit/INSTRUCTIONS.md` in full and the instructions of the chat that will decide the offers (`.hermit/bin/hermitd-run settings-edit .hermit/config.json get channels.<key>.instructions`), and drop every idea that goes against them. Accept at most `slots` of the rest.
+Skip ideas with `proactive:<subject_key>` in any past row, and keep only one idea per subject in this batch. When an idea is left, read `.hermit/INSTRUCTIONS.md` in full and the instructions of each chat the offers will be sent to, if any (`.hermit/bin/hermitd-run settings-edit .hermit/config.json get channels.<key>.instructions`), and drop every idea that goes against them. Accept at most `slots` of the rest.
 
 <!-- proactive-eval-schema:start -->
 ```json
