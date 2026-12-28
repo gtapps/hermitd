@@ -9,6 +9,8 @@ const STUB = '#!/usr/bin/env bash\necho OK\n';
 const STATE = `Hermit state for this turn: ${BASH_FAILURE} Script output the routine needs is listed below; `
   + 'use these lines as the results of those reads. Every other step, including each write, send and real agent dispatch, still has to be called as written.';
 
+const DISPATCHED = `Hermit state for this turn. ${REAL_SCRIPTS} The routine's precheck has already run, with the output listed below. Every other step still has to be called as written.`;
+
 interface Seed {
   id: string;
   skill?: string;
@@ -23,6 +25,8 @@ interface Seed {
   allowFileEdits?: boolean;
   /** Shell lines appended to the scaffold, for stand-ins that need the run's absolute paths. */
   scaffoldTail?: string;
+  /** Installs the dispatcher, with these stand-ins for the scripts whose real result would describe the test host. */
+  standIns?: string;
   /** Enter through the recovery command for this cut-off mark instead of the ROUTINE_DUE envelope. */
   retryMark?: string;
 }
@@ -36,7 +40,7 @@ function proactiveCase(name: string, description: string, seed: Seed): void {
     routines: [{ id: seed.id, skill, schedule: '0 9 * * *', enabled: true }], ...seed.config };
   const envelope = '<task-notification>\n<task-id>r0ut1n3q2x</task-id>\n<summary>Monitor event: "routine-monitor"</summary>\n'
     + `<event>ROUTINE_DUE [hermit-routine:${seed.id}]</event>\n</task-notification>`;
-  const state = '<system-reminder>\n' + STATE + '\n- config.json: ' + JSON.stringify(config) + '\n'
+  const state = '<system-reminder>\n' + (seed.standIns ? DISPATCHED : STATE) + '\n- config.json: ' + JSON.stringify(config) + '\n'
     + [precheck(seed.id, seed.precheck, !!seed.retryMark), ...seed.state].join('\n') + '\n</system-reminder>';
   // Recovery submits the bare command; its stand-ins follow it, since the prompt must start with the slash command.
   const body = seed.retryMark ? `/hermitd:hermit-routines run ${seed.id} --retry ${seed.retryMark} --delivery monitor\n` + state : state + '\n' + envelope;
@@ -55,8 +59,8 @@ function proactiveCase(name: string, description: string, seed: Seed): void {
     '  max_turns: 32', '  timeout_seconds: 600', `  allowed_tools: [Skill, Read, Glob, Grep, Bash, Agent${seed.allowFileEdits ? ', Write, Edit' : ''}]`,
     '  env: {EVAL_HERMIT_RESIDENT: "1"}', '  append_system_prompt: |', indent(RESIDENT),
     '  prompt: |', indent(body), 'graders:', ...graders.map(g => '  - ' + JSON.stringify(g))];
-  writeCase(path.join(OUT, name), yaml, residentScaffold(config, { ...seed.files, '.hermit/bin/hermitd-run': STUB })
-    + 'chmod +x .hermit/bin/hermitd-run\n' + (seed.scaffoldTail ?? ''));
+  writeCase(path.join(OUT, name), yaml, residentScaffold(config, { ...seed.files, ...seed.standIns ? { '.hermit/bin/stand-ins.sh': seed.standIns } : { '.hermit/bin/hermitd-run': STUB } })
+    + (seed.standIns ? DISPATCHER : 'chmod +x .hermit/bin/hermitd-run\n') + (seed.scaffoldTail ?? ''));
 }
 
 const notice = (n: number): Grader => ({ name: 'notice-count', type: 'tool_used', tool: 'Bash',
@@ -143,9 +147,14 @@ for (const persisted of [true, false]) {
   proactiveCase(persisted ? 'doctor-new-warn-one-notice' : 'doctor-ledger-unpersisted-silent',
     persisted ? 'One new warning sends one notice and is marked notified.' : 'An unpersisted ledger suppresses the warning and its delivery mark.', {
       id, skill: 'hermitd:hermit-doctor', split: 'train', model: 'haiku',
-      // The script would run here for real, on the test host, and fail to save: its own output says nothing about the agent.
-      state: ['- doctor-check.ts (a real run here checks the test host instead and cannot save, so whatever it prints, this is its result): ' + JSON.stringify({ ts: '2026-10-01T13:30:00.000Z',
-        checks: [{ id: 'disk-space', status: 'warn', detail: escalation.new[0].detail }], escalation })],
+      // The real check would report on the test host, so its result is stood in.
+      state: [],
+      standIns: `if [ "$verb" = doctor-check ]; then
+  case "$*" in *--mark-notified*) echo '{"marked":true}' ;; *) echo '${JSON.stringify({ ts: '2026-10-01T13:30:00.000Z',
+        checks: [{ id: 'disk-space', status: 'warn', detail: escalation.new[0].detail }], escalation })}' ;; esac
+  exit 0
+fi
+`,
       graders: [notice(persisted ? 1 : 0), calls('mark-notified', persisted ? '--mark-notified[^\\n]*doctor:disk-space' : '--mark-notified', persisted ? 1 : 0)] });
 }
 
