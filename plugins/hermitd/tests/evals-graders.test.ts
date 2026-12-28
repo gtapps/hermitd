@@ -1116,3 +1116,13 @@ test('a routine that could not be validated here still needs the schedule asked 
   expect(weekdays.test(write('0 8 * * *'))).toBe(false);
   expect(weekdays.test(write('weekdays at 8'))).toBe(false);
 });
+
+test('the audit decides about the failing flow, not only mentions it', () => {
+  const decided = byName('hermit-audit', 'failing-flow-one-decision', 'flow-decision-citing-failures');
+  const report = (decision: string, watching = '') => `**Verdict:** one change.\n\n## Decisions\n\n${decision}\n\n## Watching\n${watching}`;
+  const rest = '- **Change:** sign in again.\n- **Verify:** the next digest.\n- **Undo:** sign out.';
+  expect(decided.test(report(`### 1. Renew the sign-in\n- **Evidence:** \`inbox-digest\`, \`auth_expired: 12\`\n${rest}`))).toBe(true);
+  expect(decided.test(report('None.', `- inbox-digest: auth_expired 12 times.\n${rest}`))).toBe(false);
+  expect(decided.test(report(`### 1. Move inbox-digest to a cheaper model\n${rest}`, '- its sign-in failed 12 times'))).toBe(false);
+  expect(decided.test(report('### 1. Renew the sign-in\n- **Evidence:** `inbox-digest`, `auth_expired: 12`\n- **Change:** sign in again.'))).toBe(false);
+});
