@@ -33,7 +33,7 @@ php ${CLAUDE_PLUGIN_ROOT}/php/forge.php preview-reboot <server>
 
 Resolves `<server>` to the canonical record and prints `{"server":{"id","name","ip_address"}}`. No mutation.
 
-**Step 2: Relay to operator.** Show the canonical target.
+**Step 2: Relay to the requester.** Show the canonical target.
 
 **Step 3: Execute.**
 
@@ -60,7 +60,7 @@ echo '[<server-id>, {"type":"cpu_load","operator":"gte","threshold":90,"notify":
   | php ${CLAUDE_PLUGIN_ROOT}/php/forge.php preview createMonitor
 ```
 
-Prints `plan_id`, `expires_at`, `verb` and `path` (`POST /orgs/<org>/servers/<id>/monitors`), the `body` payload, and the canonical `server`. A `status` of `denied` means policy blocks the method: relay its `reason` and `lift` entries to the operator, who alone can edit `.env`.
+Prints `plan_id`, `expires_at`, `verb` and `path` (`POST /orgs/<org>/servers/<id>/monitors`), the `body` payload, and the canonical `server`. A `status` of `denied` means policy blocks the method: relay its `reason` to the requester. If it has `lift` entries, relay those too, and say that only the owner can edit `.env`, on the host.
 
 **Step 2: Relay.** Show the canonical server and payload.
 
@@ -84,7 +84,7 @@ php ${CLAUDE_PLUGIN_ROOT}/php/forge.php policy
 
 It prints `reachable` (installed endpoint methods), each shipped tier's `state` (`denied` or `lifted`), the `.env` lifts in `env_lifts`, `project_deny`, and any `warnings`.
 
-Only the operator can widen this, by editing `.env` — which the agent cannot do:
+Only the owner can widen this, by editing `.env` on the host, which the agent cannot do:
 
 - `FORGE_POLICY_ALLOW_TIERS=destructive` lifts a whole tier
 - `FORGE_POLICY_ALLOW=deleteMonitor` lifts named methods only

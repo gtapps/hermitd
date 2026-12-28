@@ -25,9 +25,9 @@ Resolves `<server>` and `<site>` to their canonical SDK records and prints:
 {"server":{"id":12345,"name":"prod-web-01","ip_address":"1.2.3.4"},"site":{"id":67890,"name":"myapp.com"}}
 ```
 
-No network write. A `status` of `no_match` or `ambiguous` instead lists `choices`: ask the operator which one they meant.
+No network write. A `status` of `no_match` or `ambiguous` instead lists `choices`: ask the requester which one they meant.
 
-### Step 2 — Relay canonical target to operator
+### Step 2: Relay canonical target to the requester
 
 Show the canonical server name, IP, site name, and IDs.
 
@@ -59,7 +59,7 @@ php /ABS/php/forge.php deploy-watch <server-id> <site-id> <deploy-id>
 
 The `TERMINAL` line carries only numeric IDs (never display names) — Forge server names can contain spaces, which would break the space-delimited fields.
 
-`/hermitd:watch` registers this as an ad-hoc watch. The loop stops itself after 180 polls or at the 15-minute deadline, whichever comes first, and ends with a `timeout` terminal line. It is otherwise quiet, emitting only on status change. On any `TERMINAL` line the command exits and core clears the registry entry automatically; that line carries everything Step 5 needs.
+`/hermitd:watch` registers this as an ad-hoc watch. The loop stops itself after 180 polls or at the 15-minute deadline, whichever comes first, and ends with a `timeout` terminal line. It is otherwise quiet, emitting only on status change. On any `TERMINAL` line the command exits. That line carries the IDs and status for Step 5; the names and IP come from Step 1. Report in Step 5 before the watch's registry entry is cleared, because `--watch` finds the chat through it.
 
 ### Step 5 — On the terminal watch event
 
@@ -131,6 +131,6 @@ tags: [deploy, failure, <site-name>]
 
 ## Notes
 
-- `<server>` and `<site>` accept name, hostname, URL hostname, or numeric ID. An unmatched or ambiguous name returns `status` `no_match` or `ambiguous` with `choices`, and nothing runs.
+- `<server>` accepts a server name, IP address or numeric ID. `<site>` accepts a site name, URL, alias or numeric ID. An unmatched or ambiguous name returns `status` `no_match` or `ambiguous` with `choices`, and nothing runs.
 - Claude Code requests native approval before deploy and reboot execution.
 - For reading logs without a deploy action, use `/hermitd-laravel-forge:forge-logs`.

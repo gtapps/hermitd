@@ -2,14 +2,14 @@
 
 ## channels
 
-Show current channel configuration from `get channels`. The `channels.primary` key (if set) is a magic pointer to the preferred outbound channel, not a channel itself: display it on its own line above the channel list:
+Show current channel configuration from `get channels`. The `channels.primary` key (if set) names the main channel and decides no delivery. It is not a channel itself: display it on its own line above the channel list:
 ```
 Channels:
   Primary: discord    (or "none")
   discord  enabled  allowed_users: [123456789]  briefing chat: 987654321  state_dir: /abs/path/...
   (or "No channels configured")
 ```
-"briefing chat" is where unattended sends go: `routes.home`, from `get routes`, one chat for the whole agent. Say "not set" when it is missing.
+"briefing chat" is where briefings go by default: `routes.home`, from `get routes`, one chat for the whole agent. Say "not set" when it is missing.
 Ask what to do next, offering: add discord / add telegram / remove <name> / edit <name> / primary <name> / primary clear / done (default done).
 Offer `add <name>` only for a channel absent from `channels`.
 Loop until operator says "done":
@@ -17,7 +17,7 @@ Loop until operator says "done":
 - **remove <name>:** `unset channels.<name>`. If `channels.primary === <name>`, run `unset channels.primary` **first** (a dangling pointer fails validation and the write would be refused) and tell the operator: "Also cleared `channels.primary` (was pointing at the removed channel)."
 - **edit <name>:** Sub-menu: "What to change? (allowed_users / briefing_chat / enabled / recall / operators / instructions / format / record / group / done)"
   - **allowed_users:** "Paste user IDs (space-separated), or 'clear' to allow everyone, or 'block' for empty array." → `set channels.<name>.allowed_users '["id",...]'` (clear ⇒ `unset channels.<name>.allowed_users`).
-  - **briefing_chat:** the chat for unattended sends (briefings, notices, weekly review). Chosen in channel setup, else set once from the paired DM or the first chat the agent replies to, and never moved by an inbound message, so it takes an explicit change here. Ask: "Paste the chat/channel ID that should receive briefings (current: `<value>`)." ID discovery is the same as for a group chat. Discord: Developer Mode → right-click the chat → Copy Channel ID; Telegram: forward a message from it to `@userinfobot` (group IDs are negative integers). Change the route named `home` with [access.md](access.md), as `{"routes":{"home":{"to":"<name>:<id>"}}}`. Being the home chat gives nobody there a right.
+  - **briefing_chat:** the chat for briefings and the weekly review, unless `send.briefing` names another route. Other notices follow `send`. Chosen in channel setup, else set once from the paired DM or the first chat the agent replies to, and never moved by an inbound message, so it takes an explicit change here. Ask: "Paste the chat/channel ID that should receive briefings (current: `<value>`)." ID discovery is the same as for a group chat. Discord: Developer Mode → right-click the chat → Copy Channel ID; Telegram: forward a message from it to `@userinfobot` (group IDs are negative integers). Change the route named `home` with [access.md](access.md), as `{"routes":{"home":{"to":"<name>:<id>"}}}`. Being the home chat gives nobody there a right.
   - **enabled:** `toggle channels.<name>.enabled`.
   - **recall:** "Isolate chats? (yes / no)" Yes: `unset channels.<name>.isolate_chats`; no: `set channels.<name>.isolate_chats false`. "Chat IDs to share with every chat on every channel, or none?" IDs: `set channels.<name>.shared_chats '["id",...]'`; none: `unset channels.<name>.shared_chats`. "Chat IDs to leave out when other chats search, or none?" IDs: `set channels.<name>.unsearchable_chats '["id",...]'`; none: `unset channels.<name>.unsearchable_chats`. Say it is left out of search, not secret: the agent can still know what was said there.
   - **operators:** "Paste the user IDs of the people who run the agent from this channel, or none." IDs: `set channels.<name>.operators '["id",...]'`; none: `set channels.<name>.operators '[]'`, and the agent is run from the host. To give someone one right instead, use [access.md](access.md).
@@ -29,4 +29,4 @@ Loop until operator says "done":
 
 - **primary <name>:** Validate `<name>` exists as a key in `channels` (and is not `primary` itself). If valid, `set channels.primary <name>`. The home chat stays where it is: say which chat that is, and offer `briefing_chat` to move it. If invalid, reject: "No channel named `<name>` configured. Add it first with `add <name>`."
 - **primary clear:** `unset channels.primary`. The home chat stays where it is.
-Note: "Channel changes take effect on next `hermitd-start` run (type `/hermitd:hermit-restart` in a terminal or the Claude app). `channels.primary`, `routes` and `send` are read on every send, so they need no restart."
+Note: "Channel changes take effect on next `hermitd-start` run (type `/hermitd:hermit-restart` in a terminal or the Claude app). `routes` and `send` are read on every send, so they need no restart."

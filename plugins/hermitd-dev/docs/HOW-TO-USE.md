@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- [Claude Code](https://code.claude.com) v2.1.318+
+- [Claude Code](https://code.claude.com) v2.1.354+ (required by hermitd core)
 - [hermitd](https://github.com/gtapps/hermitd) core, installed and hatched; `/hermitd-dev:hatch` enforces the required version from `.claude-plugin/hermit-meta.json`
 - [Bun](https://bun.sh) (the Bun version hermitd core requires; it runs the hook scripts)
 
@@ -23,7 +23,7 @@ The wizard configures protected branches and installs strict hook enforcement wi
 
 ## The Dev Cycle
 
-After `/hatch`, git safety uses core's approval prompts and the strict push guard.
+After `/hatch`, git safety uses core's check of who asked for a risky command and the strict push guard.
 
 ### 1. Plan
 
@@ -31,7 +31,7 @@ Break the task into ordered steps as notes on its task record. Skip for trivial 
 
 ### 2. Branch and implement
 
-Follow the project's development workflow. Core's approval prompts and, on always-on hermits, `git-push-guard` at strict enforce git safety.
+Follow the project's development workflow. Core's check of who asked and, on always-on hermits, `git-push-guard` at strict enforce git safety.
 
 ### 3. Verify and publish
 
@@ -39,7 +39,7 @@ Follow the project's own tests and workflow. Run `/simplify` for cleanup and ver
 
 ### 4. Reflect
 
-At every task boundary, the hermit invokes `reflect` to surface patterns. These become proposals you can accept or dismiss.
+The agent reflects daily when something is due, after routines configured to reflect, and on scheduled skill checks. What it suggests waits for a yes from whoever decides proposals.
 
 ---
 

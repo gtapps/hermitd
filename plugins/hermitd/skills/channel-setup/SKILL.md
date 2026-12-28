@@ -121,7 +121,7 @@ Staying on the host writes nothing. For a chat, follow [Change it](../hermit-set
 
 ### 6e. Primary channel
 
-Skip this with one configured channel. Otherwise re-read config, and when at least two channel objects have `enabled: true` and `channels.primary` is unset, ask with `AskUserQuestion` (header: "Primary") which enabled channel should receive default outbound messages: this channel first as the default, then each other enabled channel by name. Write the answer:
+Skip this with one configured channel. Otherwise re-read config, and when at least two channel objects have `enabled: true` and `channels.primary` is unset, ask with `AskUserQuestion` (header: "Primary") which enabled channel is the main one, saying that `routes` and `send` decide where messages go: this channel first as the default, then each other enabled channel by name. Write the answer:
 
 ```bash
 bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json set channels.primary <name>

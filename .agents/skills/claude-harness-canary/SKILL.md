@@ -212,12 +212,12 @@ Seed exactly one eligible fake channel:
 
 ```json
 {
+  "chat_commands": { "$access": 1 },
   "channels": {
-    "primary": "canary",
-    "canary": {
-      "enabled": true,
-      "default_chat_id": "canary-chat"
-    }
+    "canary": { "enabled": true }
+  },
+  "routes": {
+    "home": { "to": "canary:canary-chat" }
   }
 }
 ```

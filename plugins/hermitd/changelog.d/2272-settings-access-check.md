@@ -10,7 +10,7 @@
 - When no person started the turn, a protected change is refused and the agent saves one question that says which right the answer takes. Only someone who holds that right can say yes. With no chat chosen for these questions, it is asked in the chat the work belongs to when someone there holds the right, otherwise on the host.
 - A standing role for the whole agent takes `settings:instructions` instead of `security:permission-rules`.
 - A protected value or path the check cannot read is refused with a hint, instead of asked about.
-- `enroll_chats` and `approval_chats` are gone. A lab that wants a second person's yes for a change adds its own rule to `permissions.ask`.
+- `enroll_chats` and `approval_chats` are gone. A lab that wants an explicit yes for a change adds its own rule to `permissions.ask`.
 - New agents get no ask rules for hermitd's own files. The upgrade removes the ones hermitd added and keeps the lab's.
 
 ### Upgrade Instructions

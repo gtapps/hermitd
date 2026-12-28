@@ -66,7 +66,7 @@ Quick asks four core questions covering setup mode, deployment, chat and who the
 
 ### INSTRUCTIONS.md
 
-The agent's instructions: they hold in every chat and belong to its operators. (Instructions for one chat are a [channel setting](config-reference.md#channels-keys).) The agent reads the file at startup, `/clear` and after compaction. The more precise you are, the better it performs.
+The agent's instructions: they hold in every chat and belong to its operators. (Instructions for one chat are a [channel setting](config-reference.md#channels).) The agent reads the file at startup, `/clear` and after compaction. The more precise you are, the better it performs.
 
 Good:
 
@@ -91,13 +91,13 @@ A web app. Be careful.
 
 Code rules such as "Never modify migrations/" belong in CLAUDE.md.
 
-The first 50 lines, up to 2,000 characters, load at startup, `/clear` and after compaction. The same section also reaches the hermit's own subagents when they compact. Keep essential instructions within this limit. Edit INSTRUCTIONS.md yourself, or ask the hermit: under Standard it makes the edit when you may change its settings, and under Hardened it proposes a diff for you to apply.
+The first 50 lines, up to 2,000 characters, load at startup, `/clear` and after compaction. The same section also reaches the hermit's own subagents when they compact. Keep essential instructions within this limit. Edit INSTRUCTIONS.md yourself, or ask the agent: under Standard it makes the edit when you may change its instructions (the `settings:instructions` right, which operators have by default), and under Hardened it proposes a diff for you to apply.
 
 Rule of thumb: `CLAUDE.md` is read by every session in the project, helpers and subagents included; `INSTRUCTIONS.md` holds standing instructions only the resident agent needs. See [the FAQ](faq.md#instructionsmd-vs-claudemd--where-does-it-go).
 
 ### Replacing the resident prompt
 
-The hermit's built-in behavior rules come from the plugin's resident prompt. INSTRUCTIONS.md comes first, then the instructions of a chat, then memory, and all of them take precedence over those rules. To replace the rules themselves, create `.hermit/resident-prompt.md`. At every start the hermit then uses that file as its whole resident prompt instead of the shipped one. Claude Code's own system prompt stays underneath, and spawned helper sessions keep their own prompt (see [Replacing the helper prompt](#replacing-the-helper-prompt)). Empty or delete the file to go back to the shipped prompt. Changes take effect at the next restart, and a write by the hermit to this file asks for your approval first.
+The hermit's built-in behavior rules come from the plugin's resident prompt. INSTRUCTIONS.md comes first, then the instructions of a chat, then memory, and all of them take precedence over those rules. To replace the rules themselves, create `.hermit/resident-prompt.md`. At every start the hermit then uses that file as its whole resident prompt instead of the shipped one. Claude Code's own system prompt stays underneath, and spawned helper sessions keep their own prompt (see [Replacing the helper prompt](#replacing-the-helper-prompt)). Empty or delete the file to go back to the shipped prompt. Changes take effect at the next restart. Asked from chat, the agent edits this file only for someone who may change its instructions.
 
 Start from a copy of the prompt the hermit runs today:
 
@@ -114,7 +114,7 @@ Before you cut anything:
 
 ### Replacing the helper prompt
 
-Helper sessions the hermit spawns get their own prompt, built from the plugin's `prompts/helper.md`, its report section `prompts/helper-report.md` and the same shared rules. To replace it, create `.hermit/helper-prompt.md`. At every start the hermit uses that file as every helper's prompt, filling in `{{PROJECT_ROOT}}` with this project's path and `{{RESIDENT_NAME}}` with the hermit's name; Claude Code's own system prompt stays underneath. Empty or delete the file to go back to the shipped prompt. Changes reach helpers spawned after the next restart, and a write by the hermit to this file asks for your approval first.
+Helper sessions the hermit spawns get their own prompt, built from the plugin's `prompts/helper.md`, its report section `prompts/helper-report.md` and the same shared rules. To replace it, create `.hermit/helper-prompt.md`. At every start the hermit uses that file as every helper's prompt, filling in `{{PROJECT_ROOT}}` with this project's path and `{{RESIDENT_NAME}}` with the hermit's name; Claude Code's own system prompt stays underneath. Empty or delete the file to go back to the shipped prompt. Changes reach helpers spawned after the next restart. Asked from chat, the agent edits this file only for someone who may change its instructions.
 
 Start from a copy of the prompt helpers get today, which already holds this project's path and the hermit's name:
 
@@ -136,11 +136,11 @@ Before you cut anything:
 
 Type `/hermitd:import-agent` to get an export prompt and paste it into your old agent. To review the export, pass the path to its folder or zip, point the command at a chat attachment with `from chat`, or paste the export as one code block with the command.
 
-The agent stages the export under `.claude.local/imports/`, outside both backup modes. Review the mapping and approve the categories, skills, and schedules you want to carry over. Changes can be applied only in the agent's own session, from an attached terminal or the Claude app.
+The agent stages the export under `.claude.local/imports/`. It never goes in Git, but the nightly [private copy](backup.md#the-private-copy) on the same machine includes it and is kept for 7 days. Review the mapping and approve the categories, skills, and schedules you want to carry over. Changes can be applied only in the agent's own session, from an attached terminal or the Claude app.
 
 The import can carry over the name, tone, standing instructions, checklist, user notes, memory, and eligible skills. Eligible schedules become disabled routines. MCP entries and channel pairing instructions are handed back for manual setup. Blocked secret files are reported by name, or as redacted when the name itself looks like a credential.
 
-If you are moving this same agent to another host, follow the [machine move instructions](faq.md#how-do-i-move-my-hermit-to-another-machine).
+If you are moving this same agent to another host, follow the [machine move instructions](faq.md#how-do-i-move-my-agent-to-another-machine).
 
 ## Your First Task
 

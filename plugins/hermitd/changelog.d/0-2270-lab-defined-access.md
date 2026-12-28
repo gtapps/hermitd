@@ -15,7 +15,7 @@
 
 - Being in the home or lab chat no longer gives anyone a right. Only the people named as operators, or in a group with that right, have it.
 - `members_only` is gone. Whoever is listed as an operator on such a channel now runs the agent from there, and a right the lab opens to `members` includes everyone there. To limit a right to one team, name a group.
-- The agent has one home chat. When its channel is off, or another channel becomes primary, briefings wait on the host until the lab changes `routes.home`, instead of moving to another channel's chat.
+- The agent has one home chat. When its channel is off, briefings wait on the host until the lab changes `routes.home`, instead of moving to another channel's chat.
 - Someone who holds a right can use it from any chat, access changes and work that belongs to no chat included. A member can no longer stop a watch that belongs to no chat from the home chat without approval.
 - `!permission-mode` is closed in chat until the lab grants it.
 - The home chat searches only its own history, like any other chat, unless it has `search:everything`. An upgrade gives `search:everything` to a home chat that could already search everything, so nothing changes there. A client's home chat does not get it.

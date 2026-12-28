@@ -387,7 +387,7 @@ If Telegram/Discord goes down, your hermit keeps running — just loses remote c
 
 ### Multi-operator warning
 
-Hermit assumes one person giving it direction per project. For teams, use separate branches or git worktrees with isolated state directories.
+Several operators can direct one agent. Everyone who talks to it shares its context, tools and accounts, so people who must not see each other's work need separate agents.
 
 ### Auto-restart on reboot
 

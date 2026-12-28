@@ -4,23 +4,23 @@
 
 ## Does this work on Windows?
 
-Only via WSL2. Clone your project inside WSL2 (`/home/you/project`), not on the Windows filesystem. Docker Desktop with WSL2 backend works for always-on mode, with the caveat that it stops when Windows sleeps or you log out — a hermit expected to be up overnight wants a machine that stays up.
+Only via WSL2. Clone your project inside WSL2 (`/home/you/project`), not on the Windows filesystem. Docker Desktop with WSL2 backend works for always-on mode, with the caveat that it stops when Windows sleeps or you log out — an agent expected to be up overnight wants a machine that stays up.
 
 ---
 
 ## How does bash sandboxing work?
 
-The sandbox isolates bash tool calls at the OS level — `sandbox-exec` on macOS (built in, nothing to install) and `bwrap` + `socat` on Linux/WSL2. Hermit doesn't manage it: run Claude Code's own `/sandbox` command to enable it (its Dependencies tab checks `bwrap`/`socat` for you), or see the [sandbox docs](https://code.claude.com/docs/en/sandboxing). For the settings the agent needs under it on a tmux install, see the [recipe](security.md#recipe-for-tmux-installs).
+The sandbox isolates bash tool calls at the OS level — `sandbox-exec` on macOS (built in, nothing to install) and `bwrap` + `socat` on Linux/WSL2. The agent doesn't manage it: run Claude Code's own `/sandbox` command to enable it (its Dependencies tab checks `bwrap`/`socat` for you), or see the [sandbox docs](https://code.claude.com/docs/en/sandboxing). For the settings the agent needs under it on a tmux install, see the [recipe](security.md#recipe-for-tmux-installs).
 
 If your tooling uses a custom certificate authority (e.g. `gcloud` with a MITM proxy), you may need `"enableWeakerNetworkIsolation": true` in your `sandbox` settings block — see the [Claude Code sandbox docs](https://code.claude.com/docs/en/settings#sandbox-settings).
 
-Native Windows is not supported by hermit in general; use WSL2.
+Native Windows is not supported by hermitd in general; use WSL2.
 
 ---
 
 ## Can I use this with multiple projects?
 
-Yes. Each project gets its own `.hermit/` state directory. Install the plugin with `--scope local` or `--scope project`. For always-on, each project runs its own Docker container or tmux session.
+Yes. One agent can work on several projects from its own folder: clone each into `projects/<name>/`. For separate agents, give each its own folder, with its own `.hermit/` state and its own Docker container or tmux session.
 
 ---
 
@@ -44,7 +44,7 @@ Set a per-session budget with `/hermit-settings budget`. A typical interactive s
 
 ## What happens if my auth token expires?
 
-The hermit stops responding. Re-run `claude /login` inside the container to refresh credentials:
+The agent stops responding. Re-run `claude /login` inside the container to refresh credentials:
 
 ```bash
 hermitd docker login
@@ -76,7 +76,7 @@ To stop only the current work, send `!cancel`: the core mod ends the running tur
 
 ---
 
-## How do I move my hermit to another machine?
+## How do I move my agent to another machine?
 
 An agent in its own Git repository travels with `git clone`: instructions, skills, knowledge, settings and memory. Git does not carry secrets, tasks or live state. It does not carry files over 10 MB either. Copy `.env`, `.claude.local/` and `.hermit/tasks/` yourself, or take them from the newest [private copy](backup.md#the-private-copy). The gitignored `.claude/output-styles/hermit-voice.md` comes back by itself: the next boot renders it from `config.json`. The steps are in [Restore](backup.md#restore).
 
@@ -88,21 +88,21 @@ For always-on Docker setups, see [Moving to a new host](always-on.md#moving-to-a
 
 ---
 
-## How do I uninstall a hermit?
+## How do I uninstall an agent?
 
-From the hermit's folder, run:
+From the agent's folder, run:
 
 ```bash
 curl -fsSL https://gtapps.github.io/hermitd/uninstall.sh | bash
 ```
 
-This removes the watchdog, stops the session, and uninstalls the folder-scoped plugin. State is kept by default and deleted only when you confirm on an interactive terminal; the script then prints a Claude prompt for cleaning shared-file leftovers. Only this folder is affected, so the marketplace registration and other hermits remain untouched. To deactivate only the watchdog, run `hermitd watchdog uninstall`; to stop always-on mode but keep the hermit, run `hermitd stop` or `hermitd stop`.
+This removes the watchdog, stops the session, and uninstalls the folder-scoped plugin. State is kept by default and deleted only when you confirm on an interactive terminal; the script then prints a Claude prompt for cleaning shared-file leftovers. Only this folder is affected, so the marketplace registration and other agents remain untouched. To deactivate only the watchdog, run `hermitd watchdog uninstall`; to stop always-on mode but keep the agent, run `hermitd stop`.
 
 ---
 
 ## How do I reset everything and start over?
 
-For full removal, follow [How do I uninstall a hermit?](#how-do-i-uninstall-a-hermit). To discard the state and hatch again without uninstalling the plugin:
+For full removal, follow [How do I uninstall an agent?](#how-do-i-uninstall-an-agent). To discard the state and hatch again without uninstalling the plugin:
 
 ```bash
 rm -rf .hermit/
@@ -114,15 +114,15 @@ Your proposals, task records, and config will be gone. INSTRUCTIONS.md can be re
 
 ---
 
-## Can the hermit modify INSTRUCTIONS.md?
+## Can the agent modify INSTRUCTIONS.md?
 
-Only when someone who may change its settings asks. INSTRUCTIONS.md is human-curated: the agent never edits it on its own initiative. Tell the agent "update INSTRUCTIONS.md with [change]": under Standard it makes the edit at once and says what changed, and it refuses anyone without the `settings:instructions` right. Hardened blocks the edit for everyone, so the agent proposes the diff for you to apply.
+Only when someone who may change its instructions asks. INSTRUCTIONS.md is human-curated: the agent never edits it on its own initiative. Tell the agent "update INSTRUCTIONS.md with [change]": under Standard it makes the edit at once and says what changed, and it refuses anyone without the `settings:instructions` right. Hardened blocks the edit for everyone, so the agent proposes the diff for you to apply.
 
 ---
 
 ## INSTRUCTIONS.md vs CLAUDE.md — where does it go?
 
-- **INSTRUCTIONS.md** holds the agent's instructions: what it is for, who it serves, what it does in its own time, what it never does, what to ask first and who to go to when stuck. Its first 50 lines, up to 2,000 characters, load at startup, `/clear` and after compaction, including when the hermit's own subagents compact. The hermit edits it only when someone with the `settings:instructions` right asks.
+- **INSTRUCTIONS.md** holds the agent's instructions: what it is for, who it serves, what it does in its own time, what it never does, what to ask first and who to go to when stuck. Its first 50 lines, up to 2,000 characters, load at startup, `/clear` and after compaction, including when the agent's own subagents compact. The agent edits it only when someone with the `settings:instructions` right asks.
 - **CLAUDE.md** (or **CLAUDE.local.md**) holds project-wide context and instructions using Claude Code's native memory loading.
 
 Rule of thumb: `CLAUDE.md` is read by every session in the project, helpers and subagents included; `INSTRUCTIONS.md` holds standing instructions only the resident agent needs. Project facts and code rules go in `CLAUDE.md`.
@@ -147,19 +147,19 @@ Rule of thumb: `CLAUDE.md` is read by every session in the project, helpers and 
 
 ## How does memory work?
 
-Hermit uses several layers of memory:
+The agent uses several layers of memory:
 
 - **Task records** (`tasks/T-*.md`): commitments, progress, outcomes and lessons, updated through `task.ts`.
 - **TASKS.md**: operator policy for deciding which assignments get records.
 - **INSTRUCTIONS.md** — your persistent instructions, read at every session start
-- **Claude Code memory** — cross-session learning that persists between conversations (the hermit reflects on its experience and saves what it learns)
+- **Claude Code memory** — cross-session learning that persists between conversations (the agent reflects on its experience and saves what it learns)
 - **Proposals** (task records in `tasks/`) contain structured improvement recommendations with evidence; pending decisions appear in the dashboard waiting section.
 
 Reflection combines memory with the three most recent done, cancelled or unconfirmed task records. Frozen pre-upgrade archives remain available to recall but are ignored by task readers.
 
 ---
 
-## What happens when my hermit is idle?
+## What happens when my agent is idle?
 
 It handles channel messages and scheduled duties. Runnable resident records left beyond `tasks.queue_nudge_minutes` (default 30) produce a heartbeat queue notice, and the agent continues the record. Reflection has its own schedule. Idle time never closes commitments.
 
@@ -173,7 +173,7 @@ A scheduled check is an ordinary routine whose skill is `hermitd:reflect --check
 
 ## When should I run `/hermitd:resident-start`?
 
-Use it to initialize or recover a resident and receive a readiness report. It checks process/execution state and open commitments, loads context and activates configured duties. It does not choose a task or accept `--task`; give the hermit your assignment after startup.
+Use it to initialize or recover a resident and receive a readiness report. It checks process/execution state and open commitments, loads context and activates configured duties. It does not choose a task or accept `--task`; give the agent your assignment after startup.
 
 Always-on Docker and tmux launches invoke it automatically.
 

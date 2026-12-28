@@ -11,7 +11,7 @@ Read the plugin's guide first: how people are admitted, what their user ids look
 | Header | Question | Options |
 |---|---|---|
 | Operators | Who runs the agent from chat? Choose Other to paste user ids, separated by commas. | A shortcut when there is one (below); **Nobody in chat**: it is managed from the terminal or the Claude app; **Show me how to find the ids** |
-| Home | What is the home channel? Briefings and notices go there. Choose Other and paste its link or id. | **Show me how to find it**; **Skip**: set it later |
+| Home | What is the home channel? Briefings go there. Choose Other and paste its link or id. | **Show me how to find it**; **Skip**: set it later |
 | Mention | Does the agent need a mention there? | **Yes (Recommended)**: also for follow-ups in its threads; **No**: it reads every message there |
 
 - **Operator shortcuts,** at most two so the question keeps four options: when the plugin lists people it already admits, **Account `<id>`** for each, with none recommended, since any of them may be someone else. Otherwise, when the guide says it pairs people, **The account I pair next (Recommended)**. With neither, or more than two people listed, show no shortcut.

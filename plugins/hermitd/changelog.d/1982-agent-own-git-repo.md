@@ -2,7 +2,7 @@
 
 - An agent lives in its own folder with its own Git repository, and works on projects from there. Its whole folder is saved in that repository each night, around each upgrade, and when the agent changes itself on purpose. Nothing is sent anywhere unless `backup.remote` is set. See [the guide](docs/backup.md).
 - `backup.folder` says whose folder it is: `agent`, or `shared` when it is also a project. Until someone answers, or when it is shared, Git is never touched.
-- A private copy of the agent's files, state and secrets included, is made each night and before each upgrade in the Claude config folder, and kept for 7 days. In the agent's own folder it covers every file, also those Git refuses. It never goes in Git. `backup.enabled: false` turns both off.
+- A private copy of the agent's files, state and secrets included, is made each night and before each upgrade in the Claude config folder, and kept for 7 days. In the agent's own folder it also covers files Git refuses, except nested project repositories, dependencies, caches and work files over 100 MB. It never goes in Git. `backup.enabled: false` turns both off.
 - `hermitd run backup adopt` prepares the repository of a folder saved as `agent`. In a folder that is already a repository, setup asks first whether it is only for the agent, and in a project it stops and shows how to give the agent its own folder.
 - `hermitd run backup run --message "<text>" <path>...` saves only those files at once, so one change can be undone alone. Staged work and other changes stay as they are.
 - `hermitd run backup status` and the doctor say whose folder it is. The doctor warns when a remote is set and nothing is sent there.

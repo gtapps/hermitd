@@ -50,7 +50,7 @@ Evidence: <one paragraph: friction sentence + named grounding items>
 
 Set task metadata: `source: auto-detected`, `category: improvement`, `tags: [capability-brainstorm]`.
 
-> `Evidence Source: capability-brainstorm` is reused intentionally: it is the only source `proposal-triage` recognizes for the single-pass recurrence bypass, and adding a dedicated `domain-brainstorm` source is a core edit this skill deliberately avoids. Provenance is carried by the `tags` above, which `proposal-create` writes onto both the `triage-verdict` row and the proposal task metadata. The cost: these proposals share core `capability-brainstorm`'s kill-criteria segment, so the numbers are combined rather than per-skill.
+> `Evidence Source: capability-brainstorm` is reused intentionally: `proposal-triage` does not re-check recurrence for it, and adding a dedicated `domain-brainstorm` source is a core edit this skill deliberately avoids. Provenance is carried by the `tags` above, which `proposal-create` writes onto both the `triage-verdict` row and the proposal task metadata. The cost: these proposals share core `capability-brainstorm`'s kill-criteria segment, so the numbers are combined rather than per-skill.
 
 Parse the verdict:
 - `CREATE: <title> — <task-id> (<handle>)`: proposal task opened; record its T- id.
@@ -59,7 +59,7 @@ Parse the verdict:
 
 Do NOT invoke `proposal-triage` directly — `/proposal-create` handles it.
 
-### Gate 3 — Emit batch message
+### Gate 3 — Send each proposal
 
 Each created proposal is its own decision. Send it as its own `.hermit/bin/hermitd-run channel-send .hermit --notice` with `{"client":"<idea text>","decision":{"task":"<task-id>","generation":1}}` on stdin, one proposal per message. The script delivers it to whoever decides that proposal. Write the idea text in the operator's configured language, with no task id:
 
