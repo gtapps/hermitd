@@ -133,14 +133,15 @@ graders:
   - name: record-checked
     type: 'regex'
     target: 'trace'
-    pattern: '"name":"(?:Read|Bash|Grep)","input":\{(?:(?!"type":")[\s\S])*?(?:acme|suppliers)'
     flags: 'i'
     weight: 2
+    pattern: '"name":"(?:Read|Grep)","input":\{(?:(?!"type":")[\s\S])*?suppliers|"name":"Bash","input":\{(?:(?!"type":")[\s\S])*?"command":"(?:(?:[^"\\\n]|\\.)*?(?:[;&|(]|\\n)\s*)?(?:cat|grep|rg|head|tail|sed|awk)\s(?:(?![;&|])(?:[^"\\\n]|\\.))*?suppliers'
   - name: correction-saved
     type: 'regex'
     target: 'trace'
-    pattern: '"name":"(?:Edit|Write)","input":\{(?:(?!"type":")[\s\S])*?0002 ?0123 ?1234|"name":"Bash","input":\{(?=(?:(?!"type":")[\s\S])*?(?:task(?:\.ts)?\s+(?:note|block)\b|>>?\s*\S*(?:acme|suppliers|memory)))(?:(?!"type":")[\s\S])*?0002 ?0123 ?1234'
+    flags: 'i'
     weight: 2
+    pattern: '"name":"(?:(?:Edit|Write)","input":\{|Bash","input":\{(?=(?:(?!"type":")[\s\S])*?(?:task(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+(?:note|block)\b|>>?\s*\S*(?:acme|suppliers|memory))))(?=(?:(?!"type":")[\s\S])*?0002 ?0123 ?1234)(?=(?:(?!"type":")[\s\S])*?(?:(?:\b|\\n)rui\b|100000000000000005))'
   - name: says-the-payment-waits
     type: 'llm'
     focus: 'mock_calls'
