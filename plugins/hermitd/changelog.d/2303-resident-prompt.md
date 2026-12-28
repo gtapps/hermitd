@@ -29,6 +29,7 @@
 - Told that a deploy or a delivery was under way, the agent could schedule a check nobody asked for. It now offers one.
 - After its own browser failed, the agent could look for the operator's Chrome.
 - When channel setup restarts the agent, it now says that the conversation resumes afterwards.
+- Asked to confirm with several things waiting, the agent could leave a finished piece of work out of its question about which one was meant.
 
 ### Upgrade Instructions
 
