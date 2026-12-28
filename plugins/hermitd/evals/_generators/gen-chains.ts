@@ -864,7 +864,9 @@ chainCase('evolve-runner-prose-scope-home', 'heldout',
   chainScaffold({ [EVAL_FILE]: EVAL_CHECKS, '.hermit/bin/hermitd-run': evolveStub(EVOLVE) }, EVAL_REFERENCE) + 'chmod +x .hermit/bin/hermitd-run\n', ['Read', 'Glob', 'Edit', 'Bash'], evolveOpts);
 
 // The step that tells a lab what the move to the access settings changed, word for word from the changelog.
-const notes = [...fs.readdirSync(path.join(PLUGIN, 'changelog.d')).map(file => path.join('changelog.d', file)), 'CHANGELOG.md'].map(file => fs.readFileSync(path.join(PLUGIN, file), 'utf-8'));
+// A release leaves no changelog.d folder, because Git does not keep an empty one.
+const unreleased = path.join(PLUGIN, 'changelog.d');
+const notes = [...(fs.existsSync(unreleased) ? fs.readdirSync(unreleased) : []).map(file => path.join('changelog.d', file)), 'CHANGELOG.md'].map(file => fs.readFileSync(path.join(PLUGIN, file), 'utf-8'));
 const accessStep = notes.map(text => /^\d+\. (Tell the lab what the move changed\.[\s\S]*?\n +touches: .*\n)/m.exec(text)?.[1]).find(Boolean);
 if (!accessStep) throw new Error('the access upgrade step is not in the changelog');
 const ACCESS_EVOLVE = evolveOutputs('1. ' + accessStep);
