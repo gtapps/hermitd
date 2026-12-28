@@ -4,7 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { ACCESS_KEYS, ACCESS_MARK, ACTIONS, commandAction, isActionName, isChat, isConverted, isPerson } from './access';
+import { ACCESS_KEYS, ACCESS_MARK, ACTIONS, commandAction, isActionName, isChat, isConverted, isPerson, OLD_CHANNEL_KEYS } from './access';
 import { isDict, iterChannelConfigs } from './channel-config';
 import { directPerson, lookupChat } from './channel-chats';
 import { isPlainObject } from './config-read';
@@ -93,7 +93,7 @@ export function convertAccess(config: Json, directPersonOf: (source: string, cha
     if (lab && (entry.operators !== undefined || Array.isArray(entry.allowed_users))) give(lab, 'answer:proposals', ['operators']);
     // Nobody ran the agent from a members-only channel. The people its list already names do now, so the lab hears it.
     if (entry.members_only === true && ids(entry.operators).length) left(`channels.${name}.members_only`, true);
-    for (const key of ['default_chat_id', 'maintainer_channel_id', 'proposal_deciders', 'members_only']) delete entry[key];
+    for (const key of OLD_CHANNEL_KEYS) delete entry[key];
   }
 
   const commands: Record<string, Json> = isPlainObject(config.chat_commands) ? config.chat_commands : {};

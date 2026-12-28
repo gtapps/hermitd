@@ -70,16 +70,29 @@ For a single value, [settings-edit.ts](../scripts/settings-edit.ts) with `get he
 
 ## Access and delivery
 
-The lab names its own groups, says what each may do, and picks where messages go. Every key is optional and protected: a change from chat takes [the right for it](security.md#settings-from-chat). An agent set up before these keys existed is locked until its [upgrade](access-model.md#upgrades) has run: in chat only the member defaults work, and its own messages wait on the host.
+The lab names its own groups, says what each may do, and picks where messages go. Every key is optional and protected: a change from chat takes [the right for it](security.md#settings-from-chat).
+
+**Turning them on.** These settings, and `operators` on a channel, take effect only when `chat_commands` holds `"$access": 1`. Hatch and the upgrade write it. When you write `.hermit/config.json` by hand for a new agent, write it too, on the host: without it the settings are ignored, and the config check and `/hermitd:hermit-doctor` say so. It is there so that settings left over from an older version never grant anything by surprise. An agent set up before these settings existed needs its [upgrade](access-model.md#upgrades) instead, and until then only the member defaults work in chat and its own messages wait on the host. Do not add the mark there by hand: the upgrade would then skip moving the old settings.
+
+A complete example of the access settings. Put it in a `.hermit/config.json` that already has the keys every file needs, such as `agent_name` and `timezone` (the [complete example](#complete-example) shows them all), with real IDs in place of these:
 
 ```json
 {
-  "groups": { "lab_team": ["slack:U2", "discord:456"] },
-  "grants": { "agent:pause": ["operators", "lab_team"], "session:*": ["lab_team"] },
-  "chat_grants": { "slack:C7": { "access:admit": ["lab_team"], "agent:resume": [] } },
-  "routes": { "home": { "to": "slack:C7" }, "lab_chat": { "to": "slack:C9" } },
+  "channels": {
+    "discord": { "enabled": true, "allowed_users": ["101", "102", "103"], "operators": ["101"] }
+  },
+  "groups": { "lab_team": ["discord:102"], "sales": ["discord:103"] },
+  "grants": {
+    "agent:pause": ["operators", "lab_team"],
+    "detail:technical": ["operators", "lab_team"],
+    "skill:order-send": ["operators", "sales"]
+  },
+  "chat_grants": { "discord:700": { "agent:resume": ["operators", "sales"] } },
+  "routes": { "home": { "to": "discord:700" }, "lab_chat": { "to": "discord:900" } },
   "send": { "technical": ["lab_chat"], "operator_question": ["host"] },
-  "dashboard_detail": "summary"
+  "skill_actions": { ".claude/skills/orders/send.ts": "order-send" },
+  "dashboard_detail": "summary",
+  "chat_commands": { "$access": 1 }
 }
 ```
 
@@ -94,7 +107,7 @@ The lab names its own groups, says what each may do, and picks where messages go
 - `send` maps a kind of message to route names or `host`. An empty list means `host`. The built-in kinds are `briefing` (default `home`), `technical`, `spend`, `operator_question`, `maintenance` and `agent_login` (all default `host`).
 - To find a chat or user id: in Discord turn on Developer Mode, then right-click the chat or person and copy the id. In Telegram forward a message from it to `@userinfobot`. For another channel, see its plugin's guide.
 - `work:permission-prompt` decides whose message in chat can lead to one of Claude Code's own permission prompts. Who can tap Allow is the channel plugin's list: see [approvers](access-model.md#approvers).
-- `skill_actions` maps a project-relative script to the one action it needs. It is for scripts only: name a connected tool in `grants`. The agent runs it with `access run <action> [arguments]`, only while its text is the [reviewed one](security.md#script-pins).
+- `skill_actions` maps a project-relative script to the one action it needs. The value is the bare name, `"order-send"`; the right in `grants` is `skill:order-send`. It is for scripts only: name a connected tool in `grants`. The agent runs it with `access run <action> [arguments]`, only while its text is the [reviewed one](security.md#script-pins).
 
 ### One agent or two
 
@@ -160,7 +173,7 @@ The same right covers every way to do a thing: `session:model` and `session:effo
 ## `chat_commands`
 
 Each key is a built-in or added command name. Names use 1 to 64 lowercase letters, digits, underscores or hyphens. `checkup` is an alias for `doctor` and follows its entry. It cannot be a separate key.
-An optional `description` supplies the command menu label in one line of at most 100 characters. Added commands default to their name.
+An optional `description` supplies the command menu label in one line of at most 100 characters. Added commands default to their name. `$access` is not a command: it [turns the access settings on](#access-and-delivery).
 
 ```json
 {
@@ -868,6 +881,7 @@ This Docker installation uses Discord. Some values are written explicitly even w
     }
   },
   "routes": { "home": { "to": "discord:987654321098765432" } },
+  "chat_commands": { "$access": 1 },
   "remote": true,
   "permission_mode": "auto",
   "tmux_session_name": "hermit-myproject",

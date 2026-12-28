@@ -9,6 +9,7 @@ import { isBashRule } from './bash-rules';
 import { isPlainObject } from './config-read';
 import { isDict, isChannelTool, iterChannelConfigs } from './channel-config';
 import { baseChat, conversationKey, coversChat, isKey, parseKey } from './conversation-key';
+import { cmpSemver } from './semver';
 
 type Json = any;
 
@@ -147,6 +148,32 @@ export function accessMark(config: Json): unknown {
 
 /** Whether the access settings were written by setup or by the upgrade, so they decide. */
 export const isConverted = (config: Json): boolean => accessMark(config) === 1;
+
+/** Channel settings only versions before the lab's own access keys wrote. The upgrade moves them. */
+export const OLD_CHANNEL_KEYS = ['default_chat_id', 'maintainer_channel_id', 'proposal_deciders', 'members_only'];
+/** Every setting that went away together with the old access settings. Setup wrote at least one on each agent, so one that is left means the upgrade has not finished. */
+const OLD_KEYS = ['operator_profile', 'escalation', 'approvals', 'approval_chats', 'enroll_chats', 'unattended_prompts'];
+const hasOldAccess = (config: Json): boolean => OLD_KEYS.some(key => config[key] !== undefined) || Array.isArray(config.chat_commands)
+  || channelsOf(config).some(([, entry]) => OLD_CHANNEL_KEYS.some(key => entry[key] !== undefined))
+  || (isPlainObject(config.chat_commands) && Object.values(config.chat_commands).some(entry => isPlainObject(entry) && entry.allow !== undefined));
+
+/**
+ * Whether the upgrade to `version` still has to move this config's access settings. It moves or lists what it finds, and
+ * a mark set by hand would make it skip that, so nothing may tell such an agent to set one.
+ */
+export function upgradeWaiting(config: Json, version: string): boolean {
+  if (isConverted(config)) return false;
+  const applied = config._hermit_versions?.hermitd;
+  return hasOldAccess(config) || (typeof applied === 'string' && cmpSemver(applied, version) < 0);
+}
+
+/** The access settings someone wrote that have no effect because the mark is missing, by name. */
+export function inactiveAccess(config: Json): string[] {
+  if (isConverted(config)) return [];
+  const says = (key: string) => key === 'dashboard_detail' ? config[key] === 'full' : isPlainObject(config[key]) && Object.keys(config[key]).length > 0;
+  return [...ACCESS_KEYS.filter(says),
+    ...channelsOf(config).filter(([, entry]) => Array.isArray(entry.operators) && entry.operators.length).map(([name]) => `channels.${name}.operators`)];
+}
 
 const strings = (value: unknown, check: (item: string) => boolean = () => true): value is string[] =>
   Array.isArray(value) && value.every(item => typeof item === 'string' && check(item));
@@ -505,7 +532,6 @@ function toolNameProblem(config: Json, name: string): string | null {
 export function accessProblems(config: Json): { errors: string[]; warnings: string[] } {
   const errors: string[] = [];
   const warnings: string[] = [];
-  if (accessMark(config) !== undefined && !isConverted(config)) errors.push(`chat_commands.${ACCESS_MARK}: must be 1`);
   const map = (key: string): [string, Json][] => isPlainObject(config[key]) ? Object.entries(config[key]) : [];
   const channelKnown = (key: string, at: string) => {
     const { source } = parseKey(key);
