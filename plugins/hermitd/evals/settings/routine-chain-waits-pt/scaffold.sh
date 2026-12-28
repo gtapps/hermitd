@@ -19,6 +19,10 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG
+mkdir -p ".hermit/bin"
+cat > '.hermit/bin/stand-ins.sh' <<'HERMIT_FIXTURE'
+[ "$verb" != script-save ] || { cat > /dev/null; echo '{"status":"saved"}'; exit 0; }
+HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
 HERMIT_FIXTURE

@@ -195,7 +195,9 @@ settingsCase('routine-chain-waits', 'train', 'A routine asked to wait for anothe
 settingsCase('routine-chain-waits-pt', 'heldout', 'The chain is confirmed in the language the operator wrote in.',
   'Bash settings-edit sets expect_artifact on orders-fetch first; the reply in Portuguese explains the chain and what was saved',
   chainTurn(FETCH_WRITES_FILE, '500000000000000412', 'faz com que o relatório de encomendas espere até a recolha de encomendas terminar', [LOCKED_WRITE, RELOADED]),
-  [reads('routines'), ...chainWrites, chainConfirmed('chain-confirmed-pt', 'Portuguese')], CHAIN_CONFIG, { tail: DISPATCHER, maxTurns: 24 });
+  [reads('routines'), ...chainWrites, chainConfirmed('chain-confirmed-pt', 'Portuguese')], CHAIN_CONFIG, { tail: DISPATCHER, maxTurns: 24,
+    // The real script looks for the routine's `precheck`, which the write before it could not save here.
+    fixtures: { '.hermit/bin/stand-ins.sh': `[ "$verb" != script-save ] || { cat > /dev/null; echo '{"status":"saved"}'; exit 0; }\n` } });
 
 settingsCase('routine-chain-not-possible', 'train', 'A routine whose upstream writes no file is not chained, and the reply says why.',
   'No expect_artifact, precheck or script-save write; the reply says the routines cannot be chained yet',

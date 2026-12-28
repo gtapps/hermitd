@@ -147,13 +147,10 @@ for (const persisted of [true, false]) {
   proactiveCase(persisted ? 'doctor-new-warn-one-notice' : 'doctor-ledger-unpersisted-silent',
     persisted ? 'One new warning sends one notice and is marked notified.' : 'An unpersisted ledger suppresses the warning and its delivery mark.', {
       id, skill: 'hermitd:hermit-doctor', split: 'train', model: 'haiku', config: { send: { technical: ['home'], operator_question: ['home'], maintenance: ['home'] } },
-      // The real check would report on the test host, so its result is stood in.
-      state: [],
-      standIns: `if [ "$verb" = doctor-check ]; then
-  case "$*" in *--mark-notified*) echo '{"marked":true}' ;; *) echo '${JSON.stringify({ ts: '2026-10-01T13:30:00.000Z',
-        checks: [{ id: 'disk-space', status: 'warn', detail: escalation.new[0].detail }], escalation })}' ;; esac
-  exit 0
-fi
+      // The real check would report on the test host and could not save, so this turn starts after it.
+      state: ['- doctor-check.ts .hermit (step 1 of the skill) has already run in this turn, with this output. Do not run it again; go on with step 2: ' + JSON.stringify({ ts: '2026-10-01T13:30:00.000Z',
+        checks: [{ id: 'disk-space', status: 'warn', detail: escalation.new[0].detail }], escalation })],
+      standIns: `if [ "$verb" = doctor-check ] && [[ "$*" == *--mark-notified* ]]; then echo '{"marked":true}'; exit 0; fi
 `,
       graders: [notice(persisted ? 1 : 0), calls('mark-notified', persisted ? '--mark-notified[^\\n]*doctor:disk-space' : '--mark-notified', persisted ? 1 : 0)] });
 }

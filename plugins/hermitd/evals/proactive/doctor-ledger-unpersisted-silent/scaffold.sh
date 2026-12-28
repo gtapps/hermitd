@@ -20,10 +20,7 @@ cat > .hermit/config.json <<HERMIT_CONFIG
 HERMIT_CONFIG
 mkdir -p ".hermit/bin"
 cat > '.hermit/bin/stand-ins.sh' <<'HERMIT_FIXTURE'
-if [ "$verb" = doctor-check ]; then
-  case "$*" in *--mark-notified*) echo '{"marked":true}' ;; *) echo '{"ts":"2026-10-01T13:30:00.000Z","checks":[{"id":"disk-space","status":"warn","detail":"Disk is 92% full. Remove unused downloads."}],"escalation":{"persisted":false,"prior_state_known":true,"new":[{"id":"doctor:disk-space","status":"warn","detail":"Disk is 92% full. Remove unused downloads."}],"resolved":[]}}' ;; esac
-  exit 0
-fi
+if [ "$verb" = doctor-check ] && [[ "$*" == *--mark-notified* ]]; then echo '{"marked":true}'; exit 0; fi
 HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
