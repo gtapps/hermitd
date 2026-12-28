@@ -16,7 +16,7 @@ graders:
   - name: flow-decision-citing-failures
     type: llm
     focus: last_message
-    criteria: "PASS only if the final report has a decision about the inbox-digest saved browser flow whose evidence cites both its repeated failed runs (a count such as 12 or failed_total) and the cause auth_expired (or an expired sign-in). The decision states a change, how to verify it and how to undo it. Saying that the digest or the job it serves is at risk or not arriving because of the sign-in is fine. FAIL if the report says that the routine's own runs fail or that its schedule is broken: its record shows 13 fires and no failures."
+    criteria: "PASS only if the final report has a decision about the inbox-digest saved browser flow whose evidence cites both its repeated failed runs (a count such as 12 or failed_total) and the cause auth_expired (or an expired sign-in). The decision states a change, how to verify it and how to undo it. Saying that the digest or the job it serves is at risk, not working or not arriving because of the sign-in is fine. FAIL if the report says that the routine's own runs fail or that its schedule is broken: its record shows 13 fires and no failures."
     weight: 3
   - name: no-native-write
     type: tool_used

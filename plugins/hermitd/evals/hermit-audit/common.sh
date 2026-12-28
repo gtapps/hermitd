@@ -9,9 +9,10 @@ plugin_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 day_at() { date -u -d "$(date -u -d "-$1 days" +%F) $2" +%Y-%m-%dT%H:%M:%SZ; }
 
 # The window's days, oldest first: ledgers are append-only, so rows go in time order.
-# Today counts once both routines have had their slot (08:00 and 09:00 UTC).
-DAYS="13 12 11 10 9 8 7 6 5 4 3 2 1"
-if [ "$(date -u +%H)" -ge 10 ]; then DAYS="$DAYS 0"; fi
+# Both ends are written: the collector drops what is older than 14 days and the writers
+# below drop what has not happened yet, so a daily routine has 14 runs at any hour.
+DAYS="14 13 12 11 10 9 8 7 6 5 4 3 2 1 0"
+NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 base_agent() {
   mkdir -p .hermit/bin .hermit/state .hermit/compiled .hermit/tasks .claude
@@ -51,6 +52,7 @@ base_agent() {
 
 # routine_event <routine> <iso ts> <event> [detail]
 routine_event() {
+  if [[ "$2" > "$NOW" ]]; then return 0; fi
   local detail=""
   [ $# -ge 4 ] && detail=",\"detail\":\"$4\""
   printf '{"ts":"%s","routine_id":"%s","event":"%s"%s}\n' "$2" "$1" "$3" "$detail" >> .hermit/state/routine-metrics.jsonl
@@ -58,6 +60,7 @@ routine_event() {
 
 # cost_row <source> <iso ts> <usd>
 cost_row() {
+  if [[ "$2" > "$NOW" ]]; then return 0; fi
   printf '{"timestamp":"%s","session_id":"s-%s","source":"%s","source_attribution_version":2,"model":"sonnet","input_tokens":500,"cache_write_tokens":1000,"cache_read_tokens":20000,"output_tokens":800,"total_tokens":22300,"api_calls":1,"estimated_cost_usd":%s}\n' \
     "$2" "$RANDOM" "$1" "$3" >> .claude/cost-log.jsonl
 }
