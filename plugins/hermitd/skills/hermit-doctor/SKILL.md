@@ -71,7 +71,7 @@ is unreachable fails closed to that file and never spills into the primary chat.
 
    - `escalation.persisted: false`: the ledger could not be written. `prior_state_known: false`:
      the ledger was unreadable and had to be rebuilt, so what was already announced is unknown.
-     **On either, send nothing and stop here**, whatever `new` holds: a notification you cannot dedup would repeat
+     **On either, send no notice and mark nothing**, whatever `new` holds: a notification you cannot dedup would repeat
      every run. The per-check lines you return still carry the findings.
    - `escalation.new` — findings owed to the operator, each `{id, status, detail}` plus an
      optional `tier`. Empty means everything currently failing has already been announced; say
