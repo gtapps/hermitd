@@ -29,7 +29,7 @@ Four settings, changed together or one at a time. `groups` names people. `grants
    EOF
    ```
 
-   It saves everything or nothing. `stale_proposal` means the settings moved since the preview: preview again and show what changed. `not_converted` means the agent's upgrade has not finished: finish it on the host first. A refusal is the answer; never write the keys another way.
+   It saves everything or nothing. `stale_proposal` means the settings moved since the preview: preview again and show what changed. `not_converted` means the access settings are not in effect: the `chat-access` health check says whether to finish the upgrade or turn them on, on the host. A refusal is the answer; never write the keys another way.
 6. Tell them the result in their language: each change with what was there before, the people and chats by name with their IDs, every line in `say` as it is meant, and how to undo it. With `areas`, say in plain words what the grant covers, that it includes rights added later, and what members can no longer do. With `existing_groups`, say who is already in each group. With `unreachable`, say which chat the agent cannot write to.
 7. When a chat now gets messages, send one test line to it with `.hermit/bin/hermitd-run channel-send .hermit --route <route> '<text>'` and say whether it arrived. A failure means the bot is not in that chat or may not write there.
 

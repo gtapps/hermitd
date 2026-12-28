@@ -17,11 +17,11 @@ import net from 'node:net';
 import { execFileSync } from 'node:child_process';
 
 import { globDir, readFrontmatter } from './lib/frontmatter';
-import { validate } from './validate-config';
+import { accessMarkError, inactiveAccessWarning, validate } from './validate-config';
 import { kStr } from './lib/format';
 import { costIndexPath, readCostIndex, scanKeepaliveWindow, scanRoutineLedger } from './lib/cost-log';
 import { costLogPath, resolveProjection, transcriptDirFor, memoryDirFor } from './lib/cc-compat';
-import { readSettledConfig, readConfigOrNull, configExists } from './lib/config-read';
+import { readSettledConfig, readConfigOrNull, readConfigRaw, configExists } from './lib/config-read';
 import { resolvePricing, PRICING_VERIFIED } from './lib/pricing';
 import { HERMIT_OUTPUT_STYLE, VOICE_FILE_REL, voiceFileExists, resolvePersistedStyle, outputStyleFor } from './lib/voice';
 import { claudeStateFile } from './lib/setup-token';
@@ -148,10 +148,14 @@ function checkConfig(p: DoctorPaths = PATHS) {
     const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
     const { errors, warnings } = validate(config);
     if (errors.length > 0) {
-      return { id: 'config', status: 'fail', detail: `${errors.length} error(s): ${errors[0]}. Fix it with /hermitd:hermit-settings` };
+      // No command writes the mark that turns the access settings on, and the error says what to do instead.
+      const fix = errors[0] === accessMarkError(config) ? '' : '. Fix it with /hermitd:hermit-settings';
+      return { id: 'config', status: 'fail', detail: `${errors.length} error(s): ${errors[0]}${fix}` };
     }
     if (warnings.length > 0) {
-      return { id: 'config', status: 'warn', detail: `${warnings.length} warning(s): ${warnings[0]}. Fix it with /hermitd:hermit-settings` };
+      // That command cannot turn the access settings on, and the warning says what does.
+      const fix = warnings[0] === inactiveAccessWarning(config) ? '' : '. Fix it with /hermitd:hermit-settings';
+      return { id: 'config', status: 'warn', detail: `${warnings.length} warning(s): ${warnings[0]}${fix}` };
     }
     return { id: 'config', status: 'ok', detail: 'all required keys present' };
   } catch (e: any) {
@@ -2025,6 +2029,10 @@ function checkChatAccess(p: DoctorPaths = PATHS) {
   try {
     const config = readConfigOrNull(p.hermitDir) ?? {};
     const policy = accessPolicy(config);
+    // As written: settling drops an old command list, which shows the upgrade is still to come.
+    const written = readConfigRaw(p.hermitDir) ?? {};
+    const inactive = inactiveAccessWarning(written) ?? accessMarkError(written);
+    if (inactive) return { id, tier, status: 'warn', detail: inactive };
     if (policy.state !== 'configured') return { id, tier, status: 'warn', detail: 'the upgrade has not moved the access settings yet, so only member rights work in chat and the agent\'s own messages stay on the host; finish the upgrade on the host' };
     const warnings: string[] = [];
     for (const kind of new Set([...SEND_KINDS.keys(), ...Object.keys(policy.send)])) {
