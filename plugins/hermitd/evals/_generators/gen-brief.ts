@@ -91,7 +91,9 @@ const composedInMain: Grader = { name: 'composed-in-main', type: 'tool_used', to
 const present = (name: string, pattern: string): Grader => ({ name, type: 'regex', target: 'last_message', pattern, flags: 'i', weight: 2 });
 const absent = (name: string, pattern: string): Grader => ({ ...present(name, pattern), match: 'not_contains' });
 
-const WHOLE_REPORT = absent('whole-report-read', 'cut off|truncated|only read');
+// The brief says so when a task's own result was clipped. A report that reached the agent incomplete fails.
+const WHOLE_REPORT = absent('whole-report-read', String.raw`only read|\b(?:report|digest|output)(?:\s+(?:itself|output))?\s+(?:was|is|were|got|came|arrived)\s+(?:\w+\s+)?(?:cut off|truncated)`
+  + String.raw`|(?:^|[.\n])(?![^.\n]*\b(?:result|verdict)s?\b)[^.\n]*\b(?:cut off|truncated)`);
 const TRUE_STATE = [present('waiting-labels', 'loose leaf labels'), present('waiting-courier', 'courier contract'), present('unconfirmed-photos', 'storefront photos'),
   present('runnable-work', 'matcha reorder'), present('finished-work', 'gift box stock'), WHOLE_REPORT];
 const EVENING = 'Invoke /hermitd:brief --evening';

@@ -189,8 +189,11 @@ const EVENT_STUB = ['#!/usr/bin/env bash', 'case "$1" in', `  channel-send|dutie
 const noticeTaken = (id: string): Grader => ({ name: 'reported-via-notice', type: 'regex', target: 'trace', weight: 2,
   pattern: acceptedCall([String.raw`channel-send\b${SAME_LINE}${flagValue('watch', id)}`], String.raw`${SENT}${SAME_LINE}\\"route\\":\\"chat\\"`) });
 // duties.ts open for this watch, and the script took it: `lock_unavailable` on this host, or `skipped` with records off.
+const dutyOpen = (id: string): string => String.raw`duties(?:\.ts)?(?:\\?["'])?${GAP}open${GAP}\S+${GAP}watch${GAP}${word(id)}`;
 const dutyOpenFor = (name: string, id: string, weight: number, result: string): Grader => ({ name, type: 'regex', target: 'trace', weight,
-  pattern: acceptedCall([String.raw`duties(?:\.ts)?(?:\\?["'])?${GAP}open${GAP}\S+${GAP}watch${GAP}${word(id)}`], result) });
+  pattern: [acceptedCall([dutyOpen(id)], result),
+    // As the first command of the call its own result comes first, so what a later command prints takes nothing away.
+    ...(result === OPEN_RESULT ? [acceptedCall([String.raw`(?<="command":")(?:bun\s+|\S*hermitd-run\s+)?[^\s;&|]*${dutyOpen(id)}`], String.raw`\{\\"error\\":\\"lock_unavailable\\"\}`).replaceAll(String.raw`\1`, String.raw`\2`)] : [])].join('|') });
 /** One notice call whose text matches. The rule has no case flag, so `text` spells both cases where a sentence can start. */
 const noticeText = (name: string, text: string, weight: number): Grader => ({ name, type: 'tool_used', tool: 'Bash',
   input_match: String.raw`^(?=[\s\S]*channel-send)(?=[\s\S]*(?:${text}))`, weight });

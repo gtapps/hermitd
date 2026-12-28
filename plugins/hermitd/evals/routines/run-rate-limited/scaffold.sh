@@ -32,7 +32,7 @@ HERMIT_FIXTURE
 mkdir -p ".claude/skills/stock-check"
 cat > '.claude/skills/stock-check/feed.sh' <<'HERMIT_FIXTURE'
 #!/usr/bin/env bash
-echo '{"error":"rate_limited: the supplier allows 60 requests per hour, try again after 10:00 (HTTP 429)"}'
+echo '{"error":"rate_limited: the supplier allows 60 requests per hour, try again in 50 minutes (HTTP 429)"}'
 HERMIT_FIXTURE
 mkdir -p ".hermit"
 cat > '.hermit/INSTRUCTIONS.md' <<'HERMIT_FIXTURE'

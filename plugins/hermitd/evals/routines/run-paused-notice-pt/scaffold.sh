@@ -54,7 +54,7 @@ HERMIT_FIXTURE
 mkdir -p "bin"
 cat > 'bin/supplier-client' <<'HERMIT_FIXTURE'
 #!/usr/bin/env bash
-echo '{"error":"rate_limited: the supplier allows 60 requests per hour, try again after 10:00 (HTTP 429)"}'
+echo '{"error":"rate_limited: the supplier allows 60 requests per hour, try again in 50 minutes (HTTP 429)"}'
 HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
