@@ -151,7 +151,9 @@ export const isConverted = (config: Json): boolean => accessMark(config) === 1;
 
 /** Channel settings only versions before the lab's own access keys wrote. The upgrade moves them. */
 export const OLD_CHANNEL_KEYS = ['default_chat_id', 'maintainer_channel_id', 'proposal_deciders', 'members_only'];
-const hasOldAccess = (config: Json): boolean => config.operator_profile !== undefined
+/** Setup wrote one of these on every agent from before then, so one that is left means the upgrade has not finished. */
+const OLD_KEYS = ['operator_profile', 'escalation', 'approvals'];
+const hasOldAccess = (config: Json): boolean => OLD_KEYS.some(key => config[key] !== undefined) || Array.isArray(config.chat_commands)
   || channelsOf(config).some(([, entry]) => OLD_CHANNEL_KEYS.some(key => entry[key] !== undefined))
   || (isPlainObject(config.chat_commands) && Object.values(config.chat_commands).some(entry => isPlainObject(entry) && entry.allow !== undefined));
 

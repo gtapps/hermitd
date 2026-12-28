@@ -79,16 +79,16 @@ A complete example, with real IDs in place of these:
 ```json
 {
   "channels": {
-    "slack": { "enabled": true, "allowed_users": ["U1", "U2", "U3"], "operators": ["U1"] }
+    "discord": { "enabled": true, "allowed_users": ["101", "102", "103"], "operators": ["101"] }
   },
-  "groups": { "lab_team": ["slack:U2"], "sales": ["slack:U3"] },
+  "groups": { "lab_team": ["discord:102"], "sales": ["discord:103"] },
   "grants": {
     "agent:pause": ["operators", "lab_team"],
     "detail:technical": ["operators", "lab_team"],
     "skill:order-send": ["operators", "sales"]
   },
-  "chat_grants": { "slack:C7": { "agent:resume": ["operators", "sales"] } },
-  "routes": { "home": { "to": "slack:C7" }, "lab_chat": { "to": "slack:C9" } },
+  "chat_grants": { "discord:700": { "agent:resume": ["operators", "sales"] } },
+  "routes": { "home": { "to": "discord:700" }, "lab_chat": { "to": "discord:900" } },
   "send": { "technical": ["lab_chat"], "operator_question": ["host"] },
   "skill_actions": { ".claude/skills/orders/send.ts": "order-send" },
   "dashboard_detail": "summary",

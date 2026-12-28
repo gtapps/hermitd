@@ -630,7 +630,8 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
   errors.push(...access.errors);
   warnings.push(...access.warnings);
   const inactive = inactiveAccessWarning(config);
-  if (inactive) warnings.push(inactive);
+  // First, because the health check shows only the first warning.
+  if (inactive) warnings.unshift(inactive);
 
   if (isPlainObject(config.chat_commands)) {
     const commands = config.chat_commands;

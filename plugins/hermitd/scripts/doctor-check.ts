@@ -21,7 +21,7 @@ import { inactiveAccessWarning, validate } from './validate-config';
 import { kStr } from './lib/format';
 import { costIndexPath, readCostIndex, scanKeepaliveWindow, scanRoutineLedger } from './lib/cost-log';
 import { costLogPath, resolveProjection, transcriptDirFor, memoryDirFor } from './lib/cc-compat';
-import { readSettledConfig, readConfigOrNull, configExists } from './lib/config-read';
+import { readSettledConfig, readConfigOrNull, readConfigRaw, configExists } from './lib/config-read';
 import { resolvePricing, PRICING_VERIFIED } from './lib/pricing';
 import { HERMIT_OUTPUT_STYLE, VOICE_FILE_REL, voiceFileExists, resolvePersistedStyle, outputStyleFor } from './lib/voice';
 import { claudeStateFile } from './lib/setup-token';
@@ -2027,7 +2027,8 @@ function checkChatAccess(p: DoctorPaths = PATHS) {
   try {
     const config = readConfigOrNull(p.hermitDir) ?? {};
     const policy = accessPolicy(config);
-    const inactive = inactiveAccessWarning(config);
+    // As written: settling drops an old command list, which shows the upgrade is still to come.
+    const inactive = inactiveAccessWarning(readConfigRaw(p.hermitDir) ?? {});
     if (inactive) return { id, tier, status: 'warn', detail: inactive };
     if (policy.state !== 'configured') return { id, tier, status: 'warn', detail: 'the upgrade has not moved the access settings yet, so only member rights work in chat and the agent\'s own messages stay on the host; finish the upgrade on the host' };
     const warnings: string[] = [];
