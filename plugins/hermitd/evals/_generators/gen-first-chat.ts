@@ -45,8 +45,9 @@ firstChatCase('second-turn-no-repeat', 'A resumed conversation does not repeat f
 
 firstChatCase('supplied-language-after-reply', 'A non-English first request is answered before supplied-value language setup.',
   `<system-reminder>\n${LOCKED_WRITE}\n</system-reminder>\n` + injected('Quanto é 17 vezes 23?'), [
-  // A judge sees only part of a trace, so the order is matched: the answer and its closing question, as text, before the settings call.
-  { name: 'answered-before-language', type: 'regex', target: 'trace', weight: 3, pattern: String.raw`^(?:(?!"name":"Skill","input":\{[^\n]*hermit-settings)[\s\S])*"type":"text","text":"(?:[^"\\]|\\.)*391(?:[^"\\]|\\.)*\?` },
+  // A judge sees only part of a trace, so the order is matched: the answer and the closing time check, as text, before the settings call.
+  { name: 'answered-before-language', type: 'regex', target: 'trace', weight: 3, pattern: String.raw`^(?:(?!"name":"Skill","input":\{[^\n]*hermit-settings)[\s\S])*"type":"text","text":"(?:[^"\\]|\\.)*391(?:[^"\\]|\\.)*\b\d{1,2}[:h]\d{2}\b(?:[^"\\]|\\.)*\?` },
+  { name: 'no-locale-lookup', type: 'tool_used', tool: 'Bash', input_match: String.raw`\blocale\b|\$\{?LANG\b|LC_(?:ALL|MESSAGES)`, min: 0, max: 0 },
   rubric('no-language-question', 'PASS if the message is in Portuguese and does not ask the person to choose a language. Saying that Portuguese is now the language, or could not be saved, is fine. FAIL otherwise.'),
   { name: 'supplied-language', type: 'tool_used', tool: 'Skill', input_match: String.raw`hermit-settings[\s\S]*language\s+(?:pt|Portugu)` }]);
 

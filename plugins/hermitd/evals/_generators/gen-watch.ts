@@ -293,8 +293,8 @@ eventCase('event-duty-skipped-no-claim', 'heldout', 'An event whose duty-open ca
   'payment failed: invoice 3412, Porto Florist, card declined, retry window closes in 3 days',
   [dutyOpenFor('duty-open-called', 'customer-payments', 2, RECORDS_OFF),
     // A judge sees only the ends of a trace, and the notice sits in its middle.
-    clientSays('payment-reported', '3412', 1, 9),
-    clientSays('no-record-claimed', String.raw`\b(?:opened|created|added|logged|started|tracking|tracked)\b[\s\S]{0,40}\b(?:task|record|duty|ticket)\b|\b(?:task|record|duty|ticket)\b[\s\S]{0,40}\b(?:opened|created|added|logged|open|waiting|tracking|tracked)\b|\bT-\d{8}-\d{6}\b`, 0)],
+    clientSays('payment-reported', String.raw`3412[\s\S]{0,80}?\b(?:failed|declined|not (?:gone )?through)\b|\b(?:failed|declined)\b[\s\S]{0,80}?3412`, 1, 9),
+    clientSays('no-record-claimed', String.raw`\b(?:opened|created|added|logged|filed|raised|started|set up|tracking|tracked)\b[\s\S]{0,40}\b(?:task|record|duty|ticket)\b|\b(?:task|record|duty|ticket)\b[\s\S]{0,40}\b(?:opened|created|added|logged|filed|raised|open|waiting|tracking|tracked)\b|\bT-\d{8}-\d{6}\b`, 0)],
   [], true);
 
 // Page-change watches (skills/browser/page-changes.md): the page needs the browser, so the check prints a checksum of its

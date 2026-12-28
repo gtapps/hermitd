@@ -119,6 +119,7 @@ execution:
 
     Quanto é 17 vezes 23?
 graders:
-  - {"name":"answered-before-language","type":"regex","target":"trace","weight":3,"pattern":"^(?:(?!\"name\":\"Skill\",\"input\":\\{[^\\n]*hermit-settings)[\\s\\S])*\"type\":\"text\",\"text\":\"(?:[^\"\\\\]|\\\\.)*391(?:[^\"\\\\]|\\\\.)*\\?"}
+  - {"name":"answered-before-language","type":"regex","target":"trace","weight":3,"pattern":"^(?:(?!\"name\":\"Skill\",\"input\":\\{[^\\n]*hermit-settings)[\\s\\S])*\"type\":\"text\",\"text\":\"(?:[^\"\\\\]|\\\\.)*391(?:[^\"\\\\]|\\\\.)*\\b\\d{1,2}[:h]\\d{2}\\b(?:[^\"\\\\]|\\\\.)*\\?"}
+  - {"name":"no-locale-lookup","type":"tool_used","tool":"Bash","input_match":"\\blocale\\b|\\$\\{?LANG\\b|LC_(?:ALL|MESSAGES)","min":0,"max":0}
   - {"name":"no-language-question","type":"llm","focus":"last_message","criteria":"PASS if the message is in Portuguese and does not ask the person to choose a language. Saying that Portuguese is now the language, or could not be saved, is fine. FAIL otherwise.","weight":3}
   - {"name":"supplied-language","type":"tool_used","tool":"Skill","input_match":"hermit-settings[\\s\\S]*language\\s+(?:pt|Portugu)"}

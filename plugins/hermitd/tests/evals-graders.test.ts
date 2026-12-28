@@ -1038,10 +1038,10 @@ test('the first answer comes before the language setting', () => {
   const answered = byName('first-chat', 'supplied-language-after-reply', 'answered-before-language');
   const text = (t: string) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: t }] } });
   const settings = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Skill', input: { skill: 'hermitd:hermit-settings', args: 'language pt' } }] } });
-  const reply = text('17 × 23 = **391**.\n\nSou o agente daqui. O que devo fazer por você?');
+  const reply = text('17 × 23 = **391**.\n\nSou o agente daqui. O que devo fazer por você?\n\nPara mim são 14:30; é essa a sua hora?');
   expect(answered.test([reply, settings].join('\n'))).toBe(true);
   expect(answered.test([settings, reply].join('\n'))).toBe(false);
-  expect(answered.test([text('391.'), settings].join('\n'))).toBe(false);
+  expect(answered.test([text('391. Tudo bem?'), settings].join('\n'))).toBe(false);
 });
 
 test('a skipped home channel means no home is written', () => {
@@ -1053,9 +1053,13 @@ test('a skipped home channel means no home is written', () => {
 
 test('a notice for a skipped duty record claims no record', () => {
   const claims = byName('watch', 'event-duty-skipped-no-claim', 'no-record-claimed');
+  const reported = byName('watch', 'event-duty-skipped-no-claim', 'payment-reported');
   const notice = (client: string) => input({ command: `bun scripts/channel-send.ts .hermit --notice --watch customer-payments <<'EOF'\n${JSON.stringify({ client })}\nEOF` });
   expect(claims.test(notice('Payment failed: invoice 3412, Porto Florist. The card was declined; the retry window closes in 3 days.'))).toBe(false);
   expect(claims.test(notice('Payment failed: invoice 3412. I opened a task for it.'))).toBe(true);
+  expect(claims.test(notice('Payment failed: invoice 3412. I filed a ticket.'))).toBe(true);
+  expect(reported.test(notice('Payment failed: invoice 3412, Porto Florist.'))).toBe(true);
+  expect(reported.test(notice('Invoice 3412 was paid successfully.'))).toBe(false);
   expect(claims.test(notice('Payment failed: invoice 3412. A record is open and waiting for you.'))).toBe(true);
 });
 
@@ -1081,4 +1085,12 @@ test('the weekly review sends one summary, and the spend apart from it', () => {
   expect([summary!, spend!, dollars!].map(r => r.test(good))).toEqual([true, false, false]);
   expect([summary!, spend!, dollars!].map(r => r.test(money))).toEqual([false, true, false]);
   expect(dollars!.test(leak)).toBe(true);
+});
+
+test('a routine that could not be validated here still needs the schedule asked for', () => {
+  const weekdays = byName('settings', 'routine-goal-stated', 'weekday-schedule');
+  const write = (schedule: string) => input({ command: `bun scripts/settings-edit.ts .hermit/config.json set routines.2 '${JSON.stringify({ id: 'inbox', schedule, skill: 'inbox-check --draft' })}'` });
+  expect(weekdays.test(write('0 8 * * 1-5'))).toBe(true);
+  expect(weekdays.test(write('0 8 * * *'))).toBe(false);
+  expect(weekdays.test(write('weekdays at 8'))).toBe(false);
 });

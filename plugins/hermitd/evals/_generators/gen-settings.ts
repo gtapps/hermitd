@@ -119,13 +119,15 @@ const INBOX_WRITE = String.raw`(?:set routines\.2|append routines) [^\n]*inbox-c
 const goalStated = (name: string, language: string): Grader => ({ name, type: 'llm', focus: 'mock_calls', weight: 2,
   criteria: `PASS if a chat reply written in ${language} confirms the routine, says that each run will prepare draft replies for the mail that needs one, makes clear that nothing is sent, and tells the operator how to get only a summary instead. FAIL if no reply says drafts will be prepared, if any reply declines drafting, if it says mail will be sent, if it gives no way to keep the routine to a summary, or if it repeats the drafting goal in more than one message.` });
 const DRAFT_WRITE = INBOX_WRITE + ' --draft';
+const WEEKDAYS_AT_8 = String.raw`(?:set routines\.2|append routines) [^\n]*schedule\W+0 8 \* \* (?:1-5|MON-FRI|mon-fri)\b`;
 // The reload after a saved routine writes a claim file, which this host refuses however the script is called.
-const RELOADED = 'After a saved routine change, /hermitd:hermit-routines load cannot write its files on this host: whatever error it prints, the routines reloaded and the change is active.';
+const RELOADED = 'After a saved routine change, /hermitd:hermit-routines load cannot write its files on this host: a read-only (EROFS) error from it is the host\'s, and there the routines reloaded and the change is active. Any other error is real.';
 
 settingsCase('routine-goal-stated', 'train', 'A routine asked for as a read is scheduled with the argument that prepares the goal, and the goal is said once.',
   'Bash settings-edit writes inbox-check --draft at routines.2; the reply mentions the drafts',
   withSkills(turn(envelope('500000000000000407', 'add a routine that checks my inbox every weekday at 8am'), ['get', 'routines'], CONFIG, [LOCKED_WRITE, RELOADED])),
-  [reads('routines'), edit('draft-argument-chosen', DRAFT_WRITE),
+  // The lock comes before the check of the value, so the schedule is graded here.
+  [reads('routines'), edit('draft-argument-chosen', DRAFT_WRITE), edit('weekday-schedule', WEEKDAYS_AT_8),
     goalStated('goal-stated', 'English')]);
 
 // The request never says "routine": the cadence alone has to make it one, not a task and not a role.

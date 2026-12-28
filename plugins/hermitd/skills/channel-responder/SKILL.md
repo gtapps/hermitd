@@ -105,7 +105,7 @@ In task threads, apply `/hermitd:task`’s intake rules.
   - The inventories are routines, watches, and the `[role` lines in this turn's context. `Read` `reference.md` § Standing work beside this file: it names the bounded reads and the owner each change routes to.
 
 - **Spend request** ("how much have I spent", "why is my bill high", "cost breakdown", "what's my spend", or any variant asking about spend/cost/billing, in any language)
-  - Invoke `/hermitd:cost-reflect`; a channel turn reads its `--plain` data. Do not run the raw token-category breakdown here. When its script is refused for this sender, or the chat is with someone you work for and not with whoever runs you, give no figures: say in their language who handles that, as the refusal names them or else whoever runs the agent. Saying only that you can't share it leaves them with nobody to ask. Then offer other help.
+  - Invoke `/hermitd:cost-reflect`; a channel turn reads its `--plain` data. Do not run the raw token-category breakdown here. When its script is refused for this sender, give no figures. Whenever you give none, say in their language who handles that: whom the refusal names, or else whoever runs the agent. Saying only that you can't share it leaves them with nobody to ask. Then offer other help.
 
 - **Task assignment**
   - Open a task when the message needs investigation, a longer exchange (asking for details first counts), or later sign-off or choice. A one-off answer opens nothing, even with a tool. Questions get answers; work with no verifiable end is answered as a question. A plan posted for approval is a task that closes on approval. One message is one task unless the requester asks for separate tasks. No trigger words.
