@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.0.10] - 2026-12-28
+
+### Changed
+
+- Declares its permission relay to core, so a step asked for in a relay chat keeps its permission prompt open for 60 seconds
+
 ## [0.0.9] - 2026-12-24
 
 ### Added

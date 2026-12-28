@@ -1,7 +1,7 @@
 {
-  "required_core_version": ">=1.4.68",
+  "required_core_version": ">=1.5.0",
   "requires": {
-    "hermitd": ">=1.4.68"
+    "hermitd": ">=1.5.0"
   },
   "channel": {
     "access_script": "access.ts",
