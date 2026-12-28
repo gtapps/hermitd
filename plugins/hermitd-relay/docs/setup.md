@@ -113,7 +113,16 @@ In OpenClaw (with `npm:@openclaw/acpx` installed):
 }
 ```
 
-Then add a feeder to the relay config: `{ "prefixes": ["acp:"], "url": "http://openclaw:8082", "secret_file": "relay.secret", "turn_end": true }`, and add `"acp"` to `allowed_users` (OpenClaw has already gated the sender).
+Then add `{ "prefixes": ["acp:"], "url": "http://openclaw:8082", "secret_file": "relay.secret", "turn_end": true }` to the relay config. Include `"acp"` in that feeder's `allowed_users`. The front end decides who can write.
+
+**Who runs the agent from chat?** Everyone who writes through ACP on this relay channel shares the sender ID `acp`. Naming `acp` as an operator gives all of them operator rights across conversations.
+
+- If everyone who can write through ACP should run the agent, choose **Other** in `/hermitd:channel-setup` and enter `acp`.
+- Otherwise, leave `acp` out, even if you use a private conversation on the same adapter as a shared group. Choose **Nobody in chat** if nobody runs the agent from this channel. To give a particular right in just one conversation, see [chat grants](../../hermitd/docs/config-reference.md#access-and-delivery).
+
+If a command or settings change is refused after an upgrade, check `channels.relay.operators` in `.hermit/config.json`. If `acp` is listed, check that everyone who can use it should have operator rights. To change the list, run `/hermitd:hermit-settings channels` on the host, edit `relay`, and choose `operators`. Enter the full list of IDs to keep.
+
+**OpenClaw notes**
 
 - A `bindings[]` entry needs no `/acp spawn` command, no owner command and posts no bind notice. It survived a Gateway restart in testing.
 - Set `runtime.acp.cwd`; without it the spawn fails with a misleading "executable could not start" error.
