@@ -64,20 +64,20 @@ is unreachable fails closed to that file and never spills into the primary chat.
 
 3. Inside an open record's turn, record the per-check summary with `task.ts note .hermit <id>`. Otherwise skip the note.
 
-4. Do step 5, then return the per-check lines to the caller and nothing else. When a routine called this skill, its `finish` call still comes after that.
+4. Return the per-check lines to the caller and nothing else.
 
 5. **Escalation.** The script already computed this — do not recompute it, and do not write alert
    state yourself. Read the `escalation` object from the step-1 JSON:
 
+   - `escalation.persisted: false`: the ledger could not be written. `prior_state_known: false`:
+     the ledger was unreadable and had to be rebuilt, so what was already announced is unknown.
+     **On either, send nothing and stop here**, whatever `new` holds: a notification you cannot dedup would repeat
+     every run. The per-check lines you return still carry the findings.
    - `escalation.new` — findings owed to the operator, each `{id, status, detail}` plus an
      optional `tier`. Empty means everything currently failing has already been announced; say
      nothing.
    - `escalation.resolved` — check ids whose finding cleared. Recorded, never announced: there is
      no "recovered" ping.
-   - `escalation.persisted: false` — the ledger could not be written. `prior_state_known: false` —
-     the ledger was unreadable and had to be rebuilt, so what was already announced is unknown.
-     **On either, send nothing**: a notification you cannot dedup would repeat every run. The per-check
-     lines you return still carry the findings.
 
    **When `escalation.new` is non-empty.** Compose one complete, concise summary covering every
    listed check, its detail, and a named next action, in the operator's configured language.
