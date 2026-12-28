@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.0.8] - 2026-12-28
+
+### Changed
+
+- A chat may mention another chat when that is fine to share, as in the other channels. The agent decides with the same discretion everywhere.
+
 ## [0.0.7] - 2026-12-05
 
 ### Added
