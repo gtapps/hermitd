@@ -219,18 +219,30 @@ test('gitignored files under the walked folders are skipped, ignored fixed files
   expect(boot.map((c: any) => c.file).sort()).toEqual(['.claude/skills/tool/[x].md', '.hermit/INSTRUCTIONS.md', 'CLAUDE.local.md']);
   expect(boot.find((c: any) => c.file === '.claude/skills/tool/[x].md').tracked).toBe(true);
 }));
-const bootFiles = (root: string) => JSON.parse(run(root).stdout.toString()).candidates.filter((c: any) => c.subject === 'boot').map((c: any) => c.file).sort();
 const commitAll = (root: string) => Bun.spawnSync(['git', '-C', root, 'add', '-A', '-f']);
 for (const git of [true, false]) test(`in a shared folder, a script that a skill names is checked and the rest of the project is not, git=${git}`, () => fixture(git, (root, write) => {
   write('.hermit/config.json', JSON.stringify({ backup: { folder: 'shared' }, routines: [{ id: 'r', skill: 'Lee.\n$CLAUDE_PROJECT_DIR/ops/routine.sh' }] }));
-  write('.claude/skills/house/SKILL.md', 'Run `bash scripts/home-chat.sh`.\n运行scripts/check.py，然后 scripts/notificação.sh。\nSee docs/guide.md and src/app.ts.bak and vendor/run.sh');
+  write('.claude/skills/house/SKILL.md', 'Run `bash scripts/home-chat.sh`.\n运行scripts/check.py，然后 scripts/notificação.sh。\nSee docs/guide.md and src/app.ts.bak and vendor/run.sh\n`bash "ops/my job.sh"`\n运行脚本/检查.py。\nbin/outside bin/vendored bin/record bin/linked');
   write('scripts/home-chat.sh', 'ha-boot\n. "$(dirname "$0")/common"');
   write('scripts/common', '#!/bin/sh\nha-boot');
-  for (const file of ['scripts/check.py', 'scripts/notificação.sh', 'ops/routine.sh', 'scripts/unnamed.sh', 'docs/guide.md', 'src/app.ts.bak', 'vendor/run.sh']) write(file, 'ha-boot');
+  for (const file of ['scripts/check.py', 'scripts/notificação.sh', 'ops/routine.sh', 'ops/my job.sh', '脚本/检查.py', 'scripts/unnamed.sh', 'docs/guide.md', 'src/app.ts.bak', 'vendor/run.sh']) write(file, 'ha-boot');
   write('vendor/.git/HEAD', 'ref: refs/heads/main');
-  fs.symlinkSync('/etc/hosts', path.join(root, 'scripts/outside.sh'));
-  expect(bootFiles(root)).toEqual(['ops/routine.sh', 'scripts/check.py', 'scripts/common', 'scripts/home-chat.sh', 'scripts/notificação.sh']);
+  write('.hermit/tasks/run', '#!/bin/sh\nha-boot');
+  write('lib/real', '#!/bin/sh\nha-boot');
+  fs.mkdirSync(path.join(root, 'bin'));
+  const outside = path.join(root, '..', `${path.basename(root)}-outside`);
+  fs.writeFileSync(outside, '#!/bin/sh\nha-boot');
+  for (const [link, target] of [['outside', outside], ['vendored', '../vendor/run.sh'], ['record', '../.hermit/tasks/run'], ['linked', '../lib/real']]) fs.symlinkSync(target, path.join(root, 'bin', link));
+  try {
+    const out = JSON.parse(run(root).stdout.toString());
+    expect(out.candidates.map((c: any) => c.file).sort()).toEqual(['bin/linked', 'ops/my job.sh', 'ops/routine.sh', 'scripts/check.py', 'scripts/common', 'scripts/home-chat.sh', 'scripts/notificação.sh', '脚本/检查.py']);
+    expect(out.skipped).toBeUndefined();
+  } finally { fs.rmSync(outside); }
 }));
+test('long runs without spaces do not slow the check', () => fixture(false, (root, write) => {
+  write('CLAUDE.md', ['/', '+', '。', 'é', '.py', 'é/'].map(part => 'x' + part.repeat(90_000 / part.length) + '=').join('\n') + '\nha-boot');
+  expect(JSON.parse(run(root).stdout.toString()).counts.boot).toBe(1);
+}), 5000);
 test("in the agent's own folder every tracked text file is checked, its records are not", () => fixture(true, (root, write) => {
   write('.hermit/config.json', JSON.stringify({ backup: { folder: 'agent' } }));
   const used = ['scripts/home-chat.sh', 'tools/deep/report', '.hermit/scripts/own.ts'];

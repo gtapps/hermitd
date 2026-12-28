@@ -76,16 +76,27 @@ function expandSubjects(given: Subject[]): Subject[] {
 
 // What the agent wrote about its work, and what hermitd itself puts there. An old name in it is history, not a use.
 const RECORD_DIRS = ['bin', 'compiled', 'helper-reports', 'memory-mirror', 'proposals', 'raw', 'sessions', 'state', 'tasks', 'templates'];
-const SCRIPT_NAME = /\.(?:[cm]?[jt]s|bash|fish|lua|php|pl|ps1|py|rb|sh|zsh)$/;
+const SCRIPT_END = String.raw`\.(?:[cm]?[jt]s|bash|fish|lua|php|pl|ps1|py|rb|sh|zsh)`;
+const SCRIPT_NAME = new RegExp(`${SCRIPT_END}$`);
 /** Text read in one check. What is over it is left out and the result says `truncated`. */
 const MAX_SCAN_BYTES = 32 * 1024 * 1024;
 
-/** Words in `text` that can name a script. The second pattern finds a path inside a sentence written without spaces. */
-function pathWords(text: string): string[] {
-  const plain = text.replace(/\\[nrt]/g, ' ');
-  return [/[^\s"'`()<>[\],;|&=]+/g, /[\w.@+~/-]+/g].flatMap(pattern => plain.match(pattern) ?? [])
-    .map(word => word.replace(/^\$\{?\w+\}?(?=\/)/, '').replace(/[^\p{L}\p{N}_]+$/u, ''))
-    .filter(word => SCRIPT_NAME.test(word) || /\/.*\p{L}/u.test(word));
+/** What in `text` can name a script: words, what stands between quotes, and paths inside a sentence written without spaces. */
+function pathWords(text: string): Set<string> {
+  const plain = text.replace(/\\[nrt]/g, '\n');
+  const quoted = ['"', "'", '`'].flatMap(quote => plain.split(quote)).filter(part => part.length < 256 && part.includes(' ') && !part.includes('\n'));
+  const found = new Set<string>();
+  for (let word of [...quoted, ...plain.match(/[^\s"'`()<>[\],;|&=]+/g) ?? [], ...plain.match(/[\w.@+~/-]+/g) ?? []]) {
+    word = word.replace(/^\$\{?\w+\}?(?=\/)/, '');
+    let end = word.length;
+    while (end && !/[\p{L}\p{N}_]/u.test(word[end - 1])) end--;
+    word = word.slice(0, end);
+    if (SCRIPT_NAME.test(word) || (word.includes('/') && /\p{L}/u.test(word))) found.add(word);
+    // Prose can touch the path on both sides, so every start within its first name is tried.
+    const script = word.length < 256 && /[^\x00-\x7f]/.test(word) ? word.match(new RegExp(`^.*${SCRIPT_END}(?![\\w.])`))?.[0] : undefined;
+    if (script) for (let at = 0; at <= Math.max(script.indexOf('/'), 0); at++) found.add(script.slice(at));
+  }
+  return found;
 }
 
 function startsWith(file: string, test: (head: Buffer) => boolean): boolean {
@@ -199,9 +210,14 @@ export function leftoverCheck(hermitDir: string, subjects: Subject[]) {
       for (const abs of [path.resolve(root, word), path.join(root, word), path.join(root, path.dirname(from), word)]) {
         if (looked.has(abs)) continue;
         looked.add(abs);
-        const file = path.relative(root, abs);
-        if (!file || file.startsWith('../') || queue.has(file) || ignored.has(file) || excluded(file) || nested(file) || record(file)) continue;
-        try { if (fs.statSync(abs).isFile() && (SCRIPT_NAME.test(file) || startsWith(abs, isScript))) queue.add(file); } catch {}
+        try {
+          if (!fs.statSync(abs).isFile()) continue;
+          const file = path.relative(root, abs);
+          // A link counts as what it points to.
+          const real = path.relative(root, fs.realpathSync(abs));
+          if (queue.has(file) || [file, real].some(at => at.startsWith('../') || ignored.has(at) || excluded(at) || nested(at) || record(at))) continue;
+          if (SCRIPT_NAME.test(file) || startsWith(abs, isScript)) queue.add(file);
+        } catch {}
       }
     }
   };
