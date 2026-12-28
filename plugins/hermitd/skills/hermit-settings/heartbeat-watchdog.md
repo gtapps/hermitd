@@ -2,18 +2,17 @@
 
 ## heartbeat
 
-- Show current heartbeat config from `get heartbeat` (including `stale_threshold`)
+- Show current heartbeat config from `get heartbeat`
 - Ask whether the background heartbeat should be enabled (yes / no, default the current value).
 - If yes: show the configurable sub-fields before asking each one:
   ```
   Heartbeat sub-fields (press Enter to keep current value):
     interval  — how often to check (e.g. 5m, 15m, 30m)         [current]
     active    — active hours window (e.g. 08:00-23:00)          [current]
-    stale     — alert if no session progress for (e.g. 2h, 30m) [current]
   ```
   Then ask each field in sequence.
 - The check's model and effort (`heartbeat.model`: `opus` / `sonnet` / `haiku`, or `none` for the session model; `heartbeat.effort`: `low` / `medium` / `high` / `xhigh` / `max`, or `none` for the subagent's own effort) and `heartbeat.clean_recheck_cooldown` (a duration, or `none` to re-check every tick) are shown with the current config and changed only when the operator asks for them.
-- Write each changed field through `settings-edit ... set heartbeat.<field> <value>` (`heartbeat.enabled`, `heartbeat.every`, `heartbeat.active_hours.start`, `heartbeat.active_hours.end`, `heartbeat.stale_threshold`, `heartbeat.model`, `heartbeat.effort`, `heartbeat.clean_recheck_cooldown`). Per-field dotted sets preserve the untouched sibling (`waiting_timeout`).
+- Write each changed field through `settings-edit ... set heartbeat.<field> <value>` (`heartbeat.enabled`, `heartbeat.every`, `heartbeat.active_hours.start`, `heartbeat.active_hours.end`, `heartbeat.model`, `heartbeat.effort`, `heartbeat.clean_recheck_cooldown`). Per-field dotted sets preserve the untouched siblings.
 - **After the change is written**, reconcile the live Monitor with the new state via the Skill tool. The monitor's poll interval is baked in at `start` time from `heartbeat.every`, so a config-only change otherwise leaves the running monitor on the old cadence (and `/hermit-doctor` would flag the mismatch). Surface the result inline:
   - If heartbeat is now **enabled**: invoke `/hermitd:heartbeat start` (idempotent — stops the old monitor and re-registers at the new interval). Success: "Heartbeat monitor restarted at new interval (`<every>`). Active immediately."
   - If heartbeat is now **disabled**: invoke `/hermitd:heartbeat stop`. Success: "Heartbeat monitor stopped."

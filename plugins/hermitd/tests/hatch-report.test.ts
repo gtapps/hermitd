@@ -43,7 +43,7 @@ function hatched(o: HatchedOpts = {}): string {
     agent_name: 'Atlas', language: 'en', timezone: 'UTC',
     permission_mode: 'auto', push_notifications: true,
     channels: {}, routines: [{ id: 'weekly-review', enabled: true }],
-    scheduled_checks: [], heartbeat: { enabled: false },
+    heartbeat: { enabled: false },
     _hermit_versions: { 'hermitd': '1.2.34' },
     ...(o.config ?? {}),
   }, null, 2));

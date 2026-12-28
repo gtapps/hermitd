@@ -353,46 +353,9 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
     });
   }
 
-  // Session checks share routine id grammar for markers and JSONL.
-  if (Array.isArray(config.scheduled_checks)) {
-    const checkIds = new Set();
-    config.scheduled_checks.forEach((c: Json, i: number) => {
-      if (!c || typeof c !== 'object' || Array.isArray(c)) {
-        errors.push(`scheduled_checks[${i}]: must be an object`);
-        return;
-      }
-      if (!c.id) errors.push(`scheduled_checks[${i}]: missing id`);
-      else if (typeof c.id !== 'string' || !ROUTINE_ID_RE.test(c.id)) {
-        errors.push(`scheduled_checks[${i}]: id "${c.id}" must match ^[A-Za-z0-9._:-]{1,64}$`);
-      }
-      if (!c.skill) errors.push(`scheduled_checks[${i}]: missing skill`);
-      else if (typeof c.skill !== 'string') {
-        errors.push(`scheduled_checks[${i}]: skill must be a string, got ${typeof c.skill}`);
-      }
-      if (c.trigger === 'interval') {
-        errors.push(`scheduled_checks[${i}]: legacy "interval" trigger found, migrate to routines with a cron schedule`);
-      }
-      if (c.interval_days !== undefined) {
-        errors.push(`scheduled_checks[${i}]: legacy "interval_days" field found, migrate to routines with a cron schedule`);
-      }
-      // Only `trigger: "session"` entries are invoked (session skill step 4b) or
-      // listed by `/hermit-settings scheduled-checks`, so anything else sits in the
-      // config doing nothing and shows nowhere. Warn rather than error: an error
-      // here would block the very edits that fix the entry.
-      else if (c.trigger !== 'session' && c.trigger !== 'interval') {
-        warnings.push(`scheduled_checks[${i}]: trigger is ${c.trigger === undefined ? 'missing' : `"${c.trigger}"`}, not "session" — the entry is never invoked and is not listed by /hermit-settings`);
-      }
-      if (c.plugin !== undefined && typeof c.plugin !== 'string') {
-        errors.push(`scheduled_checks[${i}]: plugin must be a string, got ${typeof c.plugin}`);
-      }
-      if (c.enabled !== undefined && typeof c.enabled !== 'boolean') {
-        warnings.push(`scheduled_checks[${i}]: "enabled" should be boolean`);
-      }
-      if (c.id && checkIds.has(c.id)) {
-        warnings.push(`scheduled_checks[${i}]: duplicate id "${c.id}"`);
-      }
-      if (c.id) checkIds.add(c.id);
-    });
+  for (const [key, value] of [['scheduled_checks', config.scheduled_checks],
+    ['heartbeat.stale_threshold', config.heartbeat?.stale_threshold], ['heartbeat.waiting_timeout', config.heartbeat?.waiting_timeout]]) {
+    if (value !== undefined) warnings.push(`${key} was removed and does nothing; delete it from the config`);
   }
 
   // _hermit_versions is the applied-migration record hermit-evolve reads to

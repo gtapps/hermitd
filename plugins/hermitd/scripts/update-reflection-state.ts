@@ -6,7 +6,6 @@
 //    or: bun update-reflection-state.ts <state-file-path> --quick-hash <hash>
 //    or: bun update-reflection-state.ts <state-file-path> --graduation-cursor [<iso>]
 //    or: bun update-reflection-state.ts <state-file-path> --reset-counters
-//    or: bun update-reflection-state.ts <state-file-path> --scheduled-check-run <id>
 //
 // --quick-hash is a distinct write path for the reflect --quick cursor: it writes ONLY
 // the top-level last_quick_hash key and does not touch last_run_at/last_reflection/counters
@@ -28,13 +27,8 @@
 // counters.since: that is the hatch stamp the reflect phase ladder
 // (newborn/juvenile/adult) and doctor's run-rate line are measured from, and moving it
 // would make an established install newborn again.
-//
-// --scheduled-check-run writes only scheduled_checks.<id>.last_run for the
-// session skill's step-4b cursor, preserving all other fields. Extra arguments
-// are rejected.
 
 import fs from 'node:fs';
-import { resolveHermitNowMs } from './lib/time';
 import { pinUnderStateDirOrExit } from './lib/cc-compat';
 import { emit, exitError } from './lib/cli';
 
@@ -102,19 +96,6 @@ if (arg3 === '--reset-counters') {
   try { state = JSON.parse(fs.readFileSync(stateFile, 'utf-8')); } catch { /* first run */ }
   if (!state.counters || typeof state.counters !== 'object') state.counters = {};
   dropJudgeCounters(state.counters);
-  writeState(state);
-}
-
-if (arg3 === '--scheduled-check-run') {
-  const id = process.argv[4];
-  if (!stateFile || !id || process.argv.length > 5) exitError();
-  let state: Json = {};
-  try { state = JSON.parse(fs.readFileSync(stateFile, 'utf-8')); } catch { /* first run before state file exists */ }
-  if (!state.scheduled_checks || typeof state.scheduled_checks !== 'object') state.scheduled_checks = {};
-  if (!state.scheduled_checks[id] || typeof state.scheduled_checks[id] !== 'object') state.scheduled_checks[id] = {};
-  const check = state.scheduled_checks[id];
-  const nowIso = new Date(resolveHermitNowMs()).toISOString();
-  check.last_run = nowIso.slice(0, 10);
   writeState(state);
 }
 

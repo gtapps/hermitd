@@ -339,6 +339,35 @@ const migrations: Record<string, Migration> = {
   'shared-folder-notice': noArgs(config => {
     if (config.backup?.folder === 'shared') return { note: SHARED_FOLDER_NOTICE };
   }),
+  // Nothing read these three. A saved session check that is no routine yet is named, because someone expected it to run.
+  'drop-unused-settings': {
+    run: config => {
+      const checks: Json[] = (Array.isArray(config.scheduled_checks) ? config.scheduled_checks : []).filter(isPlainObject);
+      const routines: string[][] = (Array.isArray(config.routines) ? config.routines : [])
+        .filter((routine: Json) => typeof routine?.skill === 'string').map((routine: Json) => routine.skill.trim().split(/\s+/));
+      const skillName = (skill: unknown) => String(skill ?? '').trim().split(/\s+/)[0].replace(/^\//, '');
+      const isRoutine = (check: Json) => routines.some(tokens => {
+        const reflects = skillName(tokens[0]) === 'hermitd:reflect';
+        return (reflects && flagValue(tokens, '--check-id') === check.id)
+          || [tokens[0], reflects ? flagValue(tokens, '--check') : undefined].some(skill => skill && skillName(skill) === skillName(check.skill));
+      });
+      const names = new Set(checks.filter(check => !isRoutine(check))
+        .map(check => check.id && check.skill ? `\`${check.id}\` (\`${check.skill}\`)` : `\`${check.id ?? check.skill ?? 'no name'}\``));
+      const removed = ['scheduled_checks', 'heartbeat.stale_threshold', 'heartbeat.waiting_timeout'].filter(key => getPath(config, key) !== undefined);
+      for (const key of removed) unsetPath(config, key);
+      if (removed.some(key => key.startsWith('heartbeat.')) && Object.keys(config.heartbeat).length === 0) delete config.heartbeat;
+      return { ...(removed.length ? { removed } : {}), ...(names.size
+        ? { note: `Nothing runs these saved session checks, so the upgrade removed them: ${[...names].join(', ')}. To use one, ask the agent to run it as a routine.` } : {}) };
+    },
+    afterPersist: hermitDir => {
+      const file = path.join(hermitDir, 'state', 'reflection-state.json');
+      const state = readJson(file);
+      if (!isPlainObject(state) || !Object.hasOwn(state, 'scheduled_checks')) return;
+      delete state.scheduled_checks;
+      // The config no longer has the checks, so a failure here must not lose the note that names them.
+      try { writeFileAtomic(file, JSON.stringify(state, null, 2) + '\n'); } catch { /* the leftover is unread, and the next run retries */ }
+    },
+  },
   // Agents that skipped the release adding flow capture never got the template's
   // browser.options; add it missing-only, so a `capture` the operator set stays.
   'flow-capture': noArgs(config => {
@@ -547,7 +576,6 @@ function statefulRows(config: Json): Json[] {
   const channelNames = Object.keys(channels).filter(k => k !== 'primary');
   const enabled = channelNames.filter(n => channels[n]?.enabled);
   const routines = Array.isArray(config.routines) ? config.routines : [];
-  const checks = Array.isArray(config.scheduled_checks) ? config.scheduled_checks.filter((c: Json) => c?.trigger === 'session') : [];
   const envKeys = Object.keys(config.env ?? {});
   const packages = config.docker?.packages ?? [];
   const hb = config.heartbeat ?? {};
@@ -565,7 +593,6 @@ function statefulRows(config: Json): Json[] {
     { arg: 'heartbeat', label: 'Heartbeat', enabled: !!hb.enabled, every: hb.every ?? null },
     { arg: 'watchdog', label: 'Watchdog', scheduler: wd.scheduler_enabled !== false, recovery: !!wd.enabled },
     { arg: 'routines', label: 'Routines', ...count(routines) },
-    { arg: 'scheduled-checks', label: 'Session checks', ...count(checks) },
     { arg: 'env', label: 'Environment', keys: envKeys },
     { arg: 'remote-environments', label: 'Remote helper environments', entries: config.remote_environments ?? {} },
     { arg: 'accounts', label: 'Helper accounts', names: Object.keys(config.accounts ?? {}) },

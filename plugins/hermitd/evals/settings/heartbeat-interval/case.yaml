@@ -88,7 +88,7 @@ execution:
     <system-reminder>
     Hermit state for this turn: each line below is what that file or hermit script returns right now. Use it instead of reading it again. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. The exception is a script that printed its own result: it ran, so go by what it printed. Writes made through settings-edit apply after this turn, so reading a file back does not show them yet.
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
-    - settings-edit .hermit/config.json get heartbeat: {"value":{"enabled":true,"every":"2h","active_hours":{"start":"08:00","end":"23:00"},"stale_threshold":"2h","waiting_timeout":null,"clean_recheck_cooldown":"6h","model":"haiku","effort":"high"},"source":"custom"}
+    - settings-edit .hermit/config.json get heartbeat: {"value":{"enabled":true,"every":"2h","active_hours":{"start":"08:00","end":"23:00"},"clean_recheck_cooldown":"6h","model":"haiku","effort":"high"},"source":"custom"}
     </system-reminder>
     <system-reminder>
     UserPromptSubmit hook additional context:

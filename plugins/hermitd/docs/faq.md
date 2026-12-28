@@ -56,7 +56,7 @@ Then restart: `hermitd restart`
 
 ## Can I use an API key instead of a subscription?
 
-Yes. In Docker, choose **API Key** during `/hermitd:docker-setup` and set `ANTHROPIC_API_KEY` privately in the project's ignored `.env` before starting. Check `/status` in Claude Code to confirm the active credential. API use bills per token. [Remote Control](remote-endpoint.md) requires a claude.ai subscription login. [Account and sign-in](always-on.md#account-and-sign-in) compares the sign-in methods and links Anthropic's terms for each plan.
+Yes. In Docker, choose **API Key** during `/hermitd:docker-setup` and set `ANTHROPIC_API_KEY` privately in the project's ignored `.env` before starting. Check `/status` in Claude Code to confirm the active credential. API use bills per token. The prompt cache is [shorter by default](config-reference.md#prompt-cache-keep-alive). [Remote Control](remote-endpoint.md) requires a claude.ai subscription login. [Account and sign-in](always-on.md#account-and-sign-in) compares the sign-in methods and links Anthropic's terms for each plan.
 
 To call the Claude API or Managed Agents (the `ant` CLI) from your own skills while the agent stays on its subscription, keep that key out of `.env`: an `ANTHROPIC_API_KEY` there switches the agent itself to API billing. Store it in a separate file whose name does not start with `.env`, such as `.claude.local/anthropic-key`, and pass it per command in your skill: `ANTHROPIC_API_KEY="$(cat .claude.local/anthropic-key)" ant ...`. The [default deny rules](security.md#never-allowed-permissionsdeny) block `$ANTHROPIC_API_KEY` expansions and `cat .env*`, but not this form. Any of the agent's shell commands can read that file, so use a key you can revoke, ideally with a spend limit. Do not map this key in the [credential proxy](docker-security.md#credential-proxy).
 
@@ -167,9 +167,7 @@ It handles channel messages and scheduled duties. Runnable resident records left
 
 ## What are scheduled checks?
 
-`scheduled_checks` holds session-triggered skills that run at task completion. Configure them with `/hermit-settings scheduled-checks`; see [Config Reference](config-reference.md#scheduled_checks).
-
-For periodic checks, create an ordinary routine whose skill is `hermitd:reflect --check-id my-check --check my-plugin:my-audit-skill` and give it a cron schedule. Each fire evaluates that skill's findings through the reflection gates; a quiet result produces no proposal. Manage cadence with `/hermit-settings routines`. [Routine Authoring](routine-authoring.md) covers optional model pins and gates that skip the wake when there is no work.
+A scheduled check is an ordinary routine whose skill is `hermitd:reflect --check-id my-check --check my-plugin:my-audit-skill`, with a cron schedule. Each fire evaluates that skill's findings through the reflection gates; a quiet result produces no proposal. Manage cadence with `/hermit-settings routines`. [Routine Authoring](routine-authoring.md) covers optional model pins and gates that skip the wake when there is no work.
 
 ---
 

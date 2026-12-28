@@ -136,10 +136,6 @@ describe('hatch-config.ts', () => {
         { id: 'reflect', schedule: '0 9 * * *', skill: 'hermitd:reflect', enabled: true },
         { id: 'custom-routine', schedule: '0 5 * * *', skill: 'foo', enabled: true },
       ],
-      scheduled_checks: [
-        { id: 'automation-recommender', plugin: 'claude-code-setup', skill: '/claude-code-setup:claude-automation-recommender', enabled: true, trigger: 'session' },
-        { id: 'my-custom-check', plugin: 'my-plugin', skill: '/my-plugin:check', enabled: true, trigger: 'session' },
-      ],
       channels: {
         primary: 'discord',
         discord: { enabled: true, default_chat_id: 'D999', state_dir: '.claude.local/channels/discord' },
@@ -173,10 +169,6 @@ describe('hatch-config.ts', () => {
     expect(out.channels.discord.allowed_users).toEqual(['999']);
     expect(out.channels.mycustom).toEqual(seed.channels.mycustom);
     expect(out.channels.primary).toBe('discord');
-
-    // scheduled_checks: untouched by hatch-config re-init (no plugin-seeding logic remains)
-    const ids = out.scheduled_checks.map((c: any) => c.id).sort();
-    expect(ids).toEqual(['automation-recommender', 'my-custom-check'].sort());
 
     // routines: custom routine + hermitd:heartbeat-restart + reflect preserved, morning/evening upserted once
     const routineIds = out.routines.map((r: any) => r.id);
@@ -288,12 +280,12 @@ describe('hatch-config.ts', () => {
     expect(fs.existsSync(configPathFor(dir))).toBe(false);
   });
 
-  test('an unknown answers key (e.g. a retired scheduled_checks_plugins) is ignored, not an error', async () => {
+  test('an unknown answers key (e.g. a retired quality_plugins) is ignored, not an error', async () => {
     const dir = freshDir();
-    const r = await runHatchConfig(dir, { project_name: 'x', scheduled_checks_plugins: ['claude-md-management'] });
+    const r = await runHatchConfig(dir, { project_name: 'x', quality_plugins: ['claude-md-management'] });
     expect(r.exitCode).toBe(0);
     const out = JSON.parse(fs.readFileSync(configPathFor(dir), 'utf8'));
-    expect(out.scheduled_checks).toEqual([]);
+    expect(out).not.toHaveProperty('quality_plugins');
   });
 
   test('a null per-channel entry is tolerated (treated as empty)', async () => {

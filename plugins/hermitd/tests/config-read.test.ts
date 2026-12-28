@@ -196,7 +196,7 @@ describe('template parity', () => {
 
   // Containers settle to empty (template values are hatch-time seeds, not
   // defaults); everything else's settled default must track the template.
-  const CONTAINERS = new Set(['_hermit_versions', 'channels', 'routines', 'monitors', 'env', 'scheduled_checks']);
+  const CONTAINERS = new Set(['_hermit_versions', 'channels', 'routines', 'monitors', 'env']);
   // browser.options is a seed too: the template turns flow capture on, the settled default stays {}.
 
   test('scalar defaults track template values', () => {
@@ -224,7 +224,7 @@ const customized = {
   ...structuredClone(dense),
   agent_name: 'Ada', language: 'pt', timezone: 'Europe/Lisbon', tmux_session_name: 'hermit-x',
   model: 'opus', budget: { daily_usd: 5, weekly_usd: null, monthly_usd: null, action: 'alert', custom_key: 1 },
-  heartbeat: { enabled: true, every: '1h', active_hours: { start: '08:00', end: '23:00' }, stale_threshold: '2h', waiting_timeout: null, clean_recheck_cooldown: null, model: 'haiku', effort: 'high' },
+  heartbeat: { enabled: true, every: '1h', active_hours: { start: '08:00', end: '23:00' }, clean_recheck_cooldown: null, model: 'haiku', effort: 'high' },
   watchdog: 'malformed',
   browser: { ...dense.browser, admins: [{ login: 'a@example.com' }], port: 6080 },
   plugin_extension: { anything: true },

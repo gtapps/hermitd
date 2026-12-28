@@ -7,7 +7,7 @@ import { ACTIONS } from '../scripts/lib/access';
 const OPEN_KEYS = [
   '_hermit_versions', 'language', 'timezone', 'model', 'effort', 'delegation',
   'tmux_session_name', 'auto_session', 'always_on', 'push_notifications', 'ask_gate', 'worktree_gate',
-  'channel_mcp_gate', 'notices', 'routine_max_lateness_minutes', 'routines', 'scheduled_checks', 'tasks',
+  'channel_mcp_gate', 'notices', 'routine_max_lateness_minutes', 'routines', 'tasks',
   'heartbeat', 'quality_gate', 'knowledge', 'watchdog', 'budget', 'channel_recovery', 'context_hygiene',
   'skills', 'reflection', 'routine_wake_lint', 'storage_drift',
 ];

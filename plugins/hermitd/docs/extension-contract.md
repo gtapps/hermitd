@@ -95,7 +95,7 @@ The watch monitor applies config edits live. Watch commands run on the host, out
 
 ## Public surface
 
-The names below are the contract. Patch releases never break them. A change to a listed name ships only in a minor release, batched with others, after a deprecation notice in the minor release before it, and with an upgrade step that finds and fixes your files ([Upgrade steps](build-your-agent.md#upgrade-steps-that-change-or-remove-what-operators-call)).
+The names below are the contract. Patch releases never break them. A change to a listed name ships only in a minor release, batched with others, after a deprecation notice in the minor release before it, and with an upgrade step that finds and fixes your files ([Upgrade steps](build-your-agent.md#upgrade-steps-that-change-or-remove-what-operators-call)). A setting that does nothing can go without that notice.
 
 Everything else is internal and can change in any release: every other script under `scripts/`, every file under `.hermit/state/`, hook internals and skill text.
 

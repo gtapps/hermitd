@@ -71,9 +71,9 @@ describe('getPath / setPath / togglePath', () => {
   });
 
   test('getPath resolves nested dotted paths', () => {
-    const obj = { quality_gate: { tier: 'balanced' }, heartbeat: { stale_threshold: '2h' } };
+    const obj = { quality_gate: { tier: 'balanced' }, heartbeat: { every: '2h' } };
     expect(getPath(obj, 'quality_gate.tier')).toBe('balanced');
-    expect(getPath(obj, 'heartbeat.stale_threshold')).toBe('2h');
+    expect(getPath(obj, 'heartbeat.every')).toBe('2h');
   });
 
   test('remote environment names are literal map keys', () => {
@@ -366,7 +366,7 @@ describe('settings registry', () => {
     const tableArgs = new Set(tableSettings().map(s => s.arg));
     // A branch that is also a scalar argument means the prose was left behind.
     for (const b of branches) expect(tableArgs.has(b)).toBe(false);
-    expect(branches.length).toBe(20); // 11 stateful + browser-chrome-args + browser-options + 3 side-effecting + history + voice + messages + rules
+    expect(branches.length).toBe(19); // 10 stateful + browser-chrome-args + browser-options + 3 side-effecting + history + voice + messages + rules
   });
 
   test('every Usage argument has one home, and SKILL.md points at each sibling section', () => {
@@ -430,7 +430,7 @@ describe('settings-edit show', () => {
     expect(row(out, 'identity', 'name').value).toBeNull();
     expect(out.operational.some((r: any) => r.arg === null)).toBe(true);
     expect(out.stateful.map((r: any) => r.arg)).toEqual(
-      ['channels', 'brief', 'heartbeat', 'watchdog', 'routines', 'scheduled-checks', 'env', 'remote-environments', 'accounts', 'docker']);
+      ['channels', 'brief', 'heartbeat', 'watchdog', 'routines', 'env', 'remote-environments', 'accounts', 'docker']);
   });
 
   test('stateful sections summarize counts and names', () => {
@@ -1196,6 +1196,80 @@ test('migrate shared-folder-notice tells only an agent in a shared folder, and w
   }
 });
 
+describe('migrate drop-unused-settings', () => {
+  const migrate = (file: string) => runEdit({ args: [file, 'migrate', 'drop-unused-settings'] });
+  const stateOf = (file: string) => path.join(path.dirname(file), 'state', 'reflection-state.json');
+
+  test('names only the check that is no routine, and a second run changes nothing', async () => {
+    const check = (id: string, extra = {}) => ({ id, plugin: 'lab', skill: `/lab:${id}`, enabled: true, trigger: 'interval', interval_days: 7, ...extra });
+    const reflect = (id: string, skill: string) => ({ id: `lab:${id}`, schedule: '5 9 * * 1', skill, enabled: true });
+    const routines = [
+      ...['a', 'b', 'c'].map(id => reflect(id, `hermitd:reflect --check-id ${id} --check lab:moved-${id}`)),
+      reflect('d', '/hermitd:reflect --check-id other --check /lab:d --deep'),
+      reflect('e', 'lab:e'),
+      { ...reflect('f', '/lab:f --quiet'), enabled: false },
+    ];
+    const file = seedConfig(freshDir(), validConfig({
+      scheduled_checks: [...'abcdef'].map(id => check(id)).concat(check('left', { trigger: 'session' })), routines,
+      heartbeat: { every: '1h', stale_threshold: '3h', waiting_timeout: null }, custom_key: 'kept',
+    }));
+    fs.mkdirSync(path.dirname(stateOf(file)), { recursive: true });
+    fs.writeFileSync(stateOf(file), JSON.stringify({ scheduled_checks: { a: { last_run: '2026-01-01' } }, counters: { total_runs: 5 } }));
+
+    const first = await migrate(file);
+    expect(first.exitCode).toBe(0);
+    expect(JSON.parse(first.stdout)).toEqual({
+      removed: ['scheduled_checks', 'heartbeat.stale_threshold', 'heartbeat.waiting_timeout'],
+      note: 'Nothing runs these saved session checks, so the upgrade removed them: `left` (`/lab:left`). To use one, ask the agent to run it as a routine.',
+    });
+    expect(readConfig(file)).toEqual(validConfig({ routines, heartbeat: { every: '1h' }, custom_key: 'kept' }));
+    expect(JSON.parse(fs.readFileSync(stateOf(file), 'utf8'))).toEqual({ counters: { total_runs: 5 } });
+
+    const bytes = [file, stateOf(file)].map(f => fs.readFileSync(f, 'utf8'));
+    const second = await migrate(file);
+    expect([second.exitCode, second.stdout.trim()]).toEqual([0, 'OK']);
+    expect([file, stateOf(file)].map(f => fs.readFileSync(f, 'utf8'))).toEqual(bytes);
+  });
+
+  test('says nothing when no session check was saved, and copes with broken values', async () => {
+    for (const over of [{}, { scheduled_checks: [] }, { scheduled_checks: null, heartbeat: { stale_threshold: '3h' } }, { scheduled_checks: 'x', heartbeat: null }, { scheduled_checks: [null, 3], routines: [null, { id: 'x' }] }]) {
+      const file = seedConfig(freshDir(), validConfig(over));
+      const r = await migrate(file);
+      expect([over, r.exitCode, r.stdout.includes('"note"')]).toEqual([over, 0, false]);
+      expect(readConfig(file)).not.toHaveProperty('scheduled_checks');
+      expect(readConfig(file).heartbeat ?? {}).not.toHaveProperty('stale_threshold');
+    }
+  });
+
+  test('removes a heartbeat block only when it emptied it', async () => {
+    for (const [heartbeat, after] of [[{}, {}], [{ stale_threshold: '3h' }, undefined]]) {
+      const file = seedConfig(freshDir(), validConfig({ heartbeat }));
+      expect((await migrate(file)).exitCode).toBe(0);
+      expect(readConfig(file).heartbeat).toEqual(after);
+    }
+  });
+
+  test('a state file it cannot write does not lose the note', async () => {
+    const file = seedConfig(freshDir(), validConfig({ scheduled_checks: [{ id: 'left', skill: 'lab:left', trigger: 'session' }] }));
+    const dir = path.dirname(stateOf(file));
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(stateOf(file), JSON.stringify({ scheduled_checks: {} }));
+    fs.chmodSync(dir, 0o555);
+    try {
+      const r = await migrate(file);
+      expect(r.exitCode).toBe(0);
+      expect(JSON.parse(r.stdout).note).toContain('`left`');
+    } finally { fs.chmodSync(dir, 0o755); }
+  });
+
+  test('a removed key left in the config does not block another edit', async () => {
+    const file = seedConfig(freshDir(), validConfig({ scheduled_checks: [{ trigger: 'interval' }], heartbeat: { stale_threshold: 5 } }));
+    const r = await runEdit({ args: [file, 'set', 'heartbeat.every', '1h'] });
+    expect(r.exitCode).toBe(0);
+    expect(readConfig(file).heartbeat).toEqual({ stale_threshold: 5, every: '1h' });
+  });
+});
+
 describe('migrate queue-nudge-default', () => {
   const migrate = (file: string) => runEdit({ args: [file, 'migrate', 'queue-nudge-default'] });
 
@@ -1222,7 +1296,7 @@ describe('migrate explicit-nulls', () => {
 
   test('gives each refused null the value it reads as, names the rest, and runs once', async () => {
     const file = seedConfig(freshDir(), validConfig({
-      my_lab: null, push_notifications: null, chrome: null, voice: null, remote: null, scheduled_checks: null,
+      my_lab: null, push_notifications: null, chrome: null, voice: null, remote: null,
       heartbeat: { every: null, model: null, my_lab: null },
       backup: { enabled: true, push: null, schedule: null },
       browser: { chrome: null, engine: null, viewport: null },
@@ -1238,7 +1312,7 @@ describe('migrate explicit-nulls', () => {
     });
     expect(out.removed.sort()).toEqual([
       'chrome', 'context_hygiene.clear.enabled', 'context_hygiene.compact.min_context_tokens', 'heartbeat.every',
-      'scheduled_checks', 'telemetry_export.destination', 'voice',
+      'telemetry_export.destination', 'voice',
     ]);
     expect(out.left.sort()).toEqual(['backup.schedule', 'browser.engine', 'knowledge.compiled_budget_chars', 'skills.notify', 'tasks.duties_open_records', 'tasks.queue_nudge_minutes']);
     const saved = readConfig(file);
