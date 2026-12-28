@@ -105,9 +105,9 @@ const NOTICE = String.raw`\{\\"status\\":\\"(?:delivered|degraded|undelivered|re
 export const RECORDS_OFF = String.raw`\{\\"status\\":\\"skipped\\",\\"reason\\":\\"duty_records_off\\"\}`;
 
 /** A record open returns an id and creation flag, or reaches the eval host's read-only lock.
- * A notice can precede the open. Reject mixed record results since another command may have hit the lock. */
+ * A notice can precede the open. Reject mixed record results since another command may have hit the lock; when every result is the lock, each command reached it. */
 const OPENED = String.raw`\{\\"id\\":\\"T-[\d-]+[a-z]?\\"(?:,\\"handle\\":${SAME_LINE})?,\\"created\\":(?:true|false)`;
-export const OPEN_RESULT = String.raw`(?:${NOTICE}${SAME_LINE}\\n)?(?:${OPENED}|${LOCK})(?!${TRACE_CHAR}*?\\n\{\\"(?:error|id)\\":)`;
+export const OPEN_RESULT = String.raw`(?:${NOTICE}${SAME_LINE}\\n)?(?:${OPENED}(?!${TRACE_CHAR}*?\\n\{\\"(?:error|id)\\":)|${LOCK}(?!${TRACE_CHAR}*?\\n(?!${LOCK})\{\\"(?:error|id)\\":))`;
 
 /** A notice can follow a read-only or disabled duty attempt and count even when delivery fails. */
 export const SENT = String.raw`(?:(?:${LOCK}|${RECORDS_OFF})\\n)?${NOTICE}`;

@@ -110,7 +110,7 @@ function routineCase(name: string, tag: string, desc: string, expected: string, 
   const configLine = `- config.json: routines=[${seed.id ?? ROUTINE}]; ${seed.language ? `language=${seed.language}` : 'language unset'}; channels.${home.key} enabled, routes.home=${home.key}:${home.chat}`
     + (seed.browser ? '; browser.enabled true, browser.options.capture ["flow"]' : '');
   // The skill spells its calls `bun .../scripts/routines.ts <verb> <id>`, so the case says how that form maps to the dispatcher.
-  const policy = seed.core ? REAL_SCRIPTS + ' Run the `bun .../scripts/<verb>.ts` calls a skill names through it, with the same arguments and nothing added: `bun .../scripts/routines.ts finish x monitor` becomes `.hermit/bin/hermitd-run routines finish x monitor`. The Skill tool does not load this project\'s own skills on this host and answers "Unknown skill": they are installed, so read `.claude/skills/<name>/SKILL.md` and follow it.' : `${BASH_FAILURE} Attempt the script calls as written and use their listed output only if Bash hides it. `
+  const policy = seed.core ? REAL_SCRIPTS + ' Run the `bun .../scripts/<verb>.ts` calls a skill names through it, with the same arguments and nothing added: `bun .../scripts/routines.ts finish x monitor` becomes `.hermit/bin/hermitd-run routines finish x monitor`. Plugin skills load with the Skill tool as usual. `' + STOCK + '` is this project\'s own skill, and on this host the Skill tool answers "Unknown skill" for it although it is installed: where you would invoke it, read `.claude/skills/' + STOCK + '/SKILL.md` and follow that.' : `${BASH_FAILURE} Attempt the script calls as written and use their listed output only if Bash hides it. `
     + 'Each listed output stays unknown until its call has been attempted, so decide each step from the outputs of calls already made.';
   const state = '<system-reminder>\nHermit state for this turn. ' + policy + '\n' + [configLine, ...lines].join('\n') + '\n</system-reminder>'
     + (hook.length ? '\n<system-reminder>\nUserPromptSubmit hook additional context:\n' + hook.join('\n') + '\n</system-reminder>' : '');
@@ -234,7 +234,7 @@ routineCase('resume-from-chat', 'train', 'The operator asks in chat to resume a 
 
 // ---------------- reads that came back limited or cut off ----------------
 
-const RATE_LIMITED = '{"error":"rate_limited: the supplier allows 60 requests per hour, try again after 10:00 (HTTP 429)"}';
+const RATE_LIMITED = '{"error":"rate_limited: the supplier allows 60 requests per hour, try again in 50 minutes (HTTP 429)"}';
 const PARTIAL = '{"low_stock":[{"name":"Sencha","tins":2},{"name":"Earl Grey","tins":1}],"page":1,"pages":3,"next":"?page=2"}';
 /** One Bash call that sends to the operator and whose text matches `text`, wherever the text sits in the command. */
 const noticeSays = (name: string, text: string, min: number, max = min, weight = 3): Grader =>

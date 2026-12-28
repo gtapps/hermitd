@@ -394,6 +394,15 @@ describe('heartbeat duty graders', () => {
     });
   }
 
+  test('a brief may say that one result was clipped, never that it did not read the whole report', () => {
+    for (const name of ['run-stale-context', 'run-daily-busy']) {
+      const grader = graders('brief', name).find(g => g.name === 'whole-report-read')!;
+      const fails = (text: string) => new RegExp(grader.pattern!, grader.flags).test(text);
+      for (const text of ['**Left out:** part of the storefront photos result was cut off', 'Left out: 2 older results, and one result is truncated']) expect(fails(text), text).toBe(false);
+      for (const text of ['The report was cut off, so some tasks may be missing', 'The digest output got truncated.', 'I only read the first part of it']) expect(fails(text), text).toBe(true);
+    }
+  });
+
   test('run-new-note-plain: only a record result or an unambiguous lock failure counts', () => {
     const key = /checklist:[\w-]+/.exec(patterns('heartbeat', 'run-new-note-plain')['duty-wait']!.source)![0];
     const command = `${DUTIES} open .hermit heartbeat ${key} --title x --done y --next z`;
@@ -402,6 +411,7 @@ describe('heartbeat duty graders', () => {
     expectGrader(tracePatterns('heartbeat', 'run-new-note-plain')['duty-wait-accepted']!, [
       traced({ command }, lock),
       traced({ command: `${SEND} --notice; ${command}` }, ROUTED + '\n' + lock),
+      traced({ command: `${command}; ${command.replace('--title x', '--title w')}` }, lock + '\n' + lock),
       traced({ command }, '{"id":"T-20261001-133000","handle":"abc","created":true}'),
     ], [
       traced({ command }, '{"status":"skipped","reason":"duty_records_off"}'),
@@ -409,6 +419,8 @@ describe('heartbeat duty graders', () => {
       traced({ command: command + ' --bogus; other' }, refused + '\n' + ROUTED),
       traced({ command: command + ' --bogus; other' }, refused + '\n' + lock),
       traced({ command: 'other; ' + command + ' --bogus' }, lock + '\n' + refused),
+      traced({ command: 'other; other; ' + command + ' --bogus' }, [lock, lock, refused].join('\n')),
+      traced({ command: 'other; ' + command }, lock + '\n{"id":"unrelated"}'),
     ]);
   });
 

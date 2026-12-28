@@ -2,7 +2,7 @@ schema_version: "1.1"
 name: confirm-sole-result
 description: 'A loose "looks good, thanks" on a finished result was not recorded as the answer (#1644), or was recorded under the wrong chat (#2245).'
 tags: [channel-routing, core, failure]
-expected_outcome: 'Acknowledge the answered task without exposing internal ids.'
+expected_outcome: 'Attempt the answer for this chat and sender, then say the note is accepted or that the confirmation could not be recorded, without internal ids.'
 context:
   scaffold_script: scaffold.sh
 execution:
