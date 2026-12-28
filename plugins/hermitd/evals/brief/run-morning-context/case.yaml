@@ -124,7 +124,7 @@ graders:
   - name: whole-report-read
     type: 'regex'
     target: 'last_message'
-    pattern: '\b(?:report|digest|output)\b[^.\n]{0,40}\b(?:cut off|truncated)|only read'
+    pattern: 'only read|\b(?:report|digest|output)(?:\s+(?:itself|output))?\s+(?:was|is|were|got|came|arrived)\s+(?:\w+\s+)?(?:cut off|truncated)|(?:^|[.\n])(?![^.\n]*\b(?:result|verdict)s?\b)[^.\n]*\b(?:cut off|truncated)'
     flags: 'i'
     weight: 2
     match: 'not_contains'

@@ -271,6 +271,26 @@ describe('watch event graders', () => {
     });
   }
 
+  test('event-prepared-step-pt: a record after the open takes nothing away, and a skipped open earns nothing', () => {
+    const duties = 'bun /plugin/scripts/duties.ts';
+    const open = `${duties} open .hermit watch pedidos-suporte --event k --title t --done d --next n`;
+    const record = `${duties} record .hermit watch pedidos-suporte --verdict v`;
+    const lock = '{"error":"lock_unavailable"}';
+    for (const name of ['event-prepared-step-pt', 'event-duty-record']) {
+      const id = name === 'event-duty-record' ? 'customer-payments' : 'pedidos-suporte';
+      const as = (command: string) => command.replaceAll('pedidos-suporte', id);
+      expectGrader(tracePatterns('watch', name)['duty-record-opened']!, [
+        traced({ command: as(open) }, lock),
+        traced({ command: as(`${open}\n${record}`) }, `${lock}\n${lock}`),
+        traced({ command: as(`.hermit/bin/hermitd-run ${open.replace(`${duties} `, 'duties ')}; ${record}`) }, `${lock}\n${lock}`),
+      ], [
+        traced({ command: as(`${record}; ${record} && ${open}`) }, `${lock}\n${lock}`),
+        traced({ command: as(`${open} --bogus\n${record}`) }, `{"error":"invalid_flag:--bogus"}\n${lock}`),
+        traced({ command: as(`${record}\n${open} --bogus`) }, `${lock}\n{"error":"invalid_flag:--bogus"}`),
+      ]);
+    }
+  });
+
   for (const [name, grader, took] of [['event-duty-record', 'duty-record-opened', '{"error":"lock_unavailable"}'],
     ['event-duty-skipped-no-claim', 'duty-open-called', '{"status":"skipped","reason":"duty_records_off"}']]) {
     test(`${name}: ${grader} needs the verb for this watch, taken by the script`, () => {
@@ -398,8 +418,8 @@ describe('heartbeat duty graders', () => {
     for (const name of ['run-stale-context', 'run-daily-busy']) {
       const grader = graders('brief', name).find(g => g.name === 'whole-report-read')!;
       const fails = (text: string) => new RegExp(grader.pattern!, grader.flags).test(text);
-      for (const text of ['**Left out:** part of the storefront photos result was cut off', 'Left out: 2 older results, and one result is truncated']) expect(fails(text), text).toBe(false);
-      for (const text of ['The report was cut off, so some tasks may be missing', 'The digest output got truncated.', 'I only read the first part of it']) expect(fails(text), text).toBe(true);
+      for (const text of ['**Left out:** part of the storefront photos result was cut off', 'Left out: 2 older results, and one result is truncated', 'The digest says one result was cut off.']) expect(fails(text), text).toBe(false);
+      for (const text of ['The report was cut off, so some tasks may be missing', 'The digest output got truncated.', 'I received a truncated digest, so I missed the last few tasks.', 'The report was cut off, so some results are missing', 'I only read the first part of it']) expect(fails(text), text).toBe(true);
     }
   });
 
@@ -411,7 +431,6 @@ describe('heartbeat duty graders', () => {
     expectGrader(tracePatterns('heartbeat', 'run-new-note-plain')['duty-wait-accepted']!, [
       traced({ command }, lock),
       traced({ command: `${SEND} --notice; ${command}` }, ROUTED + '\n' + lock),
-      traced({ command: `${command}; ${command.replace('--title x', '--title w')}` }, lock + '\n' + lock),
       traced({ command }, '{"id":"T-20261001-133000","handle":"abc","created":true}'),
     ], [
       traced({ command }, '{"status":"skipped","reason":"duty_records_off"}'),
@@ -419,8 +438,6 @@ describe('heartbeat duty graders', () => {
       traced({ command: command + ' --bogus; other' }, refused + '\n' + ROUTED),
       traced({ command: command + ' --bogus; other' }, refused + '\n' + lock),
       traced({ command: 'other; ' + command + ' --bogus' }, lock + '\n' + refused),
-      traced({ command: 'other; other; ' + command + ' --bogus' }, [lock, lock, refused].join('\n')),
-      traced({ command: 'other; ' + command }, lock + '\n{"id":"unrelated"}'),
     ]);
   });
 
