@@ -333,6 +333,8 @@ test('a deferral that names no usable task is refused, and the one the upgrade s
   expect(await run('defer', id, JSON.stringify({ step_id: step.id, task: task_id }))).toEqual({ error: 'missing_field:task_id' });
   expect(await link({ task_id })).toEqual({ error: 'missing_field:step_id' });
   expect(await link({ step_id: 'hermitd@1.5.0#9', task_id })).toEqual({ error: 'unknown_step' });
+  expect(await link({ step_id: step.id, task_id: 'T-missing' })).toEqual({ error: 'unknown_decision' });
+  expect(await link({ step_id: step.id, task_id, generation: 2 })).toEqual({ error: 'wrong_generation' });
   expect(await link({ step_id: step.id, task_id, options: ['Other', 'Words'] })).toEqual({ error: 'decision_not_linked' });
   expect(readReceipt(dir, id)).toEqual(before);
 
@@ -342,7 +344,13 @@ test('a deferral that names no usable task is refused, and the one the upgrade s
   mutateTask(dir, 'answer', task_id, { local: true, reply: options[0] }, '');
   expect(resumeStep(dir, id, step.id)).toMatchObject({ answer: options[0] });
 
+  // An entry that is no ledger step links without one, and does not hide a step id left out for a step.
   expect(await run('defer', id, '{"instruction":"Choose","options":["Yes","No"]}')).toMatchObject({ event: 'deferred' });
-  expect(await link({ task: task_id })).toEqual({ error: 'missing_field:task_id' });
-  expect(await link({ task_id })).toMatchObject({ event: 'deferred', task_id });
+  expect(await link({ task_id })).toEqual({ error: 'missing_field:step_id' });
+  const { id: other } = mutateTask(dir, 'open', undefined, {
+    requester: 'agent', title: 'Choose', done: 'Done', 'waiting-on': 'admin', 'dedupe-key': `upgrade:${id}:choose`,
+    decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1, options: ['Yes', 'No'] }),
+  }, '') as { id: string };
+  expect(await link({ task: other })).toEqual({ error: 'missing_field:task_id' });
+  expect(await link({ task_id: other, generation: 1 })).toMatchObject({ event: 'deferred', task_id: other });
 }));

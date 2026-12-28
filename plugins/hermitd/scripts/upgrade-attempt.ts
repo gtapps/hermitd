@@ -4,6 +4,7 @@ import { readRoutineArmState } from './lib/routines/arm';
 import { restoreUpgradeFiles } from './lib/upgrade-scope';
 import { hermitDir } from './lib/cc-compat';
 import { emitJson, exitError, failJson, readStdin } from './lib/cli';
+import { decodeDecision, readTasks } from './lib/tasks';
 import { readLedger, rowDecision } from './lib/upgrade-ledger';
 import { appendEvent, current, EVENTS, join, loadedUpgradeVersion, mint, parseActor, pendingNotePage, readReceipt, summary, withLock, type ReceiptEvent } from './lib/upgrade-attempt';
 
@@ -55,11 +56,17 @@ function upgradeVerdict(dir: string, id: string, since: string) {
 function recordDeferral(dir: string, id: string, data: Record<string, unknown>, link: boolean): ReceiptEvent {
   if (link || ['step_id', 'task', 'task_id'].some(key => key in data)) {
     if (typeof data.task_id !== 'string' || !data.task_id) exitError('missing_field:task_id');
+    const task = readTasks(dir).find(record => record.id === data.task_id);
+    if (!task?.decision) exitError('unknown_decision');
+    // `resume` reads a missing generation as the first.
+    if (decodeDecision(task.decision).generation !== (typeof data.generation === 'number' ? data.generation : 1)) exitError('wrong_generation');
     const receipt = readReceipt(dir, id);
+    const ledger = readLedger(dir);
     if (typeof data.step_id !== 'string' || !data.step_id) {
-      if (!receipt.some(event => event.event === 'deferred' && !event.step_id && !event.task_id)) exitError('missing_field:step_id');
+      if (ledger.some(row => task.dedupe_key === `upgrade:${id}:${row.step_id}`) ||
+          !receipt.some(event => event.event === 'deferred' && !event.step_id && !event.task_id)) exitError('missing_field:step_id');
     } else {
-      const rows = readLedger(dir).filter(row => row.step_id === data.step_id);
+      const rows = ledger.filter(row => row.step_id === data.step_id);
       const row = rows.at(-1);
       if (!row) exitError('unknown_step');
       const events = [...receipt.filter(event => event.step_id === data.step_id), { ...data, event: 'deferred' } as ReceiptEvent];
