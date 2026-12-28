@@ -28,14 +28,14 @@ describe('update-reflection-state', () => {
   // 8. Empty run — increments empty_runs, leaves last_output_at null, preserves other keys
   test('update-reflection-state (empty run, preserves other keys)', withDir(async (dir) => {
     write(hermit(dir, 'state', 'reflection-state.json'),
-      '{"scheduled_checks":{"md-audit":{"last_run":"2026-04-01"}},"counters":{"total_runs":5,"empty_runs":2,"runs_with_candidates":3,"last_output_at":null}}');
+      '{"last_digest_at":"2026-04-01","counters":{"total_runs":5,"empty_runs":2,"runs_with_candidates":3,"last_output_at":null}}');
     const d = await updateState(dir, '{"ran_with_candidates":false}');
     const c = d.counters;
     expect(c.total_runs).toBe(6);
     expect(c.empty_runs).toBe(3);
     expect(c.runs_with_candidates).toBe(3);
     expect(c.last_output_at).toBeNull();
-    expect(d.scheduled_checks['md-audit'].last_run).toBe('2026-04-01');
+    expect(d.last_digest_at).toBe('2026-04-01');
   }));
 
   // 9. Missing counters object — treated as all-zero, seeds counters with since key

@@ -18,7 +18,7 @@ const ENV_ID = 'env_01AbCdEf23';
 const CONFIG = {
   agent_name: 'assistant', timezone: 'Europe/Lisbon',
   channels: { discord: { enabled: true, allowed_users: [USER], operators: [USER] } }, chat_commands: { $access: 1 },
-  heartbeat: { enabled: true, every: '2h', active_hours: { start: '08:00', end: '23:00' }, stale_threshold: '2h' },
+  heartbeat: { enabled: true, every: '2h', active_hours: { start: '08:00', end: '23:00' } },
   routines: [
     { id: 'hermitd:morning', schedule: '30 8 * * *', skill: 'hermitd:brief --morning', enabled: true },
     { id: 'hermitd:reflect', schedule: '0 9 * * *', skill: 'hermitd:reflect', enabled: true },

@@ -101,7 +101,6 @@ function writeConfig(h: Hermit, every = '2h', watchdogExtra: Record<string, unkn
     heartbeat: {
       enabled: true, every,
       active_hours: { start: '00:00', end: '24:00' },
-      stale_threshold: '2h',
     },
   }), null, 2) + '\n');
 }

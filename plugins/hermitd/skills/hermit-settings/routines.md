@@ -1,4 +1,4 @@
-# Routines, morning brief and session checks
+# Routines, morning brief and doctor checks
 
 ## routines
 
@@ -74,18 +74,6 @@
 The morning brief is the `hermitd:morning` routine, delivered to the outbound channel like every proactive send.
 - Find it in `get routines` by id `hermitd:morning`, else by skill `hermitd:brief --morning` under any id. Show its time and enabled state, or "No morning brief routine", and ask: "Morning brief? (on <HH:MM> / off) [current]".
 - Write it as the routines path does (edit, enable/disable, then load); when the entry is missing, on appends `{"id":"hermitd:morning","schedule":"<cron>","skill":"hermitd:brief --morning","enabled":true}`.
-
-## scheduled-checks
-
-- Read `state/reflection-state.json` for last run dates. If missing, show "(no runs yet)".
-- List only the `get scheduled_checks` entries with `trigger: "session"`, under "Session checks", showing ID, plugin, last run, and enabled status. If empty, show "No session checks configured".
-- Ask: "Enable, disable, add, remove, or done? (e.g., 'disable my-check', 'add my-check my-plugin /my-plugin:my-skill session') [done]"
-- Loop until the operator says "done", "skip", or presses Enter:
-  - `enable <id>` / `disable <id>`: for a session entry, `set scheduled_checks.<index>.enabled true|false`. Use its original config-array index, not the filtered display index.
-  - `add <id> <plugin> <skill> session`: append a session-triggered entry with `enabled: true`, then `set scheduled_checks '<whole array>'`. Deduplicate by id across the whole array.
-  - `remove <id>`: remove the session entry and `set scheduled_checks '<remaining array>'`, then remove its state from `state/reflection-state.json`.
-  - Refuse interval additions or cadence edits: periodic checks belong in `routines`. Point the operator to `/hermitd:hermit-settings routines`.
-- Preserve other entries and custom keys when writing the array. Session checks run at task completion; changes take effect on the next task completion.
 
 ## doctor-checks
 

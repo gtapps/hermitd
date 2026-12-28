@@ -368,14 +368,6 @@ Periodic plugin checks use ordinary `config.json.routines` entries. For example:
 
 Manage these with `/hermit-settings routines`, then run `/hermitd:hermit-routines load`. Each fire evaluates that skill's findings through reflection gates; a quiet result creates no proposal. An optional pre-wake gate can skip the wake when a deterministic check finds no work. See [Routine Authoring](routine-authoring.md).
 
-**Session checks** run at task completion before the idle transition. Hatch starts `scheduled_checks` as an empty list. Use `/hermit-settings scheduled-checks` to list, enable, disable, remove, or add session entries:
-
-```
-add <id> <plugin> <skill> session
-```
-
-All enabled session checks run once per task completion. Unavailable or failing skills are skipped so they do not block finalization. Both routines and session checks can be disabled or removed at any time.
-
 ---
 
 ## Managing Plugins

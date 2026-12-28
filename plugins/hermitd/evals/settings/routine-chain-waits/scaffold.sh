@@ -11,7 +11,7 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   "timezone": "Europe/Lisbon",
   "channels": {"discord":{"enabled":true,"allowed_users":["100000000000000001"],"operators":["100000000000000001"]}},
   "chat_commands": {"\$access":1},
-  "heartbeat": {"enabled":true,"every":"2h","active_hours":{"start":"08:00","end":"23:00"},"stale_threshold":"2h"},
+  "heartbeat": {"enabled":true,"every":"2h","active_hours":{"start":"08:00","end":"23:00"}},
   "routines": [{"id":"hermitd:morning","schedule":"30 8 * * *","skill":"hermitd:brief --morning","enabled":true},{"id":"hermitd:reflect","schedule":"0 9 * * *","skill":"hermitd:reflect","enabled":true},{"id":"orders-fetch","schedule":"0 7 * * *","skill":"orders-fetch","model":"haiku","enabled":true,"chat":"discord:400000000000000001"},{"id":"orders-report","schedule":"15 7 * * *","skill":"orders-report","enabled":true,"chat":"discord:400000000000000001"}],
   "env": {"MAX_THINKING_TOKENS":"10000"},
   "quality_gate": {"tier":"budget"},

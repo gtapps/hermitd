@@ -1,6 +1,4 @@
-// --scheduled-check-run: the session skill's step-4b cursor write. Contract:
-// it writes ONLY scheduled_checks.<id>.last_run (HERMIT_NOW-aware date) and
-// preserves everything else, including legacy sibling per-check fields.
+// Cursor writes of update-reflection-state.ts, and the state-dir pin every write path shares.
 //
 // Usage: bun run test hermitd -- tests/update-reflection-state-cursor.test.ts   (from the repo root)
 
@@ -10,9 +8,6 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { runScript, runPinnedScript } from './helpers/run';
-
-const NOW = '2026-07-20T12:00:00Z';
-const CHECK_ID = 'ha-anomaly';
 
 // The fixture mirrors production layout: the hermit root is the scratch dir and
 // the state file lives at <hermit>/state/reflection-state.json, which is what
@@ -28,60 +23,6 @@ function withTmp(fn: (stateFile: string) => Promise<void> | void) {
 
 /** The hermit root for a state file produced by withTmp(). */
 const rootOf = (stateFile: string) => path.dirname(path.dirname(stateFile));
-
-async function runCursor(stateFile: string, id?: string) {
-  // update-reflection-state.ts's argv is the state FILE, not the hermit root, so
-  // the pin is containment against <hermit>/state — pass the hermit root here.
-  return runPinnedScript('update-reflection-state.ts', rootOf(stateFile), [stateFile, '--scheduled-check-run', ...(id ? [id] : [])], {
-    env: { HERMIT_NOW: NOW },
-  });
-}
-
-describe('update-reflection-state --scheduled-check-run', () => {
-  test('no state file → creates the scheduled_checks cursor from scratch', withTmp(async (stateFile) => {
-    const r = await runCursor(stateFile, CHECK_ID);
-    expect(r.exitCode).toBe(0);
-    const state = JSON.parse(fs.readFileSync(stateFile, 'utf-8'));
-    expect(state).toEqual({ scheduled_checks: { [CHECK_ID]: { last_run: '2026-07-20' } } });
-  }));
-
-  test('rich existing state: only <id>.last_run changes, everything else deep-equal', withTmp(async (stateFile) => {
-    const existing = {
-      last_reflection: '2026-07-01T09:00:00.000Z',
-      last_quick_hash: 'abc123',
-      counters: { total_runs: 5, judge_accept: 2, judge_suppress_by_code: { 'covered-by-memory': 1 } },
-      scheduled_checks: {
-        'other-check': { last_run: '2026-06-30', consecutive_empty: 2 },
-        [CHECK_ID]: {
-          last_run: '2026-06-01',
-          consecutive_empty: 3,
-          last_error_at: '2026-06-15T00:00:00Z',
-        },
-      },
-    };
-    fs.writeFileSync(stateFile, JSON.stringify(existing, null, 2) + '\n');
-    const r = await runCursor(stateFile, CHECK_ID);
-    expect(r.exitCode).toBe(0);
-    const after = JSON.parse(fs.readFileSync(stateFile, 'utf-8'));
-    const expected = structuredClone(existing);
-    expected.scheduled_checks[CHECK_ID].last_run = '2026-07-20';
-    expect(after).toEqual(expected);
-  }));
-
-  test('rejects outcome arguments without writing state', withTmp(async (stateFile) => {
-    const r = await runPinnedScript('update-reflection-state.ts', rootOf(stateFile), [stateFile, '--scheduled-check-run', CHECK_ID, '--outcome', 'empty']);
-    expect(r.exitCode).toBe(1);
-    expect(r.stdout).toBe('{"error":"usage"}\n');
-    expect(fs.existsSync(stateFile)).toBe(false);
-  }));
-
-  test('missing id argument → exit 1 with a usage error', withTmp(async (stateFile) => {
-    const r = await runCursor(stateFile);
-    expect(r.exitCode).toBe(1);
-    expect(r.stdout).toBe('{"error":"usage"}\n');
-    expect(fs.existsSync(stateFile)).toBe(false);
-  }));
-});
 
 describe('update-reflection-state --graduation-cursor', () => {
   async function runGrad(stateFile: string) {
@@ -126,13 +67,13 @@ describe('update-reflection-state: state-dir pin', () => {
     const victimDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-reflcursor-victim-'));
     fs.mkdirSync(path.join(victimDir, 'state'), { recursive: true });
     const victimFile = path.join(victimDir, 'state', 'reflection-state.json');
-    const before = JSON.stringify({ scheduled_checks: { [CHECK_ID]: { last_run: '2020-01-01' } } });
+    const before = JSON.stringify({ counters: { last_graduation_at: '2020-01-01' } });
     fs.writeFileSync(victimFile, before);
     try {
       // AGENT_DIR pins hermitDir() to my own project's dir; argv still names the victim file.
       const r = await runScript('update-reflection-state.ts', {
-        args: [victimFile, '--scheduled-check-run', CHECK_ID],
-        env: { AGENT_DIR: rootOf(myStateFile), HERMIT_NOW: NOW },
+        args: [victimFile, '--graduation-cursor'],
+        env: { AGENT_DIR: rootOf(myStateFile) },
       });
       expect(r.exitCode).toBe(1);
       expect(r.stdout).toStartWith('{"error":"foreign_state_dir:');
@@ -152,7 +93,7 @@ describe('update-reflection-state: state-dir pin', () => {
     fs.writeFileSync(operatorMd, before);
     const r = await runScript('update-reflection-state.ts', {
       args: [operatorMd, JSON.stringify({ ran_with_candidates: false })],
-      env: { AGENT_DIR: root, HERMIT_NOW: NOW },
+      env: { AGENT_DIR: root },
     });
     expect(r.exitCode).toBe(1);
     expect(r.stdout).toStartWith('{"error":"foreign_state_dir:');

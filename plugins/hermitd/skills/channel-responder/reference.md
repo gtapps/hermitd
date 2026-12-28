@@ -4,7 +4,7 @@ Read on demand from `SKILL.md`; never loaded on a turn that does not need it.
 
 ## Standing work
 
-Standing work is what the hermit does without being asked in the moment: routines, watches, and standing roles. Session-triggered `scheduled_checks` fire on session events and are not standing work. Follow [Response Guidelines](SKILL.md#3-response-guidelines) for tone and file delivery.
+Standing work is what the hermit does without being asked in the moment: routines, watches, and standing roles. Follow [Response Guidelines](SKILL.md#3-response-guidelines) for tone and file delivery.
 
 ### Gather (bounded reads only)
 

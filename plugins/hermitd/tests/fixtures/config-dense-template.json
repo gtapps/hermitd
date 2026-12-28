@@ -71,7 +71,6 @@
   },
   "boot_skill": null,
   "shutdown_skill": null,
-  "scheduled_checks": [],
   "docker": {
     "packages": [],
     "recommended_plugins": [],
@@ -88,8 +87,6 @@
       "start": "08:00",
       "end": "23:00"
     },
-    "stale_threshold": "2h",
-    "waiting_timeout": null,
     "clean_recheck_cooldown": "6h",
     "model": "haiku",
     "effort": "high"

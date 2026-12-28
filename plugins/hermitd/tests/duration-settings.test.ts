@@ -40,8 +40,7 @@ test('the settings table names every duration setting', () => {
   expect(durationPaths(TABLE).sort()).toEqual([
     'channel_recovery.max_age', 'context_hygiene.clear.max_age', 'context_hygiene.clear.quiet',
     'context_hygiene.compact.min_interval', 'context_hygiene.keep_alive.idle_budget',
-    'heartbeat.clean_recheck_cooldown', 'heartbeat.every', 'heartbeat.stale_threshold',
-    'heartbeat.waiting_timeout', 'watchdog.operator_grace', 'watchdog.wedge_floor',
+    'heartbeat.clean_recheck_cooldown', 'heartbeat.every', 'watchdog.operator_grace', 'watchdog.wedge_floor',
   ]);
 });
 

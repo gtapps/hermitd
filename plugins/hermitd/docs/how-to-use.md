@@ -354,7 +354,7 @@ To turn links off, clear both settings. A link that is open closes too. See [wha
 │   ├── runtime.json           <- process identity, config/auth and recovery state
 │   ├── execution.json         <- hook-observed idle/in-flight state
 │   ├── alert-state.json       <- heartbeat alert dedup + self-eval evidence
-│   ├── reflection-state.json  <- last reflection timestamp + scheduled check state
+│   ├── reflection-state.json  <- last reflection timestamp and counters
 │   ├── routine-metrics.jsonl <- append-only routine fire log
 │   ├── proposal-metrics.jsonl <- append-only event log
 │   ├── usage-metrics.jsonl    <- append-only compiled-read usage log

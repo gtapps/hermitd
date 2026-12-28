@@ -218,7 +218,6 @@ Tune from a terminal with `/hermit-settings`, or change permitted settings from 
 | `heartbeat.model` / `heartbeat.effort` | heartbeat evaluator: **`haiku`** at **`high`** |
 | `routines` | persistent routines managed via `/hermit-routines` |
 | `monitors` | persistent background watches managed via `/watch` |
-| `scheduled_checks` | session-triggered skills at task completion |
 | `reflection.graduation_min_sessions` | proposal recurrence bar: **`1`** |
 | `quality_gate.tier` | post-change cleanup spend: **`budget`** / `balanced` / `quality` |
 | `knowledge.compiled_budget_chars` | fresh/resumed startup catalog budget: **`2500`** |

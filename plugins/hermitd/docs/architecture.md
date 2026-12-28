@@ -205,7 +205,7 @@ Task mutations and imports share `state/tasks.lock`. Every writer of `state/deci
 | ------------------------------ | --------------------------------------------------- | ------------------------------------------------------------- |
 | `state/runtime.json`           | hermitd-start + cost-tracker + startup-context.ts (process stamp) | heartbeat, resident-start, /hermit-routines, hermitd-watchdog (config/env, registry, inbox), hermit-doctor (peer inbox) |
 | `state/alert-state.json`       | heartbeat only                                      | heartbeat     |
-| `state/reflection-state.json`  | reflect + session (non-overlapping phases)          | heartbeat (debounce), hermit-settings (session-check display) |
+| `state/reflection-state.json`  | reflect                                             | heartbeat (debounce) |
 | `state/channel-responder-invoked.json` | channel-responder-invoked.ts only (resident Skill PostToolUse; session id and invocation time) | channel-reply-reminder stage (compares session and context-reset stamp) |
 | `state/channel-activity.json`  | channel-hook.ts only                                | channel-responder, heartbeat                                  |
 | `state/channel-replies.jsonl`  | channel-hook.ts (append only)                       | none — reflect's engagement join was removed (the ledger records outbound sends only, so it could not measure operator engagement) |
@@ -354,7 +354,7 @@ Four mechanisms handle background work — each owns a distinct axis:
 - **watch**: a requested watch is saved until stopped and runs under a background monitor across restarts. A watch that is a step toward another outcome uses the Monitor tool and ends with the session. Neither is a scheduler.
 - **watchdog** — out-of-session process recovery (restart, wedge-nudge, re-arm). `context_hygiene.clear` and `context_hygiene.compact` run on every scheduler tick **independent of `watchdog.enabled`**; they are scheduler-owned context-hygiene co-located in the watchdog script, not watchdog features. Setting `enabled: false` disables restart/nudge only.
 
-New periodic semantic work belongs in hermit-routines. A plugin check uses `reflect --check-id <id> --check <namespaced skill>` as its routine skill; `scheduled_checks` is reserved for session-triggered work at task completion. Heartbeat, watchdog, and watch must not become general schedulers.
+New periodic semantic work belongs in hermit-routines. A plugin check uses `reflect --check-id <id> --check <namespaced skill>` as its routine skill. Heartbeat, watchdog, and watch must not become general schedulers.
 
 ### Context Hygiene
 
