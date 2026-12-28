@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.2.14] - 2026-12-28
+
+### Changed
+
+- A deep dive answers in the chat that asked for it, never as a general notice.
+
 ## [0.2.13] - 2026-12-24
 
 ### Changed
