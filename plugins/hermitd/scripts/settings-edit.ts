@@ -355,7 +355,7 @@ const migrations: Record<string, Migration> = {
         .map(check => check.id && check.skill ? `\`${check.id}\` (\`${check.skill}\`)` : `\`${check.id ?? check.skill ?? 'no name'}\``));
       const removed = ['scheduled_checks', 'heartbeat.stale_threshold', 'heartbeat.waiting_timeout'].filter(key => getPath(config, key) !== undefined);
       for (const key of removed) unsetPath(config, key);
-      if (isPlainObject(config.heartbeat) && Object.keys(config.heartbeat).length === 0) delete config.heartbeat;
+      if (removed.some(key => key.startsWith('heartbeat.')) && Object.keys(config.heartbeat).length === 0) delete config.heartbeat;
       return { ...(removed.length ? { removed } : {}), ...(names.size
         ? { note: `Nothing runs these saved session checks, so the upgrade removed them: ${[...names].join(', ')}. To use one, ask the agent to run it as a routine.` } : {}) };
     },
@@ -364,7 +364,8 @@ const migrations: Record<string, Migration> = {
       const state = readJson(file);
       if (!isPlainObject(state) || !Object.hasOwn(state, 'scheduled_checks')) return;
       delete state.scheduled_checks;
-      writeFileAtomic(file, JSON.stringify(state, null, 2) + '\n');
+      // The config no longer has the checks, so a failure here must not lose the note that names them.
+      try { writeFileAtomic(file, JSON.stringify(state, null, 2) + '\n'); } catch { /* the leftover is unread, and the next run retries */ }
     },
   },
   // Agents that skipped the release adding flow capture never got the template's

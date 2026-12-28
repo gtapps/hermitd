@@ -1241,6 +1241,27 @@ describe('migrate drop-unused-settings', () => {
     }
   });
 
+  test('removes a heartbeat block only when it emptied it', async () => {
+    for (const [heartbeat, after] of [[{}, {}], [{ stale_threshold: '3h' }, undefined]]) {
+      const file = seedConfig(freshDir(), validConfig({ heartbeat }));
+      expect((await migrate(file)).exitCode).toBe(0);
+      expect(readConfig(file).heartbeat).toEqual(after);
+    }
+  });
+
+  test('a state file it cannot write does not lose the note', async () => {
+    const file = seedConfig(freshDir(), validConfig({ scheduled_checks: [{ id: 'left', skill: 'lab:left', trigger: 'session' }] }));
+    const dir = path.dirname(stateOf(file));
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(stateOf(file), JSON.stringify({ scheduled_checks: {} }));
+    fs.chmodSync(dir, 0o555);
+    try {
+      const r = await migrate(file);
+      expect(r.exitCode).toBe(0);
+      expect(JSON.parse(r.stdout).note).toContain('`left`');
+    } finally { fs.chmodSync(dir, 0o755); }
+  });
+
   test('a removed key left in the config does not block another edit', async () => {
     const file = seedConfig(freshDir(), validConfig({ scheduled_checks: [{ trigger: 'interval' }], heartbeat: { stale_threshold: 5 } }));
     const r = await runEdit({ args: [file, 'set', 'heartbeat.every', '1h'] });
