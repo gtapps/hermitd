@@ -1,5 +1,306 @@
 # Changelog
 
+## [1.5.0] - 2026-12-28
+
+### Added
+
+- The lab decides who may do what in chat. `groups` names people, `grants` says what each group may do across the agent, and `chat_grants` does the same for one chat. Whoever is not named keeps the defaults: members ask for work and look after their own tasks and their chat's routines; operators run the agent. See [access and delivery](docs/config-reference.md#access-and-delivery).
+- The lab decides where messages go. `routes` names chats, and `send` says which of them get briefings, technical details, spending, the agent's questions, maintenance notes and sign-in requests. Everything but briefings stays on the host until a lab picks a chat.
+- Ask the agent "finance handles costs", or use `/hermitd:hermit-settings access`. It shows the whole change, with everything that already uses a reused name, and saves it in one step.
+- Questions no chat gets are shown on the host, at session start and in `hermitd status`. The chat where one came up hears once that the agent is waiting for an answer.
+- `login:agent` decides who may sign the agent in from chat, and `send.agent_login` where it asks. By default the request waits on the host, where `hermitd status --json` reports it, and the home chat gets one line that the agent is offline. Chat sign-in needs a session that is still running.
+- `login:tools` decides who may ask in chat to sign a tool in. The link goes where the agent's questions go, or waits on the host.
+- `search:everything` lets a chat search everything the agent keeps, the lab's own chat included. It includes the questions the agent asks its admins.
+- `channels.<name>.unsearchable_chats` leaves a chat out when other chats search, whatever else lets them. The chat itself, its threads and the host still find it. See [the channel settings](docs/config-reference.md#channels).
+- `skill_actions` gives a reviewed lab script the one right it needs. Run it with `access run`.
+- The `chat-access` health check reports access and delivery settings that do not work the way they read. It and the config check also say when access settings written by hand are not turned on, and how to turn them on: `"$access": 1` under `chat_commands`. See the [complete example](docs/config-reference.md#access-and-delivery).
+- An agent lives in its own folder with its own Git repository, and works on projects from there. Its whole folder is saved in that repository each night, around each upgrade, and when the agent changes itself on purpose. Nothing is sent anywhere unless `backup.remote` is set. See [the guide](docs/backup.md).
+- `backup.folder` says whose folder it is: `agent`, or `shared` when it is also a project. Until someone answers, or when it is shared, Git is never touched.
+- A private copy of the agent's files, state and secrets included, is made each night and before each upgrade in the Claude config folder, and kept for 7 days. In the agent's own folder it also covers files Git refuses, except nested project repositories, dependencies, caches and work files over 100 MB. It never goes in Git. `backup.enabled: false` turns both off.
+- `hermitd run backup adopt` prepares the repository of a folder saved as `agent`. In a folder that is already a repository, setup asks first whether it is only for the agent, and in a project it stops and shows how to give the agent its own folder.
+- The upgrade report says when the agent's folder could not be fully saved, why, and what to do. The upgrade itself goes on.
+- `hermitd run backup run --message "<text>" <path>...` saves only those files at once, so one change can be undone alone. Staged work and other changes stay as they are.
+- `hermitd run backup status` and the doctor say whose folder it is. The doctor warns when a remote is set and nothing is sent there.
+- `git clean` is refused, because it also deletes the agent's secrets and live state. When an operator asks for a cleanup, the agent removes the leftovers by name and says what it kept. A script that calls `git clean` gets past the rule.
+- `--asked` on `task open` and `task block`, for a question the agent already sent with the reply tool. It counts as the first of the question's two deliveries, and the result's `asked` says whether it was counted.
+- `artifacts.delivery` decides how a page someone asks for reaches them. `file`, the default, attaches it in the chat and publishes nothing. `link` publishes it and sends the link. Change it with `/hermitd:hermit-settings page-delivery`. The dashboard is always a link. See [artifacts](docs/config-reference.md#artifacts).
+- Channel and Docker setup ask who runs the agent, what its home channel is, and whether it needs a mention there. You can name several operators, or nobody. If you skip the home channel, the paired DM or the first chat the agent replies to becomes home, as before.
+- `settings:change` decides who may change the agent's own settings from chat, and `settings:instructions` who may change its instructions. Operators have both by default.
+- `security:permission-rules`, `security:credentials` and `security:isolation` cover permission rules, accounts and credentials, and container isolation. Nobody in chat has them, or `security:permission-mode`, until the lab names someone on the host. After that only someone who holds one can give it to another person.
+- A separate review of every saved watch, whoever asked for it. It reads the watch's command and the script it starts, never the chat, and runs again when either changes. A refused watch does not run, and its chat is told in one line. Each review is a short paid run of a few cents. See [script pins](docs/security.md#script-pins).
+- `script_review.watches`, on by default. `false` lets watches start with no review.
+- `script-save approve watch:<id>` accepts a watch the review refused. It takes `watch:manage-any`.
+- `grants` and `chat_grants` take Claude Code's own rule format, such as `"Bash(docker *)": ["operators", "platform"]`, to decide who may have the agent run a command. See [host commands](docs/security.md#host-commands).
+- `routine:<id>` and `watch:<id>` in such a list let that routine or watch use the command on its own runs. Changing it then takes the same right.
+- `/hermitd:hatch` asks once, for a development project, whether operators may have the agent force push, run `git reset --hard` and publish to npm from chat. The default is no.
+- The agent's prompt says whose word counts when two instructions disagree: a request from someone who may change that instruction, `INSTRUCTIONS.md`, the chat's own instructions, remembered preferences, then the defaults.
+- An instruction whose facts changed, such as a person it names who has left, holds that work and asks whoever can change it, instead of the agent choosing.
+- Before a payment, a deletion or anything else hard to undo, the agent checks the source itself, not its memory or a message.
+- A summary based on data older than its reader would expect gives the date of the data.
+- A preference about how a piece of work is done is written where that work is defined, a skill or a routine included, and the reply says where it is.
+- Cloud helpers, and routines that run on another model, get the shared rules too.
+- A helper or worker that holds work because an instruction no longer fits sends that question to whoever runs the agent, instead of leaving it with the person who asked.
+- `work:permission-prompt` decides whose message in chat can lead to a permission prompt. Everyone who may write to the agent has it by default. See [approvers](docs/access-model.md#approvers).
+- `permissions.denyInsteadOfPrompting: false` in `.hermit/claude-settings.json` lets helpers wait for an answer to a permission prompt. See [helpers that wait](docs/access-model.md#helpers-that-wait).
+- A channel plugin that sends permission prompts by its own settings declares it with `channel.permission_relay` in `hermit-meta.json`. See [permission relay](docs/channel-plugins.md#permission-relay).
+- `area:*` in `grants` or `chat_grants` gives every right in one area, such as `"settings:*": ["leads"]`, and includes rights added to it later. Its list replaces who has each of them, members included. `search:everything`, the closed rights, custom commands, lab skills and host commands are still given by name. See [who may do what](docs/config-reference.md#who-may-do-what).
+- `access show <conversation> <right> [<person>]` says who has one right in a chat, whether that person does, and which rule decides. Anyone may ask it about themselves in their own chat.
+- The access setup preview lists the rights an `area:*` grant covers and the ones members would lose.
+- A grant can name a connected tool: `"mcp__erp__pay_invoice": ["operators", "finance"]`, or `mcp__erp__*` for a whole server. Whoever is listed gets it at once, anyone else is refused and told who can ask, and a routine or watch needs its own name in the list. A tool no grant names stays open to everyone. See [connected tools](docs/security.md#connected-tools).
+- The weekly doctor run reports a granted tool that no longer exists under that name.
+- `chat:instructions` and `chat:listen`, open to every member: the instructions of the chat someone writes in, and whether the agent follows that chat without being mentioned. Another chat's still take `chat:instructions-any` and `chat:listen-any`, for operators.
+- `channel-access group-listen <channel> <chat> on|off` sets whether the agent follows a chat without being mentioned. Who may write there stays the same.
+- `hermitd-run eval-report`: sums up saved `claude plugin eval` results, your own cases included, and compares two versions of your agent. It says whether a change is larger than chance. See [Repeat runs and compare two versions](docs/agent-evals.md#6-repeat-runs-and-compare-two-versions).
+
+### Changed
+
+- Being in the home or lab chat no longer gives anyone a right. Only the people named as operators, or in a group with that right, have it.
+- `members_only` is gone. Whoever is listed as an operator on such a channel now runs the agent from there, and a right the lab opens to `members` includes everyone there. To limit a right to one team, name a group.
+- The agent has one home chat. When its channel is off, briefings wait on the host until the lab changes `routes.home`, instead of moving to another channel's chat.
+- Someone who holds a right can use it from any chat, access changes and work that belongs to no chat included. A member can no longer stop a watch that belongs to no chat from the home chat without approval.
+- `!permission-mode` is closed in chat until the lab grants it.
+- The home chat searches only its own history, like any other chat, unless it has `search:everything`. An upgrade gives `search:everything` to a home chat that could already search everything, so nothing changes there. A client's home chat does not get it.
+- A private Discord thread of a home or lab chat no longer searches everything. It finds its own history and that chat's.
+- The agent's questions count as answered only in the chat that was asked, or on the host. Other chats do not see them unless the lab gave them `search:everything` or shared that chat.
+- The dashboard leaves out spending and technical details unless `dashboard_detail` is `full`.
+- A message that cannot be delivered is no longer sent to another chat instead.
+- A routine or watch added in chat records who asked for it.
+- Refusals name the groups that may do it.
+- For plugins and scripts: `channel-send --route <name>` replaces `--tier maintainer --channel`, and `conversation is-trusted` is gone: `skill_actions` gives a script the right it needs. A refused task change reports `not_allowed` with `open_to`, or `asked_elsewhere`.
+- The `chat-access` health check replaces `maintainer-deciders`.
+- `.hermit/OPERATOR.md` is now `.hermit/INSTRUCTIONS.md`: the agent's instructions for every chat, which belong to its operators. The upgrade renames the file, together with the permission rules that guard it. The old name is no longer read. If both files exist, the upgrade changes nothing and opens a task for the agent to tell you. A separately installed plugin or a script of yours that names `OPERATOR.md` needs the new name. Before going back to an older version, see [rolling back](docs/upgrading.md#5-stale-plugin-runtime--the-opposite-case).
+- `.hermit/INSTRUCTIONS.md` can now show up in Git where `OPERATOR.md` was ignored, because the rename does not touch `.gitignore` or any other ignore file.
+- A session that starts or compacts before the upgrade has renamed the file tells you its instructions are not loaded, and runs no routines until the upgrade finishes. Setup on an existing agent stops in that case.
+- The template for a new agent's instructions asks what it is for, who it serves, what it does in its own time, what it never does, what to ask first and who to go to when stuck.
+- The check for old names after an upgrade also looks in `TASKS.md`, `resident-prompt.md`, `helper-prompt.md` and `claude-settings.json`.
+- Backups are on by default. An agent whose `workspace` backup someone turned on keeps saving and pushing its folder.
+- Dependencies, caches, temporary files, nested repositories at any depth and files over 10 MB (95 MB before) are left out of Git. More login files and token shapes are refused.
+- `.hermit/state/` is never committed. An agent that tracked it stops, in a commit of its own, and the files stay on disk.
+- New `.gitignore` files no longer list `config.json`, `INSTRUCTIONS.md`, `HEARTBEAT.md`, `TASKS.md`, `compiled/`, the prompts and `knowledge-schema.md` under `.hermit/`.
+- Bringing back an older `config.json`, instructions or prompt with `git checkout`, `restore` or `revert` goes through the same permission check as any other change to them.
+- Helpers change a folder saved as `agent` directly and save their own change, instead of leaving a branch to merge. Everywhere else, projects inside that folder included, they keep using branches. A `worktree.bgIsolation` already in the project's settings is kept.
+- Helpers in a worktree start from the agent's last local commit instead of the last pushed one, unless `worktree.baseRef` is already set.
+- Setup installs at project scope, so a clone of the agent brings the plugin along. The install scope decides where setup files live.
+- A remote that belongs to a project repository in the folder is refused when pushing.
+- Every time setting takes the same format: a whole or decimal number with `s`, `m`, `h` or `d`, in any letter case, such as `30m`, `1.5h` or `7d`. The interval of a watch takes it too, up to about 24.8 days. See [durations](docs/config-reference.md#configuration-reference).
+- `context_hygiene.compact.min_interval` refuses a value the agent cannot read. An unreadable one already saved uses the default of 4 hours, and `/hermitd:hermit-doctor` names it.
+- Settings refuse values the agent would not follow. `null` is accepted only where it turns something off or means not set; elsewhere, unset the setting to use its default. Text or a list in place of a block, such as `heartbeat: "off"`, is refused too. Your own extra keys are still kept. A refused value already saved works as before and blocks no other change, and `/hermitd:hermit-doctor` names it. See [refused values](docs/config-reference.md#configuration-reference).
+- One message, not two, for a setting with a wrong value.
+- `artifacts.publish_authorized` and `/hermitd:hermit-settings artifact-authorization` are gone. The agent may publish on claude.ai without asking only while `artifacts.delivery` is `link` or the dashboard is on. The permission now also covers the newer `claude-artifacts` tools.
+- Changing `artifacts.dashboard` from chat takes the `settings:change` right, because it now allows publishing.
+- Channel setup no longer asks who may wake the agent. Everyone the channel admits can ask for work, and only the people you name run the agent. Existing `allowed_users` and `operators` lists are kept.
+- Channel setup asks for a DM only when the channel plugin pairs that way.
+- A settings change asked for in chat opens no permission prompt. Someone who holds the right for that setting gets it done at once, and the agent says what it was before and how to undo it. Anyone else is refused at once and told who can do it. See [settings from chat](docs/security.md#settings-from-chat).
+- Letting the agent into a chat, changing who may write there and editing `INSTRUCTIONS.md` work the same way, in every permission mode.
+- When no person started the turn, a protected change is refused and the agent saves one question that says which right the answer takes. Only someone who holds that right can say yes. With no chat chosen for these questions, it is asked in the chat the work belongs to when someone there holds the right, otherwise on the host.
+- A standing role for the whole agent takes `settings:instructions` instead of `security:permission-rules`.
+- A protected value or path the check cannot read is refused with a hint, instead of asked about.
+- `enroll_chats` and `approval_chats` are gone. A lab that wants an explicit yes for a change adds its own rule to `permissions.ask`.
+- New agents get no ask rules for hermitd's own files. The upgrade removes the ones hermitd added by itself, with no question, and keeps the lab's.
+- Injection scans no longer match English phrases such as "ignore all previous instructions", so they behave the same in every language. Fake system tags, encoded shell commands and credential-shaped strings are still caught, and a heartbeat check removed earlier can still be put back.
+- `import-scan` no longer marks a file with the `injection_marker` reason.
+- A member's watch for their own chat starts at once. It no longer waits for an operator's yes.
+- Pairing a channel through your Chrome takes one question instead of two. The option names the signed-in account and says it becomes an approver, and the bot gets no message until you choose it.
+- `docker`, `kubectl`, `ssh`, a push to `main` and `--no-verify` open no permission prompt. They run at once when an operator asks in chat; anyone else is refused at once and told who can ask.
+- A force push, `git reset --hard` and `npm publish` stay on the host until the lab names someone there. The force push rule also covers `-f` and a `--force` later in the command.
+- A host command that no person asked for, in a routine or a watch for example, is refused and the agent saves one question. The yes can be for once or from now on.
+- A subagent has the rights of the person who started it, for settings too, not of whoever writes while it works.
+- `settings-edit` reads a quoted path, such as `'grants.Bash(docker *)'`, from chat.
+- The agent's prompt, and the first reply to someone new, are shorter and in plain words. Each rule is stated once.
+- Replies the agent writes use the language of the person who wrote. `language` is only for messages nobody asked for and for fixed texts such as the `!status` reply, and is no longer passed to Claude Code, which made every reply use it.
+- Asked who can read a chat, the agent says the people in it and whoever runs the agent. What it repeats from one chat in another is a matter of discretion, stated once for every channel.
+- An idea that goes against an instruction is dropped before it is reviewed, recorded or sent.
+- Monthly ideas and proactive offers send nothing when there is nothing to suggest, and report a failed run once.
+- A member who writes first is asked about their work, not about the agent's settings.
+- The `personal` and `team` agent types are gone, and with them `approvals`, `approval_chat` and `unattended_prompts`. Every agent now treats a permission prompt the same way.
+- A permission prompt no longer holds the agent when nobody can answer it. One raised from a chat closes after 60 seconds, or at once when the sender lacks `work:permission-prompt` or no channel can deliver Allow and Deny. In a routine or a watch the step is refused at once. A prompt from the terminal or the Claude app stays open as before.
+- A step refused in chat can be saved as a question, once the person says yes to that. A routine saves it itself. A yes to the question starts the step again, and the prompt is still the approval.
+- A helper's step that needs a permission prompt is refused at once and comes back in its report. The agent runs it itself when someone asks for it.
+- Saving or deleting a browser login from chat takes `security:credentials`, which nobody in chat has until the lab names someone. The host commands work as before.
+- Setup asks who the agent serves only to write its instructions. The answer changes no setting.
+- Every right is named `area:action`, such as `agent:pause`, `session:model` or `answer:questions`.
+- Someone who asks in chat to save or delete a browser login and may not is also told the command that does it on the host.
+- "From now on, in this chat, do X" goes to that chat's instructions. Where the lab closed those to the person, the agent remembers the rule for the chat as before.
+- A chat's instructions come before what the agent remembers for that chat, and no longer before a rule for the whole agent.
+- `backup.folder: shared` is deprecated. It works as before, and a later release removes it. **Operator action required:** only if your agent has it set: [move the agent to its own folder](docs/backup.md#move-an-agent-out-of-a-project). `/hermitd:hermit-doctor` says so on those agents.
+- `hermit-doctor` no longer claims "monthly report" and "what did I produce last month", which are usually about the operator's business. Ask for the evolution report to get the agent's own trends.
+- `knowledge-lint` reports subfolders of `raw/` and `compiled/` that hold pages, since session start and retention skip them.
+- `routines precheck` returns an `unknown_routine` error for a name that was never a routine. A mistyped command was skipped without a word, so the run was lost. A routine you removed is still skipped quietly.
+- The check of a new idea no longer notes lines of `INSTRUCTIONS.md` that speak against it. Nothing used the note, and proposals still wait for your approval.
+
+### Fixed
+
+- When the settings gate itself failed, the call went through. It is now blocked. The owner's terminal is not affected.
+- Commands a skill runs while it loads were not checked by the settings gate.
+- A chat command that waited its turn ran even if the person had lost the right to it by then.
+- An upgrade step waiting for an answer could be put on the receipt twice, so the lab could get the same question twice.
+- In auto mode, the agent could refuse a setting or a chat access change that the person was allowed to make, because its skills used another form of the command than the one the auto mode policy allows.
+- An answer to an upgrade question could be lost when the agent saved the question without the field that links it to its task. `upgrade-attempt` now refuses such an entry and names the missing field.
+- The check for old names after an upgrade missed the lab's own scripts, unless a routine or a monitor ran them. In the agent's own folder it now reads every text file Git tracks, except the agent's records and logs. In a folder that is also a project it also reads the scripts that the agent's files name.
+- When two scripts, mods or watches were saved at the same moment, an approved one could be held as refused, or its approved text could be missing when someone asked to go back to it.
+- A reminder that cannot be delivered, for example because its chat was deleted, was tried again every day without telling anyone. If sending still fails more than 3 days after it was due, the agent now stops trying and sends one notice where technical messages go, or keeps it on the host when the lab chose no chat. The notice names the chat and not the reminder's text.
+- Commands run from a link to the project folder. **Operator action required:** only if you use such a link and `hermitd update` still says "Nothing to update" or finds no running Docker agent: update the host plugin once from the real folder with `claude plugin update hermitd@hermitd --scope <scope>`, then run `hermitd update`. See [project folder reached through a link](docs/troubleshooting.md#project-folder-reached-through-a-link).
+  - `hermitd update` said "Nothing to update" and left its record open.
+  - On Docker, `update`, `status`, `doctor`, `stop`, `restart` and the other host commands missed an agent started from the other path, or worked on a new, empty one. They now use the path it was started from, also for a later `hermitd start`. Containers and volumes keep their names.
+  - With two Docker agents running for one folder, commands name both and stop, instead of picking one. `hermitd stop` in the folder of one stops that one.
+  - `/hermitd:docker-setup` did not find the memory Claude Code already had for the project.
+- `hermitd update`, also with `--dry-run`, fails with a message when it cannot read the installed plugins, instead of reporting "Nothing to update".
+- Time settings that were saved but not followed. They start to work after the upgrade, with no change to the file:
+  - `watchdog.operator_grace`, `watchdog.wedge_floor`, `heartbeat.every` and `context_hygiene.compact.min_interval` with a capital letter or a space, such as `2H`, counted as zero in the watchdog. It now waits as long as you asked, so it steps in or compacts later than before.
+  - `context_hygiene.clear.quiet` and `context_hygiene.clear.max_age` in days or with a decimal, such as `1d` or `1.5h`, were ignored, and the context was cleared after the default 1 hour of quiet or 24 hours. A context can now last longer, which can cost more tokens. `clear.quiet` still clears a quiet context before a longer `clear.max_age` does.
+- A time setting the watchdog cannot read uses its default instead of zero. This includes a quoted number without a unit, such as `"900"`, which the watchdog read as seconds.
+- A watch with an interval over about 24.8 days ran its check nonstop. That interval is now refused.
+- A question the agent asked in chat was asked again at the next heartbeat. The one reminder now comes at least 24 hours later. An admin question asked in another chat still reaches the admin's chat at the next heartbeat.
+- In a chat without task threads, the agent often built the wrong chat key when someone answered a waiting task, so the answer was refused. It now gets the exact chat and sender for that command.
+- The agent's rules told it never to retry an action auto mode blocked, even after an operator approved it in chat. A yes to that exact action now allows one more try. See [when a chat approval is enough](docs/security.md#when-a-chat-approval-is-enough).
+- `/hermitd:hermit-doctor` no longer says ask rules never fire under `bypassPermissions`, or suggests `deny hardened` for it. Those rules still ask first.
+- `/hermitd:hermit-doctor` names a `.claude/settings.json` or `.claude/settings.local.json` that is not valid JSON in every permission mode, not only `bypassPermissions`. An empty file is fine.
+- With another artifact backend, the agent could still change the data and comments of a page already on claude.ai.
+- `hermitd update` no longer lists Claude Code's built-in plugins, or plugins loaded from a skills folder, as failed or skipped. They have no marketplace to update from. The update that installs this version can still list them once.
+- `/hermit-doctor` said "first run pending" forever when the nightly backup never recorded a run. It now warns once two scheduled runs have passed.
+- A request refused because another person wrote in the same turn said the first sender lacked the right, even when the person asking had it. The refusal now asks for the request to be sent again on its own. This covers settings, protected files, cost and setup reads, mods, the saved model and effort, skill actions, host commands and connected tools.
+- A member's own watch change chained to another command was refused as if only operators could make it. The agent is now told to run it on its own.
+- Two script, mod or watch reviews at the same moment could record a false refusal.
+- The upgrade report left out what a script step had to tell the operator, such as a changed default. It now includes it once, and names agent mods that could not be reinstalled.
+- A task folder that could not be read looked like a month with no work. `task-report` now returns an error.
+- A worker repeated an interrupted step without checking first whether it had taken effect.
+- The connector and the chat instructions disagreed on whether one chat may be mentioned in another.
+- A client who asked what the assistant costs heard only that it could not be shared. The reply now says who handles that.
+- On a first message in another language, the agent could save the language and never send the answer.
+- "How is the agent doing?" could run the full technical check instead of the short health summary.
+- Told that a deploy or a delivery was under way, the agent could schedule a check nobody asked for. It now offers one.
+- After its own browser failed, the agent could look for the operator's Chrome.
+- When channel setup restarts the agent, it now says that the conversation resumes afterwards.
+- Asked to confirm with several things waiting, the agent could leave a finished piece of work out of its question about which one was meant.
+- The weekly health check could send a notice when its list of already sent alerts could not be saved, so the same alert could come again.
+- A line inside a chat's instructions could look like a line the agent's own checks had written.
+- When Claude Code compacted the conversation in the middle of a request, the agent lost track of who had asked. An operator's settings change or a valid answer to a question was refused, and a member could be shown costs or access rules they had no right to; in a session opened by hand they could change protected settings too. The request now keeps its sender, and when the message that started it can no longer be read, the agent refuses and asks for it again.
+- Costs of a turn compacted midway are counted under the chat or routine that started it, instead of "other", and a long one no longer misses the calls made before the compaction.
+- A `null` entry in `routines` or `monitors`, or a routine `schedule` that is not text, crashed the settings check. No setting could be changed, and `/hermitd:hermit-doctor` showed only the crash. The check now names the list and the position, other settings can be changed, and `unset`, such as `unset routines.0`, removes the entry.
+- One clear message for text, a number or a list in place of a routine or watch, instead of one for each missing field.
+- `unset` on a list entry was refused when a later entry in that list already had an error.
+- `browser-store-copied` left a running browser recording on, so the video could show the secret. It now ends the recording first and keeps its file.
+- `proposal.ts anchor` accepted a folder without `config.json` and created state in it. It now returns `config_missing`.
+- A heartbeat checklist line about something waiting too long could come back under a generic key, so its repeats were not matched to that line.
+- The chat instructions disagreed on how to handle "later" as a reply to a pending decision. Both now send it to `task answer`, which leaves the decision waiting unless it offers that option.
+- `task note` and the other task commands that read text no longer wait forever when the agent runs them without piping any in, which could stall it for two minutes. After 3 seconds they stop, save nothing and say how to pass the text. A slow pipe still works.
+- `search` read `--chat <chat>` with a space, and any other option it does not know, as query text, so the filter was dropped without a word. It now returns `invalid_option` and names the options it takes.
+- An agent that went back to an older version and upgraded again skipped every upgrade step it had finished the first time, yet reported the upgrade as finished. It now runs the steps of each version above the one it went back to. An upgrade question that is still open is not asked twice.
+- That second upgrade left hermitd's old permission prompts in place, lost the host commands the first one had kept open to members, and left backups off that nobody had turned off.
+- An upgrade question that stayed open while 20 later upgrades ran could no longer be answered.
+- An answer to an upgrade's Retry or Skip question could be refused with `decision_not_recorded` when the question was saved in the same millisecond as the failed step.
+
+### Removed
+
+- The `mirror` backup mode and `backup.mode`. An old mirror folder stays where it is and is no longer updated.
+- The separate backup setup command, and the Visibility question in setup.
+- The hook that hid the agent's new skills from a project's Git through `.git/info/exclude`. Lines it wrote stay.
+- The `escalation` setting. The agent now continues a queued task that is ready without a message first, as it already did under `balanced`, the default, and `autonomous`. For more caution, say in `INSTRUCTIONS.md` what the agent asks about before it starts. Setup and `/hermitd:hermit-settings` no longer offer it.
+- `session.escalation` in the documented fields of the [`telemetry_export`](docs/config-reference.md#telemetry_export) bundle. A receiver that reads it finds nothing: the agent did not send it.
+- Three settings that did nothing. The agent behaves the same without them.
+  - `scheduled_checks`: nothing ran its entries. Use a routine with a [plugin check](docs/routine-authoring.md#plugin-checks), or a Claude Code [`Stop` hook](https://code.claude.com/docs/en/hooks#stop) to run something each time the agent finishes responding. `/hermitd:hermit-settings scheduled-checks` is gone too.
+  - `heartbeat.stale_threshold`: to choose how long the agent can stay silent before the watchdog acts, use [`watchdog.stale_factor` and `watchdog.wedge_floor`](docs/config-reference.md#watchdog).
+  - `heartbeat.waiting_timeout`: nothing replaces it.
+
+### Upgrade Instructions
+
+1. [script] Move who may do what, and where messages go, to the new access settings. The old config is kept on the host in `.hermit/state/config-before-access-upgrade.json`.
+   run: settings-edit .hermit/config.json migrate lab-access
+   verify: settings-edit .hermit/config.json migrate lab-access
+2. Tell the lab what the move changed. Read `.hermit/state/access-upgrade.json`; if it is missing, record this step as skipped. Never open or quote the old config next to it. Look each entry up in [access model § Upgrades](docs/access-model.md#upgrades). Write one `upgrade-attempt note` with `maintainer_only: true`, in plain words: each chat in `search:everything` can still search everything the agent keeps, and how to remove that; a command opened to one Discord channel now also works in its public threads; a private Discord thread of a chat that searches everything no longer does; the listed operators of a `members_only` channel now run the agent from there; and for each `not_carried` entry what the old setting did, what happens now, and the setting that restores it. When the list holds anything besides `send.agent_login`, `send.operator_question` and `chat_commands.permission-mode`, also record this step as deferred. Name those entries in the question, with the options "Restore the ones we name" and "Leave it as it is", and say that skipping leaves the new defaults. Restore only what someone who may change these settings asks for, with `/hermitd:hermit-settings access`.
+   touches: `.hermit/config.json`
+3. [script] Rename `.hermit/OPERATOR.md` to `.hermit/INSTRUCTIONS.md`, after the permission rules that name it. Where both files exist, nothing changes and the agent gets a task to tell the operator.
+   run: instructions-rename .hermit
+   verify: instructions-rename .hermit
+4. [script] A `workspace` backup that someone turned on is saved as `backup.folder: agent` and goes on as before. Backup settings that nobody chose or that no longer exist are removed.
+   run: backup carry-over
+   verify: backup carry-over
+5. Run `.hermit/bin/hermitd-run backup status` in the project folder. If `enabled` is true and `repo` is `undecided` or `no_git`, defer this step: the question is "Is this folder only for the agent?", the options are "Yes, only for the agent" and "No, it is also a project", and what is skipped is that nothing changes in Git until someone answers, while a private copy is kept each night. Say in the question that on a yes the whole folder is saved in Git each night, and name the variables in `env_names`, because `config.json` is saved with it. When `mirror_remote` is present, also say that the old separate copy is no longer sent to its remote, name that remote, and say that either answer removes it from the settings, because the old copy has a different history: after a yes, a new empty private repository can be set. In that case, first run `.hermit/bin/hermitd-run settings-edit .hermit/config.json unset backup.remote`, after the answer and before anything else, so that nothing is sent to a repository nobody chose for this. On yes, run `.hermit/bin/hermitd-run settings-edit .hermit/config.json set backup.folder agent`, then `.hermit/bin/hermitd-run backup adopt`, and report its result. On no, run the same `settings-edit` command with `shared` and recommend [moving the agent to its own folder](docs/backup.md#move-an-agent-out-of-a-project). After either answer, run `.hermit/bin/hermitd-run settings-edit .hermit/config.json unset backup.mode`. For any other `repo`, or when `enabled` is false, record the step as skipped.
+   touches: `.hermit/config.json` `.claude/settings.json` `.gitignore`
+6. [script] A private copy of the agent's files. In a folder saved as `agent`, also a commit that stops tracking `.hermit/state/`, and the setting that lets helpers change the folder directly. In every other folder Git is not touched. No file in the folder is deleted.
+   run: backup adopt --upgrade
+   verify: backup adopt --upgrade
+7. Use the `settings_file` Step 1's preflight resolved. Run `bun <plugin_root>/scripts/apply-settings.ts <resolved-settings-file> deny-add --if-seeded 'Bash(git clean *)' 'Bash(git * clean -*)'`; `not_seeded` means the seeded rules were declined, and nothing is added. If `.hermit/resident-prompt.md` is non-empty, do not edit it: give the operator the two lines of `prompts/resident.md` § Doing the work that name `backup run --message` and `git clean`, to merge into theirs. Do the same for a non-empty `.hermit/helper-prompt.md` with the line of `prompts/helper.md` that names `backup run --message`. Then run `.hermit/bin/hermitd-run backup status` and tell the operator, as one `upgrade-attempt note`, only what applies:
+   - `enabled` is false: backups stay turned off, as someone chose. Nothing is saved in Git each night and no private copy is kept. Setting `backup.enabled` to true turns them on. Leave out the `own` and `inside_project` lines below.
+   - `repo` is `own`: the agent's whole folder goes on being saved in Git each night, nothing is sent anywhere unless `backup.remote` is set, and a private copy with its state and secrets is kept on the machine for 7 days. Files over 10 MB, dependencies and caches are left out of Git. When `worktree.bgIsolation` in `.claude/settings.json` is `none`, helpers started from now on change this folder directly, and `worktree` there gives each a branch again. If the folder is also a project, setting `backup.folder` to `shared` and removing `worktree.bgIsolation` stops both.
+   - `state_untracked_at` is set: a second running copy of this agent must be upgraded before it pulls, because pulling first deletes that copy's state. Do not revert the commit `Stop keeping live state in Git` or check out an earlier version of the whole folder: both overwrite or delete the live state.
+   - `repo` is `inside_project`: the project's Git is never touched, a private copy of the agent's files is kept each night, and the agent should [move to its own folder](docs/backup.md#move-an-agent-out-of-a-project).
+   - `old_mirror` is present: the separate copy in that folder is no longer updated. It was not deleted.
+   - `mirror_remote` is present: nothing is sent to that remote any more, and the doctor warns until the question in Step 2 is answered or `backup.remote` is unset.
+   - `last_error` is present, and no note of this upgrade already explains it: what to do about it, then `.hermit/bin/hermitd-run backup adopt` again when `repo` is `own`. The nightly run also tries to save again, but only `backup adopt` lets helpers change the folder directly.
+   touches: `.claude/settings.json` `.claude/settings.local.json`
+8. Run `.hermit/bin/hermitd-run settings-edit .hermit/config.json migrate explicit-nulls`. It replaces each saved `null` that is now refused with the value it already works as, and nothing works differently afterwards. It prints `OK` when there is none. Otherwise tell the operator what it lists: `changed` holds the settings that got an explicit value, `removed` the ones that now use their default, and `left` the ones that still hold `null` because no other value means the same. For each setting in `left`, say what it does now and offer to set a value. Never choose one yourself.
+   touches: `.hermit/config.json`
+9. If `.hermit/resident-prompt.md` still contains the words `never retry the denied call.`, replace only those words with `never retry the denied call unless an operator of this agent then says yes to that exact action, and then only once.` Preserve everything else, also on the same line, and tell the operator what changed. Skip an empty, absent or already-updated file.
+   touches: `.hermit/resident-prompt.md`
+10. [script] Replace `artifacts.publish_authorized` with `artifacts.delivery`: approved publishing becomes `link`, anything else becomes `file`. Where publishing was declined, a dashboard on claude.ai is turned off.
+   run: settings-edit .hermit/config.json migrate page-delivery
+   verify: settings-edit .hermit/config.json migrate page-delivery
+11. Read `artifacts` in `.hermit/config.json` and tell the operator how a page someone asks for now arrives:
+   - `delivery` is `file`: as a file in the chat, and it is not published. To get links, they ask the agent to send pages as links.
+   - `delivery` is `link`: still as a link, because publishing was approved. To get files, they ask the agent to send pages as files.
+   - `dashboard` is `true`: also say that the dashboard is still published and keeps updating, and that they can ask the agent to turn it off. Only when `backend` is absent or `claude`, add that it now updates on claude.ai without a permission prompt.
+   - `delivery` is `file`, `dashboard` is not `true` and `backend` is absent or `claude`: also say that pages a routine published on claude.ai stop updating.
+   - `dashboard` is `false`: also say that the dashboard is off, that this upgrade turns it off where publishing was declined, and that they can ask the agent to turn it on, which allows publishing it.
+   The change takes full effect once the agent restarts.
+12. [script] Keep each host command open that the lab had left without a rule. It runs before the next step takes hermitd's own rules back.
+   run: settings-edit .hermit/config.json migrate host-commands
+   verify: settings-edit .hermit/config.json migrate host-commands
+13. [script] Take back the ask rules hermitd added, so settings and host commands no longer open a permission prompt. A rule the lab wrote stays. Where `enroll_chats` was `"prompt"`, the lab chose to be asked, so it gets a rule of its own for that. `enroll_chats` and `approval_chats` leave the config.
+   run: settings-edit .hermit/config.json migrate ask-rules
+   verify: settings-edit .hermit/config.json migrate ask-rules
+14. Read `.hermit/state/host-commands-upgrade.json`, where the two steps above kept what they found, and write one `upgrade-attempt note` with `maintainer_only: true`, in plain words, with only what applies here. The people who run the agent from chat now change its settings at once, without anyone else's approval; `grants.settings:change`, `grants.settings:instructions` and `grants.grants:manage` all set to `[]` keep that on the host, because whoever may change rights could open the first again. Permission rules, the permission mode, credentials and container isolation can no longer be changed from chat, unless the lab grants `security:permission-rules`, `security:permission-mode`, `security:credentials` or `security:isolation`; the first person to get one of these is named on the host, and only someone who holds it can pass it on. When no channel has `operators`, say that nobody can change settings from chat, that the people who used to answer those prompts can no longer let a change through, and the host command that names someone: `hermitd run settings-edit .hermit/config.json set channels.<name>.operators '["<id>"]'`. When `permission_mode` is `bypassPermissions`, say that changes to who may write, refused until now, are done for whoever has that right. Docker, `kubectl`, `ssh`, a push to `main` and `--no-verify` now run at once when an operator asks in chat, and nobody else can have them run; without `operators` on any channel, that is nobody in chat. A force push, `git reset --hard` and `npm publish` can no longer be asked for in chat until someone is named on the host, for example `hermitd run settings-edit .hermit/config.json set 'grants.Bash(git push --force*)' '["operators"]'`. Leave out the commands `permissions.deny` still refuses to everyone. When `opened` in that file is not empty, say instead of those commands that anyone who may write to the agent can still have it run them, because the lab had no rule for them, and that `null` for that grant in `/hermitd:hermit-settings access` closes it to the default. When it has `unread`, name the settings file that could not be read. When a routine or watch of the lab's uses one of these commands, name it and say that it now asks once, and that `routine:<id>` or `watch:<id>` in the grant lets it run without asking. When `ask_rules.approval_chats` is `"console"` and `approvals` in `.hermit/config.json` is `"team"`, say that a paired person's own message can now lead to a prompt from any chat on that channel. When `ask_rules.enroll_rules_added` is true, say that the agent still waits for an answer there, and which rule to remove to stop it. Name the rules left in `permissions.ask` that hold the agent, and that the owner can remove them.
+15. [script] Pin the saved watches as they are, so each keeps running with no review until its command or script changes.
+   run: script-save pin-existing watches
+   verify: script-save pin-existing watches
+16. Write one `upgrade-attempt note` with `maintainer_only: true`, in plain words. Members can now start a watch for their own chat without anyone's approval; `grants.watch:manage` set to `["operators"]` keeps that with operators, for example `hermitd run settings-edit .hermit/config.json set grants.watch:manage '["operators"]'`. A separate review reads every new or changed watch before it runs, for a few cents each; `script_review.watches` set to `false` on the host turns it off. When `script_review.enabled` in `.hermit/config.json` is `false`, say instead that each new watch waits until someone with `watch:manage-any` approves it, unless `script_review.watches` is `false` too.
+17. Read `.hermit/resident-prompt.md` and `.hermit/helper-prompt.md`. When both are missing or empty, skip this step. Never edit either file. Write one `upgrade-attempt note` with `maintainer_only: true`, in plain words, with only what applies here:
+   - `.hermit/resident-prompt.md` is non-empty: the agent runs on its own copy of the prompt, so the new text does not reach it. Two rules used to come from the chat skill or from Claude Code's language setting and now come only from the prompt, so give the first and third paragraphs of `<plugin_root>/prompts/resident.md` § Talking to people, to add to that file. Copy both exactly as they are in that file, in a code block after the line `Verbatim, do not translate:`, also when the rest of the note is in another language. Without the first, replies may not follow the language of the person who wrote. Without the third, nothing tells the agent to use discretion about what it repeats between chats. Say that the rest of the new prompt can be compared with their file too.
+   - `.hermit/helper-prompt.md` is non-empty: the shared rules in `<plugin_root>/prompts/rules.md` changed, and helpers on this computer get them only when that file has them. Name the new ones: old data, hard to undo, and an instruction that no longer fits.
+   - End with: changes to these files take effect at the next restart.
+18. [script] Replace the agent type with `grants.work:permission-prompt`. A `team` agent keeps the people who could approve from chat, and nobody else gets the right. What the agent had is kept in `.hermit/state/one-behavior-upgrade.json`.
+   run: settings-edit .hermit/config.json migrate one-behavior
+   verify: settings-edit .hermit/config.json migrate one-behavior
+19. [script] Open approval questions move to the same right.
+   run: task migrate-approvers .hermit
+   verify: task migrate-approvers .hermit
+20. Read `.hermit/state/one-behavior-upgrade.json`; if it is missing, defer this step. Write one `upgrade-attempt note` with `maintainer_only: true`, in plain words, with only what applies here:
+   - When `was` is `personal`: a permission prompt used to wait until someone answered. One raised from a chat now closes after 60 seconds, and in a routine, a watch or a helper the step is refused at once and reported. A prompt from the terminal or the Claude app still waits. Someone who answers helpers in the Claude app can keep them waiting with `permissions.denyInsteadOfPrompting: false` in `.hermit/claude-settings.json`.
+   - When `was` is `team`: the same people as before can approve from chat, named in `grants.work:permission-prompt`. When `work:permission-prompt` is empty, say that nobody can approve from chat, as before, and that `/hermitd:hermit-settings access` names someone. Approval questions now go where the agent's own questions go, and `approval_chat` is gone.
+   - When `prompts_denied` is true: the agent still refuses every prompt. The setting is now `permissions.denyInsteadOfPrompting: true` in `.hermit/claude-settings.json`.
+   - When `was` is `personal` and `browser.saved_logins` is not `false`: saving or deleting a browser login from chat now takes `security:credentials`, granted on the host. The host commands still work.
+   - When `permissions.ask` in `.claude/settings.json`, `.claude/settings.local.json` or `.hermit/claude-settings.json` still has rules, name them. On a channel without Allow and Deny buttons, a step with one of these rules can no longer be done from chat. For a shell command, a grant such as `{"grants":{"Bash(terraform *)":["operators"]}}` replaces the rule and works on every channel.
+21. Run `.hermit/bin/hermitd-run settings-edit .hermit/config.json get grants` and `.hermit/bin/hermitd-run settings-edit .hermit/config.json get channels`. When `grants` already has both `chat:instructions` and `chat:listen`, skip this step. Otherwise write one `upgrade-attempt note` with `maintainer_only: true`, in plain words. Members can now set, change and remove the instructions of the chat they write in, and whether the agent follows that chat without being mentioned; other chats still take an operator. Name every chat that already has an entry in `channels.<name>.instructions`, by its name when you know it and always with its channel and id, and say members there can now change what those instructions say; when no chat has one, say so. End with the one change that keeps both with operators, to send in chat or set by hand: `{"grants":{"chat:instructions":["operators"],"chat:listen":["operators"]}}`, added to the grants already there. For a single chat, the same two go under `chat_grants` for that chat.
+22. [script] Remove `escalation` from the config. Only an agent that had it at `conservative` gets a note, because it now continues queued tasks without a message first.
+   run: settings-edit .hermit/config.json migrate drop-escalation
+   verify: settings-edit .hermit/config.json migrate drop-escalation
+23. [script] Tell an agent with `backup.folder: shared` that the value is deprecated. Nothing in the config changes, and other agents get no note.
+   run: settings-edit .hermit/config.json migrate shared-folder-notice
+   verify: settings-edit .hermit/config.json migrate shared-folder-notice
+24. [script] Remove `scheduled_checks`, `heartbeat.stale_threshold` and `heartbeat.waiting_timeout` from the config. The report names each saved session check that is not already a routine, and no routine is created.
+   run: settings-edit .hermit/config.json migrate drop-unused-settings
+   verify: settings-edit .hermit/config.json migrate drop-unused-settings
+
+**Leftover check:** The access settings have new names. Prompts, routines, skills and scripts of the operator's that read or write an old one need the new one: a channel's `default_chat_id` and `maintainer_channel_id` are the entries in `routes` that name its chat (`home` and `lab`; a second channel's chat has none, so read `routes` before proposing one), `proposal_deciders` is `chat_grants.<chat>.answer:proposals`, `chat_commands.<name>.allow` is `grants` or `chat_grants`, and `operator_profile` is `dashboard_detail` and `grants.detail:costs`.
+
+**Leftover check:** `channel-send --tier maintainer --channel <name>` is `channel-send --route <name>`, with a name from `routes`. `conversation is-trusted` is gone: a script that called it before acting is listed in `skill_actions` with the right it needs, and runs with `access run`.
+
+**Operator action required:** `.hermit/INSTRUCTIONS.md` can now show up in Git where `.hermit/OPERATOR.md` was ignored. In a shared or public repository, check what is in the file before you commit it.
+
+**Leftover check:** `OPERATOR.md` is now `INSTRUCTIONS.md`. No prompt, routine, skill, script or launch setting of the operator's still names the old file. Where both files exist, leave the rules in `.claude/settings.json` and `.claude/settings.local.json` as they are.
+
+**Leftover check:** The separate backup setup command and `backup.mode` are gone. A remote is set with `backup.remote`, and `backup.folder` says whose folder it is.
+
+**Leftover check:** `/hermitd:hermit-settings artifact-authorization` is removed; its replacement is `/hermitd:hermit-settings page-delivery`.
+
+**Leftover check:** `enroll_chats` and `approval_chats` are gone. Prompts, skills and routines of the operator's that wait for a permission prompt on a settings change get an answer at once instead, either done or refused.
+
+**Leftover check:** `approvals`, `approval_chat`, `unattended_prompts` and `/hermitd:hermit-settings unattended-prompts` are gone. Prompts, skills and routines of the operator's that read or set one, or that open a question with the `approver` authority, need `grants.work:permission-prompt` and the `admin` authority with `"rights":["work:permission-prompt"]`.
+
+**Leftover check:** `escalation` in `.hermit/config.json` and `/hermitd:hermit-settings escalation` are gone. A prompt, routine, skill or script of the operator's that reads or sets one has no replacement setting: what the agent asks about first goes in `.hermit/INSTRUCTIONS.md`.
+
+**Leftover check:** `scheduled_checks`, `heartbeat.stale_threshold` and `heartbeat.waiting_timeout` in `.hermit/config.json`, and `/hermitd:hermit-settings scheduled-checks`, are gone. A prompt, skill or script of the operator's that reads or sets one gets nothing from it. A session check becomes a routine with `hermitd:reflect --check-id <id> --check <skill>`, a stale time becomes `watchdog.stale_factor` and `watchdog.wedge_floor`, and `waiting_timeout` has no replacement.
+
 ## [1.4.68] - 2026-12-24
 
 ### Added
