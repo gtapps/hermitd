@@ -375,12 +375,9 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
       if (c.interval_days !== undefined) {
         errors.push(`scheduled_checks[${i}]: legacy "interval_days" field found, migrate to routines with a cron schedule`);
       }
-      // Only `trigger: "session"` entries are invoked (session skill step 4b) or
-      // listed by `/hermit-settings scheduled-checks`, so anything else sits in the
-      // config doing nothing and shows nowhere. Warn rather than error: an error
-      // here would block the very edits that fix the entry.
+      // Warn rather than error: an error here would block the very edits that fix the entry.
       else if (c.trigger !== 'session' && c.trigger !== 'interval') {
-        warnings.push(`scheduled_checks[${i}]: trigger is ${c.trigger === undefined ? 'missing' : `"${c.trigger}"`}, not "session" — the entry is never invoked and is not listed by /hermit-settings`);
+        warnings.push(`scheduled_checks[${i}]: trigger is ${c.trigger === undefined ? 'missing' : `"${c.trigger}"`}, not "session". The setting is deprecated and nothing runs its entries`);
       }
       if (c.plugin !== undefined && typeof c.plugin !== 'string') {
         errors.push(`scheduled_checks[${i}]: plugin must be a string, got ${typeof c.plugin}`);

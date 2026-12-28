@@ -53,7 +53,7 @@ On a channel-tagged turn, every free-form `Ask:` prompt in this skill is deliver
 /hermitd:hermit-settings docker           — add/remove Docker packages; edit recommended plugins
 /hermitd:hermit-settings browser-chrome-args — view/add/remove extra Chrome flags for the agent's browser
 /hermitd:hermit-settings browser-options     - view/edit agent-browser options and the browser's unsafe opt-ins
-/hermitd:hermit-settings scheduled-checks    — manage scheduled plugin skill checks
+/hermitd:hermit-settings scheduled-checks    — see or remove saved session checks (deprecated, nothing runs them)
 /hermitd:hermit-settings doctor-checks: manage your own doctor check scripts
 /hermitd:hermit-settings boot-skill       — view/clear/change the operator’s replacement startup skill
 /hermitd:hermit-settings quality-gate     — set post-implementation /simplify gate tier (budget|balanced|quality)

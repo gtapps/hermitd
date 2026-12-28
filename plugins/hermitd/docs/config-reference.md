@@ -278,8 +278,8 @@ Manage with `/hermit-settings channels` (subcommands include `primary <name>` an
 | `every` | string | `"30m"` | Heartbeat interval (e.g., `"15m"`, `"30m"`, `"2h"`). Quiet polls are zero-token at any cadence, so this sets how fast the damper-bypassing gates (pending proposals, budget, suppressed digest) are picked up — not how often the full checklist is re-read, which `clean_recheck_cooldown` governs. |
 | `active_hours.start` | string | `"08:00"` | Start of active window (heartbeat pauses outside). |
 | `active_hours.end` | string | `"23:00"` | End of active window. |
-| `stale_threshold` | string | `"2h"` | Heartbeat staleness window. Validated as a duration; no current script reads it. |
-| `waiting_timeout` | string/null | `null` | Waiting-state timeout. Validated as a duration when set; no current script reads it. |
+| `stale_threshold` | string | `"2h"` | **Deprecated.** It does nothing, and the next minor release removes it. To choose how long the agent can stay silent before the watchdog acts, use [`stale_factor` and `wedge_floor`](#watchdog). |
+| `waiting_timeout` | string/null | `null` | **Deprecated.** It does nothing, and the next minor release removes it. Nothing replaces it. |
 | `model` | string/null | `"haiku"` | Model for the heartbeat EVALUATE subagent (`opus`, `sonnet`, `haiku`). `null` uses the session model. |
 | `effort` | string/null | `"high"` | Effort for the heartbeat EVALUATE subagent (`low`, `medium`, `high`, `xhigh`, `max`), passed on each dispatch. `null` uses the subagent's own effort. Haiku at `medium` misreads checklist items it gets right at `high`. `env.CLAUDE_CODE_EFFORT_LEVEL` overrides it; the top-level `effort` does not. |
 | `clean_recheck_cooldown` | string/null | `"6h"` | After a clean EVALUATE (nothing found), suppress re-evaluation for this window. Trades up to this much latency for surfacing a newly-arising condition in exchange for ~3× fewer LLM wakes/active-day. `null` disables (reverts to per-tick EVALUATE). Time-sensitive gates (a pending decision with a delivery due, an unreadable decision inventory, an un-notified budget alert, the task queue and the suppressed digest) bypass the damper. A pending decision wakes only while its delivery budget is unspent and no attempt was made in the last 24 hours. |
@@ -570,6 +570,8 @@ Routine compaction keeps its own operator-quiet, execution-boundary and token gu
 | `context_hygiene.keep_alive.enabled` | boolean | `true` | Allow the watchdog to refresh an idle resident's 1-hour prompt cache with a model fork. |
 | `context_hygiene.keep_alive.idle_budget` | duration string | `"8h"` | Maximum time since the last resident turn during which keep-alives can run. |
 
+Keep-alive runs only when the agent's main conversation has a one-hour cache. With an API key, a cloud provider or usage credits, [Claude Code uses five minutes](https://code.claude.com/docs/en/prompt-caching#which-ttl-each-request-gets), so keep-alive does not run. To get one hour, [set `promptCacheTtl` to `1h`](https://code.claude.com/docs/en/prompt-caching#choose-the-ttl-yourself) in the agent's Claude Code settings. Two things follow: each cache write costs more, and keep-alive, which is on by default, starts to make small paid model calls while the agent is idle.
+
 Ask the hermit to change a full field path, for example: "Set context_hygiene.clear.quiet to 2h." The existing `/hermit-settings watchdog` route covers context hygiene.
 
 ## `tasks`
@@ -697,21 +699,12 @@ Set to `2` if the operator channel gets noisy. Applies to the observations-ledge
 
 ## `scheduled_checks`
 
-Session-triggered invocations of installed skills, run at task completion before the idle transition. Periodic checks belong in `routines`, for example `skill: "hermitd:reflect --check-id my-check --check my-plugin:my-audit-skill"` with a cron `schedule`.
+**Deprecated.** This setting does nothing: its entries are saved, but nothing runs them. The next minor release removes it. Use one of these instead:
 
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| `id` | string | _(required)_ | Unique identifier for this session check. |
-| `plugin` | string | _(required)_ | Parent plugin name (for display). |
-| `skill` | string | _(required)_ | Full skill command to invoke, including arguments. |
-| `enabled` | boolean | `true` | Whether this check should run. |
-| `trigger` | string | _(required)_ | `"session"`, invoked at task completion. |
+- **To run a check on a schedule:** a routine with a [plugin check](routine-authoring.md#plugin-checks).
+- **To run something each time the agent finishes responding:** a Claude Code [`Stop` hook](https://code.claude.com/docs/en/hooks#stop).
 
-### Runtime state: `state/reflection-state.json` (under `scheduled_checks`)
-
-Keyed by check `id`. The session skill writes only `last_run`, the ISO date of the last successful invocation. Unavailable or failing skills are skipped without blocking task completion or advancing the cursor. Other state fields are preserved.
-
-Manage session checks with `/hermit-settings scheduled-checks`; manage periodic checks with `/hermit-settings routines`.
+To see or remove saved entries, use `/hermit-settings scheduled-checks`.
 
 ---
 
@@ -887,9 +880,6 @@ This Docker installation uses Discord. Some values are written explicitly even w
     "AGENT_HOOK_PROFILE": "strict",
     "CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES": "1"
   },
-  "scheduled_checks": [
-    {"id": "my-check", "plugin": "my-plugin", "skill": "my-plugin:my-audit-skill", "enabled": true, "trigger": "session"}
-  ],
   "docker": {
     "packages": ["python3", "python3-pip"],
     "git_identity_mount": true,

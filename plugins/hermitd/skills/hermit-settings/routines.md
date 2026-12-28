@@ -77,15 +77,10 @@ The morning brief is the `hermitd:morning` routine, delivered to the outbound ch
 
 ## scheduled-checks
 
-- Read `state/reflection-state.json` for last run dates. If missing, show "(no runs yet)".
-- List only the `get scheduled_checks` entries with `trigger: "session"`, under "Session checks", showing ID, plugin, last run, and enabled status. If empty, show "No session checks configured".
-- Ask: "Enable, disable, add, remove, or done? (e.g., 'disable my-check', 'add my-check my-plugin /my-plugin:my-skill session') [done]"
-- Loop until the operator says "done", "skip", or presses Enter:
-  - `enable <id>` / `disable <id>`: for a session entry, `set scheduled_checks.<index>.enabled true|false`. Use its original config-array index, not the filtered display index.
-  - `add <id> <plugin> <skill> session`: append a session-triggered entry with `enabled: true`, then `set scheduled_checks '<whole array>'`. Deduplicate by id across the whole array.
-  - `remove <id>`: remove the session entry and `set scheduled_checks '<remaining array>'`, then remove its state from `state/reflection-state.json`.
-  - Refuse interval additions or cadence edits: periodic checks belong in `routines`. Point the operator to `/hermitd:hermit-settings routines`.
-- Preserve other entries and custom keys when writing the array. Session checks run at task completion; changes take effect on the next task completion.
+- `scheduled_checks` is deprecated and nothing runs its entries. Say that first, and link its [replacements](https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/config-reference.md#scheduled_checks).
+- List the `get scheduled_checks` entries: ID, plugin and skill. If empty, show "No session checks saved" and stop.
+- Do not add, enable or edit an entry. For a check on a schedule, offer a routine and follow § routines.
+- Ask: "Remove one, or done? (e.g., 'remove my-check') [done]". `remove <id>`: `set scheduled_checks '<remaining array>'`, keeping the other entries and their custom keys, then remove its state from `state/reflection-state.json`. Loop until the operator says "done", "skip", or presses Enter.
 
 ## doctor-checks
 

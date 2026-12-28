@@ -1196,6 +1196,31 @@ test('migrate shared-folder-notice tells only an agent in a shared folder, and w
   }
 });
 
+test('migrate unused-settings-notice names only the unused settings someone chose, and writes nothing', async () => {
+  const check = { id: 'my-check', plugin: 'p', skill: 'p:audit', enabled: true, trigger: 'session' };
+  const names = ['scheduled_checks', 'heartbeat.stale_threshold', 'heartbeat.waiting_timeout'];
+  for (const [over, noted] of [
+    [{ scheduled_checks: [check], heartbeat: { stale_threshold: '3h', waiting_timeout: '1d' } }, names],
+    [{ scheduled_checks: [check] }, [names[0]]],
+    [{ scheduled_checks: [], heartbeat: { stale_threshold: '30m' } }, [names[1]]],
+    [{ heartbeat: { stale_threshold: '2h', waiting_timeout: '1d' } }, [names[2]]],
+    [{ scheduled_checks: [], heartbeat: { stale_threshold: '2h', waiting_timeout: null } }, []],
+    [{ scheduled_checks: null, heartbeat: null }, []],
+    [{}, []],
+  ] as [object, string[]][]) {
+    const file = seedConfig(freshDir(), validConfig(over));
+    const before = fs.readFileSync(file, 'utf8');
+    const r = await runEdit({ args: [file, 'migrate', 'unused-settings-notice'] });
+    expect(r.exitCode).toBe(0);
+    if (noted.length) {
+      const report = JSON.parse(r.stdout);
+      expect(Object.keys(report)).toEqual(['note']);
+      expect(names.filter(name => report.note.includes(`\`${name}\``))).toEqual(noted);
+    } else expect(r.stdout.trim()).toBe('OK');
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
+  }
+});
+
 describe('migrate queue-nudge-default', () => {
   const migrate = (file: string) => runEdit({ args: [file, 'migrate', 'queue-nudge-default'] });
 
