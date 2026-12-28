@@ -284,7 +284,9 @@ const migrations: Record<string, Migration> = {
   'host-commands': {
     run: (config, ctx) => {
       if (!isConverted(config)) throw new Error('access_not_converted');
-      const done = readJson(path.join(ctx.hermitDir, HOST_COMMANDS_RECORD));
+      const record = path.join(ctx.hermitDir, HOST_COMMANDS_RECORD);
+      // A record nobody can read may be a cap, so nothing opens.
+      const done = readJson(record) ?? (fs.existsSync(record) ? { earlier_opened: [] } : null);
       if (done && !done.earlier_opened) return { opened: Array.isArray(done.opened) ? done.opened : [] };
       const project = projectRootOf(ctx.hermitDir);
       const ruled = new Set<string>();
@@ -305,7 +307,7 @@ const migrations: Record<string, Migration> = {
     },
     afterPersist: (hermitDir, report) => {
       const file = path.join(hermitDir, HOST_COMMANDS_RECORD);
-      if (!fs.existsSync(file) || readJson(file)?.earlier_opened) writeFileAtomic(file, JSON.stringify(report, null, 2) + '\n');
+      if (!Array.isArray(readJson(file)?.opened)) writeFileAtomic(file, JSON.stringify(report, null, 2) + '\n');
     },
   },
   // Settings that chose a permission prompt; `prepareAskRules` changes the settings file and keeps what they said first.

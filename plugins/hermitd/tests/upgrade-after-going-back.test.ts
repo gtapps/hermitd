@@ -290,6 +290,17 @@ test('settings changed while back on the old version count, and a backup turned 
   expect(second.config.backup.enabled).toBe(false);
 }));
 
+test('a backup turned on and off again while back on the old version stays off', withDir(async cwd => {
+  const agent = shipped(cwd, { backup: TEMPLATE_BACKUP }, SEEDED);
+  await agent.upgrade();
+  agent.old();
+  agent.settings();
+  // What a run of the older version leaves.
+  const status = path.join(cwd, '.hermit/state/backup-status.json');
+  fs.writeFileSync(status, JSON.stringify({ ...JSON.parse(fs.readFileSync(status, 'utf8')), mode: 'workspace' }));
+  expect((await agent.upgrade()).config.backup.enabled).toBe(false);
+}));
+
 test('going back without the old permission rules opens no host command', withDir(async cwd => {
   const agent = shipped(cwd, {}, SEEDED);
   const first = await agent.upgrade();
@@ -297,4 +308,13 @@ test('going back without the old permission rules opens no host command', withDi
   const second = await agent.upgrade();
   expect(second.config.grants).toEqual(first.config.grants);
   expect(second.commands.opened).toEqual([OPENED]);
+  // A record nobody can read opens nothing.
+  fs.writeFileSync(path.join(cwd, '.hermit/state/host-commands-upgrade.json'), '{ not json');
+  agent.old();
+  const third = await agent.upgrade();
+  expect(third.config.grants).toBeUndefined();
+  expect(third.commands.opened).toEqual([]);
+  fs.writeFileSync(path.join(cwd, '.hermit/state/host-commands-upgrade.json'), '{ not json');
+  await runScript('settings-edit.ts', { cwd, args: ['.hermit/config.json', 'migrate', 'host-commands'] });
+  expect(agent.state()).toMatchObject({ config: third.config, commands: { opened: [] } });
 }));

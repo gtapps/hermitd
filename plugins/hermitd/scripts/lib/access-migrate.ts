@@ -169,6 +169,7 @@ export async function prepareAccessUpgrade(dir: string): Promise<void> {
   // the old permission rules may not have been put back.
   fs.rmSync(path.join(dir, ONE_BEHAVIOR_RECORD), { force: true });
   const record = path.join(dir, HOST_COMMANDS_RECORD);
+  if (!fs.existsSync(record)) return;
   const earlier = readJson(record);
-  if (earlier) writeFileAtomic(record, JSON.stringify({ earlier_opened: earlier.earlier_opened ?? earlier.opened ?? [] }, null, 2) + '\n');
+  writeFileAtomic(record, JSON.stringify({ earlier_opened: earlier?.earlier_opened ?? earlier?.opened ?? [] }, null, 2) + '\n');
 }
