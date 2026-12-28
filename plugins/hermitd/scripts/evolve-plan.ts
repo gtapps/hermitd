@@ -48,7 +48,7 @@ import { assertStateDir, pinStateDirOrExit } from './lib/cc-compat';
 import { sha256 } from './lib/hash';
 import { cmpSemver } from './lib/semver';
 import { coreIdentity } from './lib/core-pin';
-import { isPlainObject } from './lib/config-read';
+import { isPlainObject, readConfigOrNull } from './lib/config-read';
 import { seedTemplateManifest, type PristineBaseline } from './lib/pristine-baseline';
 import { appendEvent, current, isTerminal, join, mint, parseActor, pendingFinalize, readReceipt, updateAttempt } from './lib/upgrade-attempt';
 import { finalize, writeSnapshot } from './evolve-finalize';
@@ -725,7 +725,11 @@ function reconcileFinalize(dir: string, id: string, pluginRoot: string, plan: Js
   const pending = pendingFinalize(readReceipt(dir, id));
   if (!pending || plan.from !== pending.requested || plan.to !== pending.requested ||
       plan.errors.length || plan.blocked || plan.loaded_core_unpinned || plan.loaded_core_older_than_applied) return false;
-  const result = finalize({ hermitDir: dir, core: pending.requested, pluginRoot, attemptId: id, siblings: [] });
+  // The interrupted write stamped every plugin at once, so the receipt confirms the siblings too, installed now or not.
+  const versions: Record<string, unknown> = readConfigOrNull(dir)?._hermit_versions ?? {};
+  const siblings = Object.entries(versions).flatMap(([name, version]) =>
+    name !== 'hermitd' && typeof version === 'string' ? [{ name, version }] : []);
+  const result = finalize({ hermitDir: dir, core: pending.requested, pluginRoot, attemptId: id, siblings });
   plan.attempt_id = id;
   if (!result.ok) plan.blocked = 'finalize_failed';
   return true;

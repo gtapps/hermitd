@@ -15,7 +15,7 @@ import { writeFileAtomic } from './md-write';
  */
 export function prepareAskRules(dir: string, file: string): void {
   const record = readJson(file);
-  if (!record) throw new Error('host_commands_not_migrated');
+  if (!record || record.earlier_opened) throw new Error('host_commands_not_migrated');
   if (record.ask_rules) return;
   const config = readConfigRaw(dir);
   if (!config) return;

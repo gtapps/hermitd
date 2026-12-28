@@ -32,7 +32,7 @@ import { SETTINGS, READ_ONLY, byArg, type Setting } from './lib/settings/registr
 import { auditConfigChange, readHistory } from './lib/config-audit';
 import { sha256 } from './lib/hash';
 import { persistConfig } from './lib/config-write';
-import { convertAccess, prepareAccessUpgrade } from './lib/access-migrate';
+import { convertAccess, HOST_COMMANDS_RECORD, prepareAccessUpgrade } from './lib/access-migrate';
 import { renameRights } from './lib/renamed-rights';
 import { convertAgentType, prepareOneBehavior } from './lib/one-behavior-migrate';
 import { accessSetup } from './lib/access-setup';
@@ -80,7 +80,6 @@ const NULL_MEANS_OFF = ['backup.push', 'context_hygiene.compact.enabled', 'conte
 // skills: null opens a record for a watch but not for a heartbeat finding, and matches no notify level.
 const NULL_HAS_NO_EQUAL = ['backup.schedule', 'tasks.queue_nudge_minutes', 'browser.engine', 'knowledge.compiled_budget_chars', 'tasks.duties_open_records', 'skills.notify'];
 
-const HOST_COMMANDS_RECORD = 'state/host-commands-upgrade.json';
 
 const migrations: Record<string, Migration> = {
   'doctor-modes': noArgs(config => {
@@ -285,8 +284,10 @@ const migrations: Record<string, Migration> = {
   'host-commands': {
     run: (config, ctx) => {
       if (!isConverted(config)) throw new Error('access_not_converted');
-      const done = readJson(path.join(ctx.hermitDir, HOST_COMMANDS_RECORD));
-      if (done) return { opened: Array.isArray(done.opened) ? done.opened : [] };
+      const record = path.join(ctx.hermitDir, HOST_COMMANDS_RECORD);
+      // A record nobody can read may be a cap, so nothing opens.
+      const done = readJson(record) ?? (fs.existsSync(record) ? { earlier_opened: [] } : null);
+      if (done && !done.earlier_opened) return { opened: Array.isArray(done.opened) ? done.opened : [] };
       const project = projectRootOf(ctx.hermitDir);
       const ruled = new Set<string>();
       const unread: string[] = [];
@@ -300,13 +301,13 @@ const migrations: Record<string, Migration> = {
       }
       // A file nobody can read may hold the rules, so nothing opens. A run cut off before its record finds its own grants.
       const opened = unread.length ? [] : HOST_COMMANDS.map(([rule]) => rule)
-        .filter(rule => !ruled.has(rule) && isDeepStrictEqual(config.grants?.[rule] ?? ['members'], ['members']));
+        .filter(rule => !ruled.has(rule) && (done?.earlier_opened?.includes(rule) ?? true) && isDeepStrictEqual(config.grants?.[rule] ?? ['members'], ['members']));
       if (opened.length) config.grants = { ...config.grants, ...Object.fromEntries(opened.map(rule => [rule, ['members']])) };
       return { opened, ...(unread.length ? { unread } : {}) };
     },
     afterPersist: (hermitDir, report) => {
       const file = path.join(hermitDir, HOST_COMMANDS_RECORD);
-      if (!fs.existsSync(file)) writeFileAtomic(file, JSON.stringify(report, null, 2) + '\n');
+      if (!Array.isArray(readJson(file)?.opened)) writeFileAtomic(file, JSON.stringify(report, null, 2) + '\n');
     },
   },
   // Settings that chose a permission prompt; `prepareAskRules` changes the settings file and keeps what they said first.

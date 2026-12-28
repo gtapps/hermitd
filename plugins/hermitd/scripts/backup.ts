@@ -21,6 +21,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { isDeepStrictEqual } from 'node:util';
 import { acquireLock, releaseLock } from './lib/lockfile';
 import { readConfigOrNull, readConfigRaw, readSettledConfig, agentNameFromConfig } from './lib/config-read';
 import { readRuntimeJson } from './lib/runtime';
@@ -411,7 +412,12 @@ function doCarryOver({ hermitDir, root }: Agent): Json {
     if (repoState(root, 'agent') === 'own') edit('set', 'backup.folder', 'agent');
   }
   // An old setup template wrote `false`, always beside this mode. Alone, after a run or with a remote, someone turned it off.
-  if (backup.enabled === false && backup.mode === 'workspace' && !backup.remote && !readBackupStatus(hermitDir)) edit('unset', 'backup.enabled');
+  // The status keeps the block as found, because going back puts it in the config again. A run of the older version adds `mode`, so someone had turned it on there.
+  const before = readBackupStatus(hermitDir);
+  if (backup.enabled === false && backup.mode === 'workspace' && !backup.remote && (!before || (!before.mode && isDeepStrictEqual(before.template_backup, backup)))) {
+    writeBackupStatus(hermitDir, { ...before, version: 1, template_backup: backup });
+    edit('unset', 'backup.enabled');
+  }
   if ('mode' in backup) edit('unset', 'backup.mode');
   return { status };
 }

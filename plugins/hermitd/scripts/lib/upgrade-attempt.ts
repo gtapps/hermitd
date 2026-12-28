@@ -6,6 +6,7 @@ import { isContainer } from './container';
 import { acquireLock, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
 import { readBootId } from './routines/registry';
+import { readTasks } from './tasks';
 
 export const EVENTS = [
   'attempt_started', 'stage', 'plan', 'no_work', 'blocked', 'cancelled', 'failed', 'apply',
@@ -268,7 +269,11 @@ export function listAttempts(dir: string): Attempt[] {
 function prune(dir: string, id: string, now: number): void {
   const attempts = listAttempts(dir);
   const latestTerminal = attempts.find(isTerminal)?.attempt_id;
-  const retained = new Set([id, ...attempts.filter(attempt => attempt.attempt_id !== id).slice(0, 19).map(attempt => attempt.attempt_id)]);
+  // The answer to an open upgrade question is found through the receipt of the attempt that asked.
+  let asking: (string | undefined)[];
+  try { asking = readTasks(dir).filter(task => task.status === 'open').map(task => /^upgrade:(U-[^:]+):/.exec(task.dedupe_key ?? '')?.[1]); }
+  catch { return; }
+  const retained = new Set([id, ...asking, ...attempts.filter(attempt => attempt.attempt_id !== id).slice(0, 19).map(attempt => attempt.attempt_id)]);
   for (const attempt of attempts) {
     const folder = attemptDir(dir, attempt.attempt_id);
     if (!retained.has(attempt.attempt_id)) fs.rmSync(folder, { recursive: true, force: true });
