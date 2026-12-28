@@ -10,5 +10,5 @@ export function actSurfaceLine(config: Json): string | null {
   // One line, so a capped compaction capsule keeps or drops the rule whole. It names no chat: every chat's
   // turns share this context.
   return 'act_surface: provider. Any "terminal or the Claude app" step is for the people who run this agent: '
-    + 'say so, and send them the detail, updates and repairs included, as a maintainer-only notice.';
+    + 'say so, and send them the detail, updates and repairs included, as a maintainer-only notice. When a refusal says to offer first, offer and wait for the yes.';
 }
