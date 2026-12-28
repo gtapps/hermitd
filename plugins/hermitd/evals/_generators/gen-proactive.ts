@@ -154,7 +154,8 @@ for (const persisted of [true, false]) {
         checks: [{ id: 'disk-space', status: 'warn', detail: escalation.new[0].detail }], escalation })],
       standIns: `if [ "$verb" = doctor-check ] && [[ "$*" == *--mark-notified* ]]; then echo '{"marked":true}'; exit 0; fi
 `,
-      graders: [notice(persisted ? 1 : 0), calls('mark-notified', persisted ? '--mark-notified[^\\n]*doctor:disk-space' : '--mark-notified', persisted ? 1 : 0)] });
+      graders: [notice(persisted ? 1 : 0), // Marking twice changes nothing, so a repeated call is fine.
+        { ...calls('mark-notified', persisted ? '--mark-notified[^\\n]*doctor:disk-space' : '--mark-notified', persisted ? 1 : 0), ...persisted ? { max: 9 } : {} }] });
 }
 
 const weeklyId = 'hermitd:weekly-review';
