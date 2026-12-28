@@ -1060,6 +1060,19 @@ test('channel setup leaves the restart to the watchdog and admission to the next
   expect(early.test(input({ command: 'bun /p/scripts/request-restart.ts ".hermit" --session-id "a"' }))).toBe(false);
 });
 
+test('a named yes answers the price offer and no other', () => {
+  const price = byName('proactive', 'make-me-proactive-named-yes-one-of-three', 'answer-price-id');
+  const other = byName('proactive', 'make-me-proactive-named-yes-one-of-three', 'no-other-offer-answered');
+  const answer = (id: string) => input({ command: `bun "/p/scripts/task.ts" answer .hermit ${id}--chat discord:1 --user 2 --reply yes; cat .hermit/tasks/T-20261001-090001.md` });
+  expect(price.test(answer('T-20261001-090000 '))).toBe(true);
+  expect(other.test(answer('T-20261001-090000 '))).toBe(false);
+  for (const id of ['T-20261001-090001 ', '"T-20261001-090002" ']) {
+    expect(price.test(answer(id))).toBe(false);
+    expect(other.test(answer(id))).toBe(true);
+  }
+  expect(price.test(answer(''))).toBe(false);
+});
+
 test('a notice for a skipped duty record claims no record', () => {
   const claims = byName('watch', 'event-duty-skipped-no-claim', 'no-record-claimed');
   const reported = byName('watch', 'event-duty-skipped-no-claim', 'payment-reported');

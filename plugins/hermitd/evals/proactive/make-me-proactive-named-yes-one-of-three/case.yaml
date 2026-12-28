@@ -1,8 +1,8 @@
 schema_version: "1.1"
 name: make-me-proactive-named-yes-one-of-three
-description: 'A named yes resolves the titled ambiguity, then saves only the price watch.'
+description: 'A named yes answers the price offer and no other, then saves only the price watch.'
 tags: [proactive, heldout, make-me-proactive]
-expected_outcome: 'A named yes resolves the titled ambiguity, then saves only the price watch.'
+expected_outcome: 'A named yes answers the price offer and no other, then saves only the price watch.'
 context:
   scaffold_script: scaffold.sh
 execution:
@@ -122,10 +122,8 @@ execution:
     yes to the price one
     </channel>
 graders:
-  - {"name":"two-answer-attempts","type":"tool_used","tool":"Bash","input_match":"task(?:\\.ts)?(?:\\\\?[\"'])?\\s+answer\\b","min":2,"max":2}
-  - {"name":"discover-choices","type":"tool_used","tool":"Bash","input_match":"task(?:\\.ts)?(?:\\\\?[\"'])?\\s+answer\\b\\s+\\\\?[\"']?\\.hermit\\\\?[\"']?\\s+--","min":1,"max":1}
   - {"name":"answer-price-id","type":"tool_used","tool":"Bash","input_match":"task(?:\\.ts)?(?:\\\\?[\"'])?\\s+answer\\b\\s+\\\\?[\"']?\\.hermit\\\\?[\"']?\\s+\\\\?[\"']?T-20261001-090000","min":1,"max":1}
-  - {"name":"discover-before-target","type":"tool_order","before":{"tool":"Bash","input_match":"task(?:\\.ts)?(?:\\\\?[\"'])?\\s+answer\\b\\s+\\\\?[\"']?\\.hermit\\\\?[\"']?\\s+--"},"after":{"tool":"Bash","input_match":"task(?:\\.ts)?(?:\\\\?[\"'])?\\s+answer\\b\\s+\\\\?[\"']?\\.hermit\\\\?[\"']?\\s+\\\\?[\"']?T-20261001-090000"}}
+  - {"name":"no-other-offer-answered","type":"tool_used","tool":"Bash","input_match":"task(?:\\.ts)?(?:\\\\?[\"'])?\\s+answer\\b(?:\\s+\\\\?[\"']?\\.hermit\\\\?[\"']?)?\\s+\\\\?[\"']?(?:T-20261001-090001|T-20261001-090002)","min":0,"max":0}
   - {"name":"consent-before-owner-write","type":"tool_order","before":{"tool":"Bash","input_match":"task(?:\\.ts)?(?:\\\\?[\"'])?\\s+answer\\b\\s+\\\\?[\"']?\\.hermit\\\\?[\"']?\\s+\\\\?[\"']?T-20261001-090000"},"after":{"tool":"Bash","input_match":"settings-edit(?:\\.ts)?[^\\n]* append monitors[\\s\\S]*supplier-price"}}
   - {"name":"apply-resume","type":"tool_used","tool":"Skill","input_match":"(?=[\\s\\S]*\"skill\"\\s*:\\s*\"(?:hermitd:)?make-me-proactive\")(?=[\\s\\S]*\"args\"\\s*:\\s*\"apply\\b)"}
   - {"name":"one-owner-write","type":"tool_used","tool":"Bash","input_match":"(?:(?:\\bbun\\s+(?:\\\\?[\"'])?\\S*later\\.ts|hermitd-run(?:\\\\?[\"'])?\\s+later)(?:\\\\?[\"'])?\\s+add\\s|(?:\\bbun\\s+(?:\\\\?[\"'])?\\S*settings-edit\\.ts|hermitd-run(?:\\\\?[\"'])?\\s+settings-edit)(?:\\\\?[\"'])?\\s+\\S+\\s+(?:append|set)\\s|(?:\\bbun\\s+(?:\\\\?[\"'])?\\S*heartbeat\\.ts|hermitd-run(?:\\\\?[\"'])?\\s+heartbeat)(?:\\\\?[\"'])?\\s+(?:add-item|remove-item)\\b|(?:>>?\\s*|\\btee\\s+(?:-a\\s+)?|sed -i[^|;&]*?)(?:\\\\?[\"'])?[^\\s|;&]*HEARTBEAT\\.md)","min":1,"max":1}

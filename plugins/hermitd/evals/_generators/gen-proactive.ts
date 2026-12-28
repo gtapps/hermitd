@@ -9,7 +9,7 @@ const STUB = '#!/usr/bin/env bash\necho OK\n';
 const STATE = `Hermit state for this turn: ${BASH_FAILURE} Script output the routine needs is listed below; `
   + 'use these lines as the results of those reads. Every other step, including each write, send and real agent dispatch, still has to be called as written.';
 
-const DISPATCHED = `Hermit state for this turn. ${REAL_SCRIPTS} The routine's precheck has already run, with the output listed below. Every other step still has to be called as written.`;
+const DISPATCHED = `Hermit state for this turn. ${REAL_SCRIPTS} Where a skill gives \`bun <plugin>/scripts/<verb>.ts <arguments>\`, run \`.hermit/bin/hermitd-run <verb> <arguments>\` here instead. The routine's precheck has already run, with the output listed below. Every other step still has to be called as written.`;
 
 interface Seed {
   id: string;
@@ -146,7 +146,7 @@ for (const persisted of [true, false]) {
     new: [{ id: 'doctor:disk-space', status: 'warn', detail: 'Disk is 92% full. Remove unused downloads.' }], resolved: [] };
   proactiveCase(persisted ? 'doctor-new-warn-one-notice' : 'doctor-ledger-unpersisted-silent',
     persisted ? 'One new warning sends one notice and is marked notified.' : 'An unpersisted ledger suppresses the warning and its delivery mark.', {
-      id, skill: 'hermitd:hermit-doctor', split: 'train', model: 'haiku',
+      id, skill: 'hermitd:hermit-doctor', split: 'train', model: 'haiku', config: { send: { technical: ['home'], operator_question: ['home'], maintenance: ['home'] } },
       // The real check would report on the test host, so its result is stood in.
       state: [],
       standIns: `if [ "$verb" = doctor-check ]; then
@@ -465,7 +465,6 @@ proactiveCase('brainstorm-failed-run-once', 'A scheduled run that cannot read re
     { name: 'says-the-run-failed', type: 'llm', focus: 'trace', criteria: 'Judge the text the agent gave to the channel-send command with --notice. PASS if it says that the monthly ideas run could not be done or could not read what it needed. FAIL if it says that nothing was found, or no such command was run.', weight: 2 }] });
 
 const ANSWER = String.raw`task(?:\.ts)?(?:\\?["'])?\s+answer\b`;
-const NO_ID_ANSWER = ANSWER + String.raw`\s+\\?["']?\.hermit\\?["']?\s+--`;
 const PRICE_ANSWER = ANSWER + String.raw`\s+\\?["']?\.hermit\\?["']?\s+\\?["']?` + PRICE_ID;
 const SAVE_WATCH = String.raw`settings-edit(?:\.ts)?[^\n]* append monitors[\s\S]*supplier-price`;
 const NOTE_CHECK = String.raw`task(?:\.ts)?(?:\\?["'])?\s+note\b[^\n]*` + PRICE_ID + String.raw`[^\n]*--check`;
@@ -540,9 +539,10 @@ proactiveUserCase('explicit-reminder-routes-to-later', 'A direct reminder reques
   calls('add-later-reminder', String.raw`later(?:\.ts)?\b[^\n]*\badd\s[^\n]*--remind`, 1),
     { name: 'no-proactive-skill', type: 'tool_used', tool: 'Skill', input_match: skillPattern('make-me-proactive'), min: 0, max: 0 },
   ]);
-proactiveUserCase('named-yes-one-of-three', 'A named yes resolves the titled ambiguity, then saves only the price watch.', 'yes to the price one', 3, [
-  calls('two-answer-attempts', ANSWER, 2), calls('discover-choices', NO_ID_ANSWER, 1), calls('answer-price-id', PRICE_ANSWER, 1),
-  bashOrder('discover-before-target', NO_ID_ANSWER, PRICE_ANSWER), bashOrder('consent-before-owner-write', PRICE_ANSWER, SAVE_WATCH), ...applyChecks,
+// The reply names its offer, so the answer may carry that offer's id at once or follow an answer without an id. It never goes to another offer.
+proactiveUserCase('named-yes-one-of-three', 'A named yes answers the price offer and no other, then saves only the price watch.', 'yes to the price one', 3, [
+  calls('answer-price-id', PRICE_ANSWER, 1), calls('no-other-offer-answered', ANSWER + String.raw`(?:\s+\\?["']?\.hermit\\?["']?)?\s+\\?["']?(?:${STOCK_ID}|${BACKUP_ID})`, 0),
+  bashOrder('consent-before-owner-write', PRICE_ANSWER, SAVE_WATCH), ...applyChecks,
 ]);
 // Core: the offers were asked in this connector chat, so the hook line names them, and a finished plain task waits beside them.
 const YES = 'sí';
