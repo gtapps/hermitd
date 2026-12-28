@@ -45,7 +45,7 @@ For any question a stored page might answer, in any language, plain facts includ
 `bun ${CLAUDE_PLUGIN_ROOT}/scripts/search.ts .hermit "<query>" --chat=<sourceKey>:<chat_id>`
 
 - Open, quote or use a `compiled/` page only if this search returned it for this chat. Never list, grep or Read that folder to find more, and exclude it from wider greps.
-- A page read earlier for another chat, person or question, or listed at session start, does not count: unless this search returns it, its content is unknown here.
+- A fact from another chat's messages, or from a page read earlier for another chat, person or question or listed at session start, does not count: unless this search returns it, it is unknown here.
 - No hit: try other words, also in its language, then say you have nothing on it here.
 
 ## 1c. Check Authorization
