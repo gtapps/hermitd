@@ -6,6 +6,7 @@ import { nextStep, pendingStepWork, recordStep, resumeStep } from '../scripts/ev
 import { upgradeRun } from '../scripts/upgrade-run';
 import { appendEvent, attemptDir, mint, readReceipt } from '../scripts/lib/upgrade-attempt';
 import { listTasks, mutateTask, readTasks } from '../scripts/lib/tasks';
+import { PLUGIN_ROOT, runScript } from './helpers/run';
 import { hermit, withDir } from './helpers/workdir';
 
 const SCRIPT = '- [script] Move the setting.\n  run: state-tmp-sweep .hermit\n  verify: state-tmp-sweep .hermit --check\n';
@@ -218,4 +219,82 @@ test('an answer applied after the upgrade finished is asked again after going ba
   agent.stamp();
   expect(agent.plan().steps[1]).toMatchObject({ id: step.id });
   expect(agent.plan().steps[1].resume_task_id).toBeUndefined();
+}));
+
+// The shipped scripts, on an agent with the old settings. Each keeps a record of what it found, which going back leaves.
+const SHIPPED = ['settings-edit .hermit/config.json migrate lab-access', 'backup carry-over', 'settings-edit .hermit/config.json migrate host-commands',
+  'settings-edit .hermit/config.json migrate ask-rules', 'settings-edit .hermit/config.json migrate one-behavior'];
+const { deny: DENY, hardened: HARDENED } = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, 'state-templates/deny-patterns.json'), 'utf8'));
+const OPENED = 'Bash(docker *)';
+
+function shipped(cwd: string, config: object, rules: string[]) {
+  const dir = hermit(cwd);
+  const root = path.join(cwd, 'core');
+  const file = (name: string) => path.join(cwd, name);
+  const read = (name: string) => JSON.parse(fs.readFileSync(file(name), 'utf8'));
+  const write = (name: string, body: unknown) => {
+    fs.mkdirSync(path.dirname(file(name)), { recursive: true });
+    fs.writeFileSync(file(name), JSON.stringify(body));
+  };
+  write('core/.claude-plugin/plugin.json', { version: '1.0.1' });
+  for (const name of ['scripts', 'state-templates']) fs.symlinkSync(path.join(PLUGIN_ROOT, name), path.join(root, name), 'dir');
+  fs.writeFileSync(path.join(root, 'CHANGELOG.md'), '## [1.0.1]\n\n### Upgrade Instructions\n\n'
+    + SHIPPED.map((run, i) => `${i + 1}. [script] Step.\n   run: ${run}\n   verify: ${run}\n`).join('\n'));
+  write('plugins.json', []);
+  write('.hermit/state/hatch-options.json', { target: 'committed' });
+  const settings = (ask = rules) => write('.claude/settings.json', { permissions: { deny: DENY, ask } });
+  const old = (extra: object = {}) => write('.hermit/config.json', { _hermit_versions: { hermitd: '1.0.0' }, ...config, ...extra });
+  old();
+  settings();
+  const state = () => ({
+    config: read('.hermit/config.json'), rules: read('.claude/settings.json').permissions,
+    commands: read('.hermit/state/host-commands-upgrade.json'), was: read('.hermit/state/one-behavior-upgrade.json'),
+  });
+  return {
+    old, settings, state,
+    async upgrade() {
+      const id = mint(dir, { source: 'evolve' }).attempt_id;
+      expect(await upgradeRun(dir, id, 'full', root, file('plugins.json'))).toMatchObject({ state: 'finalized' });
+      return state();
+    },
+  };
+}
+
+const LAB_RULE = 'Bash(lab-deploy *)';
+const SEEDED = [...HARDENED, LAB_RULE].filter(rule => rule !== OPENED);
+const TEMPLATE_BACKUP = { enabled: false, mode: 'workspace', remote: null };
+
+test('the shipped migrations end the same after going back with the old settings', withDir(async cwd => {
+  const agent = shipped(cwd, { enroll_chats: 'prompt', approvals: 'team', backup: TEMPLATE_BACKUP }, SEEDED);
+  const first = await agent.upgrade();
+  expect(first.rules.ask).toEqual([LAB_RULE, expect.stringContaining('group-add'), expect.stringContaining('group-allow')]);
+  expect(first.config.grants[OPENED]).toEqual(['members']);
+  expect(first.config.backup?.enabled).toBeUndefined();
+  for (const _ of [1, 2]) {
+    agent.old();
+    agent.settings();
+    expect(await agent.upgrade()).toEqual(first);
+  }
+  // Within one upgrade the records stay, for a step that resumes and for the note.
+  const { exitCode } = await runScript('settings-edit.ts', { cwd, args: ['.hermit/config.json', 'migrate', 'lab-access'] });
+  expect({ exitCode, ...agent.state() }).toEqual({ exitCode: 0, ...first });
+}));
+
+test('settings changed while back on the old version count, and a backup turned off there stays off', withDir(async cwd => {
+  const agent = shipped(cwd, { approvals: 'team', backup: TEMPLATE_BACKUP }, SEEDED);
+  expect(await agent.upgrade()).toMatchObject({ was: { was: 'team' }, commands: { ask_rules: { enroll_rules_added: false } } });
+  agent.old({ approvals: 'console', enroll_chats: 'prompt', backup: { ...TEMPLATE_BACKUP, schedule: '0 3 * * *' } });
+  agent.settings();
+  const second = await agent.upgrade();
+  expect(second).toMatchObject({ was: { was: 'personal' }, commands: { ask_rules: { enroll_rules_added: true } } });
+  expect(second.config.backup.enabled).toBe(false);
+}));
+
+test('going back without the old permission rules opens no host command', withDir(async cwd => {
+  const agent = shipped(cwd, {}, SEEDED);
+  const first = await agent.upgrade();
+  agent.old();
+  const second = await agent.upgrade();
+  expect(second.config.grants).toEqual(first.config.grants);
+  expect(second.commands.opened).toEqual([OPENED]);
 }));

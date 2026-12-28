@@ -7,14 +7,17 @@ import path from 'node:path';
 import { ACCESS_KEYS, ACCESS_MARK, ACTIONS, commandAction, isActionName, isChat, isConverted, isPerson, OLD_CHANNEL_KEYS } from './access';
 import { isDict, iterChannelConfigs } from './channel-config';
 import { directPerson, lookupChat } from './channel-chats';
+import { readJson } from './cli';
 import { isPlainObject } from './config-read';
 import { isKey } from './conversation-key';
 import { writeFileAtomic } from './md-write';
+import { RECORD_FILE as ONE_BEHAVIOR_RECORD } from './one-behavior-migrate';
 
 type Json = any;
 
 export const BACKUP_FILE = 'state/config-before-access-upgrade.json';
 export const REPORT_FILE = 'state/access-upgrade.json';
+export const HOST_COMMANDS_RECORD = 'state/host-commands-upgrade.json';
 
 export type AccessUpgradeReport = {
   /** Chats that could search everything the agent keeps, and still can. */
@@ -161,4 +164,11 @@ export async function prepareAccessUpgrade(dir: string): Promise<void> {
   fs.mkdirSync(path.join(dir, 'state'), { recursive: true });
   writeFileAtomic(path.join(dir, BACKUP_FILE), old, 0o600, { enforceMode: true });
   writeFileAtomic(path.join(dir, REPORT_FILE), JSON.stringify(report, null, 2) + '\n');
+  // The steps after this one run only once the config has moved. A record of theirs is from an upgrade the agent went
+  // back from, and would make them do nothing. What `host-commands` opened then stays the most it may open now, because
+  // the old permission rules may not have been put back.
+  fs.rmSync(path.join(dir, ONE_BEHAVIOR_RECORD), { force: true });
+  const record = path.join(dir, HOST_COMMANDS_RECORD);
+  const earlier = readJson(record);
+  if (earlier) writeFileAtomic(record, JSON.stringify({ earlier_opened: earlier.earlier_opened ?? earlier.opened ?? [] }, null, 2) + '\n');
 }
