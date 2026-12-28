@@ -132,14 +132,15 @@ describe('mod-install', () => {
     const { hash } = pinState(hermit(r.dir), key);
     writeTicket(hermit(r.dir), { path: key, hash: hash!, kind: 'mod', expires_at: new Date(Date.now() + 60_000).toISOString() });
     expect(await commit(bundle())).toEqual({ error: 'content_mismatch' });
-    // A save that breaks off says so on the ticket, so the review counts as no verdict.
+    // A save that breaks off removes the ticket, so the review counts as no verdict.
     const texts = hermit(r.dir, 'state', 'script-pins');
     fs.renameSync(texts, `${texts}.aside`);
     fs.writeFileSync(texts, '');
-    expect((await commit(edited)).error).toStartWith('save_failed:');
-    expect(readTicket(hermit(r.dir), key)?.failed).toStartWith('save_failed:');
+    expect((await commit(edited)).error).toStartWith('mod_install_failed:');
+    expect(readTicket(hermit(r.dir), key)).toBeNull();
     fs.rmSync(texts);
     fs.renameSync(`${texts}.aside`, texts);
+    writeTicket(hermit(r.dir), { path: key, hash: hash!, kind: 'mod', expires_at: new Date(Date.now() + 60_000).toISOString() });
     // A reviewer that drops the closing header marker still saves the same files.
     expect(await commit(edited.replaceAll(' ===\n', '\n'))).toEqual({ status: 'saved', path: key, reload: 'mod_not_loaded' });
     expect(pinState(hermit(r.dir), key).state).toBe('pinned');
