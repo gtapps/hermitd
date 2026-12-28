@@ -1,13 +1,13 @@
 {
   "name": "hermitd-dev",
-  "version": "0.4.30",
+  "version": "0.4.31",
   "engines": {
     "claude-code": ">=2.1.302"
   },
   "dependencies": [
     {
       "name": "hermitd",
-      "version": "^1.4.68"
+      "version": "^1.5.0"
     }
   ],
   "description": "Git safeguards, debugging, and merge-conflict resolution for your Hermit.",
