@@ -416,6 +416,16 @@ function doCarryOver({ hermitDir, root }: Agent): Json {
   return { status };
 }
 
+/** What the upgrade report says for a `waiting` reason. Never the detail: it can hold what a Git hook printed. */
+const WAITING_WHY: Record<string, string> = {
+  dirty_index: 'some changes are staged in its Git repository. Commit or unstage them',
+  unsafe_tree: 'its Git repository has a merge or rebase in progress, or no branch checked out. Finish that',
+  no_config: `\`${CONFIG}\` is missing or is not valid JSON. Repair it`,
+  config_has_credential: `\`${CONFIG}\` holds what looks like a credential. Move it to \`.env\``,
+  config_ignored: `a Git ignore rule still hides \`${CONFIG}\`. Remove that rule`,
+  private_copy_failed: 'the private copy could not be made. `backup status` shows the error',
+};
+
 /** `upgrade`: a folder that is not the agent's own gets its private copy, where setup has nothing to do. */
 function doAdopt(agent: Agent, upgrade: boolean): Json {
   const { hermitDir, root } = agent;
@@ -437,7 +447,7 @@ function doAdopt(agent: Agent, upgrade: boolean): Json {
     const next = ours
       ? 'Once that is fixed, ask the agent to run `backup adopt`. The nightly backup alone does not finish this setup.'
       : 'The nightly backup tries again.';
-    return { status: 'waiting', reason, detail, note: `${what}: ${detail ?? reason}. ${next}` };
+    return { status: 'waiting', reason, detail, note: `${what}: ${WAITING_WHY[reason] ?? 'Git or the disk returned an error. `backup status` shows it'}. ${next}` };
   };
   try {
     if (!ours) {
