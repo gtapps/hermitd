@@ -725,7 +725,9 @@ function reconcileFinalize(dir: string, id: string, pluginRoot: string, plan: Js
   const pending = pendingFinalize(readReceipt(dir, id));
   if (!pending || plan.from !== pending.requested || plan.to !== pending.requested ||
       plan.errors.length || plan.blocked || plan.loaded_core_unpinned || plan.loaded_core_older_than_applied) return false;
-  const result = finalize({ hermitDir: dir, core: pending.requested, pluginRoot, attemptId: id, siblings: [] });
+  // The interrupted write stamped every plugin at once, so the receipt confirms the siblings too.
+  const siblings = plan.siblings.map(({ name, from }: SiblingPlanEntry) => ({ name, version: from }));
+  const result = finalize({ hermitDir: dir, core: pending.requested, pluginRoot, attemptId: id, siblings });
   plan.attempt_id = id;
   if (!result.ok) plan.blocked = 'finalize_failed';
   return true;

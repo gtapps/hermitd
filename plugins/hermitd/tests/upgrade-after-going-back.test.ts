@@ -113,6 +113,17 @@ test('steps finished by an attempt that never finalized run again once a later o
   expect(ids(agent.plan().steps)).toEqual(BOTH);
 }));
 
+test('an upgrade that stopped between the version stamp and its receipt still counts for every plugin', withDir(async cwd => {
+  const agent = fixture(cwd);
+  const id = await agent.upgrade();
+  const receipt = path.join(attemptDir(agent.dir, id), 'receipt.jsonl');
+  const lines = fs.readFileSync(receipt, 'utf8').trim().split('\n');
+  fs.writeFileSync(receipt, lines.slice(0, lines.findIndex(line => JSON.parse(line).event === 'finalized')).join('\n') + '\n');
+  expect((await agent.run(id)).state).toBe('finalized');
+  agent.stamp();
+  expect(ids(agent.plan().steps)).toEqual(BOTH);
+}));
+
 test('going back after the receipts are gone still runs every step again', withDir(async cwd => {
   const agent = fixture(cwd);
   const id = await agent.upgrade();
@@ -169,6 +180,19 @@ test('a question still open after going back is not asked twice, and its answer 
   expect(resumeStep(agent.dir, id, step.id)).toMatchObject({ answer: 'B' });
   recordStep(agent.dir, id, pending, 'done');
   expect(listTasks(agent.dir).total).toBe(0);
+}));
+
+test('an open question keeps its receipt, so its answer still counts after many upgrades', withDir(async cwd => {
+  const agent = fixture(cwd);
+  const { id, step, task } = await asked(agent);
+  const other = agent.attempt();
+  for (let i = 0; i < 20; i++) agent.attempt();
+  expect(fs.existsSync(attemptDir(agent.dir, other))).toBe(false);
+  expect(readReceipt(agent.dir, id)).not.toEqual([]);
+  agent.stamp();
+  expect(ids(agent.plan().steps)).toEqual([BOTH[0]]);
+  mutateTask(agent.dir, 'answer', task, { local: true, reply: 'B' }, '');
+  expect(resumeStep(agent.dir, agent.attempt(), step.id)).toMatchObject({ answer: 'B' });
 }));
 
 test('a question whose task was moved away is asked again', withDir(async cwd => {
