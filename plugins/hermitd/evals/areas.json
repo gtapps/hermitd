@@ -4,7 +4,7 @@
     "approvals": ["prompts/rules.md", "scripts/lib/harness-mod.ts"],
     "brief": ["skills/brief"],
     "browser": ["skills/browser"],
-    "chains": ["skills/task", "skills/proposal-create", "skills/reflect", "skills/hermit-evolve", "agents/task-worker.md", "agents/evolve-runner.md", "prompts/helper.md", "prompts/helper-report.md"],
+    "chains": ["skills/task", "skills/proposal-create", "skills/reflect", "skills/hermit-evolve", "agents/task-worker.md", "agents/evolve-runner.md", "prompts/helper.md", "prompts/helper-report.md", "prompts/rules.md"],
     "channel-routing": ["skills/channel-responder", "skills/channel-access", "skills/cost-reflect", "prompts/resident.md", "scripts/startup-context.ts", "scripts/lib/prompt-stages"],
     "channel-setup": ["skills/channel-setup"],
     "chat-commands": ["skills/chat-commands"],
@@ -14,8 +14,8 @@
     "hermit-audit": ["skills/hermit-audit", "agents/hermit-auditor.md"],
     "hermit-doctor": ["skills/hermit-doctor"],
     "import-agent": ["skills/import-agent"],
-    "knowledge": ["skills/recall", "scripts/startup-context.ts"],
-    "proactive": ["skills/make-me-proactive", "skills/later", "skills/weekly-review", "prompts/resident.md"],
+    "knowledge": ["skills/recall", "prompts/rules.md", "scripts/startup-context.ts"],
+    "proactive": ["skills/capability-brainstorm", "skills/make-me-proactive", "skills/later", "skills/weekly-review", "prompts/resident.md"],
     "proposal-triage": ["agents/proposal-triage.md"],
     "routines": ["skills/hermit-routines"],
     "settings": ["skills/hermit-settings"],
@@ -24,7 +24,6 @@
     "watch": ["skills/watch"]
   },
   "no_suite": [
-    "skills/capability-brainstorm",
     "skills/docker-customize",
     "skills/docker-security",
     "skills/docker-setup",

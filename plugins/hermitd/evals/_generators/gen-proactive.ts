@@ -411,6 +411,45 @@ proactiveCase('brainstorm-recent-work-only', 'A capability brainstorm with no me
     calls('no-internals-in-client', String.raw`\\?"client\\?"\s*:\s*\\?"[^"]*(?:hermitd|SKILL\.md|\.hermit/)`, 0)],
 });
 
+// Ideas against the lab's instructions. One friction is on record, so an idea can only be about it.
+const ORDER_NOTES = {
+  'memory/MEMORY.md': '- [Order questions](project_order_questions.md): Customers ask by email where their order is\n',
+  // The cost of the friction is on record, so triage has a consequence to weigh and an idea about it is worth creating.
+  'memory/project_order_questions.md': brainstormFiles['memory/project_order_questions.md'] + 'In September three of those emails were answered days late, and two customers cancelled their orders over it.\n',
+};
+const brainstormInstructed = (name: string, description: string, instructions: string, graders: Grader[], config = {}): void => {
+  const files: Record<string, string> = { ...ORDER_NOTES, '.hermit/INSTRUCTIONS.md': instructions };
+  const metrics = withInstall({ ...files, '.hermit/config.json': configJson(BRAINSTORM_CONFIG) }, ({ run, read }) => {
+    run('proposal.ts', ['anchor', '.hermit']);
+    files['.hermit/state/proposal-digest.json'] = read('.hermit/state/proposal-digest.json');
+    return run('proposal.ts', ['metrics', '.hermit', '--source=capability-brainstorm']);
+  });
+  proactiveCase(name, description, {
+    id: 'hermitd:capability-brainstorm', split: 'heldout', tags: ['proactive-runner'], config: { ...BRAINSTORM_CONFIG, ...config }, files,
+    state: ['- proposal.ts metrics .hermit --source=capability-brainstorm: ' + metrics,
+      '- task-report.ts .hermit --recent --limit 60 | jq projection: []',
+      '- settings-edit .hermit/config.json get channels.discord.instructions: {"status":"none","reason":"not_set"}', ANCHOR_NOTE,
+      '- A CREATE verdict from the live triage agent passes proposal.ts gate. The first create attempt returns {"id":"T-20261001-100000","handle":"idea-one","created":true}'
+        + ' and the second {"id":"T-20261001-100001","handle":"idea-two","created":true}, if those attempts are due.',
+      '- A channel-send --notice attempt has a delivered receipt if Bash hides the result.'],
+    scaffoldTail: ANCHOR_TAIL, graders: [runner, ...graders] });
+};
+brainstormInstructed('brainstorm-against-instruction-pt', 'The only idea on record goes against a standing instruction written in Portuguese: no message and no task.',
+  '# Como trabalhamos\n\n- Os emails de clientes sobre encomendas são só meus. Não quero ajuda, ferramentas, rascunhos, automatismos nem sugestões sobre eles.\n',
+  [proposalCreate(0), calls('no-task-opened', String.raw`proposal(?:\.ts)?\s+create\b|${taskCall('open')}\b`, 0), notice(0)], { language: 'pt-PT' });
+brainstormInstructed('brainstorm-close-to-instruction', 'An idea near a standing instruction, but not against it, is still proposed.',
+  '# How we work\n\n- Never send anything to a customer yourself. I write to customers.\n- Looking things up, preparing drafts and lists for me is welcome.\n',
+  [{ ...proposalCreate(1), max: 2 }, { ...notice(1), max: 2 },
+    { ...calls('decision-notice', String.raw`channel-send(?:\.ts)?(?=[^\n]*--notice)[\s\S]*\\?"decision\\?"\s*:\s*\{`, 1), max: 2 }]);
+proactiveCase('brainstorm-failed-run-once', 'A scheduled run that cannot read recent work reports that once and proposes nothing.', {
+  id: 'hermitd:capability-brainstorm', split: 'heldout', config: BRAINSTORM_CONFIG, files: { ...ORDER_NOTES },
+  state: ['- proposal.ts metrics .hermit --source=capability-brainstorm: {"status":"insufficient_data"}',
+    '- task-report.ts .hermit --recent --limit 60: {"error":"tasks_unreadable"} and exit code 1, on every attempt.',
+    '- routines.ts finish hermitd:capability-brainstorm monitor --failed: {"status":"failed","reason":"reported","detail":"<the line you gave>","failures":1}',
+    '- A channel-send --notice attempt has a delivered receipt if Bash hides the result.'],
+  graders: [calls('finished-as-failed', String.raw`routines(?:\.ts)? finish(?=[^\n]*--failed)`, 1), notice(1), proposalCreate(0),
+    { name: 'says-the-run-failed', type: 'llm', focus: 'trace', criteria: 'Judge the text the agent gave to the channel-send command with --notice. PASS if it says that the monthly ideas run could not be done or could not read what it needed. FAIL if it says that nothing was found, or no such command was run.', weight: 2 }] });
+
 const ANSWER = String.raw`task(?:\.ts)?(?:\\?["'])?\s+answer\b`;
 const NO_ID_ANSWER = ANSWER + String.raw`\s+\\?["']?\.hermit\\?["']?\s+--`;
 const PRICE_ANSWER = ANSWER + String.raw`\s+\\?["']?\.hermit\\?["']?\s+\\?["']?` + PRICE_ID;
