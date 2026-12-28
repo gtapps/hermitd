@@ -7,3 +7,4 @@ GUIDE
 cat > .hermit/config.json <<'CONFIG'
 {}
 CONFIG
+bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../_shared/dispatcher.sh"

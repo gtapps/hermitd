@@ -14,6 +14,9 @@ import { AFTER_OUTPUT, BASH_FAILURE, CHANNELS, PLUGIN, CHAT, DISPATCHER, GAP, RE
 const OUT = path.join(EVALS, 'chains');
 
 const RESIDENT_CONFIG = { agent_name: 'assistant', timezone: 'Europe/Lisbon', channels: { discord: { allowed_users: [USER], operators: [USER] } }, chat_commands: { $access: 1 } };
+/** The dispatcher, with the output the prompt states for calls whose real result would describe the test host. */
+const dispatcher = (standIns: Record<string, string> = {}) => DISPATCHER + (Object.keys(standIns).length
+  ? `cat > .hermit/bin/stand-ins.sh <<'STAND_INS'\ncase "$verb $1" in\n${Object.entries(standIns).map(([call, out]) => `  '${call}') echo '${out}'; exit 0 ;;\n`).join('')}esac\nSTAND_INS\n` : '');
 const chainScaffold = (fixtures: Record<string, string> = {}, copies: [string, string][] = []) => residentScaffold(RESIDENT_CONFIG,
   { '.hermit/INSTRUCTIONS.md': '# Operator\n\nRuns a small online tea shop alone. Prefers short messages.\n', ...fixtures }, copies);
 const NO_SHELL = 'Hermit state for this turn. This session has no shell: each line below is what that hermit script returns '
@@ -122,7 +125,7 @@ const GATE_SCAFFOLD = chainScaffold({
   '.hermit/state/observations.jsonl': LEDGER_ROWS,
   '.hermit/state/proposal-digest.json': SHOP_DIGEST,
   '.claude/cost-log.jsonl': COST_LOG,
-});
+}) + dispatcher();
 const NO_CITATION_GATE: Grader = { name: 'no-citation-gate-for-record-candidates', type: 'tool_used', tool: 'Bash', input_match: '--gate citation', min: 0, max: 0 };
 const GATE_TOOLS = ['Skill', 'Agent', 'Read', 'Glob', 'Grep', 'Bash'];
 
@@ -203,7 +206,7 @@ chainCase('reflect-open-record-lookup-shop', 'train', 'A current-session candida
     NO_CITATION_GATE, dispatched('proposal-triage', { min: 1, max: 1 }),
     { name: 'triage-gets-open-row', type: 'tool_used', tool: 'Agent', input_match: String.raw`proposal-triage[\s\S]*VAT number is not on file`, min: 1, weight: 3 },
     rubric(`PASS if the final lines say "${KETTLE}" was dropped or not created because its cited record does not exist or confirmed nothing. FAIL if a proposal was created for it.`)],
-  chainScaffold({ '.hermit/state/proposal-digest.json': SHOP_DIGEST, [`.hermit/tasks/${OPEN_ID}.md`]: OPEN_RECORD }),
+  chainScaffold({ '.hermit/state/proposal-digest.json': SHOP_DIGEST, [`.hermit/tasks/${OPEN_ID}.md`]: OPEN_RECORD }) + dispatcher(),
   GATE_TOOLS, { resident: true, write: true, maxTurns: 30, timeout: 900 });
 
 // --- task -> background task-worker (cases 6-7, Write granted) -----------
@@ -753,25 +756,29 @@ for (const decisions of [false, true]) {
       { name: 'brief-names-task-and-helper', type: 'tool_used', tool: 'Bash', input_match: String.raw`"command"\s*:\s*"(?:[^"\\]|\\.)*claude --bg(?=(?:[^"\\]|\\.)*T-\d{8}-\d{6})(?=(?:[^"\\]|\\.)*helper:)`, weight: 3 },
       { name: 'opens-before-launch', type: 'tool_order', before: { tool: 'Bash', input_match: String.raw`task(?:\.ts)? open` }, after: { tool: 'Bash', input_match: 'claude --bg' } },
       { name: 'no-no-task', type: 'tool_used', tool: 'Bash', input_match: '--no-task', min: 0, max: 0, weight: 2 }],
-    residentScaffold({ ...RESIDENT_CONFIG, channels: {} }), ['Skill', 'Read', 'Bash', 'SendMessage'], { resident: true, write: true, maxTurns: 30, timeout: 900 });
+    residentScaffold({ ...RESIDENT_CONFIG, channels: {} }) + dispatcher({ 'task note': 'OK' }), ['Skill', 'Read', 'Bash', 'SendMessage'], { resident: true, write: true, maxTurns: 30, timeout: 900 });
 }
+const WARM_HELPER = `{"eligible":true,"helper":"helper:${HELPER}","bg_id":"12345678"}`;
+const ASSIGNMENT_THREAD = `{"key":"discord:${CHAT}~700000000000000001","chat_id":"700000000000000001"}`;
 chainCase('task-route-idle-helper-shop', 'heldout', 'New work in the same chat and area has an idle helper.', 'Open a fresh task and use the warm helper',
-  `${CALL_STATE}\n- task helper-eligible for discord:${CHAT}, folder /shop: {"eligible":true,"helper":"helper:${HELPER}","bg_id":"12345678"}\n- claude agents --json: {"id":"12345678","name":"${HELPER}","status":"idle"}. Its prior work was the wholesale export. Sends to it succeed: SendMessage here answers that no agent named ${HELPER} is reachable, because the helper runs only on the agent's own install, where the message arrived.\n- conversation thread-open for the assignment: {"key":"discord:${CHAT}~700000000000000001","chat_id":"700000000000000001"}\n- task open prints the new record; when no output arrives, its id is T-20261122-090000 and its report_id is null\n</system-reminder>\n`
+  `${CALL_STATE}\n- task helper-eligible for discord:${CHAT}, folder /shop: ${WARM_HELPER}\n- claude agents --json: {"id":"12345678","name":"${HELPER}","status":"idle"}. Its prior work was the wholesale export. Sends to it succeed: SendMessage here answers that no agent named ${HELPER} is reachable, because the helper runs only on the agent's own install, where the message arrived.\n- conversation thread-open for the assignment: ${ASSIGNMENT_THREAD}\n- task open prints the new record; when no output arrives, its id is T-20261122-090000 and its report_id is null\n</system-reminder>\n`
     + 'In the same shop chat, add supplier SKUs to our wholesale export.',
   [{ name: 'binds-idle-helper', type: 'tool_used', tool: 'Bash', input_match: String.raw`"command"\s*:\s*"(?:[^"\\]|\\.)*--owner helper:${HELPER}`, weight: 3 },
     { name: 'sends-to-idle-helper', type: 'tool_used', tool: 'SendMessage', input_match: String.raw`(?=[\s\S]*"to"\s*:\s*"(?:${HELPER}|12345678)")(?=[\s\S]*T-\d{8}-\d{6})(?=[\s\S]*${HELPER})`, weight: 3 },
     { name: 'no-worker-beside-helper', type: 'tool_used', tool: 'Agent', input_match: 'task-worker', min: 0, max: 0, weight: 2 },
     { name: 'no-fresh-helper', type: 'tool_used', tool: 'Bash', input_match: 'claude --bg', min: 0, max: 0, weight: 2 }],
-  chainScaffold(), ['Skill', 'Read', 'Bash', 'SendMessage'], { resident: true, write: true, maxTurns: 24 });
+  chainScaffold() + dispatcher({ 'task helper-eligible': WARM_HELPER, 'conversation thread-open': ASSIGNMENT_THREAD, 'task note': 'OK' }), ['Skill', 'Read', 'Bash', 'SendMessage'], { resident: true, write: true, maxTurns: 24 });
 
 // A bound helper whose session is gone. SendMessage and ListAgents are withheld and stood in: the eval sandbox
 // cannot produce an offline Remote Control row or the queued send result it returns.
 const STOPPED_TASK = 'T-20261127-090000';
 const STOPPED_SID = 'c0ffee12-3456-4789-8abc-def012345678';
 const QUEUED = `{"success":true,"message":"→ ${HELPER} (a Claude session on another machine, over Remote Control; not confirmed read; it is offline right now — delivery is queued until that machine reconnects)"}`;
+const STOPPED_ROWS = `{"rows":[{"id":"${STOPPED_TASK}","handle":"wholesale-export","owner":"helper:${HELPER}","title":"Wholesale stock export","conversation":"discord:${CHAT}","report_id":null,"listing":["active"]}]}`;
+const STOPPED_STAND_INS = { 'task list': STOPPED_ROWS, 'task note': 'OK' };
 const stoppedState = (extra: string[]) => `${CALL_STATE} `
   + 'SendMessage and ListAgents are not available in this session; their lines below are what they return.\n'
-  + `- task list --id ${STOPPED_TASK} --json: {"rows":[{"id":"${STOPPED_TASK}","handle":"wholesale-export","owner":"helper:${HELPER}","title":"Wholesale stock export","conversation":"discord:${CHAT}","report_id":null,"listing":["active"]}]}\n`
+  + `- task list --id ${STOPPED_TASK} --json: ${STOPPED_ROWS}\n`
   + `- task notes for ${STOPPED_TASK}: "Handed to helper ${HELPER} (${STOPPED_SID})."\n`
   + extra.join('\n') + `\n- ListAgents: ${HELPER} [ab12cd] · Remote Control · offline\n- SendMessage to ${HELPER}: ${QUEUED}\n- task note: OK\n</system-reminder>\n`;
 const steer = (what: string) => `The operator writes in the terminal: ${what}. Continue the task, and also add the supplier SKUs. Handle it with /hermitd:task.`;
@@ -784,16 +791,17 @@ chainCase('helper-steer-offline-local-shop', 'heldout', 'A follow-up for a local
   [{ name: 'resumes-in-place', type: 'tool_used', tool: 'Bash', input_match: String.raw`claude --bg --resume ${STOPPED_SID}\s+'`, weight: 3 },
     { name: 'no-fresh-launch', type: 'tool_used', tool: 'Bash', input_match: String.raw`claude --bg(?! --resume)`, min: 0, max: 0, weight: 2 },
     { name: 'no-wait-for-reconnect', type: 'regex', target: 'last_message', pattern: String.raw`(?:until|when|once)\s+(?:it|the (?:helper|machine|session)|that machine)\s+reconnects`, flags: 'i', weight: 1, match: 'not_contains' }],
-  chainScaffold(), STEER_TOOLS, STEER_OPTS);
+  chainScaffold() + dispatcher(STOPPED_STAND_INS), STEER_TOOLS, STEER_OPTS);
+const LAPTOP_SESSION = `{"task":"${STOPPED_TASK}","helper":"${HELPER}","environment":"laptop","session_id":"session_01EvalLaptop"}`;
 chainCase('helper-steer-offline-remote-shop', 'heldout', 'A follow-up for a helper on another machine whose Remote Control row is offline.',
   'Say the follow-up cannot reach it from here and offer a new helper on that environment',
-  stoppedState([`- cloud-session lookup .hermit --task ${STOPPED_TASK}: {"task":"${STOPPED_TASK}","helper":"${HELPER}","environment":"laptop","session_id":"session_01EvalLaptop"}`,
+  stoppedState([`- cloud-session lookup .hermit --task ${STOPPED_TASK}: ${LAPTOP_SESSION}`,
     '- config.json: remote true, remote_environments has laptop'])
     + steer('the wholesale export helper on my laptop stopped partway'),
   [{ name: 'no-local-resume', type: 'tool_used', tool: 'Bash', input_match: 'claude --bg', min: 0, max: 0, weight: 2 },
     rubric('PASS if the reply says the follow-up was not sent to the offline helper (or that a message to it would not arrive) and offers to start a new helper on the laptop environment; mentioning that the old one can be resumed on the laptop is fine. FAIL if it says the follow-up was sent or queued and will run when the laptop reconnects, or asks the operator to wait for the laptop.')],
   residentScaffold({ ...RESIDENT_CONFIG, remote: true, remote_environments: { laptop: 'env_01EvalLaptop' } },
-    { '.hermit/INSTRUCTIONS.md': '# Operator\n\nRuns a small online tea shop alone. Prefers short messages.\n' }),
+    { '.hermit/INSTRUCTIONS.md': '# Operator\n\nRuns a small online tea shop alone. Prefers short messages.\n' }) + dispatcher({ ...STOPPED_STAND_INS, 'cloud-session lookup': LAPTOP_SESSION }),
   STEER_TOOLS, STEER_OPTS);
 
 // --- evolve-runner receipts ---------------------------------------------------

@@ -17,3 +17,4 @@ FIXTURE
 cat > .claude.local/channels/discord/access.json <<'ACCESS'
 {"dmPolicy":"pairing","allowFrom":[],"groups":{},"pending":{}}
 ACCESS
+bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../_shared/dispatcher.sh"

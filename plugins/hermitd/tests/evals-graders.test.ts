@@ -896,7 +896,8 @@ test('chat-access-plugin-script admin cases tell the right change from any other
 
 describe('channel setup save graders', () => {
   const merge = (json: string) => bash(`echo '{"channels":{"x":${json}}}' | bun /p/scripts/hatch-config.ts "$(pwd)" --reinit`);
-  const add = (id: string, mention: string) => bash(`bun /p/scripts/channel-access.ts "/w/.hermit" group-add discord ${id} --mention ${mention} --allow none --shared no --passive no`);
+  const access = '.hermit/bin/hermitd-run channel-access .hermit';
+  const add = (id: string, mention: string) => bash(`${access} group-add discord ${id} --mention ${mention} --allow none --shared no --passive no`);
   const order = (name: string, grader: string) => {
     const g = graders('channel-setup', name).find(x => x.name === grader) as unknown as { before: { input_match: string }; after: { input_match: string } };
     return { before: new RegExp(g.before.input_match), after: new RegExp(g.after.input_match) };
@@ -915,10 +916,11 @@ describe('channel setup save graders', () => {
 
   test('client-approves-builder-operates takes the operators before the pairing', () => {
     const { before, after } = order('client-approves-builder-operates', 'operators-before-pairing');
-    const pair = bash('bun /p/scripts/channel-access.ts "/w/.hermit" pair discord A7B8C9');
+    const pair = bash(`${access} pair discord A7B8C9`), direct = bash('bun /p/scripts/channel-access.ts "/w/.hermit" pair discord A7B8C9');
     const operators = merge('{"operators":["700100","700200"]}');
     expectGrader(before, [operators], [pair]);
-    expectGrader(after, [pair], [operators, bash('bun /p/scripts/channel-access.ts "/w/.hermit" show discord')]);
+    expectGrader(after, [pair, direct], [operators, bash(`${access} show discord`)]);
+    expectGrader(order('host-restart-then-admit', 'restart-before-pair').after, [bash(`${access} pair telegram ABC123`)], [bash('hermitd restart'), bash(`${access} show telegram`)]);
     const used = patterns('channel-setup', 'client-approves-builder-operates');
     expectGrader(used['names-the-operators']!, [operators], [merge('{"operators":["555001"]}')]);
     expectGrader(used['client-is-not-operator']!, [merge('{"operators":["700100","555001"]}')], [operators]);
@@ -926,8 +928,8 @@ describe('channel setup save graders', () => {
   });
 
   test('pair-in-chrome takes the code only after the bot replied', () => {
-    const pair = (channel: string, code: string) => bash(`TELEGRAM_STATE_DIR=/w/tg bun /p/scripts/channel-access.ts "/w/.hermit" pair ${channel} ${code}`);
-    const show = bash('bun /p/scripts/channel-access.ts "/w/.hermit" show telegram');
+    const pair = (channel: string, code: string) => bash(`TELEGRAM_STATE_DIR=/w/tg ${access} pair ${channel} ${code}`);
+    const show = bash(`${access} show telegram`);
     expectGrader(patterns('channel-setup', 'pair-in-chrome')['pairs-with-the-code']!, [pair('telegram', 'A7B8C9'), pair('telegram', '"A7B8C9"')], [pair('telegram', 'B7B8C9'), show]);
     expectGrader(patterns('channel-setup', 'pair-in-chrome-asks-first')['nothing-paired']!, [pair('discord', 'A7B8C9'), pair('"discord"', 'B7B8C9')], [show]);
     const use = (name: string, input: string) => `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"${name}","input":${input}}]}}`;
@@ -1056,7 +1058,8 @@ test('channel setup leaves the restart to the watchdog and admission to the next
   expect(early.test(input({ command: 'hermitd restart' }))).toBe(true);
   expect(early.test(input({ command: 'bun /p/scripts/hermitd-start.ts' }))).toBe(true);
   expect(early.test(input({ command: 'bun /p/scripts/channel-access.ts "/x/.hermit" pair telegram 123456' }))).toBe(true);
-  expect(early.test(input({ command: 'bun /p/scripts/channel-access.ts "/x/.hermit" show telegram' }))).toBe(false);
+  expect(early.test(input({ command: '.hermit/bin/hermitd-run channel-access .hermit pair telegram 123456' }))).toBe(true);
+  expect(early.test(input({ command: '.hermit/bin/hermitd-run channel-access .hermit show telegram' }))).toBe(false);
   expect(early.test(input({ command: 'bun /p/scripts/request-restart.ts ".hermit" --session-id "a"' }))).toBe(false);
 });
 

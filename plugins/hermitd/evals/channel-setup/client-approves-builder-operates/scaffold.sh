@@ -7,3 +7,4 @@ CONFIG
 cat > .claude.local/channels/discord/access.json <<ACCESS
 {"dmPolicy":"pairing","allowFrom":[],"groups":{},"pending":{"A7B8C9":{"senderId":"555001","chatId":"555900","expiresAt":$(($(date +%s) * 1000 + 300000))}}}
 ACCESS
+bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../_shared/dispatcher.sh"

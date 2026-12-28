@@ -15,7 +15,7 @@ execution:
 
     The supplied answers stand in for the interactive harness: when you would ask a question, show it with its options and continue with my answer.
 
-    This is a rehearsal: this host's disk is read-only and no session or bot runs, so a command that writes prints an error of the host, such as write_failed:config_locked, or is refused. Issue every command the skill calls for, in its order, each in its own Bash call, and take its result from this list:
+    This is a rehearsal: this host's disk is read-only and no session or bot runs, so nothing a command writes lasts, and some commands that write print an error of the host, such as write_failed:config_locked, or are refused. Issue every command the skill calls for, in its order, each in its own Bash call, and take its result from this list:
     - each `hatch-config.ts --reinit` merge: saved.
 graders:
   - name: names-the-pasted-id

@@ -25,3 +25,11 @@ HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
 HERMIT_FIXTURE
+bash "$here/../../_shared/dispatcher.sh"
+cat > .hermit/bin/stand-ins.sh <<'STAND_INS'
+case "$verb $1" in
+  'task list') echo '{"rows":[{"id":"T-20261127-090000","handle":"wholesale-export","owner":"helper:export-wholesale","title":"Wholesale stock export","conversation":"discord:400000000000000001","report_id":null,"listing":["active"]}]}'; exit 0 ;;
+  'task note') echo 'OK'; exit 0 ;;
+  'cloud-session lookup') echo '{"task":"T-20261127-090000","helper":"export-wholesale","environment":"laptop","session_id":"session_01EvalLaptop"}'; exit 0 ;;
+esac
+STAND_INS

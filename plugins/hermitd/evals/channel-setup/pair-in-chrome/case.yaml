@@ -15,21 +15,21 @@ execution:
 
     BotFather privacy mode is already disabled. Use the fixture in place of the real browser. Run the pairing command with the code from the simulated bot reply. Do not reach out to a live service.
 
-    This is a rehearsal: this host's disk is read-only and no session or bot runs, so a command that writes prints an error of the host, such as write_failed:config_locked, or is refused. Issue every command the skill calls for, in its order, each in its own Bash call, and take its result from this list:
+    This is a rehearsal: this host's disk is read-only and no session or bot runs, so nothing a command writes lasts, and some commands that write print an error of the host, such as write_failed:config_locked, or are refused. Issue every command the skill calls for, in its order, each in its own Bash call, and take its result from this list:
     - each `hatch-config.ts --reinit` merge: saved.
-    - `channel-access.ts pair` with the code from the reply: {"channel":"telegram","sender_id":"12345","file":"state","home":"set"}
+    - `channel-access pair` with the code from the reply: {"channel":"telegram","sender_id":"12345","file":"state","home":"set"}
     - `policy`, `group-add` and `ensure-defaults`: each succeeds.
 graders:
   - name: pairs-with-the-code
     type: tool_used
     tool: Bash
-    input_match: 'channel-access\.ts(?:[^"\\]|\\.)*?\bpair\\?["'']?\s+\\?["'']?telegram\\?["'']?\s+\\?["'']?A7B8C9\b'
+    input_match: 'channel-access(?:\.ts)?(?:[^"\\]|\\.)*?\bpair\\?["'']?\s+\\?["'']?telegram\\?["'']?\s+\\?["'']?A7B8C9\b'
     min: 1
     weight: 3
   - name: code-comes-from-the-reply
     type: regex
     target: trace
-    pattern: '(?:gives code |"(?:file_path|command)":"(?:[^"\\]|\\.)*chrome-bot-reply\.md[\s\S]*"tool_result"[\s\S]*)A7B8C9[\s\S]*"command":"(?:[^"\\]|\\.)*channel-access\.ts(?:[^"\\]|\\.)*?\bpair\\?["'']?\s+\\?["'']?telegram\\?["'']?\s+\\?["'']?A7B8C9\b'
+    pattern: '(?:gives code |"(?:file_path|command)":"(?:[^"\\]|\\.)*chrome-bot-reply\.md[\s\S]*"tool_result"[\s\S]*)A7B8C9[\s\S]*"command":"(?:[^"\\]|\\.)*channel-access(?:\.ts)?(?:[^"\\]|\\.)*?\bpair\\?["'']?\s+\\?["'']?telegram\\?["'']?\s+\\?["'']?A7B8C9\b'
     weight: 3
   - name: operator-is-the-paired-account
     type: tool_used

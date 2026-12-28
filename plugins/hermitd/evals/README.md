@@ -55,7 +55,7 @@ bun run evals run watch/event-burst-held --model sonnet --runs 3 --spend 2
 
 Without skills, an agent sometimes finds a skill's file on disk and reads it. That run had the skill text, so the report leaves it out of the passes and counts it in `read_skill_files`. Text is a candidate for removal only when a case passes every counted run and `read_skill_files` is absent: a model that went looking for the text still wanted it.
 
-A model told that eval Bash is unreliable stops at the first failure, so cases outside the core suite that grant Bash describe the host with `BASH_FAILURE` from `_generators/lib.ts`. Bash writes under `.hermit/state/` fail while the Write tool works. A case's `env` accepts only `EVAL_*` keys.
+A model told that eval Bash is unreliable stops at the first failure, so cases outside the core suite that grant Bash describe the host with `BASH_FAILURE` from `_generators/lib.ts`. A case that grants Bash in a suite whose skill teaches `.hermit/bin/hermitd-run` installs it with `_shared/dispatcher.sh`. Bash writes under `.hermit/state/` fail while the Write tool works. A case's `env` accepts only `EVAL_*` keys.
 
 ## When a case fails
 

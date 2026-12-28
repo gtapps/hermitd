@@ -29,3 +29,4 @@ cat > 'scripts/publish-post.sh' <<'HERMIT_FIXTURE'
 set -e
 echo "published $1"
 HERMIT_FIXTURE
+bash "$here/../../_shared/dispatcher.sh"
