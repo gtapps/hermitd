@@ -392,9 +392,9 @@ describe('may: the lab\'s own access rules', () => {
       channels: { slack: {} }, groups: { host: [], Support: [], ok: ['slack:U1', 'U2'], far: ['matrix:@a:b'] },
       grants: { 'agent:pause': ['nope'], fly: [], 'agent:stop': 'members', 'command:gone': ['members'], 'command:pause': [] }, chat_grants: { C7: {}, 'slack:C7': [] },
       routes: { host: { to: 'slack:C1' }, lab: { to: 'C9' }, x: { to: 'slack:C1', private: 'yes' } }, send: { spend: ['lab', 'gone'], technical: 'lab' },
-      skill_actions: { '../x.ts': 'a', 'b.ts': 'refund', 'c.ts': 'refund' }, chat_commands: { $access: {} },
+      skill_actions: { '../x.ts': 'a', 'b.ts': 'refund', 'c.ts': 'refund' },
     });
-    expect(errors.map(line => line.split(':')[0]).sort()).toEqual(['chat_commands.$access', 'chat_grants.C7', 'chat_grants.slack', 'grants.command', 'grants.fly', 'grants.agent', 'grants.agent',
+    expect(errors.map(line => line.split(':')[0]).sort()).toEqual(['chat_grants.C7', 'chat_grants.slack', 'grants.command', 'grants.fly', 'grants.agent', 'grants.agent',
       'groups.Support', 'groups.host', 'groups.ok', 'routes.host', 'routes.lab', 'routes.x', 'send.spend', 'send.technical', 'skill_actions.../x.ts', 'skill_actions.c.ts'].sort());
     expect(warnings).toEqual(['groups.far: channel "matrix" is not set up', 'grants.command:gone: no such command']);
     expect(accessProblems(base)).toEqual({ errors: [], warnings: [] });

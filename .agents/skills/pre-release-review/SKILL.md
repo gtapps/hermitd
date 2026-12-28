@@ -11,7 +11,7 @@ Run this gate immediately before `$release` or `$fleet-release`. Answer:
 2. Do each plugin's unreleased changelog entries accurately describe that diff?
 3. Per the mode picked in Step 0: does a dedicated Codex review find correctness problems in the union release window (Step 4), or is what shipped the right design for a downstream hermit (Step 3D)?
 
-Keep Steps 1–3 and 3D read-only. Do not edit changelogs, bump versions, commit, tag, or push. Step 4 may edit only when the user chose the disclosed review-and-fix mode in Step 0.
+Keep Steps 1–3, 3P and 3D read-only. Do not edit changelogs, bump versions, commit, tag, or push. Step 4 may edit only when the user chose the disclosed review-and-fix mode in Step 0.
 
 ## Invocation
 
@@ -26,8 +26,8 @@ When installed, `$release-status` is an optional lightweight precursor. `$docs-d
 Ask once, in one message, before any git work, unless the invocation already settles it. Offer three options and accept a free-text objective alongside any of them:
 
 1. **Readiness audit** (default) — Steps 1–3. Cheap, read-only.
-2. **Audit + deep correctness review** — Steps 1–4. Choosing this authorizes the Step 4 native code review (read-only) and the disclosed confirmed-fix pass; state the cost and that confirmed fixes edit the working tree, and do not ask again later.
-3. **Design review** — Steps 1–3, then Step 3D: an adversarial critique of what shipped (overengineering, alternative designs, downstream-hermit impact), sourced from the PRs, issues, and proposals behind the window. Read-only.
+2. **Audit + deep correctness review**: Steps 1–4, including 3P. Choosing this authorizes the Step 4 native code review (read-only) and the disclosed confirmed-fix pass; state the cost and that confirmed fixes edit the working tree, and do not ask again later.
+3. **Design review**: Steps 1–3 and 3P, then Step 3D: an adversarial critique of what shipped (overengineering, alternative designs, downstream-hermit impact), sourced from the PRs, issues, and proposals behind the window. Read-only.
 
 A free-text objective does two things: the Verdict answers it ("ready to tag for <objective>", never an unqualified ready), and Step 3 flags anything in the window that does not serve it as scope creep, even when it is correctly documented.
 
@@ -117,6 +117,25 @@ For each plugin, state whether these contract surfaces changed:
 
 Say `no contract changes` explicitly when none changed.
 
+## Step 3P: Prompt audit (modes 2 and 3)
+
+List the prompt text each in-scope plugin changed since its base, and drop templates that only hold data, such as feed source lists. With none left, skip the plugin. The audit reads the working tree, so if `git status --short` shows a listed file, report the step as not run for that plugin.
+
+```bash
+git diff "$base"..HEAD --name-only --diff-filter=d -- \
+  plugins/<slug>/{prompts,skills,agents,state-templates}/ | rg '\.md(\.template)?$'
+```
+
+The audit is a subcommand of Claude Code's bundled `claude-api` skill, so call Claude Code from the shell, once per remaining plugin. Use Sonnet: the audit judges for the model that runs it, and installed agents run on Sonnet by default.
+
+```bash
+claude -p --model sonnet "/claude-api prompt-audit <listed files>, target model Sonnet, report only" < /dev/null
+```
+
+It needs network access and a signed-in `claude`, so request approval if the sandbox blocks it. If it still cannot run, report the step as not run and say to run it from Claude Code.
+
+The audit reads no secrets or settings files and runs no prompts. It only reports: put its findings in the report as leads, and apply none of them here, including the diff it proposes. A rule that protects access, approvals or delivery stays even when flagged; give the reason. A cut or rewrite is a separate change that ships only when the affected evals pass.
+
 ## Step 3D — Adversarial design review (design mode only)
 
 Runs after Step 3 on the same windows. The audit checks that the changelog tells the truth; this step asks whether what shipped is the right design for a downstream hermit.
@@ -190,6 +209,10 @@ Skipped: <zero-commit or unstructured plugins>
 - missing entry: <operator-visible change at file:line> has no changelog bullet
 - understated breaking change: <impact and file:line>
 - contract surfaces changed: <list or "none">
+
+## Prompt audit (modes 2 and 3)
+### <slug>: <N> files audited | skipped, no prompt text changed | not run: <reason>
+- lead: <file:line> <finding> | kept: <the access, approval or delivery reason>
 
 ## Design review (design mode only)
 ### <slug>
