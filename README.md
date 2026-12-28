@@ -14,7 +14,7 @@
   <a href="https://discord.gg/54sJqAxhUh"><img src="https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white" alt="Join" /></a>
 </p>
 
-# Always-on Claude Code agent, local, fully customizable.
+# Persistent Claude Code agent, local, fully customizable.
 
 Run it on your own machine with your **Claude subscription**, for **yourself or your team**.
 
