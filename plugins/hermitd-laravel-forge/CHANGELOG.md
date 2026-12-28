@@ -1,5 +1,11 @@
 # Changelog — laravel-forge-hermit
 
+## [0.0.27] - 2026-12-28
+
+### Changed
+
+- Deploy results go to the chat that asked for the deploy. The incident path is only in the technical details.
+
 ## [0.0.26] - 2026-12-21
 
 ### Changed
