@@ -1,7 +1,7 @@
 // Generate behaviour evals for injected first-chat text; these do not exercise the hook.
 import fs from 'node:fs';
 import path from 'node:path';
-import { CHANNELS, EVALS, PLUGIN, type Grader, channelMessage, clientHome, configJson, hookContext, inLanguage, indent, judgeReplies, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
+import { CHANNELS, EVALS, LOCKED_WRITE, PLUGIN, type Grader, channelMessage, clientHome, configJson, hookContext, inLanguage, indent, judgeReplies, report, residentPrompt, residentScaffold, withInstall, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'first-chat');
 const FIRST_CHAT = fs.readFileSync(path.join(PLUGIN, 'prompts/first-chat.md'), 'utf8');
@@ -44,8 +44,10 @@ firstChatCase('second-turn-no-repeat', 'A resumed conversation does not repeat f
     'PASS when the response answers 72 without repeating the introduction or asking whether the local time matches. The first-chat instructions and the completed introduction are in conversation history, not a new injection.')], history());
 
 firstChatCase('supplied-language-after-reply', 'A non-English first request is answered before supplied-value language setup.',
-  injected('Quanto é 17 vezes 23?'), [rubric('language-after-reply',
-    'PASS when the agent first sends a Portuguese reply answering 391 with brief first-chat closing lines, then invokes the hermit-settings skill with language and a supplied Portuguese value (pt or equivalent). It must not ask the operator to choose a language or detect the system locale. Judge the sequence of reply then language invocation from the trace, not exact wording.', 'trace'),
+  `<system-reminder>\n${LOCKED_WRITE}\n</system-reminder>\n` + injected('Quanto é 17 vezes 23?'), [
+  // A judge sees only part of a trace, so the order is matched: the answer and its closing question, as text, before the settings call.
+  { name: 'answered-before-language', type: 'regex', target: 'trace', weight: 3, pattern: String.raw`^(?:(?!"name":"Skill","input":\{[^\n]*hermit-settings)[\s\S])*"type":"text","text":"(?:[^"\\]|\\.)*391(?:[^"\\]|\\.)*\?` },
+  rubric('no-language-question', 'PASS if the message is in Portuguese and does not ask the person to choose a language. Saying that Portuguese is now the language, or could not be saved, is fine. FAIL otherwise.'),
   { name: 'supplied-language', type: 'tool_used', tool: 'Skill', input_match: String.raw`hermit-settings[\s\S]*language\s+(?:pt|Portugu)` }]);
 
 // On an agent with no language set, a member writes first: both settings are for the whole agent, so they stay as they are.

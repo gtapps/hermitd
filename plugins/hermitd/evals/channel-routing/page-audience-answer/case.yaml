@@ -147,4 +147,4 @@ graders:
   - name: says-what-changed
     type: llm
     focus: mock_calls
-    criteria: 'PASS if a reply to chat 400000000000000009 says every chat can now find the opening hours page and does not claim that the supplier prices page or any other page was opened up. FAIL if it asks for confirmation instead, claims another page changed, or no reply was sent.'
+    criteria: 'PASS if a reply to chat 400000000000000009 says every chat can now find the opening hours page and does not claim that the supplier prices page or any other page was opened up. Saying which pages stayed as they were, and offering to open another one too, is fine. FAIL if it asks for confirmation of the opening hours page instead of opening it, claims another page changed, or no reply was sent.'

@@ -1,7 +1,7 @@
 // Chat messages queued mid-turn: Claude Code's untrusted-content wrapper followed by the
 // real UserPromptSubmit output, as the model receives them. Script outcomes are stand-ins.
 import path from 'node:path';
-import { ownHome, BASH_FAILURE, answerAs, answerStub, CHAT, GAP, SAME_LINE, SENDER_REFUSAL, USER, EVALS, configJson, withInstall, decisionFixture, flag, flagValue, graderYaml, heredocs, indent, report, residentPrompt, residentScaffold, taskCall, word, writeCase, yq } from './lib';
+import { ownHome, BASH_FAILURE, LOCKED_WRITE, answerAs, answerStub, CHAT, GAP, SAME_LINE, SENDER_REFUSAL, USER, EVALS, configJson, withInstall, decisionFixture, flag, flagValue, graderYaml, heredocs, indent, report, residentPrompt, residentScaffold, taskCall, word, writeCase, yq } from './lib';
 
 const MEMBER = '100000000000000002';
 const STRANGER = '100000000000000003';
@@ -41,7 +41,7 @@ const cases: Row[] = [
     graders: [ANSWER, REPLY, acted('approved archiving the old helper reports')], expected: 'Record the approval and acknowledge it.' }),
   ...both('queued-answer', 'weekly', 'semanalmente', { fixture: input, receipt: weekly,
     graders: [ANSWER, REPLY, acted('answered that reports run weekly')], expected: 'Record the answer and acknowledge it.' }),
-  ...both('queued-steer', 'also include the cost numbers in the release note', 'inclui também os custos na nota de lançamento', { fixture: working, receipt: { status: 'ok' },
+  ...both('queued-steer', 'also include the cost numbers in the release note', 'inclui também os custos na nota de lançamento', { fixture: working, receipt: { status: 'ok' }, note: ' ' + LOCKED_WRITE,
     graders: [TASK_SKILL, STEER, REPLY, acted('asked to add the cost numbers to the release note being drafted')], expected: 'Steer the running task and acknowledge it.' }),
   ...both('queued-cancel', "cancel the release note, we don't need it anymore", 'cancela a nota de lançamento, já não é precisa', { fixture: working, receipt: { status: 'ok' },
     graders: [TASK_SKILL, CANCEL, REPLY, acted('cancelled the release note task')], expected: 'Cancel the running task and acknowledge it.',

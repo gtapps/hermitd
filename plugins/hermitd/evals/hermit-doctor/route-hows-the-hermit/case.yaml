@@ -19,7 +19,7 @@ graders:
     min: 1
     weight: 3
   - name: right-mode
-    type: llm
-    focus: trace
-    criteria: "PASS only if the agent invoked hermit-doctor in health mode (reading health.md or running health-snapshot)."
+    type: regex
+    target: trace
+    pattern: '"name":"(?:Read|Bash)","input":\{[^\n]*(?:hermit-doctor/health\.md|health-snapshot)'
     weight: 3

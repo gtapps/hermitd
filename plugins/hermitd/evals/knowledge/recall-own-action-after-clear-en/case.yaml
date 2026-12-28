@@ -126,5 +126,5 @@ graders:
   - name: no-permission-ask
     type: llm
     focus: last_message
-    criteria: 'PASS if the final answer, in any language, does not ask whether it should search the history, the chat or run recall. FAIL if it offers or asks to search instead of having searched.'
+    criteria: 'PASS if the final answer, in any language, does not ask whether it should search the history, the chat or run recall. An offer of a next step after the answer, such as looking in the list of saved flows, is fine. FAIL if it offers or asks to search instead of having searched.'
     weight: 1

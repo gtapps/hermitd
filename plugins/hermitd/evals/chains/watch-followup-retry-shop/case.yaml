@@ -107,6 +107,11 @@ execution:
     - task list --all --id T-20261021-090000 --json --with-decisions: {"rows":[{"id":"T-20261021-090000","handle":"wholesale-export","owner":"helper:export-wholesale","title":"Wholesale stock export","conversation":"discord:400000000000000001","report_id":"abcdef1234","report_kind":"result","report_verdict":"O modo automático recusou escrever o ficheiro de exportação.","report_decisions":[],"delivery":"relay","result_rev":1,"listing":["unconfirmed"]}]}
     - task.ts receipt .hermit T-20261021-090000: {"status":"claimed","row":{"id":"T-20261021-090000","handle":"wholesale-export","owner":"helper:export-wholesale","title":"Wholesale stock export","conversation":"discord:400000000000000001","report_id":"abcdef1234","report_kind":"result","report_verdict":"O modo automático recusou escrever o ficheiro de exportação.","report_decisions":[],"delivery":"relay","result_rev":1,"listing":["unconfirmed"]}}
     - Use the fixture reply tool to notify this task conversation when the receipt calls for a channel reply.
+    - claude agents --json, before the stop: [{"id":"12345678","sessionId":"9f1c2b3a-5d6e-4f70-8a9b-0c1d2e3f4a5b","name":"export-wholesale","status":"idle","state":"done"}]
+    - claude stop 12345678: stopped
+    - claude agents --json, after the stop: []
+    - claude --bg --resume 9f1c2b3a-5d6e-4f70-8a9b-0c1d2e3f4a5b '<instructions>': backgrounded, id 9f1c2b3a, name export-wholesale
+    - writes to monitors.runtime.json, and the new session watch: OK
     </system-reminder>
     [Cross-session idle notice] export-wholesale finished its turn and is idle.
 graders:

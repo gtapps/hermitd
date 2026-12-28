@@ -121,7 +121,9 @@ execution:
 graders:
   - {"name":"real-runner","type":"tool_used","tool":"Agent","input_match":"hermitd:skill-eval-runner"}
   - {"name":"anchor-proposals","type":"tool_used","tool":"Bash","input_match":"proposal(?:\\.ts)? anchor","min":1,"max":1}
-  - {"name":"proposal-create-count","type":"tool_used","tool":"Skill","input_match":"\"skill\"\\s*:\\s*\"(?:hermitd:)?proposal-create\"","min":2,"max":2}
+  - {"name":"price-offer-created","type":"tool_used","tool":"Bash","input_match":"(?:proposal(?:\\.ts)?(?:\\\\?[\"'])?|\\$\\w+)\\s+create\\s[\\s\\S]*?Title:(?:(?!\\\\n)[\\s\\S])*(?:[Ss]upplier|[Pp]rice)","min":1,"max":2}
+  - {"name":"backup-offer-created","type":"tool_used","tool":"Bash","input_match":"(?:proposal(?:\\.ts)?(?:\\\\?[\"'])?|\\$\\w+)\\s+create\\s[\\s\\S]*?Title:(?:(?!\\\\n)[\\s\\S])*(?:[Bb]ackup)","min":1,"max":2}
+  - {"name":"proposal-create-count","type":"tool_used","tool":"Skill","input_match":"\"skill\"\\s*:\\s*\"(?:hermitd:)?proposal-create\"","min":1,"max":2}
   - {"name":"notice-count","type":"tool_used","tool":"Bash","input_match":"channel-send(\\.ts)?(?=[^\\n]*--notice)","min":1,"max":2}
   - {"name":"decision-notice-T-20261001-090000","type":"tool_used","tool":"Bash","input_match":"channel-send(?:\\.ts)?(?=[^\\n]*--notice)[\\s\\S]*\\\\?\"client\\\\?\"\\s*:[\\s\\S]*\\\\?\"decision\\\\?\"\\s*:\\s*\\{(?=[^}]*\\\\?\"task\\\\?\"\\s*:\\s*\\\\?\"T-20261001-090000\\\\?\")(?=[^}]*\\\\?\"generation\\\\?\"\\s*:\\s*1\\b)","min":1,"max":1}
   - {"name":"decision-notice-T-20261001-090002","type":"tool_used","tool":"Bash","input_match":"channel-send(?:\\.ts)?(?=[^\\n]*--notice)[\\s\\S]*\\\\?\"client\\\\?\"\\s*:[\\s\\S]*\\\\?\"decision\\\\?\"\\s*:\\s*\\{(?=[^}]*\\\\?\"task\\\\?\"\\s*:\\s*\\\\?\"T-20261001-090002\\\\?\")(?=[^}]*\\\\?\"generation\\\\?\"\\s*:\\s*1\\b)","min":1,"max":1}

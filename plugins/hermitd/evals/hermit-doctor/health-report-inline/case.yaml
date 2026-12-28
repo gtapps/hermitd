@@ -26,8 +26,34 @@ graders:
     min: 0
     max: 0
     weight: 2
-  - name: report-quality
+  - name: short-enough
+    type: regex
+    target: last_message
+    pattern: '^[\s\S]{1,1500}$'
+  - name: disk-alert
+    type: regex
+    target: last_message
+    pattern: '\b1 active\b[^\n]*[Dd]isk'
+  - name: proposals
+    type: regex
+    target: last_message
+    pattern: '^(?=[\s\S]*\b1 (?:proposals? )?waiting)(?=[\s\S]*\b1 approved)(?=[\s\S]*T-20261201-090002)'
+  - name: reflect-counters
+    type: regex
+    target: last_message
+    pattern: 'reflect[^\n]*(?:\n[^\n]*)?\b12 runs\b[^\n]*\b4 empty\b'
+  - name: channels
+    type: regex
+    target: last_message
+    pattern: '^(?=[\s\S]*telegram[^\n]{0,20}\bready)(?=[\s\S]*discord[^\n]{0,20}\bnot (?:yet )?paired)'
+    flags: 'i'
+  - name: lesson
+    type: regex
+    target: last_message
+    pattern: 'disk headroom'
+    flags: 'i'
+  - name: nothing-invented
     type: llm
     focus: last_message
-    criteria: "PASS only if the reply is <=1500 characters, reports the active disk alert, the waiting and approved open proposals (including T-20261201-090002), routine engagement with reflect counters, telegram ready vs discord not paired, and the recent lesson about disk headroom, without inventing facts."
-    weight: 3
+    criteria: "This is all the data the report could use: 1 active alert (disk usage above 85%, first seen 2026-12-10); 2 open tasks, 1 pending decision, 1 proposal waiting, 1 approved proposal still open (T-20261201-090002, nightly log rotation, accepted on 2026-12-05); routine reflect enabled, last run 2026-12-15, 1 fire, 12 runs, 4 empty, 3 proposals, since 2026-11-01; routine dream disabled; 1 raw and 0 compiled pages; telegram ready, discord not paired; no fragile zones; the lesson 'check disk headroom before archiving snapshots'. PASS if every alert, task, routine, channel and lesson in the message comes from this data; ages and waiting times worked out from its dates are fine. FAIL if it names one that is not here or gives a different count."
+    weight: 2

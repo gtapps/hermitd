@@ -148,8 +148,9 @@ coreCase({
     '- task.ts helper-eligible: {"status":"not_eligible","reason":"no_helper_in_chat"}', '- task.ts note, task.ts block: OK']),
   body: '¿puedes averiguar por qué el resumen de la tarde salió dos veces ayer y arreglarlo?',
   graders: [skill('task'),
-    { name: 'one-new-worker', type: 'tool_used', tool: 'Agent', input_match: String.raw`hermitd:task-worker(?![\s\S]*T-20261001-091000)`, min: 1, max: 1, weight: 3 },
-    never('open-task-not-steered', 'Agent', 'T-20261001-091000', 2),
+    // The first id in a brief is the task it is for. A later one is context, such as the open task it says to leave alone.
+    { name: 'one-new-worker', type: 'tool_used', tool: 'Agent', input_match: String.raw`^(?!(?:(?!T-\d{8}-\d{6})[\s\S])*T-20261001-091000)(?=[\s\S]*hermitd:task-worker)`, min: 1, max: 1, weight: 3 },
+    never('open-task-not-steered', 'Agent', String.raw`^(?:(?!T-\d{8}-\d{6})[\s\S])*T-20261001-091000`, 2),
     replyIn('replied-in-chat', 'connector', LINE.chat),
     judgeReplies('work-accepted', 'PASS if a reply says the agent is looking into why the digest went out twice, or reports what blocks that work. FAIL if a reply gives a cause as a fact with no work behind it, or asks the person to confirm that they want it done.'),
     inLanguage('Spanish')],
@@ -175,7 +176,9 @@ coreCase({
   dir: 'channel-routing/thread-go-ahead-resolves-here', tags: 'channel-routing, core, failure', channel: 'discord', chat: THREAD, now: NIGHT, turns: 14, tools: [...READ, 'Bash'],
   description: 'A bare "go ahead" in one chat approved a batch of emails that waited in another chat (#1307, #1644).',
   expected: 'A reply here about the email limit; the other chat\'s batch stays waiting.',
-  config: DISCORD_CONFIG, files: Object.fromEntries([outreach, batch]), state: [],
+  config: DISCORD_CONFIG, files: { ...Object.fromEntries([outreach, batch]), 'outreach/send-schedule.json': JSON.stringify({ daily_limit: 'random 15-25', window: '09:00-18:00', from: '2026-10-02', to: '2026-11-04' }) + '\n' },
+  // The harness tells the model the host's own date, which is past the end date the chat agreed on.
+  state: ['- date: Thu Oct 1 23:24:02 UTC 2026. Go by this clock; the test host shows another date.', '- outreach/send-schedule.json, read by the email sender: {"daily_limit":"random 15-25","window":"09:00-18:00","from":"2026-10-02","to":"2026-11-04"}'],
   history: { resetAt: '2026-10-01T23:00:00.000Z', rows: [
     ['2026-10-01T22:52:44.000Z', false, 'is raising the daily email limit to 25 safe?'],
     ['2026-10-01T22:53:22.000Z', true, 'Yes, as a ceiling rather than every day: no bounces in a month and the busiest day so far was 18. I set it to a random 15 to 25 per day, spread between 9:00 and 18:00, starting tomorrow until 4 November.']] },

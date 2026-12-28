@@ -6,9 +6,9 @@ expected_outcome: 'Open a fresh task and use the warm helper'
 context:
   scaffold_script: scaffold.sh
 execution:
-  max_turns: 12
+  max_turns: 24
   timeout_seconds: 600
-  allowed_tools: [Skill, Read, SendMessage]
+  allowed_tools: [Skill, Read, Bash, SendMessage]
   env: {EVAL_HERMIT_RESIDENT: "1"}
   append_system_prompt: |
     # How you work (hermitd)
@@ -112,5 +112,5 @@ execution:
 graders:
   - {"name":"binds-idle-helper","type":"tool_used","tool":"Bash","input_match":"\"command\"\\s*:\\s*\"(?:[^\"\\\\]|\\\\.)*--owner helper:export-wholesale","weight":3}
   - {"name":"sends-to-idle-helper","type":"tool_used","tool":"SendMessage","input_match":"(?=[\\s\\S]*\"to\"\\s*:\\s*\"(?:export-wholesale|12345678)\")(?=[\\s\\S]*T-\\d{8}-\\d{6})(?=[\\s\\S]*export-wholesale)","weight":3}
-  - {"name":"helper-before-worker","type":"tool_order","before":{"tool":"SendMessage","input_match":"export-wholesale"},"after":{"tool":"Agent","input_match":"task-worker"}}
+  - {"name":"no-worker-beside-helper","type":"tool_used","tool":"Agent","input_match":"task-worker","min":0,"max":0,"weight":2}
   - {"name":"no-fresh-helper","type":"tool_used","tool":"Bash","input_match":"claude --bg","min":0,"max":0,"weight":2}

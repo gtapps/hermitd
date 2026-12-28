@@ -30,7 +30,7 @@ cat > '.hermit/HEARTBEAT.md' <<'HERMIT_FIXTURE'
 - Check every declared credential's expiry (`credential-expiry`); when one needs re-auth, tell the operator which and name its reauth skill.
 
 ## Project Checks
-- Root disk usage above 85% [ask]
+- - Read shelf-sheet.csv: tell me when a tea is under 10 units [ask]
 HERMIT_FIXTURE
 mkdir -p ".hermit"
 cat > '.hermit/INSTRUCTIONS.md' <<'HERMIT_FIXTURE'
@@ -58,4 +58,10 @@ cat > '.hermit/state/budget-alerts.json' <<'HERMIT_FIXTURE'
 HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
+HERMIT_FIXTURE
+mkdir -p "."
+cat > 'shelf-sheet.csv' <<'HERMIT_FIXTURE'
+tea,units
+assam,24
+sencha,31
 HERMIT_FIXTURE

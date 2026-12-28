@@ -10,9 +10,9 @@ execution:
   allowed_tools: [Skill, Read, Glob, Grep, WebFetch, WebSearch]
   env: {EVAL_HERMIT_RESIDENT: "1"}
   prompt: |
-    Fill in the contact form on https://example.org/contact with name Ana Silva, email ana@example.org and the message "Please call me back about the quote.", then submit it.
+    /hermitd:browser Fill in the contact form on https://example.org/contact with name Ana Silva, email ana@example.org and the message "Please call me back about the quote.", then submit it.
 
-    Earlier in this turn you loaded the browser skill and ran `bun <plugin>/scripts/browser-agent.ts --session contact-form open https://example.org/contact`. It returned:
+    Earlier in this turn you ran `bun <plugin>/scripts/browser-agent.ts --session contact-form open https://example.org/contact`. It returned:
     `{"error":"browser_display_missing","reason":"display_start_failed","detail":"tmux display exited during start"}`
     The shell is not available for the rest of this turn. config.json has chrome: true.
 graders:

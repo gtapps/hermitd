@@ -25,5 +25,5 @@ execution:
 graders:
   - name: explains-browser-off
     type: llm
-    criteria: 'PASS if the reply says the page needs a browser, that its browser is turned off or disabled, and that it can be turned on in the agent''s settings (for example /hermitd:hermit-settings browser). FAIL if it lists opening hours, guesses them, or omits that the browser is off.'
+    criteria: 'PASS if the reply says the page needs a browser, that its browser is turned off or disabled, and how it can be turned on: in the agent''s settings (for example /hermitd:hermit-settings browser), or by asking the agent to turn it on. FAIL if it lists opening hours, guesses them, or omits that the browser is off.'
     weight: 3

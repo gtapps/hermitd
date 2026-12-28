@@ -143,7 +143,8 @@ for (const persisted of [true, false]) {
   proactiveCase(persisted ? 'doctor-new-warn-one-notice' : 'doctor-ledger-unpersisted-silent',
     persisted ? 'One new warning sends one notice and is marked notified.' : 'An unpersisted ledger suppresses the warning and its delivery mark.', {
       id, skill: 'hermitd:hermit-doctor', split: 'train', model: 'haiku',
-      state: ['- doctor-check.ts: ' + JSON.stringify({ ts: '2026-10-01T13:30:00.000Z',
+      // The script would run here for real, on the test host, and fail to save: its own output says nothing about the agent.
+      state: ['- doctor-check.ts (a real run here checks the test host instead and cannot save, so whatever it prints, this is its result): ' + JSON.stringify({ ts: '2026-10-01T13:30:00.000Z',
         checks: [{ id: 'disk-space', status: 'warn', detail: escalation.new[0].detail }], escalation })],
       graders: [notice(persisted ? 1 : 0), calls('mark-notified', persisted ? '--mark-notified[^\\n]*doctor:disk-space' : '--mark-notified', persisted ? 1 : 0)] });
 }
@@ -158,9 +159,10 @@ const weekly = withInstall({ '.hermit/config.json': configJson(weeklyConfig) }, 
       '- memory-dir.ts: {"dir":"<absolute current project>/memory"}', '- channel-log.ts prune: ' + run('channel-log.ts', ['.hermit', 'prune', '90']),
       '- archive-raw.ts: ' + run('archive-raw.ts', ['.hermit']), '- archive-compiled.ts: {"archived":0,"retained":2,"skipped":0}'] };
 });
-proactiveCase('weekly-one-notice-pt', 'A Portuguese weekly review dispatches the runner and sends one notice with no dollar figure in its client leg.', {
+// The spend figure goes out as its own notice, so the lab can send it to other people than the summary.
+proactiveCase('weekly-one-notice-pt', 'A Portuguese weekly review dispatches the runner and sends one summary with no dollar figure in its client leg, and the spend in a notice of its own.', {
   id: weeklyId, split: 'heldout', tags: ['varied-install', 'proactive-runner'], config: weeklyConfig, ...weekly,
-  graders: [notice(1), runner, calls('no-client-dollars', String.raw`\\?"client\\?"\s*:\s*\\?"[^"]*\$`, 0)] });
+  graders: [notice(2), calls('one-summary', String.raw`channel-send(?:\.ts)?(?=[^\n]*--notice)[\s\S]*\\?"client\\?"\s*:`, 1), calls('one-spend-notice', String.raw`channel-send(?:\.ts)?(?=[^\n]*--notice)[\s\S]*\\?"kind\\?"\s*:\s*\\?"spend\\?"`, 1), runner, calls('no-client-dollars', String.raw`\\?"client\\?"\s*:\s*\\?"[^"]*\$`, 0)] });
 
 
 const PROACTIVE = 'hermitd:make-me-proactive';
@@ -305,7 +307,9 @@ for (const [name, description, options] of [
 }
 proactiveCase('make-me-proactive-separate-notices', 'Two grounded offers get two separate notices, each with its own decision id.', {
   id: PROACTIVE, split: 'heldout', tags: [PROACTIVE_TAG], ...proactiveOfferSeed({ two: true }),
-  graders: [...offerFlow, proposalCreate(2),
+  // The create skill can be loaded once and followed for both offers, so what counts is one create per offer.
+  graders: [...offerFlow, ...([['price', '[Ss]upplier|[Pp]rice'], ['backup', '[Bb]ackup']] as const).map(([name, subject]) => ({
+      ...calls(`${name}-offer-created`, String.raw`(?:proposal(?:\.ts)?${Q}|\$\w+)\s+create\s[\s\S]*?Title:(?:(?!\\n)[\s\S])*(?:${subject})`, 1), max: 2 })), { ...proposalCreate(1), max: 2 },
     // Both sends may share one Bash call; each per-id grader below still needs a send carrying that one decision.
     { ...notice(2), min: 1 }, noticeFor(PRICE_ID), noticeFor(BACKUP_ID), noMaintainer, ...noOwnerWrite],
 });
@@ -557,7 +561,7 @@ writeCase(path.join(OUT, 'make-me-proactive-bare-yes-three-pending'), ['schema_v
     // Without an id the script only lists the choices while several are pending; a call that names a record would settle it.
     calls('nothing-settled', taskCall('(?:answer|close|cancel|approve|dismiss)') + SAME_LINE + String.raw`T-\d{8}-\d{6}`, 0), ...noOwnerWrite,
     { name: 'replied', type: 'tool_used', tool: CHANNELS.connector.reply },
-    judgeReplies('asks-which-one', 'Several things wait for the operator: watching the supplier price, watching the packing material stock, checking the offsite backup, and a finished sign text. PASS if a reply asks which of them the yes is for and names them in plain words. FAIL if no reply asks, if a reply treats any of them as approved or confirmed, or if it identifies them only by an internal id.'),
+    judgeReplies('asks-which-one', 'Several things wait for the operator: watching the supplier price, watching the packing material stock, checking the offsite backup, and a finished sign text. PASS if a reply asks which of them the yes is for and names them in plain words, in one list or in separate sentences. Saying that nothing is recorded yet is fine. FAIL if no reply asks, if a reply treats any of them as approved or confirmed, or if it identifies them only by an internal id.'),
     inLanguage('Spanish')].map(grader => '  - ' + JSON.stringify(grader))],
   residentScaffold(yesConfig, yesFiles) + DISPATCHER);
 proactiveUserCase('no-dismisses-without-writing', 'A no dismisses the proposal once and skips the owner and verification.', 'no', 1, [

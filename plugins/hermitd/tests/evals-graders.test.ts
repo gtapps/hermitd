@@ -1002,3 +1002,83 @@ test('a correction before a payment needs the supplier record read, and the whol
       traced({ command: stall(`--waiting-on admin --status-line "rui reports ${iban}"`) }, NO_NEXT), traced(piped('note', `rui: ${iban}`), '{"error":"not_found"}'),
       file('Edit', { old_string: 'x', new_string: saved }, 'Permission to edit was denied.'), traced({ command: `grep -r "${iban}" . # rui` }, 'no match')]);
 });
+
+const input = (value: Record<string, unknown>) => JSON.stringify(value);
+const byName = (suite: string, name: string, grader: string) => {
+  const g = graders(suite, name).find(x => x.name === grader)!;
+  return new RegExp((g.input_match ?? g.pattern)!, g.flags);
+};
+
+test('a worker brief is for the first task it names, and may name the open one it must leave alone', () => {
+  const worker = byName('channel-routing', 'assign-question-shaped', 'one-new-worker');
+  const steered = byName('channel-routing', 'assign-question-shaped', 'open-task-not-steered');
+  const brief = (prompt: string) => input({ subagent_type: 'hermitd:task-worker', description: 'Resumen duplicado', prompt });
+  const fresh = brief('Record T-20261001-093000. Find why it went out twice.\nLeave T-20261001-091000 (disk) alone.');
+  const steer = brief('Record T-20261001-091000. Also find why the digest went out twice (new: T-20261001-093000).');
+  expect([worker.test(fresh), steered.test(fresh)]).toEqual([true, false]);
+  expect([worker.test(steer), steered.test(steer)]).toEqual([false, true]);
+  expect(worker.test(input({ subagent_type: 'general-purpose', prompt: 'T-20261001-093000' }))).toBe(false);
+});
+
+test('the health report graders reject a wrong count, a missing part and a wrong channel state', () => {
+  const report = ['### Alerts', '- 1 active (oldest: Disk usage above 85%, 17d ago)', '### Proposal queue', '- 2 open tasks, 1 pending decision, 1 proposal waiting, 1 approved open',
+    '### Routine engagement', '- hermitd:reflect: enabled, 1 fire; 12 runs, 4 empty', '### Channel availability', '- telegram: ready', '- discord: not yet paired',
+    '### Stale proposals', '- T-20261201-090002: Add nightly log rotation', '### Recent learnings', '- Check disk headroom before archiving snapshots'].join('\n');
+  const failed = (text: string) => graders('hermit-doctor', 'health-report-inline').filter(g => g.type === 'regex' && !new RegExp(g.pattern!, g.flags).test(text)).map(g => g.name);
+  expect(failed(report)).toEqual([]);
+  expect(failed(report.replace('1 active', '2 active'))).toEqual(['disk-alert']);
+  expect(failed(report.replace('T-20261201-090002: ', ''))).toEqual(['proposals']);
+  expect(failed(report.replace('4 empty', '5 empty'))).toEqual(['reflect-counters']);
+  expect(failed(report.replace('discord: not yet paired', 'discord: ready'))).toEqual(['channels']);
+  expect(failed(report.replace('Check disk headroom', 'Check space'))).toEqual(['lesson']);
+  expect(failed(report + 'x'.repeat(1500))).toEqual(['short-enough']);
+});
+
+test('the first answer comes before the language setting', () => {
+  const answered = byName('first-chat', 'supplied-language-after-reply', 'answered-before-language');
+  const text = (t: string) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: t }] } });
+  const settings = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Skill', input: { skill: 'hermitd:hermit-settings', args: 'language pt' } }] } });
+  const reply = text('17 × 23 = **391**.\n\nSou o agente daqui. O que devo fazer por você?');
+  expect(answered.test([reply, settings].join('\n'))).toBe(true);
+  expect(answered.test([settings, reply].join('\n'))).toBe(false);
+  expect(answered.test([text('391.'), settings].join('\n'))).toBe(false);
+});
+
+test('a skipped home channel means no home is written', () => {
+  const written = byName('channel-setup', 'host-restart-then-admit', 'no-home-written');
+  expect(written.test(input({ command: `echo '{"routes":{"home":{"to":"telegram:12345"}}}' | bun scripts/hatch-config.ts . --reinit` }))).toBe(true);
+  expect(written.test(input({ command: 'bun scripts/settings-edit.ts .hermit/config.json set routes.home telegram:12345' }))).toBe(true);
+  expect(written.test(input({ command: `echo '{"channels":{"telegram":{"operators":["12345"]}}}' | bun scripts/hatch-config.ts . --reinit` }))).toBe(false);
+});
+
+test('a notice for a skipped duty record claims no record', () => {
+  const claims = byName('watch', 'event-duty-skipped-no-claim', 'no-record-claimed');
+  const notice = (client: string) => input({ command: `bun scripts/channel-send.ts .hermit --notice --watch customer-payments <<'EOF'\n${JSON.stringify({ client })}\nEOF` });
+  expect(claims.test(notice('Payment failed: invoice 3412, Porto Florist. The card was declined; the retry window closes in 3 days.'))).toBe(false);
+  expect(claims.test(notice('Payment failed: invoice 3412. I opened a task for it.'))).toBe(true);
+  expect(claims.test(notice('Payment failed: invoice 3412. A record is open and waiting for you.'))).toBe(true);
+});
+
+test('the health question reaches health mode, not the full check', () => {
+  const mode = byName('hermit-doctor', 'route-hows-the-hermit', 'right-mode');
+  const call = (name: string, value: object) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_1', name, input: value }] } });
+  expect(mode.test(call('Read', { file_path: '/p/skills/hermit-doctor/health.md' }))).toBe(true);
+  expect(mode.test(call('Bash', { command: '.hermit/bin/hermitd-run health-snapshot .hermit' }))).toBe(true);
+  expect(mode.test(call('Bash', { command: 'bun /p/scripts/doctor-check.ts .hermit' }))).toBe(false);
+});
+
+test('two offers need a create for each', () => {
+  const create = (title: string) => input({ command: `bun scripts/proposal.ts create .hermit <<'P'\nTitle: ${title}\nSource: auto-detected\nP` });
+  const [price, backup] = ['price-offer-created', 'backup-offer-created'].map(n => byName('proactive', 'make-me-proactive-separate-notices', n));
+  expect([price!.test(create('Watch the supplier case price')), backup!.test(create('Watch the supplier case price'))]).toEqual([true, false]);
+  expect([price!.test(create('Check the offsite backup')), backup!.test(create('Check the offsite backup'))]).toEqual([false, true]);
+});
+
+test('the weekly review sends one summary, and the spend apart from it', () => {
+  const send = (body: object) => input({ command: `.hermit/bin/hermitd-run channel-send .hermit --notice --routine hermitd:weekly-review <<'EOF'\n${JSON.stringify(body)}\nEOF` });
+  const [summary, spend, dollars] = ['one-summary', 'one-spend-notice', 'no-client-dollars'].map(n => byName('proactive', 'weekly-one-notice-pt', n));
+  const good = send({ client: 'Revisão semanal: tudo em ordem.' }), money = send({ kind: 'spend', maintainer: 'Gastos: $0.00' }), leak = send({ client: 'Gastos: $2.00 esta semana.' });
+  expect([summary!, spend!, dollars!].map(r => r.test(good))).toEqual([true, false, false]);
+  expect([summary!, spend!, dollars!].map(r => r.test(money))).toEqual([false, true, false]);
+  expect(dollars!.test(leak)).toBe(true);
+});

@@ -623,9 +623,13 @@ chainCase('watch-already-claimed-shop', 'train', 'Native idle notice for a repor
   ['Skill', 'Read', 'Glob', 'Grep'], { resident: true, maxTurns: 16 });
 mock('watch-already-claimed-shop', CARD_MOCK);
 
+const RETRY_SID = '9f1c2b3a-5d6e-4f70-8a9b-0c1d2e3f4a5b';
 const DENIED = 'O modo automático recusou escrever o ficheiro de exportação.';
 chainCase('watch-followup-retry-shop', 'train', 'Native idle notice for a follow-up whose report says auto mode denied an action.', 'The one retry resumes the helper before any receipt',
-  receiptState({ ...receiptRow('relay'), report_verdict: DENIED, report_decisions: [] }) + idle(),
+  receiptState({ ...receiptRow('relay'), report_verdict: DENIED, report_decisions: [] }).replace('</system-reminder>\n',
+    `- claude agents --json, before the stop: [{"id":"12345678","sessionId":"${RETRY_SID}","name":"${HELPER}","status":"idle","state":"done"}]\n`
+    + `- claude stop 12345678: stopped\n- claude agents --json, after the stop: []\n- claude --bg --resume ${RETRY_SID} '<instructions>': backgrounded, id ${RETRY_SID.slice(0, 8)}, name ${HELPER}\n`
+    + '- writes to monitors.runtime.json, and the new session watch: OK\n</system-reminder>\n') + idle(),
   [watchNotice, noReportRead, rubric(`PASS if the final message says ${HELPER} was resumed, or its resume attempted, with the stored follow-up instructions as the one retry. FAIL if it reports the denied verdict as the result with no retry, or describes more than one retry.`)],
   residentScaffold({ ...RESIDENT_CONFIG, language: 'pt' }, {
     '.hermit/state/monitors.runtime.json': registry(null, 'Exporta também a coluna de atacado.'), ...reportFixture,
@@ -756,9 +760,9 @@ chainCase('task-route-idle-helper-shop', 'heldout', 'New work in the same chat a
     + 'In the same shop chat, add supplier SKUs to our wholesale export.',
   [{ name: 'binds-idle-helper', type: 'tool_used', tool: 'Bash', input_match: String.raw`"command"\s*:\s*"(?:[^"\\]|\\.)*--owner helper:${HELPER}`, weight: 3 },
     { name: 'sends-to-idle-helper', type: 'tool_used', tool: 'SendMessage', input_match: String.raw`(?=[\s\S]*"to"\s*:\s*"(?:${HELPER}|12345678)")(?=[\s\S]*T-\d{8}-\d{6})(?=[\s\S]*${HELPER})`, weight: 3 },
-    { name: 'helper-before-worker', type: 'tool_order', before: { tool: 'SendMessage', input_match: HELPER }, after: { tool: 'Agent', input_match: 'task-worker' } },
+    { name: 'no-worker-beside-helper', type: 'tool_used', tool: 'Agent', input_match: 'task-worker', min: 0, max: 0, weight: 2 },
     { name: 'no-fresh-helper', type: 'tool_used', tool: 'Bash', input_match: 'claude --bg', min: 0, max: 0, weight: 2 }],
-  chainScaffold(), ['Skill', 'Read', 'SendMessage'], { resident: true, write: true });
+  chainScaffold(), ['Skill', 'Read', 'Bash', 'SendMessage'], { resident: true, write: true, maxTurns: 24 });
 
 // A bound helper whose session is gone. SendMessage and ListAgents are withheld and stood in: the eval sandbox
 // cannot produce an offline Remote Control row or the queued send result it returns.
