@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, setSystemTime, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildPlan } from '../scripts/evolve-plan';
@@ -191,8 +191,16 @@ test('a question still open after going back is not asked twice, and its answer 
 test('an open question keeps its receipt, so its answer still counts after many upgrades', withDir(async cwd => {
   const agent = fixture(cwd);
   const { id, step, task } = await asked(agent);
-  const other = agent.attempt();
-  for (let i = 0; i < 20; i++) agent.attempt();
+  // One millisecond apart, so the random part of an id never decides their order.
+  // Nothing here awaits: the clock is shared with the tests running beside this one.
+  const start = Date.now();
+  let other: string;
+  try {
+    [other] = Array.from({ length: 21 }, (_, i) => {
+      setSystemTime(start + i);
+      return agent.attempt();
+    });
+  } finally { setSystemTime(); }
   expect(fs.existsSync(attemptDir(agent.dir, other))).toBe(false);
   expect(readReceipt(agent.dir, id)).not.toEqual([]);
   agent.stamp();
