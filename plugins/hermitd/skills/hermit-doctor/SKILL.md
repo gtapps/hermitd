@@ -64,7 +64,7 @@ is unreachable fails closed to that file and never spills into the primary chat.
 
 3. Inside an open record's turn, record the per-check summary with `task.ts note .hermit <id>`. Otherwise skip the note.
 
-4. Return the per-check lines to the caller and nothing else.
+4. Do step 5, then return the per-check lines to the caller and nothing else. When a routine called this skill, its `finish` call still comes after that.
 
 5. **Escalation.** The script already computed this — do not recompute it, and do not write alert
    state yourself. Read the `escalation` object from the step-1 JSON:
