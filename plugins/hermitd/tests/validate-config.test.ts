@@ -60,7 +60,7 @@ test('a channel must be an object, not a list', () => {
 });
 
 test('a list entry that is not an object is named by list and position', () => {
-  for (const list of ['routines', 'monitors', 'scheduled_checks', 'doctor.checks']) {
+  for (const list of ['routines', 'monitors', 'doctor.checks']) {
     for (const entry of [null, 'x', 3, []]) {
       const config = list === 'doctor.checks' ? { doctor: { checks: [entry] } } : { [list]: [entry] };
       const errors = validate(config).errors.filter(e => e.startsWith(`${list}[`));
@@ -312,18 +312,14 @@ test('timezone validation names unusable values and accepts null', () => {
   }
 });
 
-describe('session-check config validation', () => {
-  test('rejects legacy cadence fields and preserves custom session fields', async () => {
-    const { validate } = await import('../scripts/validate-config');
-    const config = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, 'state-templates/config.json.template'), 'utf-8'));
-    const check = { id: 'custom-check', skill: 'custom:check', trigger: 'session', enabled: true, custom_key: 'preserved' };
-    const errorsFor = (entry: object) => validate({ ...config, scheduled_checks: [entry] }).errors.filter((e: string) => e.startsWith('scheduled_checks'));
-    expect(errorsFor(check)).toEqual([]);
-    for (const entry of [{ ...check, trigger: 'interval' }, { ...check, interval_days: 7 }, { ...check, interval_days: null }]) {
-      expect(errorsFor(entry)).toHaveLength(1);
-      expect(errorsFor(entry)[0]).toContain('routines');
-    }
-  });
+test('a removed setting warns and never fails, whatever it holds', () => {
+  const removed = ['scheduled_checks', 'heartbeat.stale_threshold', 'heartbeat.waiting_timeout'];
+  for (const value of [null, 'x', [null], [{ trigger: 'interval', interval_days: 7 }]]) {
+    const { errors, warnings } = validate({ scheduled_checks: value, heartbeat: { stale_threshold: value, waiting_timeout: value } });
+    expect(errors.filter(e => removed.some(key => e.startsWith(key)))).toEqual([]);
+    expect(warnings.filter(w => w.includes('was removed'))).toEqual(removed.map(key => expect.stringContaining(key)));
+  }
+  expect(validate({ heartbeat: {} }).warnings.filter(w => w.includes('was removed'))).toEqual([]);
 });
 
 test('routines and watches accept namespaced chat destinations', () => {

@@ -590,7 +590,7 @@ describe('static settings policy', () => {
       'always_on', 'auto_session', 'ask_gate', 'budget.daily_usd', 'budget.action',
       'heartbeat.enabled', 'watchdog.scheduler_enabled', 'knowledge.channel_log_enabled',
       'channels.discord.log_chats', 'routines.0.skill', 'routines.0.enabled',
-      'routines.0.schedule', 'scheduled_checks.0.skill', 'scheduled_checks', 'doctor.routine_cost_floor_usd']) {
+      'routines.0.schedule', 'doctor.routine_cost_floor_usd']) {
       expectSilent(await runGate(payload({ dir, tool: 'Bash', input: { command: cmd(`unset ${field}`) } }), dir));
     }
   });

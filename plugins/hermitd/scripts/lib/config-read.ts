@@ -103,7 +103,6 @@ export const TABLE: Record<string, Spec> = {
   env: map,
   boot_skill: str(null),
   shutdown_skill: str(null),
-  scheduled_checks: arr, // Deprecated, nothing runs these; preserve operator-authored entry fields.
   docker: shape({ packages: arr, recommended_plugins: arr, fleet_mesh: bool(false), git_identity_mount: bool(true) }),
   browser: shape({ enabled: bool(true, { nullable: true }), default: str('agent-browser', { enum: ['agent-browser', 'chrome'] }), use_when_fetch_fails: bool(true), admins: arr, port: count(null, 1, 65535), host: str(null), temporary_links: bool(false), link_url: str(null, { pattern: 'https_origin' }), link_port: count(null, 1, 65535), inactivity_timeout: num(900, { range: [0, Infinity], nullable: true }), viewport: str(null, { pattern: 'viewport' }), saved_logins: bool(true, { nullable: true }), software_webgl: bool(true, { nullable: true }), chrome_args: arr, executable_path: str(null), chrome: str('chrome', { enum: CHROME_BUILDS }), engine: str('chrome', { enum: ['chrome', 'firefox', 'lightpanda', 'obscura'] }), engine_path: str(null), default_args: bool(true, { nullable: true }), unsafe: arr, options: map }),
   transcription: shape({ enabled: bool(true), echo: bool(true) }),
@@ -113,8 +112,6 @@ export const TABLE: Record<string, Spec> = {
     enabled: bool(true, { nullable: true, warn: true }),
     every: str('30m', { pattern: 'duration' }),
     active_hours: shape({ start: str('08:00', { pattern: 'time', nullable: true }), end: str('23:00', { pattern: 'time', nullable: true }) }),
-    stale_threshold: str('2h', { pattern: 'duration' }),
-    waiting_timeout: str(null, { pattern: 'duration' }),
     clean_recheck_cooldown: str('6h', { pattern: 'duration', nullable: true }),
     model: str('haiku', { enum: ROUTINE_MODEL, nullable: true }),
     effort: str('high', { enum: EFFORT, nullable: true }),
@@ -206,7 +203,7 @@ export const WRITTEN_PATHS: readonly string[] = [
   'remote', 'permission_mode', 'chrome', 'voice',
   'browser.enabled', 'browser.default', 'browser.options', 'transcription.enabled',
   'routines', 'monitors', 'chat_commands', 'groups', 'grants', 'chat_grants', 'routes', 'send', 'skill_actions',
-  'scheduled_checks', 'channels', 'accounts', 'remote_environments', 'env',
+  'channels', 'accounts', 'remote_environments', 'env',
 ];
 
 export function isWrittenPath(dotted: string): boolean {

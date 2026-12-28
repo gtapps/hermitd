@@ -1,4 +1,4 @@
-# Routines, morning brief and session checks
+# Routines, morning brief and doctor checks
 
 ## routines
 
@@ -74,13 +74,6 @@
 The morning brief is the `hermitd:morning` routine, delivered to the outbound channel like every proactive send.
 - Find it in `get routines` by id `hermitd:morning`, else by skill `hermitd:brief --morning` under any id. Show its time and enabled state, or "No morning brief routine", and ask: "Morning brief? (on <HH:MM> / off) [current]".
 - Write it as the routines path does (edit, enable/disable, then load); when the entry is missing, on appends `{"id":"hermitd:morning","schedule":"<cron>","skill":"hermitd:brief --morning","enabled":true}`.
-
-## scheduled-checks
-
-- `scheduled_checks` is deprecated and nothing runs its entries. Say that first, and link its [replacements](https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/config-reference.md#scheduled_checks).
-- List the `get scheduled_checks` entries: ID, plugin and skill. If empty, show "No session checks saved" and stop.
-- Do not add, enable or edit an entry. For a check on a schedule, offer a routine and follow § routines.
-- Ask: "Remove one, or done? (e.g., 'remove my-check') [done]". `remove <id>`: `set scheduled_checks '<remaining array>'`, keeping the other entries and their custom keys, then remove its state from `state/reflection-state.json`. Loop until the operator says "done", "skip", or presses Enter.
 
 ## doctor-checks
 

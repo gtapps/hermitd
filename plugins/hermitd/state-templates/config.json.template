@@ -33,7 +33,6 @@
   ],
   "monitors": [],
   "chat_commands": {},
-  "scheduled_checks": [],
   "env": {
     "CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES": "1"
   }

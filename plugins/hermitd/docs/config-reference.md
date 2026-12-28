@@ -291,8 +291,6 @@ Manage with `/hermit-settings channels` (subcommands include `primary <name>` an
 | `every` | string | `"30m"` | Heartbeat interval (e.g., `"15m"`, `"30m"`, `"2h"`). Quiet polls are zero-token at any cadence, so this sets how fast the damper-bypassing gates (pending proposals, budget, suppressed digest) are picked up — not how often the full checklist is re-read, which `clean_recheck_cooldown` governs. |
 | `active_hours.start` | string | `"08:00"` | Start of active window (heartbeat pauses outside). |
 | `active_hours.end` | string | `"23:00"` | End of active window. |
-| `stale_threshold` | string | `"2h"` | **Deprecated.** It does nothing, and the next minor release removes it. To choose how long the agent can stay silent before the watchdog acts, use [`stale_factor` and `wedge_floor`](#watchdog). |
-| `waiting_timeout` | string/null | `null` | **Deprecated.** It does nothing, and the next minor release removes it. Nothing replaces it. |
 | `model` | string/null | `"haiku"` | Model for the heartbeat EVALUATE subagent (`opus`, `sonnet`, `haiku`). `null` uses the session model. |
 | `effort` | string/null | `"high"` | Effort for the heartbeat EVALUATE subagent (`low`, `medium`, `high`, `xhigh`, `max`), passed on each dispatch. `null` uses the subagent's own effort. Haiku at `medium` misreads checklist items it gets right at `high`. `env.CLAUDE_CODE_EFFORT_LEVEL` overrides it; the top-level `effort` does not. |
 | `clean_recheck_cooldown` | string/null | `"6h"` | After a clean EVALUATE (nothing found), suppress re-evaluation for this window. Trades up to this much latency for surfacing a newly-arising condition in exchange for ~3× fewer LLM wakes/active-day. `null` disables (reverts to per-tick EVALUATE). Time-sensitive gates (a pending decision with a delivery due, an unreadable decision inventory, an un-notified budget alert, the task queue and the suppressed digest) bypass the damper. A pending decision wakes only while its delivery budget is unspent and no attempt was made in the last 24 hours. |
@@ -707,17 +705,6 @@ Optional. Tunes how the self-improvement pipeline graduates patterns from the ob
 At `1`, a ledger candidate graduates on its first sighting — the three-condition rule's cross-session *recurrence* (condition 1) is satisfied by the ledger entry itself, while *meaningful consequence* and *operator-actionable* still gate through triage. Structural drift (`storage-drift:*`, `schema-drift:*`) is recorded once per occurrence rather than once per session, so it graduates only at `1`; set `2` to suppress single-sighting drift proposals while still graduating genuinely recurring behavioral patterns.
 
 Set to `2` if the operator channel gets noisy. Applies to the observations-ledger graduation gate; close-time learned skills use their own task trigger. Validated by `validate-config.ts` when present. Modify with `/hermit-settings reflection`.
-
----
-
-## `scheduled_checks`
-
-**Deprecated.** This setting does nothing: its entries are saved, but nothing runs them. The next minor release removes it. Use one of these instead:
-
-- **To run a check on a schedule:** a routine with a [plugin check](routine-authoring.md#plugin-checks).
-- **To run something each time the agent finishes responding:** a Claude Code [`Stop` hook](https://code.claude.com/docs/en/hooks#stop).
-
-To see or remove saved entries, use `/hermit-settings scheduled-checks`.
 
 ---
 

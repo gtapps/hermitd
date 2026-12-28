@@ -55,7 +55,6 @@ Periodic plugin checks are ordinary routines. For example, a weekly check uses `
 - **Check `routines` in config.json:** the routine must be enabled and registered with `/hermitd:hermit-routines load`. Inspect its schedule and any waiting or budget gate.
 - **Check the pre-wake gate:** `skipped-precheck` means the gate found no work and consumed the fire without waking. A gate failure records `precheck-error` and lets the routine wake normally.
 - **Check skill availability and the task record's notes:** single-check reflection reports `unavailable`, `error`, `empty`, `actionable`, or `contextual`. Quiet results produce no proposal. Future invocations follow the routine's cron schedule; multiple due routines can all run.
-- **If the check is in `scheduled_checks`:** that setting is [deprecated](config-reference.md#scheduled_checks). Use a routine.
 
 ---
 

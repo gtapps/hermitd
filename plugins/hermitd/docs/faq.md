@@ -169,8 +169,6 @@ It handles channel messages and scheduled duties. Runnable resident records left
 
 A scheduled check is an ordinary routine whose skill is `hermitd:reflect --check-id my-check --check my-plugin:my-audit-skill`, with a cron schedule. Each fire evaluates that skill's findings through the reflection gates; a quiet result produces no proposal. Manage cadence with `/hermit-settings routines`. [Routine Authoring](routine-authoring.md) covers optional model pins and gates that skip the wake when there is no work.
 
-The `scheduled_checks` setting is [deprecated](config-reference.md#scheduled_checks).
-
 ---
 
 ## When should I run `/hermitd:resident-start`?

@@ -64,7 +64,7 @@ Run the evolve skill.
   "model": "sonnet",
   "routines": [{"id": "x"}],
   "quality_gate": {"tier": "budget"},
-  "heartbeat": {"enabled": true, "waiting_timeout": null}
+  "heartbeat": {"enabled": true, "clean_recheck_cooldown": null}
 }
 `);
   fs.writeFileSync(path.join(PR, 'state-templates', 'bin', 'hermitd-run'), '#!/bin/sh\necho run\n');
