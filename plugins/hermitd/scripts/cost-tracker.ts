@@ -189,8 +189,9 @@ function sumTurnUsage(lines: string[], billedIndex: number, billedSince?: string
       if (usage && billedSince !== undefined && entry.timestamp <= billedSince) break;
       if (usage) collected.push(usage);
       // With a previous billed row, sum every newer call across user entries. Otherwise
-      // stop at the real opening prompt: mid-turn skill injections used to drop calls.
-      if (billedSince === undefined && isTurnBoundary(entry)) break;
+      // stop at the real opening prompt: mid-turn skill injections used to drop calls. A
+      // compaction summary ends it too: after a typed /compact the calls before it are another turn's.
+      if (billedSince === undefined && (entry.isCompactSummary || isTurnBoundary(entry))) break;
     } catch {}
   }
 

@@ -249,6 +249,7 @@ const labCloses = (o: RoutineOrigin, action: string): Verdict | null => {
 };
 
 const NOT_ALONE = 'Another message joined this turn, so nothing here shows one person asking for this. Nothing was changed. Ask them to send the request again on its own, in their language.';
+const SENDER_LOST = 'The message that started this turn can no longer be read, so nothing here shows who asked. Nothing was shown or changed. Ask them to send the request again, in their language.';
 const NOT_DELIVERED = 'This message did not come through the channel, so nothing here shows a person asking for this. Nothing was changed. They must send the request in the chat themselves.';
 const closedTo = (action: string, who: string[]): string =>
   `This sender may not do this (${action}): ${openToWords(who)}. Nothing was changed. Tell them in one line, in their language.`;
@@ -1176,6 +1177,7 @@ function readRefusal(command: string, origin: () => RoutineOrigin): string | nul
       : name === 'search' ? [] : null;
     if (!rights) continue;
     const o = origin();
+    if (o.kind === 'unknown' && o.lost) return SENDER_LOST;
     if (o.kind !== 'channel' || !o.sender || o.wake || rights.some(right => holds(o, right))) continue;
     // Anyone may ask who holds one right in their own chat, and whether they do themselves. The answer names groups only.
     if (name === 'access' && verb === 'show' && o.proven && (args.length === 4 || args.length === 5) && ownsChat(target, o.key)
@@ -1212,6 +1214,7 @@ function roleFileChanges(file: string, origin: () => RoutineOrigin): Change[] {
   const base = path.basename(file);
   if (!/^feedback_role_.*\.md$/.test(base)) return [];
   const o = origin();
+  if (o.kind === 'unknown' && o.lost) return [{ what: base, rights: ['settings:instructions'] }];
   if (o.kind !== 'channel' || !o.sender || o.wake) return [];
   const { source, chatId, parent } = o.sender;
   const own = [o.key, `${source}:${chatId}`, ...('key' in parent ? [parent.key] : [])]

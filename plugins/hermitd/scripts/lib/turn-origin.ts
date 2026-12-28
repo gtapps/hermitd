@@ -34,9 +34,12 @@ export const isInjected = (payload: Json): boolean => payload?.hook_event_name =
 /** What else wrote into a turn: `message` for a channel message from another person, or from the same one in another chat, where they may hold other rights; `other` for a wake or anything else that shows nobody. */
 type Joined = 'message' | 'other' | false;
 
-/** `joined` says someone or something else wrote into the turn; `forged` that the channel did not deliver the message that opened it. */
+/**
+ * `joined` says someone or something else wrote into the turn; `forged` that the channel did not deliver the message that opened it;
+ * `lost` that the prompt which opened it is not in what can be read, so anyone may have asked and nothing is allowed on their account.
+ */
 export type RoutineOrigin = { kind: 'terminal'; proven: boolean; joined?: Joined; by?: string[] }
-  | { kind: 'unknown' }
+  | { kind: 'unknown'; lost?: true }
   | { kind: 'channel'; key: string; proven: boolean; joined?: Joined; forged?: boolean;
     /** Who asked and where, for an access decision; none on a wake bound to a chat. What they may do is read from the config each time. */
     sender?: Sender;
@@ -49,6 +52,7 @@ export type RoutineOrigin = { kind: 'terminal'; proven: boolean; joined?: Joined
 
 type TurnPrompt = ReturnType<typeof readTurn>['prompt'];
 const UNLINKED: RoutineOrigin = { kind: 'terminal', proven: false };
+const LOST: RoutineOrigin = { kind: 'unknown', lost: true };
 /** Completion notifications followed back to the turn that started the work, at most. */
 const DISPATCH_HOPS = 3;
 
@@ -163,7 +167,7 @@ function isStartTurn(tPath: string, prompt: TurnPrompt, opener: Json, dir = herm
  * `last` look an event with no arming call found is one of the plugin's own: a fire, or an unlinked wake like a heartbeat.
  */
 function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: number, last = false): RoutineOrigin | null {
-  if (!prompt.boundaryFound) return { kind: 'unknown' };
+  if (!prompt.boundaryFound) return LOST;
   let opener: Json;
   try { opener = JSON.parse(lines[prompt.index]); } catch {}
   const env = parseChannelEnvelope(prompt.text, config);
@@ -186,7 +190,7 @@ function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: numbe
     if (output >= 0 && wakeOwners(`<task-notification>${prompt.text.slice(output)}`)) return { kind: 'unknown' };
     const request = turnPromptText(lines, tool.index);
     // Work handed back from a call that is gone reads as unlinked.
-    const armed = request.boundaryFound ? originAt(lines, request, config, hops, last) ?? (last ? UNLINKED : null) : null;
+    const armed = request.boundaryFound ? originAt(lines, request, config, hops, last) ?? (last ? UNLINKED : null) : last ? LOST : null;
     return armed && handedBack(armed.kind === 'channel' ? { ...armed, watched: true } : armed, prompt.joined);
   }
   const owners = wakeOwners(prompt.text, opener);
@@ -197,8 +201,9 @@ function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: numbe
   // A starting call not in `lines` may be that Monitor's, so the wider read looks before the limit applies.
   if (hops === 0) return tool === null ? null : UNLINKED;
   const at = dispatchIndex(lines, prompt);
-  const earlier = at === null ? null : turnPromptText(lines, at);
-  if (!earlier?.boundaryFound) return null;
+  if (at === null) return null;
+  const earlier = turnPromptText(lines, at);
+  if (!earlier.boundaryFound) return last ? LOST : null;
   const origin = originAt(lines, earlier, config, hops - 1, last);
   return origin && handedBack(origin, prompt.joined);
 }
@@ -252,7 +257,7 @@ export function turnConversation(payload: Json): RoutineOrigin {
     const tPath = transcriptPath(payload);
     if (!tPath) return { kind: 'unknown' };
     let { lines, prompt } = currentTurn(tPath);
-    if (!prompt.boundaryFound) return { kind: 'unknown' };
+    if (!prompt.boundaryFound) return LOST;
     const agent = agentId(payload);
     if (agent != null) {
       let own = launchTurn(lines, agent);
@@ -260,7 +265,8 @@ export function turnConversation(payload: Json): RoutineOrigin {
         ({ lines, prompt } = readWideTurn(tPath));
         own = launchTurn(lines, agent) ?? (waitsForAgent(lines, prompt) ? prompt : null);
       }
-      if (!own?.boundaryFound) return { kind: 'unknown' };
+      if (!own) return { kind: 'unknown' };
+      if (!own.boundaryFound) return LOST;
       prompt = own;
     }
     const config = readConfigOrNull(hermitDir());
