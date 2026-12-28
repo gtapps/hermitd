@@ -73,7 +73,7 @@
       "name": "hermitd-laravel-forge",
       "source": "./plugins/hermitd-laravel-forge",
       "description": "Manage Laravel Forge servers, sites, deployments, and logs with Hermit, with approval before changes.",
-      "version": "0.0.26",
+      "version": "0.0.27",
       "category": "development",
       "author": {
         "name": "gtapps",
