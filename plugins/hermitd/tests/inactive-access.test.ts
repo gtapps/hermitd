@@ -62,6 +62,12 @@ describe('access settings that are not turned on', () => {
     expect(doctor(config).config.detail).toContain(FIX);
   });
 
+  test('a mark with another value: the config check says where to set it, or to finish the upgrade', () => {
+    const wrong = { ...UNMARKED, chat_commands: { $access: true } };
+    expect(doctor(at(CURRENT, wrong)).config.detail).toEndWith('$access: must be 1. Set it in .hermit/config.json on the host');
+    expect(doctor(at('1.0.0', wrong)).config.detail).toEndWith('$access: must be 1. Finish the upgrade on the host, which sets it');
+  });
+
   test('the check that runs when the file is edited prints it', async () => {
     const file = path.join(freshDir(), '.hermit/config.json');
     fs.mkdirSync(path.dirname(file));
@@ -77,6 +83,8 @@ describe('access settings that are not turned on', () => {
     ['old settings with no version', at(null, { groups: { a: ['slack:U1'] }, channels: { slack: { default_chat_id: null } } })],
     ['old command lists', at(CURRENT, { groups: { a: ['slack:U1'] }, chat_commands: { clear: { allow: ['operators'] } } })],
     ['an older agent whose version number matches', at(CURRENT, { approvals: 'personal', channels: { discord: { operators: ['1'] }, telegram: { allowed_users: ['7'] } } })],
+    ...['operator_profile', 'escalation', 'approvals', 'approval_chats', 'enroll_chats', 'unattended_prompts'].map(key =>
+      [`an agent part way through its upgrade, with ${key} left`, at(CURRENT, { [key]: 'x', channels: { slack: { operators: ['U1'] } } })] as const),
     ['an older agent with no version', at(null, { escalation: 'balanced', channels: { slack: { operators: ['U1'] } } })],
     ['commands still in the old list', at(null, { chat_commands: [{ name: 'deploy', script: 'deploy.ts' }], channels: { slack: { operators: ['U1'] } } })],
     ['no access settings', at(CURRENT)],

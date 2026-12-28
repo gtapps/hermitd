@@ -74,7 +74,7 @@ The lab names its own groups, says what each may do, and picks where messages go
 
 **Turning them on.** These settings, and `operators` on a channel, take effect only when `chat_commands` holds `"$access": 1`. Hatch and the upgrade write it. When you write `.hermit/config.json` by hand for a new agent, write it too, on the host: without it the settings are ignored, and the config check and `/hermitd:hermit-doctor` say so. It is there so that settings left over from an older version never grant anything by surprise. An agent set up before these settings existed needs its [upgrade](access-model.md#upgrades) instead, and until then only the member defaults work in chat and its own messages wait on the host. Do not add the mark there by hand: the upgrade would then skip moving the old settings.
 
-A complete example, with real IDs in place of these:
+A complete example of the access settings. Put it in a `.hermit/config.json` that already has the keys every file needs, such as `agent_name` and `timezone` (the [complete example](#complete-example) shows them all), with real IDs in place of these:
 
 ```json
 {
