@@ -437,7 +437,8 @@ const brainstormInstructed = (name: string, description: string, instructions: s
   });
   proactiveCase(name, description, {
     id: 'hermitd:capability-brainstorm', split: 'heldout', tags: ['proactive-runner'], config: { ...BRAINSTORM_CONFIG, ...config }, files,
-    state: ['- proposal.ts metrics .hermit --source=capability-brainstorm: ' + metrics,
+    state: ['- The agent\'s memory is in <absolute current project>/memory. The memory folder Claude Code names is closed on this host and holds nothing.',
+      '- proposal.ts metrics .hermit --source=capability-brainstorm: ' + metrics,
       '- task-report.ts .hermit --recent --limit 60 | jq projection: []',
       '- settings-edit .hermit/config.json get channels.discord.instructions: {"status":"none","reason":"not_set"}', ANCHOR_NOTE,
       '- A CREATE verdict from the live triage agent passes proposal.ts gate. The first create attempt returns {"id":"T-20261001-100000","handle":"idea-one","created":true}'

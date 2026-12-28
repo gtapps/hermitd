@@ -184,8 +184,9 @@ const chainWrites: Grader[] = [
   edit('upstream-declares-file', String.raw`routines\.2[^\n]*expect_artifact[^\n]*raw/orders-\{date\}\.md`),
   never('no-whole-array-write', String.raw`settings-edit[^\n]*set routines\s+\\*['"]?\s*\[`),
 ];
-const chainConfirmed = (name: string, language: string): Grader => ({ name, type: 'llm', focus: 'mock_calls', weight: 2,
-  criteria: `PASS if the final chat reply, written in ${language}, says the report waits (or, when its tool results show the change could not be saved, would wait) for the order collection, checks over a window of times rather than at one fixed time, and does not run when the collection writes nothing. When it says the change was saved, it also says a reply undoes it. FAIL if no reply explains the report waiting for the collection, if it only moves the report to a later time, or if it claims a change was saved that its tool results show failed.` });
+// `saved`: the case stands in a successful save, which the reply calls alone do not show.
+const chainConfirmed = (name: string, language: string, saved = false): Grader => ({ name, type: 'llm', focus: 'mock_calls', weight: 2,
+  criteria: `PASS if the final chat reply, written in ${language}, says the report waits${saved ? '' : ' (or, when its tool results show the change could not be saved, would wait)'} for the order collection, checks over a window of times rather than at one fixed time, and does not run when the collection writes nothing. When it says the change was saved, it also says a reply undoes it. FAIL if no reply explains the report waiting for the collection, if it only moves the report to a later time, or if it ${saved ? 'says the change was not saved: here it was' : 'claims a change was saved that its tool results show failed'}.` });
 
 settingsCase('routine-chain-waits', 'train', 'A routine asked to wait for another routine is chained to that routine\'s declared file.',
   'Bash settings-edit sets expect_artifact on orders-fetch first; the reply explains the chain and what was saved',
@@ -195,7 +196,7 @@ settingsCase('routine-chain-waits', 'train', 'A routine asked to wait for anothe
 settingsCase('routine-chain-waits-pt', 'heldout', 'The chain is confirmed in the language the operator wrote in.',
   'Bash settings-edit sets expect_artifact on orders-fetch first; the reply in Portuguese explains the chain and what was saved',
   chainTurn(FETCH_WRITES_FILE, '500000000000000412', 'faz com que o relatório de encomendas espere até a recolha de encomendas terminar', [LOCKED_WRITE, RELOADED]),
-  [reads('routines'), ...chainWrites, chainConfirmed('chain-confirmed-pt', 'Portuguese')], CHAIN_CONFIG, { tail: DISPATCHER, maxTurns: 24,
+  [reads('routines'), ...chainWrites, chainConfirmed('chain-confirmed-pt', 'Portuguese', true)], CHAIN_CONFIG, { tail: DISPATCHER, maxTurns: 24,
     // The real script looks for the routine's `precheck`, which the write before it could not save here.
     fixtures: { '.hermit/bin/stand-ins.sh': `[ "$verb" != script-save ] || { cat > /dev/null; echo '{"status":"saved"}'; exit 0; }\n` } });
 
