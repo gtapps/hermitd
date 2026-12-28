@@ -186,3 +186,42 @@ test('failed Docker refresh is recorded and retried on resume', withDir(async cw
   await upgradeRun(dir, id, 'full', root, list);
   expect(readReceipt(dir, id).filter(event => event.event === 'render').map(event => event.status)).toEqual(['failed', 'written']);
 }));
+
+test.each([
+  ['staged files', 'dirty_index', ['files are not all saved', 'staged', 'Commit or unstage']],
+  ['a credential in the settings', 'config_has_credential', ['settings are not saved in Git', 'looks like a credential', 'Move it to `.env`']],
+  ['a commit that a hook rejects', 'commit_failed', ['files are not all saved', 'backup status']],
+  ['a failed private copy', 'private_copy_failed', ['files are not all saved', 'private copy could not be made']],
+  ['a failed private copy in a project', 'private_copy_failed', ['files are not all saved', 'private copy could not be made']],
+] as const)('the upgrade report says what is not saved yet and what to do: %s', (kind, reason, says) => withDir(async cwd => {
+  const step = '1. [script] Prepare the folder.\n   run: backup adopt --upgrade\n   verify: backup adopt --upgrade\n\n';
+  const { dir, id, root, list } = fixture(cwd, step);
+  // A file where the Claude config folder should be: no copy can be made in it. Set in the script only, because tests here share one environment.
+  const noFolder = path.join(cwd, 'not-a-folder');
+  if (reason === 'private_copy_failed') fs.writeFileSync(noFolder, '');
+  const env = reason === 'private_copy_failed' ? `process.env.CLAUDE_CONFIG_DIR = ${JSON.stringify(noFolder)}; ` : '';
+  fs.writeFileSync(path.join(root, 'scripts/backup.ts'), `${env}process.argv.splice(1, 1, ${JSON.stringify(path.resolve(import.meta.dir, '../scripts/backup.ts'))}); await import(process.argv[1]).then(m => m.main());`);
+  const secret = `ghp_${'a'.repeat(36)}`;
+  const shared = kind.endsWith('project');
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({
+    _hermit_versions: { hermitd: '1.0.0' }, backup: { folder: shared ? 'shared' : 'agent' },
+    ...(reason === 'config_has_credential' && { env: { TOKEN: secret } }),
+  }));
+  Bun.spawnSync(['git', 'init', '-q', '-b', 'main', cwd]);
+  if (reason === 'commit_failed') fs.writeFileSync(path.join(cwd, '.git/hooks/pre-commit'), `#!/bin/sh\necho ${secret} >&2\nexit 1\n`, { mode: 0o755 });
+  if (reason === 'dirty_index') {
+    fs.writeFileSync(path.join(cwd, 'wip.md'), 'mine\n');
+    Bun.spawnSync(['git', 'add', 'wip.md'], { cwd });
+  }
+  expect(await upgradeRun(dir, id, 'full', root, list)).toMatchObject({ state: 'finalized' });
+  expect(readLedger(dir)[0]).toMatchObject({ status: 'done', verify: expect.stringContaining(`"reason":"${reason}"`) });
+
+  const report = Bun.spawnSync([process.execPath, path.resolve(import.meta.dir, '../scripts/upgrade-attempt.ts'), 'summary', id, '--pending-notes', '0'], { cwd }).stdout.toString();
+  const notes = readReceipt(dir, id).filter(event => event.event === 'note' && event.step_id);
+  expect(notes).toHaveLength(1);
+  for (const part of [...says, shared ? 'nightly backup tries again' : 'backup adopt']) expect(notes[0].text).toContain(part);
+  if (shared) expect(notes[0].text).not.toContain('backup adopt');
+  expect(report).toContain(says[0]);
+  expect(notes[0].text).not.toContain(secret);
+  if (reason === 'config_has_credential') expect(report + JSON.stringify(readLedger(dir))).not.toContain(secret);
+})());

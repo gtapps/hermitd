@@ -179,7 +179,7 @@ Run `hermitd doctor` for the `backup` check, or `hermitd run backup status` for 
 - **`last_error` with `low_disk`**: almost nothing is left on the disk. Free some space. Commits go on, and the private copy starts again by itself. `copy_low_disk` means the copy holds only the agent's known files for now.
 - **`copy_too_large`**: files over 100 MB that are in neither Git nor the private copy. Keep them elsewhere if you need them.
 - **`skipped` from `backup adopt`**: `backup.folder` is not `agent`, or the folder is inside a larger repository. See [whose folder it is](#whose-folder-it-is).
-- **`waiting` from `backup adopt`**: nothing was committed. `detail` says why. Fix it and run the same command again.
+- **`waiting` from `backup adopt`**: the setup did not finish. `detail` says why. Fix it and run the same command again. During an upgrade, the upgrade goes on and its report says this.
 
 ## Restore
 
