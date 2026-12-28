@@ -29,8 +29,8 @@ Optional precursor: `/release-status` prints the pipeline table (versions, tags,
 Ask once, before any git work, unless the invocation already settles it. One `AskUserQuestion`, three options; "Other" carries a free-text objective:
 
 1. **Readiness audit** (recommended, default) — Steps 1–3. Cheap, read-only.
-2. **Audit + deep correctness review** — Steps 1–4. Picking this *is* the authorization for `/code-review high --fix`: multi-agent, minutes, real tokens, and `--fix` edits the working tree. Say so in the option description so the choice is informed; do not ask again later.
-3. **Design review** — Steps 1–3, then Step 3D: an adversarial critique of what shipped (overengineering, alternative designs, downstream-hermit impact), sourced from the PRs, issues, and proposals behind the window. Read-only.
+2. **Audit + deep correctness review**: Steps 1–4, including 3P. Picking this *is* the authorization for `/code-review high --fix`: multi-agent, minutes, real tokens, and `--fix` edits the working tree. Say so in the option description so the choice is informed; do not ask again later.
+3. **Design review**: Steps 1–3 and 3P, then Step 3D: an adversarial critique of what shipped (overengineering, alternative designs, downstream-hermit impact), sourced from the PRs, issues, and proposals behind the window. Read-only.
 
 A free-text objective on any option does two things: the Verdict answers it ("ready to tag for <objective>", never an unqualified ready), and Step 3 flags anything in the window that does not serve it as scope creep, even when it is correctly documented.
 
@@ -117,6 +117,19 @@ Walk the unreleased bullets against the collected diff and flag, with a file/lin
 
 For each plugin, also state explicitly whether these **contract surfaces changed**, since they're the ones that break downstream operators: slash commands / skills, hooks, MCP behavior, agents, customization/config points, and `required_core_version`. A "no contract changes" statement is a useful finding too — it tells the operator the release is low-risk.
 
+## Step 3P: Prompt audit (modes 2 and 3)
+
+List the prompt text each in-scope plugin changed since its base, and drop templates that only hold data, such as feed source lists. With none left, skip the plugin. The audit reads the working tree, so if `git status --short` shows a listed file, report the step as not run for that plugin.
+
+```bash
+git diff "$base"..HEAD --name-only --diff-filter=d -- \
+  plugins/<slug>/{prompts,skills,agents,state-templates}/ | grep -E '\.md(\.template)?$'
+```
+
+Per remaining plugin, dispatch one `general-purpose` subagent with `model: "sonnet"`: the audit judges for the model that runs it, and installed agents run on Sonnet by default. It loads the bundled `claude-api` skill with the args `prompt-audit <listed files>, target model Sonnet, report only`, audits those files only, and returns the findings with `file:line`.
+
+The audit reads no secrets or settings files and runs no prompts. It only reports: put its findings in the report as leads, and apply none of them here, including the diff it proposes. A rule that protects access, approvals or delivery stays even when flagged; give the reason. A cut or rewrite is a separate change that ships only when the affected evals pass.
+
 ## Step 3D — Adversarial design review (design mode only)
 
 Runs after Step 3 on the same windows. The audit checks that the changelog tells the truth; this step asks whether what shipped is the right design for a downstream hermit.
@@ -166,7 +179,7 @@ Run it with the `$review_base` computed in Step 1:
 
 Notes:
 - The **Step 1–3 per-plugin boundary + changelog audit remains the authoritative "what's shipping."** `/code-review` is the correctness engine over the union window. Because `$review_base` is the *oldest* in-scope tag, the range may re-review already-released commits of a plugin whose own tag is newer — harmless, and useful for catching cross-plugin interactions.
-- **Cost:** `/code-review high` is the expensive step (multi-agent, minutes, real tokens). Steps 1–3 are cheap; Step 3D costs one subagent per plugin plus the `gh` reads.
+- **Cost:** `/code-review high` is the expensive step (multi-agent, minutes, real tokens). Steps 1–3 are cheap; Step 3P costs one Sonnet subagent per plugin with changed prompt text, and Step 3D one subagent per plugin plus the `gh` reads.
 - `--fix` mutates the working tree *after* the Step 3 audit, so the audit won't reflect the fixes. After it completes, note that fixes were applied and still need a `changelog.d/` entry and a `/commit`. **Never push**: that's the operator's explicit call (`/release`).
 
 ## Report structure
@@ -190,6 +203,10 @@ Emit one report in this shape:
 - 🔴 understated breaking change: <what> at <file:line> framed as additive / omitted
 - contract surfaces changed: <commands / skills / hooks / MCP / agents / config / core-req — or "none">
 (repeat per in-scope plugin)
+
+## Prompt audit (modes 2 and 3)
+### <slug>: <N> files audited | skipped, no prompt text changed | not run: <reason>
+- lead: <file:line> <finding> | kept: <the access, approval or delivery reason>
 
 ## Design review (design mode only)
 ### <slug>
