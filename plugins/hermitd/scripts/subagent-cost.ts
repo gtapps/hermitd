@@ -220,7 +220,8 @@ function logDelta(
 
   const boundary = turnPromptText(launch.lines, launch.index);
   let boundaryAt = '';
-  try { boundaryAt = JSON.parse(launch.lines[boundary.index]).timestamp ?? ''; } catch {}
+  // With no opener found, the launch itself: the turn it ran in is billed after it.
+  try { boundaryAt = JSON.parse(launch.lines[boundary.boundaryFound ? boundary.index : launch.index]).timestamp ?? ''; } catch {}
   const taskAttribution = dispatchTaskAttribution(HERMIT_DIR, readTaskCostRows(HERMIT_DIR), payloadSessionId(payload) ?? '', boundaryAt);
   const entry = buildSubagentCostRow({
     taskAttribution,
