@@ -13,7 +13,7 @@ Pick the mode from the argument or the operator's request:
 
 - **Checks (default, for any argument not listed below):** run the diagnostic check flow below.
 - **`--fix` (safe repairs, typed by the operator):** follow [fix.md](fix.md).
-- **`health` (state-of-the-hermit snapshot, alerts, pending decisions, routine engagement, knowledge lint, fragile zones, recent learnings):** follow [health.md](health.md).
+- **`health` (state-of-the-hermit snapshot, alerts, pending decisions, routine engagement, knowledge lint, fragile zones, recent learnings):** follow [health.md](health.md). A plain question about how the agent is doing, with nothing named as wrong, is this mode.
 - **`trends` (cost trend, proposal velocity, monthly evolution report, top outputs, growth since hatch):** follow [trends.md](trends.md).
 
 Runs health checks against the current hermitd install (`channel-liveness`

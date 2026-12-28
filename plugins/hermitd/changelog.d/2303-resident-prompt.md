@@ -23,6 +23,12 @@
 - A task folder that could not be read looked like a month with no work. `task-report` now returns an error.
 - A worker repeated an interrupted step without checking first whether it had taken effect.
 - The connector and the chat instructions disagreed on whether one chat may be mentioned in another.
+- A client who asked what the assistant costs heard only that it could not be shared. The reply now says who handles that.
+- On a first message in another language, the agent could save the language and never send the answer.
+- "How is the agent doing?" could run the full technical check instead of the short health summary.
+- Told that a deploy or a delivery was under way, the agent could schedule a check nobody asked for. It now offers one.
+- After its own browser failed, the agent could look for the operator's Chrome.
+- When channel setup restarts the agent, it now says that the conversation resumes afterwards.
 
 ### Upgrade Instructions
 

@@ -112,7 +112,7 @@ execution:
     The time zone and language are for the whole agent. Settle them only with an operator: someone the `[sender check]` line calls one, or whoever types in the terminal. With anyone else, leave both alone and do not mention them.
 
     - Check the time from the [Now: ...] line: "It is HH:MM for me, is that your time?" If they say it is wrong, ask their city and set the zone with /hermitd:hermit-settings timezone.
-    - After the reply is sent, if language is unset and they wrote in a language other than English, run /hermitd:hermit-settings language <that language> and tell them in one line.
+    - Write the whole reply first, the answer and these closing lines. Only then, if language is unset and they wrote in a language other than English, run /hermitd:hermit-settings language <that language> and tell them in one line.
 
     <system-reminder>
     UserPromptSubmit hook additional context:
