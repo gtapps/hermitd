@@ -106,9 +106,32 @@ claude plugin update hermitd@hermitd --scope <local|project|user>
 
 Then restart the session. A scope-less `plugin update` targets the default scope and can leave the stale entry in place. If the notice appears when running `hermitd start` instead, it is the marketplace clone that lags: `claude plugin marketplace update hermitd`.
 
-**Deliberately rolling back to an older core?** The applied-version stamp in `_hermit_versions` only moves forward — `evolve-finalize` refuses to lower it (`core_version_regression`), because lowering it would claim migrations were reversed when nothing reversed them. A genuine rollback needs the stamp edited by hand in `.hermit/config.json` to match the version you rolled back to; re-running `hatch` will not do it (it only adds missing keys).
+**Deliberately rolling back to an older core?** Nothing undoes an upgrade by itself. These steps take an agent from 1.5.0 back to 1.4.68, in the agent's folder:
 
-Cores up to 1.4.68 read the agent's instructions from `OPERATOR.md`. Before you start one, stop the agent, rename `.hermit/INSTRUCTIONS.md` back to `.hermit/OPERATOR.md`, and put `OPERATOR.md` back in the permission rules in `.claude/settings.json` or `.claude/settings.local.json`. Otherwise the agent starts without its instructions. If `.hermit/OPERATOR.md` is still there too, do not overwrite it: merge the two files by hand.
+1. **Set the old files aside.** Run `hermitd run backup status`, on Docker as `.hermit/bin/hermitd-run backup status` inside `hermitd docker bash`. The folder that holds `newest_copy` has the [private copies](backup.md#the-private-copy) of the last 7 days. Take the newest one that still has `.hermit/OPERATOR.md`: it was made just before the upgrade. From it, copy `.claude/settings.json`, `.claude/settings.local.json`, `.gitignore` and, on Docker, `Dockerfile.hermit`, `docker-compose.hermit.yml` and `docker-entrypoint.hermit.sh` to `.claude.local/rollback/`. If there is no such copy, take what your Git history has.
+2. **Install the older core**, with the scope `claude plugin list` shows now. On Docker, do it inside `hermitd docker bash`. The core on the host can stay newer.
+
+   ```bash
+   claude plugin marketplace remove hermitd
+   claude plugin marketplace add 'gtapps/hermitd#hermitd--v1.4.68'
+   claude plugin install hermitd@hermitd --scope <local|project|user>
+   ```
+
+   The first command removes every plugin of this marketplace, with its saved options, from all agents that use the same Claude config folder. Install the others again too, each in its own agent's folder. They all get the versions of that release.
+3. **Stop the agent:** `hermitd stop`.
+4. **Put the old settings back.** Copy `.hermit/state/config-before-access-upgrade.json` over `.hermit/config.json`. It is the whole config from before the upgrade, so settings changed since then are lost. Check that `hermitd` under `_hermit_versions` is the version you installed, and correct it by hand if not: `evolve-finalize` never lowers it (`core_version_regression`). Then put back the two settings files and `.gitignore` from step 1. Without the old permission rules, 1.4.68 no longer asks before it edits its settings or prompts, or force-pushes.
+5. **Rename `.hermit/INSTRUCTIONS.md` to `.hermit/OPERATOR.md`**, or the agent starts without its instructions. If both exist, merge them by hand.
+6. **Move out the questions 1.4.68 cannot read.** One of them is enough to hide every task. `grep -lE '^decision:.*rights' .hermit/tasks/*.md` lists them. Move those files to `.claude.local/rollback/` and ask those questions again later.
+7. **On Docker, only if the core on the host went back too:** put the three Docker files from step 1 back. Otherwise `hermitd start` refuses with `Host core 1.4.68 is behind Docker renderer 1.5.0`.
+8. **Start it with `hermitd start`** and ask it something in chat. Delete `.claude.local/rollback/` when all is well.
+
+What stays as the upgrade left it:
+
+- Tasks, pages, instructions and everything else made since then. Where the agent replaced old names in your own skills and scripts, change them back from Git.
+- The commit `Stop keeping live state in Git`. With the old `.gitignore`, 1.4.68 tracks `.hermit/state/` again at its next save. With the new one its nightly save fails with `hermit state is gitignored`. Do not revert the commit: that overwrites the live state.
+- The release the marketplace points at. `hermitd update` finds nothing newer until you repeat step 2 with `gtapps/hermitd` in place of `gtapps/hermitd#hermitd--v1.4.68`.
+
+For another pair of versions, read in the changelog what the upgrades between them changed. The version under `_hermit_versions` always needs the edit by hand.
 
 **`INSTRUCTIONS.md` in Git.** The upgrade from 1.4.68 or older renames `OPERATOR.md` to `INSTRUCTIONS.md` and leaves your ignore files alone. Where `OPERATOR.md` was ignored, `git status` can now list the new file. In a shared or public repository, check what is in it before you commit.
 
