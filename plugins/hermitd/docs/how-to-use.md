@@ -198,7 +198,7 @@ Ask for a command in your own language or use `/hermitd:chat-commands`. Members 
 
 **A mod command** comes from one of the agent's own mods, a Claude Code plugin with a hooks module. Ask the agent to make one: it installs the mod with `.hermit/bin/hermitd-run mod-install <name> --bundle-stdin --chat-command`, which pins and loads it. Only you can install or remove a mod. Mod commands answer operators unless you grant them to someone else. See [Mods](mods.md) for install, removal, pins and an example.
 
-**A skill with its own right** suits work only some people may start, such as a refund. List its script in [`skill_actions`](config-reference.md#access-and-delivery), approve the script, and grant `skill:<name>`. Its `SKILL.md` calls `.hermit/bin/hermitd-run access .hermit run <name> <arguments>`, and the gate checks who asked before it starts.
+**A skill with its own right** suits work only some people may start, such as a refund. List its script in [`skill_actions`](config-reference.md#access-and-delivery) with the bare name, such as `"refund"`, approve the script, and grant `skill:refund`. Its `SKILL.md` calls `.hermit/bin/hermitd-run access .hermit run <name> <arguments>`, and the gate checks who asked before it starts.
 
 **A connected tool only some people may use**, such as paying an invoice through your ERP's MCP server. Tell the agent in chat: "Only finance and the operators may have you pay invoices. Finance is Rita." It finds the tool's exact name in its own tool list, saves `"mcp__erp__pay_invoice": ["operators", "finance"]`, and tells you who can use it now.
 

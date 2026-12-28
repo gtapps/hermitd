@@ -9,6 +9,7 @@ import { isBashRule } from './bash-rules';
 import { isPlainObject } from './config-read';
 import { isDict, isChannelTool, iterChannelConfigs } from './channel-config';
 import { baseChat, conversationKey, coversChat, isKey, parseKey } from './conversation-key';
+import { cmpSemver } from './semver';
 
 type Json = any;
 
@@ -147,6 +148,25 @@ export function accessMark(config: Json): unknown {
 
 /** Whether the access settings were written by setup or by the upgrade, so they decide. */
 export const isConverted = (config: Json): boolean => accessMark(config) === 1;
+
+/** Channel settings only versions before the lab's own access keys wrote. The upgrade moves them. */
+export const OLD_CHANNEL_KEYS = ['default_chat_id', 'maintainer_channel_id', 'proposal_deciders', 'members_only'];
+const hasOldAccess = (config: Json): boolean => config.operator_profile !== undefined
+  || channelsOf(config).some(([, entry]) => OLD_CHANNEL_KEYS.some(key => entry[key] !== undefined))
+  || (isPlainObject(config.chat_commands) && Object.values(config.chat_commands).some(entry => isPlainObject(entry) && entry.allow !== undefined));
+
+/**
+ * The access settings someone wrote that have no effect because the mark is missing, by name. Empty while an upgrade to
+ * `version` still has to run: it moves or lists what it finds, and a mark set by hand would make it skip that.
+ */
+export function inactiveAccess(config: Json, version: string): string[] {
+  if (!isPlainObject(config) || isConverted(config) || hasOldAccess(config)) return [];
+  const applied = config._hermit_versions?.hermitd;
+  if (typeof applied === 'string' && cmpSemver(applied, version) < 0) return [];
+  const says = (key: string) => key === 'dashboard_detail' ? config[key] === 'full' : isPlainObject(config[key]) && Object.keys(config[key]).length > 0;
+  return [...ACCESS_KEYS.filter(says),
+    ...channelsOf(config).filter(([, entry]) => Array.isArray(entry.operators) && entry.operators.length).map(([name]) => `channels.${name}.operators`)];
+}
 
 const strings = (value: unknown, check: (item: string) => boolean = () => true): value is string[] =>
   Array.isArray(value) && value.every(item => typeof item === 'string' && check(item));

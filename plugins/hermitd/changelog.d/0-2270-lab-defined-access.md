@@ -9,7 +9,7 @@
 - `search:everything` lets a chat search everything the agent keeps, the lab's own chat included. It includes the questions the agent asks its admins.
 - `channels.<name>.unsearchable_chats` leaves a chat out when other chats search, whatever else lets them. The chat itself, its threads and the host still find it. See [the channel settings](docs/config-reference.md#channels).
 - `skill_actions` gives a reviewed lab script the one right it needs. Run it with `access run`.
-- The `chat-access` health check reports access and delivery settings that do not work the way they read.
+- The `chat-access` health check reports access and delivery settings that do not work the way they read. It and the config check also say when access settings written by hand are not turned on, and how to turn them on: `"$access": 1` under `chat_commands`. See the [complete example](docs/config-reference.md#access-and-delivery).
 
 ### Changed
 

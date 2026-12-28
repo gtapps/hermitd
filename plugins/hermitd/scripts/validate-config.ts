@@ -1,4 +1,4 @@
-import { ACCESS_MARK, accessProblems, isConverted, isPerson } from './lib/access';
+import { ACCESS_MARK, accessProblems, inactiveAccess, isConverted, isPerson } from './lib/access';
 import fs from 'node:fs';
 import { CHANNEL_FORMATS } from './lib/channel-format';
 import { linkHost } from './lib/browser-link';
@@ -629,6 +629,8 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
   const access = accessProblems(config);
   errors.push(...access.errors);
   warnings.push(...access.warnings);
+  const inactive = inactiveAccessWarning(config);
+  if (inactive) warnings.push(inactive);
 
   if (isPlainObject(config.chat_commands)) {
     const commands = config.chat_commands;
@@ -703,6 +705,16 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
   return { errors, warnings };
 }
 
+/** What to say when access settings are written but the mark that turns them on is missing, or null. */
+function inactiveAccessWarning(config: Json): string | null {
+  let version: string;
+  try { version = JSON.parse(fs.readFileSync(path.join(import.meta.dir, '../.claude-plugin/plugin.json'), 'utf8')).version; }
+  catch { return null; }
+  const names = inactiveAccess(config, version);
+  return names.length ? `the access settings are not in effect: ${names.join(', ')}. In chat only the member defaults work, and the agent's own messages wait on the host. `
+    + `To turn them on, check that they say what you want, then set "${ACCESS_MARK}": 1 under chat_commands in .hermit/config.json on the host` : null;
+}
+
 function main() {
   let raw = '';
   process.stdin.setEncoding('utf8');
@@ -754,7 +766,7 @@ function main() {
 }
 
 // Allow tests to import individual functions
-export { parseCronField, validateCronSchedule, validate, isLoopbackUrl, ROUTINE_ID_RE, ENV_VAR_RE };
+export { parseCronField, validateCronSchedule, validate, inactiveAccessWarning, isLoopbackUrl, ROUTINE_ID_RE, ENV_VAR_RE };
 
 if (import.meta.main) {
   main();

@@ -238,7 +238,7 @@ describe('doctor chat-access', () => {
     expect(check(base({ channels: { slack: { operators: [] } }, routes: {}, grants: { 'answer:questions': [], 'detail:costs': [] } })).status).toBe('ok');
   });
   for (const [name, config, detail] of [
-    ['settings the upgrade has not moved', base({ chat_commands: {} }), 'the upgrade has not moved the access settings yet'],
+    ['settings the upgrade has not moved', base({ chat_commands: {}, _hermit_versions: { hermitd: '1.0.0' } }), 'the upgrade has not moved the access settings yet'],
     ['a chat on a channel that is off', base({ channels: { ...channels, app: { enabled: false } }, routes: { ops: { to: 'app:1' } }, send: { spend: ['ops'] } }), 'spend messages cannot reach ops'],
     ['a named person the channel does not admit', base({ groups: { finance: ['slack:OUT'] } }), 'slack:OUT'],
   ] as const) test(`warns about ${name}`, () => {

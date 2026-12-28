@@ -49,7 +49,7 @@ Move the stable channel's ref to release. Agents pick up the new version on thei
 
 Until you choose a chat for them, technical alerts, spending, the agent's questions, maintenance notes and sign-in requests [wait on the host](config-reference.md#access-and-delivery). A lab that stays out of the client's chat finds out in other ways:
 
-- **The agent is down:** [`telemetry_export`](config-reference.md#telemetry_export) posts its health to a webhook of yours. When the reports stop arriving, check the machine.
+- **The agent is down:** check on the machine itself. Run [`hermitd status --json`](always-on.md#quick-status) there on a schedule of your own and act when `transport` is `down`; `up` means its session or container is there, not that it answers. Do not go by whether [`telemetry_export`](config-reference.md#telemetry_export) reports arrive: the watchdog sends them, once a day by default, also while the agent is dead, and no field in them says that it is. They also stop when only the watchdog or your webhook has a problem.
 - **It is signed out:** the request waits on the host. `telemetry_export` reports count recent sign-in failures. See [login renewal](always-on-ops.md#6-login-renewal).
 - **It is over budget:** set a [`budget`](config-reference.md#budget). The `telemetry_export` reports carry its spending.
 - **It noticed something itself:** [`push_notifications`](config-reference.md#top-level-keys) can reach your phone when no channel is enabled, but not while the agent is signed out.
