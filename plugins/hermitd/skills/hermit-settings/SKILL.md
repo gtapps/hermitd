@@ -13,8 +13,8 @@ For creating or revising a chat command, use `/hermitd:chat-commands`. Manage wh
 - `accounts`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/accounts.ts`
 - `artifact-render`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/artifact.ts render <type> .hermit`
 - `artifact-scaffold-strings`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/artifact.ts scaffold-strings`
-- `channel-group-add`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-access.ts "<hermit_state_dir>" group-add`
-- `channel-show`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-access.ts "<hermit_state_dir>" show <channel>`
+- `channel-group-add`: `.hermit/bin/hermitd-run channel-access .hermit group-add`
+- `channel-show`: `.hermit/bin/hermitd-run channel-access .hermit show <channel>`
 - `messages`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/messages.ts`
 - `voice-render`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/apply-settings.ts .claude/settings.local.json voice-render`
 
@@ -71,21 +71,21 @@ On a channel-tagged turn, every free-form `Ask:` prompt in this skill is deliver
 
 ### 1. Read through the script
 
-Current values come from `scripts/settings-edit.ts`, never from a Read of `.hermit/config.json`: `show` for the summary, `describe` for one setting, and `get <dotted.path>` for the one section a branch works on (`get routines`, `get heartbeat`). Any reply with `reason: no_config`, from a read or a write, means the config doesn't exist; inform the operator: "No config found. Type `/hermitd:hatch` first, in a terminal or the Claude app."
+Current values come from `settings-edit`, never from a Read of `.hermit/config.json`: `show` for the summary, `describe` for one setting, and `get <dotted.path>` for the one section a branch works on (`get routines`, `get heartbeat`). Any reply with `reason: no_config`, from a read or a write, means the config doesn't exist; inform the operator: "No config found. Type `/hermitd:hatch` first, in a terminal or the Claude app."
 
 Writes go through the same script, which read-modify-writes the whole config (preserving every sibling key) and refuses a malformed file. Shorthand used in this skill:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json show                    # operator-facing summary of live values
-bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json get <dotted.path>      # one section or value
-bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json set <dotted.path> <value>   # 'none'/'clear' → null; value is JSON-parsed then falls back to raw string
-bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json toggle <dotted.path>       # boolean flip (absent flips its default)
-bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json unset <dotted.path>        # delete a key (siblings and parents untouched)
-bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json history [dotted.path] [--limit N]   # recent audited changes
-bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json record-file HEARTBEAT.md            # record checklist fingerprint
+.hermit/bin/hermitd-run settings-edit .hermit/config.json show                    # operator-facing summary of live values
+.hermit/bin/hermitd-run settings-edit .hermit/config.json get <dotted.path>      # one section or value
+.hermit/bin/hermitd-run settings-edit .hermit/config.json set <dotted.path> <value>   # 'none'/'clear' → null; value is JSON-parsed then falls back to raw string
+.hermit/bin/hermitd-run settings-edit .hermit/config.json toggle <dotted.path>       # boolean flip (absent flips its default)
+.hermit/bin/hermitd-run settings-edit .hermit/config.json unset <dotted.path>        # delete a key (siblings and parents untouched)
+.hermit/bin/hermitd-run settings-edit .hermit/config.json history [dotted.path] [--limit N]   # recent audited changes
+.hermit/bin/hermitd-run settings-edit .hermit/config.json record-file HEARTBEAT.md            # record checklist fingerprint
 ```
 
-**Every write goes through these verbs — never edit `config.json` with Edit/Write.** The script preserves siblings, refuses a change that would make the config invalid, and records the change in the audit ledger that `history` reads. A hand-edit bypasses all three.
+**Every write goes through these verbs, never edit `config.json` with Edit/Write.** Run each command exactly in this form and by itself, with nothing chained and no redirection but one quoted heredoc: another form can be refused. The script preserves siblings, refuses a change that would make the config invalid, and records the change in the audit ledger that `history` reads. A hand-edit bypasses all three.
 
 ### 2. Show or modify
 
@@ -95,7 +95,7 @@ Read [rules.md](rules.md) and follow it. Do the same when someone asks why a ste
 **If no argument** (or argument is "all"):
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json show
+.hermit/bin/hermitd-run settings-edit .hermit/config.json show
 ```
 
 Compose the summary from its JSON: per area (`identity`, `operational`, `artifacts`), each `label`, `value` (null: unset), its `source` when present (`default` or `custom`), the `arg` that changes it (null: read-only) and when it `applies`; then each `stateful` section and its `arg`. Report only what it carries, never a remembered or example value.
@@ -107,7 +107,7 @@ These arguments each write one value: `name`, `timezone`, `remote`, `chrome`, `b
 With a value, write it with
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json apply-known <argument> <value>
+.hermit/bin/hermitd-run settings-edit .hermit/config.json apply-known <argument> <value>
 ```
 
 Pass the **argument name**, not the dotted path: the script looks the path up, coerces the value by kind, and refuses an out-of-enum value or an unknown argument with `status: refused` and a `detail` to relay (this matters: `settings-edit` writes through `fs`, so the `validate-config.ts` PostToolUse hook never sees the write and a bad value would otherwise land silently). On success relay the new `value`, the `previous` one it replaced (absent or `null`: it was not set) and when it `applies`. `none`/`clear` maps to null where the setting is `nullable`. After a `timezone` write, invoke `/hermitd:hermit-routines load` with the Skill tool so the schedule follows the new zone.
@@ -115,7 +115,7 @@ Pass the **argument name**, not the dotted path: the script looks the path up, c
 With no value, read the setting's row first:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json describe <argument>
+.hermit/bin/hermitd-run settings-edit .hermit/config.json describe <argument>
 ```
 
 It prints the setting's `label`, `hint`, `kind`, allowed `values`, current `value` (null: unset) and its `source` when present (`default` or `custom`), whether it is `nullable`, and when a change `applies`. Compose the question from that, then write the answer.

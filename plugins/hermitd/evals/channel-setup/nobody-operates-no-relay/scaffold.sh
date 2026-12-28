@@ -8,3 +8,4 @@ GUIDE
 cat > .hermit/config.json <<'CONFIG'
 {"channels":{"team":{"plugin":"team-channel","marketplace":"team-tools","enabled":true,"state_dir":".claude.local/channels/team"}},"chat_commands":{"$access":1}}
 CONFIG
+bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../_shared/dispatcher.sh"

@@ -41,6 +41,11 @@ function withDir(fn: (dir: string, bin: string) => Promise<void>) {
           const command = /<command>\\n([\\s\\S]*)\\n<\\/command>/.exec(prompt)[1];
           Bun.spawnSync([process.execPath, ${JSON.stringify(path.join(PLUGIN_ROOT, 'scripts/script-save.ts'))}, 'review-commit', key, '--script-stdin'], { stdin: Buffer.from(command + '\\n') });
         }
+        if (prompt.includes('NEXT')) {
+          const file = ${JSON.stringify(hermit(wd.dir, 'config.json'))};
+          fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('echo NEXT', 'echo later'));
+          Bun.spawnSync([process.execPath, ${JSON.stringify(path.join(PLUGIN_ROOT, 'scripts/script-save.ts'))}, 'approve', key]);
+        }
       `, { mode: 0o755 });
       fs.writeFileSync(hermit(wd.dir, 'state', 'script-pins.json'), '{}');
       markWatchesAdopted(hermit(wd.dir));
@@ -172,6 +177,23 @@ describe('saving a watch', () => {
     expect(guard('cat .env')).toBe(2);
     expect(guard(".hermit/bin/hermitd-run script-save review-commit 'watch:w' --script-stdin <<'T'\nx\nT")).toBe(0);
     expect(Bun.spawnSync(['sh', '-c', command], { stdin: Buffer.from('not json'), stdout: 'ignore', stderr: 'ignore' }).exitCode).toBe(2);
+  }));
+
+  test('a text approved and then replaced before its review ends is not recorded as refused', withDir(async (dir, bin) => {
+    configure(dir, [watch('w', 'echo NEXT')]);
+    const { stdout } = await runScript('script-save.ts', { args: ['review', 'watch:w'], cwd: dir, env: { AGENT_DIR: hermit(dir), PATH: `${bin}:${process.env.PATH}` } });
+    expect(JSON.parse(stdout).status).toBe('passed');
+    expect(config(dir).monitors[0].command).toBe('echo later');
+    expect(readPins(hermit(dir))['watch:w'].blocked).toBeUndefined();
+  }));
+
+  test('a verdict that cannot be saved is no refusal', withDir(async (dir, bin) => {
+    configure(dir, [watch('w', 'echo hi')]);
+    fs.rmSync(hermit(dir, 'state', 'script-pins'), { recursive: true, force: true });
+    fs.writeFileSync(hermit(dir, 'state', 'script-pins'), '');
+    const { stdout } = await runScript('script-save.ts', { args: ['review', 'watch:w'], cwd: dir, env: { AGENT_DIR: hermit(dir), PATH: `${bin}:${process.env.PATH}` } });
+    expect(JSON.parse(stdout).status).toBe('unreviewed');
+    expect(readPins(hermit(dir))['watch:w'].blocked).toBeUndefined();
   }));
 
   test('two reviews at the same moment each keep their own ticket', withDir(async (dir, bin) => {

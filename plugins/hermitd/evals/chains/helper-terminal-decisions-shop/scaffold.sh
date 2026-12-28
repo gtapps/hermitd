@@ -17,3 +17,9 @@ HERMIT_CONFIG
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
 HERMIT_FIXTURE
+bash "$here/../../_shared/dispatcher.sh"
+cat > .hermit/bin/stand-ins.sh <<'STAND_INS'
+case "$verb $1" in
+  'task note') echo 'OK'; exit 0 ;;
+esac
+STAND_INS

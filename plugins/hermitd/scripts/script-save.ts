@@ -151,7 +151,7 @@ async function main(argv: string[]) {
       if (disk === null || hashText(disk) !== ticket.hash) return reject('file_changed_during_review');
       if (!sameScript(text, isWatchKey(key) ? parseWatchText(disk).command : disk)) return reject('content_mismatch');
       // The file's own bytes are pinned, not the heredoc's, so the pin matches what runs.
-      commitPin(dir, key, disk, ticket.kind, { stage: ticket.kind === 'send' });
+      try { commitPin(dir, key, disk, ticket.kind, { stage: ticket.kind === 'send' }); } catch (error) { clearTicket(dir, key); throw error; }
       clearTicket(dir, key);
       return printJson({ status: 'saved', path: key });
     }

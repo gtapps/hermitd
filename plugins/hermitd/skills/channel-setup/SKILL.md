@@ -9,12 +9,12 @@ disable-model-invocation: true
 Activate a channel, adding the `config.json` entry first when there isn't one. This wizard prepares the credential, brings up the channel, and guides access.
 
 ## Commands
-- `channel-show`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-access.ts "<hermit_state_dir>" show <channel>`
-- `channel-group-add`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-access.ts "<hermit_state_dir>" group-add`
-- `channel-register`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json channel-register`
-- `channel-pair`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-access.ts "<hermit_state_dir>" pair <channel> <code>`
-- `channel-policy`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-access.ts "<hermit_state_dir>" policy <channel> allowlist`
-- `channel-ensure-defaults`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-access.ts "<hermit_state_dir>" ensure-defaults <channel>`
+- `channel-show`: `.hermit/bin/hermitd-run channel-access .hermit show <channel>`
+- `channel-group-add`: `.hermit/bin/hermitd-run channel-access .hermit group-add`
+- `channel-register`: `.hermit/bin/hermitd-run settings-edit .hermit/config.json channel-register`
+- `channel-pair`: `.hermit/bin/hermitd-run channel-access .hermit pair <channel> <code>`
+- `channel-policy`: `.hermit/bin/hermitd-run channel-access .hermit policy <channel> allowlist`
+- `channel-ensure-defaults`: `.hermit/bin/hermitd-run channel-access .hermit ensure-defaults <channel>`
 - `channel-bot-id`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-bot-id.ts "<hermit_state_dir>" <channel> --write`
 - `channel-config-merge`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/hatch-config.ts "$(pwd)" --reinit`
 - `channel-session-check`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/request-restart.ts "<hermit_state_dir>" --check --session-id "${CLAUDE_SESSION_ID}"`
@@ -124,7 +124,7 @@ Staying on the host writes nothing. For a chat, follow [Change it](../hermit-set
 Skip this with one configured channel. Otherwise re-read config, and when at least two channel objects have `enabled: true` and `channels.primary` is unset, ask with `AskUserQuestion` (header: "Primary") which enabled channel is the main one, saying that `routes` and `send` decide where messages go: this channel first as the default, then each other enabled channel by name. Write the answer:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json set channels.primary <name>
+.hermit/bin/hermitd-run settings-edit .hermit/config.json set channels.primary <name>
 ```
 
 Stop on a non-zero exit. Never include `primary` in a `hatch-config.ts` payload: that merger treats every entry under `channels` as a channel object. Continue to the proof stage, then the summary.

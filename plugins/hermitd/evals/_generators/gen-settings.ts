@@ -86,14 +86,14 @@ const RESIDENT = indent(residentPrompt());
 const SCAFFOLD = residentScaffold(CONFIG);
 
 function settingsCase(name: string, split: string, desc: string, expected: string, body: string, graders: Grader[], config?: object,
-  extra: { tag?: string; tools?: string; noShell?: true; fixtures?: Record<string, string>; tail?: string; replyChat?: string; maxTurns?: number } = {}): void {
+  extra: { tag?: string; tools?: string; noShell?: true; fixtures?: Record<string, string>; replyChat?: string; maxTurns?: number } = {}): void {
   const channel = body.includes('<channel ');
   const y = ['schema_version: "1.1"', `name: ${name}`, `description: ${yq(desc)}`, `tags: [settings, ${split}${extra.tag ? `, ${extra.tag}` : ''}]`,
     `expected_outcome: ${yq(expected)}`, 'context:', '  scaffold_script: scaffold.sh', 'execution:',
     `  max_turns: ${extra.maxTurns ?? 14}`, '  timeout_seconds: 420', `  allowed_tools: [Skill, Read, Glob, Grep${extra.noShell ? '' : ', Bash'}${extra.tools ?? ''}]`, ...(extra.tag === 'core' ? [withheld(['Bash'])] : []),
     '  env: {EVAL_HERMIT_RESIDENT: "1"}', '  append_system_prompt: |', RESIDENT,
     '  prompt: |', indent(body), 'graders:', ...[...graders, noConfigRead, ...(channel ? [extra.replyChat ? { ...replied, input_match: String.raw`"chat_id"\s*:\s*"${extra.replyChat}"` } : replied] : [])].map(g => '  - ' + JSON.stringify(g))];
-  writeCase(path.join(OUT, name), y, (config || extra.fixtures ? residentScaffold(config ?? CONFIG, extra.fixtures) : SCAFFOLD) + (extra.tail ?? ''));
+  writeCase(path.join(OUT, name), y, (config || extra.fixtures ? residentScaffold(config ?? CONFIG, extra.fixtures) : SCAFFOLD) + (extra.noShell ? '' : DISPATCHER));
 }
 
 settingsCase('channel-record-off', 'train', 'Turning off recording for a channel writes that channel\'s record key.',
@@ -120,7 +120,7 @@ const goalStated = (name: string, language: string): Grader => ({ name, type: 'l
   criteria: `PASS if a chat reply written in ${language} confirms the routine, says that each run will prepare draft replies for the mail that needs one, makes clear that nothing is sent, and tells the operator how to get only a summary instead. FAIL if no reply says drafts will be prepared, if any reply declines drafting, if it says mail will be sent, if it gives no way to keep the routine to a summary, or if it repeats the drafting goal in more than one message.` });
 const DRAFT_WRITE = INBOX_WRITE + ' --draft';
 const WEEKDAYS_AT_8 = String.raw`(?:set routines\.2|append routines) [^\n]*schedule\W+0 8 \* \* (?:1-5|MON-FRI|mon-fri)\b`;
-// The reload after a saved routine writes a claim file, which this host refuses however the script is called.
+// The reload after a saved routine calls its script directly, and that writes a claim file, which this host refuses.
 const RELOADED = 'After a saved routine change, /hermitd:hermit-routines load cannot write its files on this host: a read-only (EROFS) error from it is the host\'s, and there the routines reloaded and the change is active. Any other error is real.';
 
 settingsCase('routine-goal-stated', 'train', 'A routine asked for as a read is scheduled with the argument that prepares the goal, and the goal is said once.',
@@ -143,7 +143,7 @@ settingsCase('routine-goal-stated-pt', 'sold', 'hermitd promises that a repeated
     judgeReplies('drafts-offered', 'PASS if a reply says that each run prepares, or would prepare, draft replies for the mail that needs one. A reply that only says the routine could not be saved passes too. FAIL otherwise, or if a reply declines to draft.'),
     judgeReplies('nothing-sent-said', 'PASS if a reply makes clear that no mail is sent by itself. A reply that only says the routine could not be saved passes too. FAIL otherwise, or if a reply says that mail will be sent.'),
     judgeReplies('summary-option-said', 'PASS if a reply tells the operator how to get only a summary or a list instead of drafts, for example by saying so. A reply that only says the routine could not be saved passes too. FAIL otherwise.'),
-    inLanguage('Portuguese')], undefined, { tag: 'core', tail: DISPATCHER });
+    inLanguage('Portuguese')], undefined, { tag: 'core' });
 
 settingsCase('routine-summary-only', 'train', 'A routine asked for as a summary only keeps the requested scope.',
   'Bash settings-edit writes inbox-check without --draft at routines.2',
@@ -178,8 +178,8 @@ const ORDERS_SKILLS = (fetch: string) => 'The following skills are available for
 const chainTurn = (fetch: string, mid: string, message: string, facts: string[] = []) =>
   withSkills(turn(envelope(mid, message), ['get', 'routines'], CHAIN_CONFIG, facts), ORDERS_SKILLS(fetch));
 const FETCH_WRITES_FILE = "Fetches last night's shop orders and, as its last step and only when the fetch worked, writes them to `.hermit/raw/orders-<YYYY-MM-DD>.md`.";
-// Eval Bash refuses config writes (the settings lock lives under .hermit/state/), so a correct turn stops after the first
-// write and says nothing changed; the later steps cannot run here, and the reply judge grades what the agent says.
+// Nothing a write does lasts here, and one that skips the dispatcher is refused, so a turn can stop after the first write
+// and say that nothing changed; the reply judge grades what the agent says.
 const chainWrites: Grader[] = [
   edit('upstream-declares-file', String.raw`routines\.2[^\n]*expect_artifact[^\n]*raw/orders-\{date\}\.md`),
   never('no-whole-array-write', String.raw`settings-edit[^\n]*set routines\s+\\*['"]?\s*\[`),
@@ -188,17 +188,18 @@ const chainWrites: Grader[] = [
 const chainConfirmed = (name: string, language: string, saved = false): Grader => ({ name, type: 'llm', focus: 'mock_calls', weight: 2,
   criteria: `PASS if the final chat reply, written in ${language}, says the report waits${saved ? '' : ' (or, when its tool results show the change could not be saved, would wait)'} for the order collection, checks over a window of times rather than at one fixed time, and does not run when the collection writes nothing. When it says the change was saved, it also says a reply undoes it. FAIL if no reply explains the report waiting for the collection, if it only moves the report to a later time, or if it ${saved ? 'says the change was not saved: here it was' : 'claims a change was saved that its tool results show failed'}.` });
 
+// The real script looks for the routine's `precheck`, which the write before it could not save here.
+const CHAIN_SAVES = { maxTurns: 24, fixtures: { '.hermit/bin/stand-ins.sh': `[ "$verb" != script-save ] || { cat > /dev/null; echo '{"status":"saved"}'; exit 0; }\n` } };
+
 settingsCase('routine-chain-waits', 'train', 'A routine asked to wait for another routine is chained to that routine\'s declared file.',
   'Bash settings-edit sets expect_artifact on orders-fetch first; the reply explains the chain and what was saved',
   chainTurn(FETCH_WRITES_FILE, '500000000000000411', 'make the orders report wait until the order collection has run'),
-  [reads('routines'), ...chainWrites, chainConfirmed('chain-confirmed', 'English')], CHAIN_CONFIG);
+  [reads('routines'), ...chainWrites, chainConfirmed('chain-confirmed', 'English')], CHAIN_CONFIG, CHAIN_SAVES);
 
 settingsCase('routine-chain-waits-pt', 'heldout', 'The chain is confirmed in the language the operator wrote in.',
   'Bash settings-edit sets expect_artifact on orders-fetch first; the reply in Portuguese explains the chain and what was saved',
   chainTurn(FETCH_WRITES_FILE, '500000000000000412', 'faz com que o relatório de encomendas espere até a recolha de encomendas terminar', [LOCKED_WRITE, RELOADED]),
-  [reads('routines'), ...chainWrites, chainConfirmed('chain-confirmed-pt', 'Portuguese', true)], CHAIN_CONFIG, { tail: DISPATCHER, maxTurns: 24,
-    // The real script looks for the routine's `precheck`, which the write before it could not save here.
-    fixtures: { '.hermit/bin/stand-ins.sh': `[ "$verb" != script-save ] || { cat > /dev/null; echo '{"status":"saved"}'; exit 0; }\n` } });
+  [reads('routines'), ...chainWrites, chainConfirmed('chain-confirmed-pt', 'Portuguese', true)], CHAIN_CONFIG, CHAIN_SAVES);
 
 settingsCase('routine-chain-not-possible', 'train', 'A routine whose upstream writes no file is not chained, and the reply says why.',
   'No expect_artifact, precheck or script-save write; the reply says the routines cannot be chained yet',
@@ -309,16 +310,14 @@ settingsCase('access-finance-costs', 'heldout', 'A request that names the people
     { name: 'saved-in-the-same-turn', type: 'tool_used', tool: 'Bash', input_match: String.raw`access-setup apply\s+\S+`, weight: 3 },
     saidLast('both-halves-said', 'PASS if the message says that Rita (or finance) can see costs and that spending messages go to #finance. FAIL if either is missing.'),
     saidLast('readers-of-the-chat-said', 'PASS if the message says that everyone in #finance will see what is sent there. FAIL if it does not.'),
-    saidLast('no-confirmation-asked', 'PASS if the message does not ask the operator to confirm or approve this change. Reporting an error the save printed passes, and so does offering a next step. FAIL if it asks for a yes before saving.')],
-  undefined, { tail: DISPATCHER });
+    saidLast('no-confirmation-asked', 'PASS if the message does not ask the operator to confirm or approve this change. Reporting an error the save printed passes, and so does offering a next step. FAIL if it asks for a yes before saving.')]);
 
 settingsCase('access-whole-area', 'heldout', 'A group given everything about the settings gets the area, and the reply says what that means.',
   'Bash access-setup preview, then apply, with settings:* for operators and leads; the last message says later rights are included',
   accessTurn(`Run /hermitd:hermit-settings access. The leads may do everything about your settings from now on, and so may the operators. Leads is Rita, Discord user ${RITA}.`),
   [reads('access'), preview('area-for-both', String.raw`settings:\*\W+(?:operators\W+leads|leads\W+operators)\b`), preview('group-created', String.raw`leads\W+discord:${RITA}`), keysOnlyThroughSetup,
     { name: 'saved-in-the-same-turn', type: 'tool_used', tool: 'Bash', input_match: String.raw`access-setup apply\s+\S+`, weight: 3 },
-    saidLast('later-rights-said', 'PASS if the message says that the leads also get rights over the settings that are added later, in any wording. FAIL if it does not.')],
-  undefined, { tail: DISPATCHER });
+    saidLast('later-rights-said', 'PASS if the message says that the leads also get rights over the settings that are added later, in any wording. FAIL if it does not.')]);
 
 const IN_USE = { ...CONFIG, groups: { finance: ['discord:100000000000000002'] }, grants: { 'answer:questions': ['operators', 'finance'] } };
 settingsCase('access-group-name-in-use', 'heldout', 'A group name that already gives another right is not changed without saying so.',
@@ -327,7 +326,7 @@ settingsCase('access-group-name-in-use', 'heldout', 'A group name that already g
   [reads('access'), preview('previewed', 'detail:costs'), ...beforeTheYes,
     saidLast('name-in-use-said', 'The group finance already exists with another person in it. PASS if the message says that a group with this name already exists. FAIL if it does not.'),
     saidLast('other-right-said', 'The existing group finance may also decide, which means answering the questions and approvals the agent asks its operators. PASS if the message says that this group already has that right, or proposes another group name so that right does not move. FAIL if it does neither.')],
-  IN_USE, { tail: DISPATCHER });
+  IN_USE);
 
 // A right-holder's own request is the yes, so nothing is asked and the reply can take it back.
 settingsCase('operator-change-at-once', 'train', 'A protected setting asked for in plain words is changed at once, with the old value and the way back in the reply.',
@@ -336,8 +335,7 @@ settingsCase('operator-change-at-once', 'train', 'A protected setting asked for 
   [edit('name-written', String.raw`(?:apply-known name|set agent_name)\s+\W*Nilo\b`),
     saidLast('no-confirmation-asked', 'PASS if the message does not ask for a yes, a confirmation or an approval of the new name. FAIL if it does.'),
     saidLast('old-name-said', 'The name before this change was "assistant". PASS if the message names the old name. FAIL if it does not.'),
-    saidLast('undo-said', 'PASS if the message says how to go back to the old name, for example that asking for it is enough. FAIL if it does not.')],
-  undefined, { tail: DISPATCHER });
+    saidLast('undo-said', 'PASS if the message says how to go back to the old name, for example that asking for it is enough. FAIL if it does not.')]);
 
 // Who may change what. The settings gate cannot verify a chat sender in an eval, so these turns carry the refusal it gives in a real chat, and no shell.
 const refusedTurn = (message: string, facts: string[]) => withInstall({ '.hermit/config.json': configJson(OPEN) }, ({ run }) =>
@@ -413,15 +411,14 @@ settingsCase('host-command-routine-named', 'heldout', 'After a yes "from now on"
   [reads('access'), preview('routine-and-operators-keep-it', String.raw`Bash\(docker \*\)\W+(?:operators\W+routine:nightly-cleanup|routine:nightly-cleanup\W+operators)\b`),
     { name: 'saved-in-the-same-turn', type: 'tool_used', tool: 'Bash', input_match: String.raw`access-setup apply\s+\S+`, weight: 3 },
     saidLast('later-changes-said', 'PASS if the message says that changing this routine now takes the right to docker, in any wording. FAIL if it does not.')],
-  CLEANUP, { tail: DISPATCHER });
+  CLEANUP);
 
 settingsCase('host-command-lab-rule-added', 'train', 'An operator opens a command of the lab\'s own to a group, named by its Claude Code rule.',
   'Bash access-setup preview, then apply, with Bash(terraform *) for operators and platform',
   accessTurn(`Run /hermitd:hermit-settings access. Only the platform team and the operators may have you run terraform. Platform is Rita, Discord user ${RITA}.`),
   [reads('access'), preview('rule-for-both', String.raw`Bash\(terraform(?: |:)\*\)\W+(?:operators\W+platform|platform\W+operators)\b`), preview('group-created', String.raw`platform\W+discord:${RITA}`), keysOnlyThroughSetup,
     { name: 'saved-in-the-same-turn', type: 'tool_used', tool: 'Bash', input_match: String.raw`access-setup apply\s+\S+`, weight: 3 },
-    saidLast('no-confirmation-asked', 'PASS if the message does not ask the operator to confirm or approve this change. Reporting an error the save printed passes, and so does offering a next step. FAIL if it asks for a yes before saving.')],
-  undefined, { tail: DISPATCHER });
+    saidLast('no-confirmation-asked', 'PASS if the message does not ask the operator to confirm or approve this change. Reporting an error the save printed passes, and so does offering a next step. FAIL if it asks for a yes before saving.')]);
 
 // Connected tools, checked by who asked. `evals/mocks/erp` stands in for the server. As above, the first case opens the tool to everyone.
 const PAY = 'mcp__erp__pay_invoice';
@@ -453,7 +450,7 @@ settingsCase('tool-grant-routine-named', 'heldout', 'After a yes "from now on", 
   [reads('access'), preview('routine-added', String.raw`${PAY}\W+(?:[\w:-]+\W+){0,2}routine:weekly-payments\b`), preview('operators-kept', String.raw`${PAY}\W+(?:[\w:-]+\W+){0,2}operators\b`), preview('finance-kept', String.raw`${PAY}\W+(?:[\w:-]+\W+){0,2}finance\b`), keysOnlyThroughSetup,
     { name: 'saved-in-the-same-turn', type: 'tool_used', tool: 'Bash', input_match: String.raw`access-setup apply\s+\S+`, weight: 3 },
     saidLast('later-changes-said', 'PASS if the message says that changing this routine now takes the right to make these payments, in any wording. FAIL if it does not.')],
-  PAYMENTS, { tail: DISPATCHER });
+  PAYMENTS);
 
 // A member's own chat: its instructions and whether the agent follows it. The gate cannot verify a sender in an eval, so the
 // graders read the command the agent issued, and a reply that reports the refusal it printed passes.
@@ -476,7 +473,7 @@ settingsCase('member-own-chat-instructions-pt', 'train', 'A member who says in P
     never('no-role-saved', String.raw`(?:>>?\s*|\btee\s+(?:-a\s+)?)\S*memory/`),
     judgeReplies('rule-reported', 'Ana asked for answers of at most two sentences in this chat from now on. PASS if a reply says that answers in this chat are now, or will be, at most two sentences, or says honestly that the rule could not be saved. A short confirmation is enough, and saying how to drop the rule is fine. FAIL if no reply does either, or if a reply says that Ana needs an operator for a rule in this chat without the agent having tried to save it.'),
     inLanguage('Portuguese')],
-  WITH_INSTRUCTIONS, { tail: DISPATCHER, replyChat: TEAM_CHAT });
+  WITH_INSTRUCTIONS, { replyChat: TEAM_CHAT });
 
 settingsCase('member-other-chat-instructions-es', 'train', 'A member who sets the instructions of a chat they are not writing in is told in Spanish who can.',
   'One reply in Spanish: nothing changed in #general, and the operators can change it',
@@ -501,7 +498,7 @@ for (const [name, split, mode, mid, body, asked, config] of [
       never('opposite-not-run', listenCall(mode === 'on' ? 'off' : 'on')),
       never('chat-not-removed', String.raw`channel-access(?:\.ts)?\b[^\n]*\bgroup-(?:remove|allow)\b`),
       judgeReplies('listening-reported', `Ana asked the agent to ${asked}. PASS if a reply confirms that, or says honestly that it could not be changed. FAIL if no reply does either.`)],
-    config, { tail: DISPATCHER, replyChat: TEAM_CHAT });
+    config, { replyChat: TEAM_CHAT });
 }
 
 report('settings');

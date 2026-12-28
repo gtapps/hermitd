@@ -7,7 +7,9 @@ import {
 } from '../scripts/lib/upgrade-attempt';
 import { auditScope, snapshotOperatorFiles } from '../scripts/lib/upgrade-scope';
 import { readLedger, recordLedgerRow } from '../scripts/lib/upgrade-ledger';
-import { runBash, SCRIPTS_DIR } from './helpers/run';
+import { recordStep, resumeStep } from '../scripts/evolve-steps';
+import { mutateTask } from '../scripts/lib/tasks';
+import { runBash, runScript, SCRIPTS_DIR } from './helpers/run';
 import { hermit, withDir } from './helpers/workdir';
 
 test('mint records the actor, attempt and receipt with private modes', withDir((cwd) => {
@@ -311,4 +313,51 @@ test('a deferred health result is checked again instead of reused', withDir(asyn
   expect(result.stdout.trim()).not.toBe('OK');
   expect(result.exitCode).toBe(1);
   expect(readReceipt(dir, id).filter(event => event.event === 'health')).toHaveLength(2);
+}));
+
+test('a deferral that names no usable task is refused, and the one the upgrade skill shows finds its answer', withDir(async cwd => {
+  const dir = hermit(cwd);
+  const { attempt_id: id } = mint(dir, { source: 'evolve' });
+  const run = async (...args: string[]) => JSON.parse((await runScript('upgrade-attempt.ts', { cwd, args, env: { AGENT_DIR: dir } })).stdout);
+  const link = (fields: object) => run('event', id, 'deferred', JSON.stringify(fields));
+  const step = { id: 'hermitd@1.5.0#3', kind: 'prose' as const, plugin: 'hermitd', version: '1.5.0', text: 'Step', hash: 'hash', touches: [], plugin_root: cwd };
+  const options = ['Aplicar', 'Saltar'];
+  snapshotOperatorFiles(dir, id);
+  recordStep(dir, id, step, 'deferred', { deferred: { options } });
+  const { id: task_id } = mutateTask(dir, 'open', undefined, {
+    requester: 'agent', title: 'Escolha', done: 'Aplicado', 'waiting-on': 'admin', 'dedupe-key': `upgrade:${id}:${step.id}`,
+    decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1, options, resume: 'hermit-evolve/deferred-step.md#resume' }),
+  }, '') as { id: string };
+  const before = readReceipt(dir, id);
+  expect(await link({ step_id: step.id, task: task_id })).toEqual({ error: 'missing_field:task_id' });
+  expect(await run('defer', id, JSON.stringify({ step_id: step.id, task: task_id }))).toEqual({ error: 'missing_field:task_id' });
+  expect(await link({ task_id })).toEqual({ error: 'missing_field:step_id' });
+  expect(await link({ step_id: 'hermitd@1.5.0#9', task_id })).toEqual({ error: 'unknown_step' });
+  expect(await link({ step_id: step.id, task_id: 'T-missing' })).toEqual({ error: 'unknown_decision' });
+  const { id: answered } = mutateTask(dir, 'open', undefined, {
+    requester: 'agent', title: 'Antiga', done: 'Aplicado', 'waiting-on': 'admin',
+    decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1, options }),
+  }, '') as { id: string };
+  mutateTask(dir, 'answer', answered, { local: true, reply: options[0] }, '');
+  expect(await link({ step_id: step.id, task_id: answered })).toEqual({ error: 'already_answered' });
+  expect(await link({ step_id: step.id, task_id, generation: 2 })).toEqual({ error: 'wrong_generation' });
+  expect(await link({ step_id: step.id, task_id, options: ['Other', 'Words'] })).toEqual({ error: 'decision_not_linked' });
+  expect(readReceipt(dir, id)).toEqual(before);
+
+  const skill = fs.readFileSync(path.join(SCRIPTS_DIR, '../skills/hermit-evolve/SKILL.md'), 'utf8');
+  const shown = /upgrade-attempt event <attempt-id> deferred '(\{.*?\})'/.exec(skill)![1];
+  expect(await link(JSON.parse(shown.replace('<step-id>', step.id).replace('<T-id>', task_id)))).toMatchObject({ event: 'deferred', task_id });
+  mutateTask(dir, 'answer', task_id, { local: true, reply: options[0] }, '');
+  expect(await link({ step_id: step.id, task_id, generation: 1 })).toMatchObject({ event: 'deferred' });
+  expect(resumeStep(dir, id, step.id)).toMatchObject({ answer: options[0] });
+
+  // An entry that is no ledger step links without one, and does not hide a step id left out for a step.
+  expect(await run('defer', id, '{"instruction":"Choose","options":["Yes","No"]}')).toMatchObject({ event: 'deferred' });
+  expect(await link({ task_id })).toEqual({ error: 'missing_field:step_id' });
+  const { id: other } = mutateTask(dir, 'open', undefined, {
+    requester: 'agent', title: 'Choose', done: 'Done', 'waiting-on': 'admin', 'dedupe-key': `upgrade:${id}:choose`,
+    decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1, options: ['Yes', 'No'] }),
+  }, '') as { id: string };
+  expect(await link({ task: other })).toEqual({ error: 'missing_field:task_id' });
+  expect(await link({ task_id: other, generation: 1 })).toMatchObject({ event: 'deferred', task_id: other });
 }));

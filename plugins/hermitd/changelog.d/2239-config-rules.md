@@ -5,5 +5,5 @@
 
 ### Upgrade Instructions
 
-1. Run `bun <plugin_root>/scripts/settings-edit.ts <project_root>/.hermit/config.json migrate explicit-nulls`. It replaces each saved `null` that is now refused with the value it already works as, and nothing works differently afterwards. It prints `OK` when there is none. Otherwise tell the operator what it lists: `changed` holds the settings that got an explicit value, `removed` the ones that now use their default, and `left` the ones that still hold `null` because no other value means the same. For each setting in `left`, say what it does now and offer to set a value. Never choose one yourself.
+1. Run `.hermit/bin/hermitd-run settings-edit .hermit/config.json migrate explicit-nulls`. It replaces each saved `null` that is now refused with the value it already works as, and nothing works differently afterwards. It prints `OK` when there is none. Otherwise tell the operator what it lists: `changed` holds the settings that got an explicit value, `removed` the ones that now use their default, and `left` the ones that still hold `null` because no other value means the same. For each setting in `left`, say what it does now and offer to set a value. Never choose one yourself.
    touches: `.hermit/config.json`

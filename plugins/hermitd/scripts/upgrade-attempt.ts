@@ -4,6 +4,8 @@ import { readRoutineArmState } from './lib/routines/arm';
 import { restoreUpgradeFiles } from './lib/upgrade-scope';
 import { hermitDir } from './lib/cc-compat';
 import { emitJson, exitError, failJson, readStdin } from './lib/cli';
+import { decodeDecision, pendingDecision, readTasks } from './lib/tasks';
+import { readLedger, rowDecision } from './lib/upgrade-ledger';
 import { appendEvent, current, EVENTS, join, loadedUpgradeVersion, mint, parseActor, pendingNotePage, readReceipt, summary, withLock, type ReceiptEvent } from './lib/upgrade-attempt';
 
 async function fields(args: string[]): Promise<Record<string, unknown>> {
@@ -45,6 +47,37 @@ function upgradeVerdict(dir: string, id: string, since: string) {
     const result = restartRequired ? 'restart_required' : failures.length ? 'unhealthy' : deferred ? 'deferred' : 'healthy';
     return appendEvent(dir, id, 'health', { result, checks: { loaded: { loaded, applied }, routines, doctor }, verdict });
   }, { attemptId: id, refreshMs: 30_000 });
+}
+
+/**
+ * Records a deferral. One that names a task links it to an entry already on the receipt, and `evolve-steps resume` finds
+ * the answer only through that link, so one it could not read is refused here instead of when the answer comes.
+ */
+function recordDeferral(dir: string, id: string, data: Record<string, unknown>, link: boolean): ReceiptEvent {
+  if (link || ['step_id', 'task', 'task_id'].some(key => key in data)) {
+    if (typeof data.task_id !== 'string' || !data.task_id) exitError('missing_field:task_id');
+    const task = readTasks(dir).find(record => record.id === data.task_id);
+    if (!task?.decision) exitError('unknown_decision');
+    // `resume` reads a missing generation as the first.
+    if (decodeDecision(task.decision).generation !== (typeof data.generation === 'number' ? data.generation : 1)) exitError('wrong_generation');
+    const receipt = readReceipt(dir, id);
+    const ledger = readLedger(dir);
+    if (typeof data.step_id !== 'string' || !data.step_id) {
+      if (ledger.some(row => task.dedupe_key === `upgrade:${id}:${row.step_id}`) ||
+          !receipt.some(event => event.event === 'deferred' && !event.step_id && !event.task_id)) exitError('missing_field:step_id');
+    } else {
+      const rows = ledger.filter(row => row.step_id === data.step_id);
+      const row = rows.at(-1);
+      if (!row) exitError('unknown_step');
+      const known = receipt.filter(event => event.step_id === data.step_id);
+      // Only an answer given after the link counts.
+      if (!pendingDecision(task) && !known.some(event => event.task_id === data.task_id)) exitError('already_answered');
+      const events = [...known, { ...data, event: 'deferred' } as ReceiptEvent];
+      // A failed step has its question on the receipt already.
+      if (row.status === 'deferred' && rowDecision(rows, row, events)?.task_id !== data.task_id) exitError('decision_not_linked');
+    }
+  }
+  return appendEvent(dir, id, 'deferred', data);
 }
 
 async function main(): Promise<void> {
@@ -90,10 +123,12 @@ async function main(): Promise<void> {
   if (verb === 'event') {
     const [name, ...payload] = rest;
     if (!EVENTS.includes(name as ReceiptEvent['event'])) exitError('unknown_event');
+    if (name === 'deferred') emitJson(recordDeferral(dir, id, await fields(payload), true));
     emitJson(appendEvent(dir, id, name as ReceiptEvent['event'], await fields(payload)));
   }
-  if (verb === 'note' || verb === 'defer' || verb === 'finding') {
-    emitJson(appendEvent(dir, id, verb === 'defer' ? 'deferred' : verb, await fields(rest)));
+  if (verb === 'defer') emitJson(recordDeferral(dir, id, await fields(rest), false));
+  if (verb === 'note' || verb === 'finding') {
+    emitJson(appendEvent(dir, id, verb, await fields(rest)));
   }
   exitError('usage');
 }

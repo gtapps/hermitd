@@ -16,21 +16,21 @@ Templates live in `${CLAUDE_SKILL_DIR}/../../state-templates/docker/`.
 
 ## Commands
 
-- `channel-group-add`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-access.ts "<hermit_state_dir>" group-add`
-- `channel-pair`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-access.ts "<hermit_state_dir>" pair <channel> <code>`
-- `channel-policy`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-access.ts "<hermit_state_dir>" policy <channel> allowlist`
-- `channel-show`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-access.ts "<hermit_state_dir>" show <channel>`
-- `channel-ensure-defaults`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-access.ts "<hermit_state_dir>" ensure-defaults <channel>`
+- `channel-group-add`: `.hermit/bin/hermitd-run channel-access .hermit group-add`
+- `channel-pair`: `.hermit/bin/hermitd-run channel-access .hermit pair <channel> <code>`
+- `channel-policy`: `.hermit/bin/hermitd-run channel-access .hermit policy <channel> allowlist`
+- `channel-show`: `.hermit/bin/hermitd-run channel-access .hermit show <channel>`
+- `channel-ensure-defaults`: `.hermit/bin/hermitd-run channel-access .hermit ensure-defaults <channel>`
 - `channel-bot-id`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-bot-id.ts "<hermit_state_dir>" <channel> --write`
 - `channel-config-merge`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/hatch-config.ts "$(pwd)" --reinit`
 - `resolve-plugins`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/resolve-siblings.ts "$(pwd)" --dedupe`
-- `edit-setting`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts <PROJECT_ROOT>/.hermit/config.json set <path> <JSON-value>`
+- `edit-setting`: `.hermit/bin/hermitd-run settings-edit .hermit/config.json set <path> <JSON-value>`
 - `render-templates`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/render-docker-templates.ts <PROJECT_ROOT>`
 - `seed-manifest`: `echo '<the manifest_seed object only: {"plugin_version":...,"entries":[...]}>' | bun ${CLAUDE_PLUGIN_ROOT}/scripts/manifest-seed.ts <PROJECT_ROOT>/.hermit`
 - `install-cli`: `bun "${CLAUDE_PLUGIN_ROOT}/scripts/hermitd-cli.ts" install`
-- `login-mode`: `bun "${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts" .hermit/config.json set auth_mode login`
+- `login-mode`: `.hermit/bin/hermitd-run settings-edit .hermit/config.json set auth_mode login`
 - `apply-settings`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/apply-settings.ts <resolved-settings-file> deny standard`
-- `enable-watchdog`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json set watchdog.enabled true`
+- `enable-watchdog`: `.hermit/bin/hermitd-run settings-edit .hermit/config.json set watchdog.enabled true`
 
 ## Plan
 

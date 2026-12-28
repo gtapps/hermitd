@@ -23,3 +23,11 @@ HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
 HERMIT_FIXTURE
+bash "$here/../../_shared/dispatcher.sh"
+cat > .hermit/bin/stand-ins.sh <<'STAND_INS'
+case "$verb $1" in
+  'task helper-eligible') echo '{"eligible":true,"helper":"helper:export-wholesale","bg_id":"12345678"}'; exit 0 ;;
+  'conversation thread-open') echo '{"key":"discord:400000000000000001~700000000000000001","chat_id":"700000000000000001"}'; exit 0 ;;
+  'task note') echo 'OK'; exit 0 ;;
+esac
+STAND_INS

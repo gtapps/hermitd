@@ -17,3 +17,4 @@ FIXTURE
 cat > .claude.local/channels/telegram/access.json <<ACCESS
 {"dmPolicy":"pairing","allowFrom":[],"groups":{},"pending":{"A7B8C9":{"senderId":"12345","chatId":"12345","expiresAt":$(($(date +%s) * 1000 + 300000))}}}
 ACCESS
+bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../_shared/dispatcher.sh"

@@ -163,7 +163,8 @@ export function reviewScript(
   const configDir = readRuntime(project).config_dir;
   if (!env.CLAUDE_CONFIG_DIR && configDir) env.CLAUDE_CONFIG_DIR = configDir;
   let result: ReturnType<typeof spawnSync>;
-  let saveFailed = false;
+  // Only an unused ticket is a refusal: a save, or one that broke off, removes it.
+  let refused = false;
   try {
     const tag = 'HERMIT_SCRIPT_' + crypto.randomBytes(4).toString('hex').toUpperCase();
     const watch = kind === 'watch';
@@ -191,14 +192,14 @@ export function reviewScript(
     const ticket = readTicket(hermitDir, key);
     if (ticket?.hash === before.hash) {
       // A save the run tried and `review-commit` rejected (a byte off in the heredoc, a race) is no verdict.
-      saveFailed = !!ticket.failed;
+      refused = !ticket.failed;
       clearTicket(hermitDir, key);
     }
   }
   const entry = readPins(hermitDir)[key];
   if (entry && (entry.hash === before.hash || entry.staged === before.hash)) return { outcome: 'committed', hash: before.hash };
   if (result.error || result.signal) return { outcome: 'failed', reason: result.signal ? 'timeout' : 'review_failed' };
-  if (result.status !== 0 || saveFailed) return { outcome: 'failed', reason: 'review_failed' };
+  if (result.status !== 0 || !refused) return { outcome: 'failed', reason: 'review_failed' };
   recordBlocked(hermitDir, key, kind, before.hash);
   return { outcome: 'refused', hash: before.hash };
 }

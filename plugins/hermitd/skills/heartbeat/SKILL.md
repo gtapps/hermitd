@@ -132,7 +132,7 @@ Open `.hermit/HEARTBEAT.md` for the operator to modify.
 - If count > 10: note "Checklist: {count} items (recommended: ≤10). Move periodic items to routines?"
 - Ask what to add, remove, or change. Suggest additions based on project context.
 - Write updated checklist back.
-- Run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json record-file HEARTBEAT.md`. Relay `unchanged` as "checklist unchanged".
+- Run `.hermit/bin/hermitd-run settings-edit .hermit/config.json record-file HEARTBEAT.md`. Relay `unchanged` as "checklist unchanged".
 
 ### duty
 

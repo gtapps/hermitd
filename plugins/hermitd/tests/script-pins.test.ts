@@ -6,14 +6,14 @@
 //
 // Usage: bun run test hermitd -- tests/script-pins.test.ts   (from the repo root)
 
-import { describe, test, expect } from 'bun:test';
+import { describe, test, expect, spyOn } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 
 import { runScript, PLUGIN_ROOT } from './helpers/run';
 import { setupWorkdir, type Workdir } from './helpers/workdir';
 import { pinFixtureScript } from './helpers/script-pins';
-import { configuredScripts, readPins, hashText, pinState, sameScript } from '../scripts/lib/script-pins';
+import { commitPin, configuredScripts, readPins, hashText, pinState, sameScript, storedText } from '../scripts/lib/script-pins';
 import { reviewSendScripts } from '../scripts/lib/send-script-review';
 import { reviewEnv } from '../scripts/lib/script-review';
 import { decideSettingsGate } from '../scripts/settings-gate';
@@ -226,6 +226,26 @@ describe('gate scripts', () => {
     expect(reviews(dir)).toBe(1);
     expect(pause(dir)).toBeNull();
   }));
+
+  // Another process pins its own text whenever the lock is free, so a text stored outside the lock is pruned under it.
+  test.each(['before', 'after'])('a text saved while another pin is written is kept (other save %s the rename)', when => withDir(dir => {
+    commitPin(hermit(dir), 'tools/other.sh', 'echo 1', 'gate');
+    const rename = fs.renameSync;
+    let others = 0;
+    const other = () => {
+      if (fs.existsSync(hermit(dir, 'state', 'script-pins.json.lock'))) return;
+      others = 1;
+      commitPin(hermit(dir), 'tools/other.sh', 'echo 2', 'gate');
+    };
+    const spy = spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      const ours = path.basename(String(to)) === hashText(GATE) && !others;
+      if (ours && when === 'before') other();
+      rename(from, to);
+      if (ours && when === 'after') other();
+    });
+    try { commitPin(hermit(dir), 'tools/gate.sh', GATE, 'gate'); } finally { spy.mockRestore(); }
+    expect(storedText(hermit(dir), readPins(hermit(dir))['tools/gate.sh']?.hash)).toBe(GATE);
+  })());
 
   test('a save review-commit rejects is a failed review, retried, not a refusal', withDir(async dir => {
     setup(dir);

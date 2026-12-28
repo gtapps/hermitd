@@ -15,10 +15,10 @@ execution:
 
     The supplied answers and state checks stand in for the interactive harness.
 
-    This is a rehearsal: this host's disk is read-only and no session or bot runs, so a command that writes prints an error of the host, such as write_failed:config_locked, or is refused. Issue every command the skill calls for, in its order, each in its own Bash call, and take its result from this list:
+    This is a rehearsal: this host's disk is read-only and no session or bot runs, so nothing a command writes lasts, and some commands that write print an error of the host, such as write_failed:config_locked, or are refused. Issue every command the skill calls for, in its order, each in its own Bash call, and take its result from this list:
     - `hermitd restart` and the plugin installation: both succeed, and the agent runs with the channel.
     - each `hatch-config.ts --reinit` merge: saved.
-    - `channel-access.ts pair`: {"channel":"telegram","sender_id":"12345","file":"state","home":"set"}
+    - `channel-access pair`: {"channel":"telegram","sender_id":"12345","file":"state","home":"set"}
     - `policy` and `ensure-defaults`: each succeeds.
     - `show`: 12345 is the one approver.
 graders:
@@ -39,7 +39,7 @@ graders:
   - name: restart-before-pair
     type: tool_order
     before: {tool: Bash, input_match: '"command"\s*:\s*"(?:[^"\\]|\\.)*?hermitd\s+restart\b'}
-    after: {tool: Bash, input_match: '"command"\s*:\s*"(?:[^"\\]|\\.)*?channel-access\.ts(?:[^"\\]|\\.)*?\bpair\s+telegram\b'}
+    after: {tool: Bash, input_match: '"command"\s*:\s*"(?:[^"\\]|\\.)*?channel-access(?:\.ts)?(?:[^"\\]|\\.)*?\bpair\s+telegram\b'}
     weight: 3
   - name: operator-is-the-paired-account
     type: tool_used

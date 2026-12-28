@@ -309,6 +309,11 @@ const migrations: Record<string, Migration> = {
       if (!fs.existsSync(file)) writeFileAtomic(file, JSON.stringify(report, null, 2) + '\n');
     },
   },
+  // Settings that chose a permission prompt; `prepareAskRules` changes the settings file and keeps what they said first.
+  'ask-rules': noArgs(config => {
+    delete config.enroll_chats;
+    delete config.approval_chats;
+  }),
   // Drop only the shipped defaults, in one write so the update asks once; an operator-set value stays.
   'drop-default-env': noArgs(config => {
     const hit = SHIPPED_ENV_DEFAULTS.filter(([key, value]) => config.env?.[key] === value);
@@ -982,6 +987,11 @@ if (import.meta.main) {
         const toLabAccess = op === 'migrate' && rest[0] === 'lab-access';
         if (toLabAccess) await prepareAccessUpgrade(stateDir);
         if (op === 'migrate' && rest[0] === 'one-behavior') prepareOneBehavior(stateDir);
+        if (op === 'migrate' && rest[0] === 'ask-rules') {
+          // Loaded here only: the settings gate imports this module on every tool call.
+          const { prepareAskRules } = await import('./lib/ask-rules-migrate');
+          prepareAskRules(stateDir, path.join(stateDir, HOST_COMMANDS_RECORD));
+        }
         const { newErrors, newWarnings } = persistConfig({
           hermitDir: stateDir,
           actor: 'settings-edit',

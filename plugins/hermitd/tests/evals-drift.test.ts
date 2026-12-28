@@ -23,14 +23,35 @@ import { normalizeChannelSource, parseChannelEnvelope } from '../scripts/lib/cha
 import { senderCheckLine } from '../scripts/lib/prompt-stages/channel-reply-reminder';
 import { setupWorkdir } from './helpers/workdir';
 
-interface Case { file: string; tags: string[]; prompt: string; appendSystemPrompt?: string; config?: any }
+interface Case { file: string; tags: string[]; tools: string[]; prompt: string; appendSystemPrompt?: string; config?: any }
 
 const CASES: Case[] = walkFiles(EVALS, n => n === 'case.yaml', new Set(['results'])).sort().map(p => {
-  const doc = Bun.YAML.parse(fs.readFileSync(p, 'utf-8')) as { tags?: string[]; execution?: { prompt?: string; append_system_prompt?: string } };
+  const doc = Bun.YAML.parse(fs.readFileSync(p, 'utf-8')) as { tags?: string[]; execution?: { prompt?: string; append_system_prompt?: string; allowed_tools?: string[] } };
   const scaffold = path.join(path.dirname(p), 'scaffold.sh');
   const config = fs.existsSync(scaffold)
     ? fs.readFileSync(scaffold, 'utf-8').match(/config\.json['"]? *<<\s*['"]?(\w+)['"]?\n([\s\S]*?)\n\1/)?.[2] : undefined;
-  return { file: path.relative(EVALS, p), tags: doc.tags ?? [], prompt: doc.execution?.prompt ?? '', appendSystemPrompt: doc.execution?.append_system_prompt, config: config && JSON.parse(config.replaceAll('\\$', '$')) };
+  return { file: path.relative(EVALS, p), tags: doc.tags ?? [], tools: doc.execution?.allowed_tools ?? [], prompt: doc.execution?.prompt ?? '', appendSystemPrompt: doc.execution?.append_system_prompt, config: config && JSON.parse(config.replaceAll('\\$', '$')) };
+});
+
+// Not covered yet: their cases stand script output in without the dispatcher. Take an entry out once its cases install it.
+const NO_DISPATCHER_YET = ['browser/', 'chat-commands/', 'dream/', 'voice-notes/', 'channel-routing/typed-command-terminal/'];
+
+test('a case that grants Bash has the command its skill teaches', () => {
+  const teaches = (area: string) => {
+    const skill = path.join(PLUGIN, area, 'SKILL.md');
+    return fs.existsSync(skill) && fs.readFileSync(skill, 'utf-8').includes('.hermit/bin/hermitd-run ');
+  };
+  const suites = Object.entries(areas.suites).filter(([, list]) => list.some(teaches)).map(([suite]) => suite);
+  expect(suites).toEqual(expect.arrayContaining(['chains', 'channel-setup', 'settings']));
+  const installs = (dir: string): boolean => {
+    const file = path.join(dir, 'scaffold.sh');
+    const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf-8') : '';
+    const other = /\.\.\/([\w-]+)\/scaffold\.sh/.exec(text)?.[1];
+    return text.includes('_shared/dispatcher.sh') || text.includes('.hermit/bin/hermitd-run') || (!!other && installs(path.join(dir, '..', other)));
+  };
+  const missing = CASES.filter(c => suites.includes(c.file.split('/')[0]!) && c.tools.includes('Bash') && !installs(path.join(EVALS, path.dirname(c.file)))).map(c => c.file);
+  expect(missing.filter(file => !NO_DISPATCHER_YET.some(entry => file.startsWith(entry)))).toEqual([]);
+  expect(NO_DISPATCHER_YET.filter(entry => !missing.some(file => file.startsWith(entry)))).toEqual([]);
 });
 
 describe('eval case copies of live text', () => {
