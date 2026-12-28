@@ -4,7 +4,7 @@ import { readRoutineArmState } from './lib/routines/arm';
 import { restoreUpgradeFiles } from './lib/upgrade-scope';
 import { hermitDir } from './lib/cc-compat';
 import { emitJson, exitError, failJson, readStdin } from './lib/cli';
-import { decodeDecision, readTasks } from './lib/tasks';
+import { decodeDecision, pendingDecision, readTasks } from './lib/tasks';
 import { readLedger, rowDecision } from './lib/upgrade-ledger';
 import { appendEvent, current, EVENTS, join, loadedUpgradeVersion, mint, parseActor, pendingNotePage, readReceipt, summary, withLock, type ReceiptEvent } from './lib/upgrade-attempt';
 
@@ -69,7 +69,10 @@ function recordDeferral(dir: string, id: string, data: Record<string, unknown>, 
       const rows = ledger.filter(row => row.step_id === data.step_id);
       const row = rows.at(-1);
       if (!row) exitError('unknown_step');
-      const events = [...receipt.filter(event => event.step_id === data.step_id), { ...data, event: 'deferred' } as ReceiptEvent];
+      const known = receipt.filter(event => event.step_id === data.step_id);
+      // Only an answer given after the link counts.
+      if (!pendingDecision(task) && !known.some(event => event.task_id === data.task_id)) exitError('already_answered');
+      const events = [...known, { ...data, event: 'deferred' } as ReceiptEvent];
       // A failed step has its question on the receipt already.
       if (row.status === 'deferred' && rowDecision(rows, row, events)?.task_id !== data.task_id) exitError('decision_not_linked');
     }

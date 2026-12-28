@@ -334,6 +334,12 @@ test('a deferral that names no usable task is refused, and the one the upgrade s
   expect(await link({ task_id })).toEqual({ error: 'missing_field:step_id' });
   expect(await link({ step_id: 'hermitd@1.5.0#9', task_id })).toEqual({ error: 'unknown_step' });
   expect(await link({ step_id: step.id, task_id: 'T-missing' })).toEqual({ error: 'unknown_decision' });
+  const { id: answered } = mutateTask(dir, 'open', undefined, {
+    requester: 'agent', title: 'Antiga', done: 'Aplicado', 'waiting-on': 'admin',
+    decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1, options }),
+  }, '') as { id: string };
+  mutateTask(dir, 'answer', answered, { local: true, reply: options[0] }, '');
+  expect(await link({ step_id: step.id, task_id: answered })).toEqual({ error: 'already_answered' });
   expect(await link({ step_id: step.id, task_id, generation: 2 })).toEqual({ error: 'wrong_generation' });
   expect(await link({ step_id: step.id, task_id, options: ['Other', 'Words'] })).toEqual({ error: 'decision_not_linked' });
   expect(readReceipt(dir, id)).toEqual(before);
@@ -342,6 +348,7 @@ test('a deferral that names no usable task is refused, and the one the upgrade s
   const shown = /upgrade-attempt event <attempt-id> deferred '(\{.*?\})'/.exec(skill)![1];
   expect(await link(JSON.parse(shown.replace('<step-id>', step.id).replace('<T-id>', task_id)))).toMatchObject({ event: 'deferred', task_id });
   mutateTask(dir, 'answer', task_id, { local: true, reply: options[0] }, '');
+  expect(await link({ step_id: step.id, task_id, generation: 1 })).toMatchObject({ event: 'deferred' });
   expect(resumeStep(dir, id, step.id)).toMatchObject({ answer: options[0] });
 
   // An entry that is no ledger step links without one, and does not hide a step id left out for a step.
