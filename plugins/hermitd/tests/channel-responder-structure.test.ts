@@ -82,8 +82,8 @@ test('already-done replies target only the preceding explicit records', () => {
 });
 
 test('one answer route accepts tokens, numbers and labels and respects authority', () => {
-  expect(skill.slice(0, 20000)).toContain('task answer [<id>] --chat <key> --user <sender-id> --reply <token>');
-  expect(approvals).toContain('task answer [<task-id>] --chat <key> --user <sender-id> --reply');
+  expect(skill.slice(0, 20000)).toContain('task answer .hermit [<id>] --chat <key> --user <sender-id> --reply <token>');
+  expect(approvals).toContain('task answer .hermit [<task-id>] --chat <key> --user <sender-id> --reply');
   for (const status of ['match', 'ambiguous', 'refused', 'stale', 'none/no_pending']) expect(approvals).toContain(status);
   expect(approvals).toContain('Input "no" is an answer');
 });

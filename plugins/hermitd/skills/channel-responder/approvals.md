@@ -6,7 +6,7 @@ A clear reply applies only to records explicitly named by this chat's preceding 
 
 ## Answering a wait
 
-Map the reply by its meaning, in any language; do not match keywords. Pass yes, no, a number, an option label or `later` to `task answer [<task-id>] --chat <key> --user <sender-id> --reply '<token>'`. Omit id when the sender did not identify a record; the script owns matching and cross-chat isolation.
+Map the reply by its meaning, in any language; do not match keywords. Pass yes, no, a number, an option label or `later` to `task answer .hermit [<task-id>] --chat <key> --user <sender-id> --reply '<token>'`. Omit id when the sender did not identify a record; the script owns matching and cross-chat isolation.
 
 A bare deferral ("ask me later") is `later`: the script takes it when the decision offers that option, else returns `none/no_match` and the decision keeps waiting. A conditional reply ("yes, after Friday") is not a verdict: record nothing, say what you understood, leave it waiting.
 
