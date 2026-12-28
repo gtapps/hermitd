@@ -262,7 +262,7 @@ async function reviewCommit(dir: string, argv: string[]): Promise<void> {
   const disk = readScript(dir, key);
   if (disk === null || canonicalBundle(parsed.files) !== disk) return reject('content_mismatch');
   // The folder's own files are pinned, not the heredoc's, so the pin matches what loads.
-  commitPin(dir, key, disk, 'mod');
+  try { commitPin(dir, key, disk, 'mod'); } catch (error) { return reject(`save_failed:${(error as Error).message}`); }
   clearTicket(dir, key);
   return printJson({ status: 'saved', path: key, reload: queueReload(dir) });
 }

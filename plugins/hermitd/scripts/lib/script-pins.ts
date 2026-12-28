@@ -191,8 +191,9 @@ function pruneTexts(hermitDir: string, pins: Pins): void {
  * until `promoteStaged`, so the notice about the change still goes out the approved way.
  */
 export function commitPin(hermitDir: string, key: string, text: string, kind: PinKind, opts: { stage?: boolean } = {}): string {
-  const hash = storeText(hermitDir, text);
-  updatePins(hermitDir, pins => {
+  return updatePins(hermitDir, pins => {
+    // Stored under the lock: another save prunes every text that no pin names yet.
+    const hash = storeText(hermitDir, text);
     const prior = pins[key];
     const entry: PinEntry = prior ? { ...prior, kind } : { hash, kind, saved_at: '' };
     if (prior?.blocked) entry.blocked = prior.blocked.filter(h => h !== hash);
@@ -205,8 +206,8 @@ export function commitPin(hermitDir: string, key: string, text: string, kind: Pi
     }
     entry.saved_at = new Date().toISOString();
     pins[key] = entry;
+    return hash;
   });
-  return hash;
 }
 
 export function promoteStaged(hermitDir: string, key: string): void {

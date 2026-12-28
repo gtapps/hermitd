@@ -174,6 +174,15 @@ describe('saving a watch', () => {
     expect(Bun.spawnSync(['sh', '-c', command], { stdin: Buffer.from('not json'), stdout: 'ignore', stderr: 'ignore' }).exitCode).toBe(2);
   }));
 
+  test('a verdict that cannot be saved is no refusal', withDir(async (dir, bin) => {
+    configure(dir, [watch('w', 'echo hi')]);
+    fs.rmSync(hermit(dir, 'state', 'script-pins'), { recursive: true, force: true });
+    fs.writeFileSync(hermit(dir, 'state', 'script-pins'), '');
+    const { stdout } = await runScript('script-save.ts', { args: ['review', 'watch:w'], cwd: dir, env: { AGENT_DIR: hermit(dir), PATH: `${bin}:${process.env.PATH}` } });
+    expect(JSON.parse(stdout).status).toBe('unreviewed');
+    expect(readPins(hermit(dir))['watch:w'].blocked).toBeUndefined();
+  }));
+
   test('two reviews at the same moment each keep their own ticket', withDir(async (dir, bin) => {
     configure(dir, [watch('a', 'echo SLOW a'), watch('b', 'echo SLOW b')]);
     const review = (id: string) => runScript('script-save.ts', { args: ['review', `watch:${id}`], cwd: dir, env: { AGENT_DIR: hermit(dir), PATH: `${bin}:${process.env.PATH}` } });

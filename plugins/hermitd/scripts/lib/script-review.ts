@@ -190,7 +190,7 @@ export function reviewScript(
     // After a save the next text's review may already have its own ticket here.
     const ticket = readTicket(hermitDir, key);
     if (ticket?.hash === before.hash) {
-      // A save the run tried and `review-commit` rejected (a byte off in the heredoc, a race) is no verdict.
+      // A save the run tried and `review-commit` rejected or could not finish (a byte off in the heredoc, a full disk) is no verdict.
       saveFailed = !!ticket.failed;
       clearTicket(hermitDir, key);
     }

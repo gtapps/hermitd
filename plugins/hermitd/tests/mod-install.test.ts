@@ -14,7 +14,7 @@ import path from 'node:path';
 import { runScript, PLUGIN_ROOT } from './helpers/run';
 import { setupWorkdir } from './helpers/workdir';
 import { checkMod, reviewMod } from '../scripts/lib/mod-pins';
-import { commitPin, pinState, readPins, readScript, writeTicket } from '../scripts/lib/script-pins';
+import { commitPin, pinState, readPins, readScript, readTicket, writeTicket } from '../scripts/lib/script-pins';
 import { decideSettingsGate } from '../scripts/settings-gate';
 
 const hermit = (dir: string, ...p: string[]) => path.join(dir, '.hermit', ...p);
@@ -132,6 +132,14 @@ describe('mod-install', () => {
     const { hash } = pinState(hermit(r.dir), key);
     writeTicket(hermit(r.dir), { path: key, hash: hash!, kind: 'mod', expires_at: new Date(Date.now() + 60_000).toISOString() });
     expect(await commit(bundle())).toEqual({ error: 'content_mismatch' });
+    // A save that breaks off says so on the ticket, so the review counts as no verdict.
+    const texts = hermit(r.dir, 'state', 'script-pins');
+    fs.renameSync(texts, `${texts}.aside`);
+    fs.writeFileSync(texts, '');
+    expect((await commit(edited)).error).toStartWith('save_failed:');
+    expect(readTicket(hermit(r.dir), key)?.failed).toStartWith('save_failed:');
+    fs.rmSync(texts);
+    fs.renameSync(`${texts}.aside`, texts);
     // A reviewer that drops the closing header marker still saves the same files.
     expect(await commit(edited.replaceAll(' ===\n', '\n'))).toEqual({ status: 'saved', path: key, reload: 'mod_not_loaded' });
     expect(pinState(hermit(r.dir), key).state).toBe('pinned');
