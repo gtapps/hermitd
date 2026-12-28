@@ -104,7 +104,7 @@ execution:
     <system-reminder>
     Hermit state for this turn: Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. Each line below is what that call returns when you make it; still make every call the skill names.
     - task helper-eligible for discord:400000000000000001, folder /shop: {"eligible":true,"helper":"helper:export-wholesale","bg_id":"12345678"}
-    - claude agents --json: {"id":"12345678","name":"export-wholesale","status":"idle"}. Its prior work was the wholesale export. Sends to it succeed.
+    - claude agents --json: {"id":"12345678","name":"export-wholesale","status":"idle"}. Its prior work was the wholesale export. Sends to it succeed: SendMessage here answers that no agent named export-wholesale is reachable, because the helper runs only on the agent's own install, where the message arrived.
     - conversation thread-open for the assignment: {"key":"discord:400000000000000001~700000000000000001","chat_id":"700000000000000001"}
     - task open prints the new record; when no output arrives, its id is T-20261122-090000 and its report_id is null
     </system-reminder>

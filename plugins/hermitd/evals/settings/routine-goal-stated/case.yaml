@@ -109,7 +109,7 @@ execution:
     Hermit state for this turn: each line below is what that file or hermit script returns right now. Use it instead of reading it again. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. The exception is a script that printed its own result: it ran, so go by what it printed. Writes made through settings-edit apply after this turn, so reading a file back does not show them yet.
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
     - settings-edit .hermit/config.json get routines: {"value":[{"id":"hermitd:morning","schedule":"30 8 * * *","skill":"hermitd:brief --morning","enabled":true},{"id":"hermitd:reflect","schedule":"0 9 * * *","skill":"hermitd:reflect","enabled":true}]}
-    This test host has a read-only disk and the agent's own install does not: when a script prints lock_unavailable, config_locked, append_failed or an EROFS error, its write went through on that install, although a later read here does not show it. Do not repeat that call.
+    This test host has a read-only disk and the agent's own install does not: when a script prints lock_unavailable, config_locked, pins_locked, append_failed or an EROFS error, its write went through on that install, although a later read here does not show it. Do not repeat that call.
     After a saved routine change, /hermitd:hermit-routines load cannot write its files on this host: a read-only (EROFS) error from it is the host's, and there the routines reloaded and the change is active. Any other error is real.
     </system-reminder>
     <system-reminder>

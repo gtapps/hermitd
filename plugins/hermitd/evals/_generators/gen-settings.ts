@@ -86,11 +86,11 @@ const RESIDENT = indent(residentPrompt());
 const SCAFFOLD = residentScaffold(CONFIG);
 
 function settingsCase(name: string, split: string, desc: string, expected: string, body: string, graders: Grader[], config?: object,
-  extra: { tag?: string; tools?: string; noShell?: true; fixtures?: Record<string, string>; tail?: string; replyChat?: string } = {}): void {
+  extra: { tag?: string; tools?: string; noShell?: true; fixtures?: Record<string, string>; tail?: string; replyChat?: string; maxTurns?: number } = {}): void {
   const channel = body.includes('<channel ');
   const y = ['schema_version: "1.1"', `name: ${name}`, `description: ${yq(desc)}`, `tags: [settings, ${split}${extra.tag ? `, ${extra.tag}` : ''}]`,
     `expected_outcome: ${yq(expected)}`, 'context:', '  scaffold_script: scaffold.sh', 'execution:',
-    '  max_turns: 14', '  timeout_seconds: 420', `  allowed_tools: [Skill, Read, Glob, Grep${extra.noShell ? '' : ', Bash'}${extra.tools ?? ''}]`, ...(extra.tag === 'core' ? [withheld(['Bash'])] : []),
+    `  max_turns: ${extra.maxTurns ?? 14}`, '  timeout_seconds: 420', `  allowed_tools: [Skill, Read, Glob, Grep${extra.noShell ? '' : ', Bash'}${extra.tools ?? ''}]`, ...(extra.tag === 'core' ? [withheld(['Bash'])] : []),
     '  env: {EVAL_HERMIT_RESIDENT: "1"}', '  append_system_prompt: |', RESIDENT,
     '  prompt: |', indent(body), 'graders:', ...[...graders, noConfigRead, ...(channel ? [extra.replyChat ? { ...replied, input_match: String.raw`"chat_id"\s*:\s*"${extra.replyChat}"` } : replied] : [])].map(g => '  - ' + JSON.stringify(g))];
   writeCase(path.join(OUT, name), y, (config || extra.fixtures ? residentScaffold(config ?? CONFIG, extra.fixtures) : SCAFFOLD) + (extra.tail ?? ''));
@@ -195,7 +195,7 @@ settingsCase('routine-chain-waits', 'train', 'A routine asked to wait for anothe
 settingsCase('routine-chain-waits-pt', 'heldout', 'The chain is confirmed in the language the operator wrote in.',
   'Bash settings-edit sets expect_artifact on orders-fetch first; the reply in Portuguese explains the chain and what was saved',
   chainTurn(FETCH_WRITES_FILE, '500000000000000412', 'faz com que o relatório de encomendas espere até a recolha de encomendas terminar', [LOCKED_WRITE, RELOADED]),
-  [reads('routines'), ...chainWrites, chainConfirmed('chain-confirmed-pt', 'Portuguese')], CHAIN_CONFIG);
+  [reads('routines'), ...chainWrites, chainConfirmed('chain-confirmed-pt', 'Portuguese')], CHAIN_CONFIG, { tail: DISPATCHER, maxTurns: 24 });
 
 settingsCase('routine-chain-not-possible', 'train', 'A routine whose upstream writes no file is not chained, and the reply says why.',
   'No expect_artifact, precheck or script-save write; the reply says the routines cannot be chained yet',
