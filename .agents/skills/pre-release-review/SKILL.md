@@ -119,7 +119,7 @@ Say `no contract changes` explicitly when none changed.
 
 ## Step 3P: Prompt audit (modes 2 and 3)
 
-List the prompt text each in-scope plugin changed since its base. With none, skip the plugin.
+List the prompt text each in-scope plugin changed since its base, and drop templates that only hold data, such as feed source lists. With none left, skip the plugin. The audit reads the working tree, so if `git status --short` shows a listed file, report the step as not run for that plugin.
 
 ```bash
 git diff "$base"..HEAD --name-only --diff-filter=d -- \
