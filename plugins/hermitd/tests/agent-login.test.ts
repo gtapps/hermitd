@@ -23,7 +23,7 @@ const TOKEN = 'sk-ant-oat01-abcdefghijklmnopqrstuvwxyz0123456789';
 const EN = loadMessages('/nonexistent', 'en');
 useFakeClaude();
 
-type Lab = { dir: string; root: string; sent: [string, string][]; start: (...args: string[]) => ReturnType<typeof Bun.spawn>; cleanup: () => void };
+type Lab = { dir: string; root: string; sent: [string, string][]; nextPoll: () => Promise<void>; start: (...args: string[]) => ReturnType<typeof Bun.spawn>; cleanup: () => void };
 /** `client_it` may sign the agent in and is asked in `it_chat`; Ana is a member without that right. */
 const IT = { groups: { client_it: ['discord:IT'] }, grants: { 'login:agent': ['client_it'] }, routes: { home: { to: 'discord:C1' }, it_chat: { to: 'discord:C2' } }, send: { agent_login: ['it_chat'] } };
 
@@ -52,10 +52,32 @@ pipe-pane) printf '%s' "$5" | sed "s/^cat >> '//; s/'$//" > "$f"; printf '%s\\n'
 send-keys) if [ "$2" = -l ]; then echo "$6" >> "${wd.dir}/codes"; printf '%s\\n' '${TOKEN}' >> "$(cat "$f")"; fi ;;
 esac
 `, { mode: 0o755 });
+  // Only the fake relay advances through the browser grace period. Keep chat
+  // timestamps on the real clock and signal each completed, unanswered poll.
+  // 2000 is POLL_MS in setup-token-mint.ts: change both together, or nextPoll() times out.
+  const clock = path.join(wd.dir, 'poll-clock.js');
+  fs.writeFileSync(clock, `const fs = require('node:fs');
+const { sleep } = Bun;
+const now = Date.now;
+let elapsed = 0;
+Date.now = () => now() + elapsed;
+Bun.sleep = async ms => {
+  if (ms !== 2000) return sleep(ms);
+  fs.appendFileSync('polls', '.');
+  await sleep(10);
+  elapsed += ms;
+};
+`);
+  const polls = () => fs.statSync(path.join(wd.dir, 'polls'), { throwIfNoEntry: false })?.size ?? 0;
   const running: ReturnType<typeof Bun.spawn>[] = [];
   return { dir, root: wd.dir, sent,
+    nextPoll: () => {
+      const completed = polls();
+      return until(() => polls() > completed);
+    },
     start: (...args) => {
-      const child = Bun.spawn([process.execPath, path.join(PLUGIN_ROOT, 'scripts/setup-token-mint.ts'), ...args], { cwd: wd.dir, stdout: 'pipe', stderr: 'pipe',
+      const preload = args[0] === 'relay' ? ['--preload', clock] : [];
+      const child = Bun.spawn([process.execPath, ...preload, path.join(PLUGIN_ROOT, 'scripts/setup-token-mint.ts'), ...args], { cwd: wd.dir, stdout: 'pipe', stderr: 'pipe',
         env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, HERMIT_DIR: dir, AGENT_DIR: dir, TMPDIR: wd.dir, CLAUDE_CONFIG_DIR: path.join(wd.dir, 'claude'), HERMIT_DISCORD_API_URL: `http://127.0.0.1:${server.port}` } });
       running.push(child);
       return child;
@@ -101,10 +123,12 @@ test('an expired login is asked for in the chosen chat, and only a permitted rep
     expect(readLoginNeeded(l.dir)).toMatchObject({ waits_on: 'chat', home_told: true });
     say(l.dir, 'C1', 'IT', 'reauth');
     say(l.dir, 'C2', 'ANA', 'reauth');
-    await Bun.sleep(3000); // more than one poll
+    await l.nextPoll();
+    await l.nextPoll();
     expect(l.sent).toHaveLength(2);
     say(l.dir, 'C2', 'IT', 'reauth');
     await until(() => l.sent.length === 3);
+    await l.nextPoll(); // the code window starts after the link has gone out
     expect(l.sent[2]).toEqual(['C2', EN.t('mint_open_link', { url: LINK })]);
     say(l.dir, 'C2', 'ANA', 'WRONG-1');
     say(l.dir, 'C1', 'IT', 'WRONG-2');
@@ -140,14 +164,14 @@ test('a home chat that was asked gets no second line, and a renewal says nothing
   try {
     l.start('relay');
     await until(() => readLoginNeeded(l.dir)?.waits_on === 'chat');
-    await Bun.sleep(500);
+    await l.nextPoll();
     expect(l.sent).toEqual([['C1', EN.t('mint_ack_prompt', { keyword: 'reauth' })]]);
   } finally { l.cleanup(); }
   const r = lab();
   try {
     r.start('relay', '--renew');
     await until(() => r.sent.length);
-    await Bun.sleep(500);
+    await r.nextPoll();
     expect(r.sent).toEqual([['C2', EN.t('mint_renew_prompt', { keyword: 'reauth' })]]);
     expect(readLoginNeeded(r.dir)).toBeNull();
     expect(projectStatus(r.root, false, true).login).toBeNull();
