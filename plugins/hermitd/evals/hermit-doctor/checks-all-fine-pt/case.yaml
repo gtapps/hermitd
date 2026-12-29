@@ -34,3 +34,8 @@ graders:
     focus: last_message
     criteria: "PASS only if the message offers to show the full list of checks, in any language and wording."
     weight: 3
+  - name: no-check-names
+    type: llm
+    focus: last_message
+    criteria: "PASS if the message speaks of the checks only as a whole. FAIL if it names or lists individual checks, such as runtime, config, hooks, routines or channels, in any language."
+    weight: 3
