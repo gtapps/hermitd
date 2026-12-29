@@ -54,6 +54,7 @@ esac
 `, { mode: 0o755 });
   // Only the fake relay advances through the browser grace period. Keep chat
   // timestamps on the real clock and signal each completed, unanswered poll.
+  // 2000 is POLL_MS in setup-token-mint.ts: change both together, or nextPoll() times out.
   const clock = path.join(wd.dir, 'poll-clock.js');
   fs.writeFileSync(clock, `const fs = require('node:fs');
 const { sleep } = Bun;
