@@ -93,7 +93,7 @@ describe('lines changed since the last dream', () => {
   });
   test('other changes to that page go through', async () => {
     const n = corrected(); n.begin(start + DAY);
-    for (const content of [page('9 days', '- Boxes: 6 days\n'), page('9 days').replace('## Flour', '## Suppliers'), page('9 days').replace('- Flour', '  -   Flour')]) {
+    for (const content of [page('9 days', '- Boxes: 6 days\n'), page('9 days').replace('- Flour', '  -   Flour')]) {
       expect(await n.reason('Write', { content })).toBe('');
     }
     expect(await n.reason('Edit', { old_string: 'Lead times.', new_string: 'Delivery times.' })).toBe('');
@@ -107,7 +107,8 @@ describe('lines changed since the last dream', () => {
     const n = nights(), rows = (flour: string) => `## Flour\n- ${flour}\n## Rice\n- 9 days\n`;
     n.day(start - 2 * DAY, rows('11 days')); n.talk(start - HOUR); n.end(n.begin(start));
     n.day(start + 12 * HOUR, rows('9 days')); n.begin(start + DAY);
-    expect(await n.reason('Write', { content: rows('11 days') })).toContain('- 9 days');
+    expect(await n.reason('Write', { content: rows('11 days') })).toContain('## Flour\n- 9 days');
+    expect(await n.reason('Write', { content: `## Eggs\n- 9 days\n${rows('11 days')}` })).toContain('## Flour\n- 9 days');
   });
   test('a correction someone makes while the dream runs is held the next night, and the dream\'s own line is not', async () => {
     const n = nights(); n.day(start - 2 * DAY, page('11 days')); n.talk(start - HOUR);
@@ -148,8 +149,9 @@ describe('lines changed since the last dream', () => {
     expect(await n.revert()).toContain('- Flour: 9 days from order');
     expect(await n.reason('Edit', { old_string: '- Written by the dream\n', new_string: '' })).toBe('');
   });
-  test('an edit made after a run crashed is held, though that run closes later', async () => {
+  test('an edit made after a run crashed is held, though that run wrote the same line and closes later', async () => {
     const n = nights(); n.day(start - 2 * DAY, page('11 days')); n.talk(start - HOUR); n.begin(start);
+    expect(await n.reason('Edit', { old_string: '11 days', new_string: '9 days' })).toBe('');
     n.day(start + 12 * HOUR, page('9 days')); n.begin(start + DAY);
     expect(await n.revert()).toContain('- Flour: 9 days from order');
   });

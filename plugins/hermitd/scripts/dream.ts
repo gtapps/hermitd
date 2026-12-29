@@ -296,16 +296,17 @@ function facts(text: string): string[] {
   return body.split('\n').map(line => line.trim().replace(/\s+/g, ' ')).filter(line => line && !line.startsWith('MOVED TO '));
 }
 /**
- * The lines of a topic page that state something: its body without headings and rules, and its summary. A repeat of
- * a line ends in one more space each time, so the same value under two headings counts twice.
+ * The lines of a topic page that state something, each after the heading it stands under, so the same value in two
+ * sections is two lines. Rules are left out, and the frontmatter gives only its summary.
  */
 export function pageLines(text: string): string[] {
-  const summary = parseFrontmatter(text)?.summary, seen = new Map<string, number>();
-  return [...facts(text).filter(line => !line.startsWith('#') && /[\p{L}\p{N}]/u.test(line)), ...(summary ? [`summary: ${summary}`] : [])].map(line => {
-    const repeat = seen.get(line) ?? 0;
-    seen.set(line, repeat + 1);
-    return line + ' '.repeat(repeat);
-  });
+  const summary = parseFrontmatter(text)?.summary, lines = summary ? [`\nsummary: ${summary}`] : [];
+  let heading = '';
+  for (const line of facts(text)) {
+    if (line.startsWith('#')) heading = line;
+    else if (/[\p{L}\p{N}]/u.test(line)) lines.push(`${heading}\n${line}`);
+  }
+  return lines;
 }
 /**
  * Marks the lines changed outside the dream, which dream-fence keeps the workers from undoing. A line stays marked
@@ -404,7 +405,8 @@ function closeRun(dir: string, value: State, result: Json, abandoned = false): J
   fs.rmSync(path.join(run, 'inputs'), { recursive: true, force: true });
   writeFileAtomic(path.join(run, 'finished.json'), JSON.stringify(digest) + '\n', 0o600);
   appendJsonlLine(path.join(dir, 'state/dream-log.jsonl'), JSON.stringify(digest));
-  markLines(value, manifest.compiled_dir, run);
+  // An abandoned run closes the next night, after a day of other edits, so its record settles nothing.
+  markLines(value, manifest.compiled_dir, abandoned ? undefined : run);
   value.running = null;
   saveState(dir, value);
   retainRuns(dir);

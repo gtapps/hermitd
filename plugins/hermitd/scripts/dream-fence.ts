@@ -43,7 +43,7 @@ async function undoes(dir: string, file: string, tool: string, input: Record<str
   }
   const next = tool === 'Write' ? String(input.content) : input.replace_all ? text.replaceAll(from, () => to) : text.replace(from, () => to);
   const after = pageLines(next), lost = marked.filter(line => !after.includes(line));
-  if (lost.length) return `Changed since the last dream, so tonight these lines stay on this page exactly as they are:\n${lost.join('\n')}\nMake your other changes and leave them`;
+  if (lost.length) return `Changed since the last dream, so tonight these lines stay on this page exactly as they are:\n${lost.join('\n').trim()}\nMake your other changes and leave them`;
   appendJsonlLine(path.join(state.running.run_dir, 'written.jsonl'), JSON.stringify({ page, lines: after.filter(line => !before.includes(line)) }));
   return null;
 }
