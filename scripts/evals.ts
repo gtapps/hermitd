@@ -161,6 +161,9 @@ function keepTranscripts(doc: any, dir: string): void {
 
 const resultOf = (doc: any, c: Case) => doc.cases.find((d: any) => d.dir === `evals/${c.id}`);
 
+// A run that hit a usage limit or an API error has no grades, and the native `partial` stays false. One without a transcript cannot be read.
+const graded = (r: any) => fs.existsSync(r.tracePath ?? '') && !r.skippedPaidGraders && !(r.error && !r.graders?.length);
+
 function run(argv: string[]): void {
   const targets: string[] = [];
   const flags: Record<string, string> = {};
@@ -222,8 +225,6 @@ function run(argv: string[]): void {
     }
     spent += doc.costUsd;
     keepTranscripts(doc, dir);
-    // A run that hit a usage limit or an API error has no grades, and the native `partial` stays false. One without a transcript cannot be read.
-    const graded = (r: any) => fs.existsSync(r.tracePath ?? '') && !r.skippedPaidGraders && !(r.error && !r.graders?.length);
     const ok = new Set<Case>();
     for (const c of group.cases) {
       const result = resultOf(doc, c);
@@ -237,7 +238,8 @@ function run(argv: string[]): void {
     const first = call(`group-${i + 1}`, group, runs);
     // Misses are what the comparison arms measure, so only the full plugin repeats them.
     if (!first || without) return;
-    const missed = group.cases.filter(c => resultOf(first.doc, c)?.arms.with.some((r: any) => !r.passed));
+    // Repeats measure a graded miss. They cannot stand in for an ungraded run, so its suite stays due.
+    const missed = group.cases.filter(c => resultOf(first.doc, c)?.arms.with.some((r: any) => graded(r) && !r.passed));
     const repeats = missed.length ? call(`rerun-${i + 1}`, { ...group, cases: missed }, RERUNS) : null;
     for (const c of first.ok) if (!missed.includes(c) || repeats?.ok.has(c)) finished.add(c);
   });

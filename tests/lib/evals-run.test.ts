@@ -11,7 +11,7 @@ let home: string;
 let calls: string;
 
 // Records the call, then writes a result for every case left in the plugin copy. MISS names a case that fails,
-// LIMITED one whose planned run hits a usage limit; CUT leaves the no-plugin arm empty.
+// LIMITED one whose planned run hits a usage limit, LIMITED_ONCE one where only the first of 3 does; CUT leaves the no-plugin arm empty.
 const STUB = `#!${process.execPath}
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,9 +22,9 @@ fs.appendFileSync(process.env.CALLS, JSON.stringify({ args, cases, cwd: process.
 if (process.env.CRASH) process.exit(1);
 const runs = Number(after('--runs'));
 const cost = Number(process.env.COST ?? 0.1);
-const limited = c => c === process.env.LIMITED && runs === 1;
+const limited = (c, i) => (c === process.env.LIMITED && runs === 1) || (c === process.env.LIMITED_ONCE && runs === 3 && i === 0);
 const trace = c => { const f = path.join(process.env.TMPDIR, path.basename(c) + '.jsonl'); fs.writeFileSync(f, c); return f; };
-const arm = c => Array.from({ length: runs }, () => ({ tracePath: limited(c) || process.env.NO_TRACE ? '/no/such/trace' : trace(c), passed: c !== process.env.MISS && !limited(c), costUsd: cost, durationSeconds: 1, error: limited(c) ? 'API error 429' : null, graders: [] }));
+const arm = c => Array.from({ length: runs }, (_, i) => ({ tracePath: limited(c, i) || process.env.NO_TRACE ? '/no/such/trace' : trace(c), passed: c !== process.env.MISS && !limited(c, i), costUsd: cost, durationSeconds: 1, error: limited(c, i) ? 'API error 429' : null, graders: [] }));
 const doc = { costUsd: cost * runs * cases.length, partial: false, claudeVersion: 'stub', suite: { modelOverride: after('--model'), threshold: 1 },
   cases: cases.map(c => ({ name: path.basename(c), dir: 'evals/' + c, graders: [], arms: { with: arm(c), ...(after('--ablation') === 'with-without' && { without: process.env.CUT ? [] : arm(c) }) } })) };
 fs.writeFileSync(path.join(after('--output-dir'), 'aggregate-result.json'), JSON.stringify(doc));
@@ -104,10 +104,33 @@ describe('evals run', () => {
     expect(r.code).toBe(1);
   });
 
-  test('a planned run without grades leaves its suite due even after graded repeats, and settles the other', () => {
+  test('a usage limit leaves its suite due without retries and settles the other suite', () => {
     const r = evals(['run', 'about-hermitd', 'chat-commands', '--model', 'sonnet', '--spend', '50'], { LIMITED: 'chat-commands/shared-change' });
+    expect(r.started.flatMap(call => call.cases).filter(c => c === 'chat-commands/shared-change')).toHaveLength(1);
     expect(r.run).toMatchObject({ complete: false, suites: ['about-hermitd'] });
     expect(r.code).toBe(1);
+  });
+
+  test('only the graded miss repeats in a group with an ungraded case', () => {
+    const r = evals(['run', 'chat-commands', '--model', 'sonnet', '--spend', '20'], {
+      LIMITED: 'chat-commands/shared-change', MISS: 'chat-commands/local-edit',
+    });
+    expect(r.started).toHaveLength(2);
+    expect(r.started[1].cases).toEqual(['chat-commands/local-edit']);
+    expect(r.run).toMatchObject({ complete: false, suites: [] });
+    expect(r.run.spent).toBeCloseTo(0.7);
+    expect(r.code).toBe(1);
+  });
+
+  test('among several planned runs, only a graded miss repeats, and an ungraded run still leaves the suite due', () => {
+    const args = ['run', 'chat-commands', '--model', 'sonnet', '--runs', '3', '--spend', '50'];
+    const missed = evals(args, { LIMITED_ONCE: 'chat-commands/shared-change', MISS: 'chat-commands/shared-change' });
+    expect(missed.started.map(call => call.cases.length)).toEqual([3, 1]);
+    expect(missed.started[1].cases).toEqual(['chat-commands/shared-change']);
+    expect(missed.run).toMatchObject({ complete: false, suites: [] });
+    const passed = evals(args, { LIMITED_ONCE: 'chat-commands/shared-change' });
+    expect(passed.started).toHaveLength(1);
+    expect(passed.run).toMatchObject({ complete: false, suites: [] });
   });
 
   test('a graded run without a transcript does not settle its suite', () => {
