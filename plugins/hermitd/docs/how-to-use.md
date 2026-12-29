@@ -99,13 +99,13 @@ Rule of thumb: `CLAUDE.md` is read by every session in the project, helpers and 
 
 | What you want | Where it goes | What it does |
 | --- | --- | --- |
-| Something that must never happen, such as placing an order | A saved rule: ask the agent, or use `/hermitd:hermit-settings rules`. In chat, only [someone the lab named](access-model.md#standing-rules) can save one | Enforced in auto mode only, by Claude Code's own check. Takes effect when the agent next restarts, for the agent and for helpers it launches on this machine after that. |
+| Something that must never happen, such as placing an order | A saved rule: ask the agent, or use `/hermitd:hermit-settings rules`. In chat, only [someone the lab named](access-model.md#standing-rules) can save one | Enforced in auto mode only, by Claude Code's own check. Takes effect when the agent next restarts, for the agent and for local helpers it launches after that. |
 | How everyone works in this folder | `CLAUDE.md` | Read by the agent and its helpers. The check sees it too, but it is weaker than a saved rule for limits on actions Claude Code does not already treat as risky. |
-| The agent's role, tone and priorities | `INSTRUCTIONS.md`, with tone in its `voice` setting | Guides the main agent. Not enforced: the check does not see it. |
+| The agent's role, tone and priorities | `INSTRUCTIONS.md`, with tone in the `voice` setting of `config.json` | Guides the main agent. Not enforced: the check does not see it. |
 
 A saved rule goes in one of two lists. `hard_deny` holds even when someone asks. `soft_deny` gives way when someone asks for that exact action, and a helper's task that names the action counts as asking. For what must never happen, use `hard_deny` and write the sentence without an exception: "never place an order", not "never place an order unless someone asks".
 
-A saved rule does not reach helpers on another machine, sessions opened through the Remote Control gate, or workers that are not Claude Code. Write the limit into the task you give those.
+A saved rule does not reach helpers sent to a [Remote Control environment](remote-endpoint.md#use-it-as-a-helper-environment), sessions opened through the Remote Control gate, or workers that are not Claude Code. Write the limit into the task you give those.
 
 ### Replacing the resident prompt
 
