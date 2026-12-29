@@ -75,7 +75,7 @@ First apply `reference.md` § Standing role.
 
 Precedence: hook-classified commands, then a done-items clear, then a task decision answer, then an annotated task thread, then a selected-task continuation, then general classification.
 
-Replies to interrupted routine offers are new requests. Use this chat's history even after restart. Clarify if needed and check authority. On yes, check live workers, prior sends and external state. Never race workers. Do only proven missing work. If unsure, ask before repeating an action.
+Replies to routine rerun offers are new requests. Use this chat's history across restarts. Check authority. Clarify as needed. On yes, check live workers, prior sends and external state. Never race workers. Do only proven missing work. If unsure, ask first.
 
 Invoke `/hermitd:task` for an assignment at or above the TASKS.md threshold, any message in an annotated task thread, a confirmation, cancel or changed definition of done for a selected record, a `[conversation command: ...]` annotation, or a `WORKER <task-id> ...` completion.
 Acknowledge first through the channel.
