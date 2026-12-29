@@ -19,7 +19,7 @@ import { readTaskCostRows, readTasks, HELPER_OWNER } from './lib/tasks';
 import { appendCostRows, buildKeepaliveCostRow, costIndexPath, parseKeepaliveUsage, updateCostIndex } from './lib/cost-log';
 import { isOwnTurn } from './lib/context-signal';
 import { clearSkillRelay, freeText, mcpArg, renderCommand, writeSkillRelay, writeSwitchVerify } from './lib/harness-command';
-import { sendToChannel } from './lib/channel-send';
+import { sendsDirectly, sendToChannel } from './lib/channel-send';
 import { CANCEL_COMMAND } from './lib/prompt-stages/command-names';
 import { CANCELLED_FILE } from './lib/prompt-stages/cancel-note';
 import { loadMessages } from './lib/messages';
@@ -246,6 +246,8 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
       const { command, arg } = decision.commands[0] ?? {};
       const login = command === '/mcp' ? mcpArg(arg) : null;
       if (login?.action === 'login' && decision.sender?.verified) {
+        const config = readSettledConfig(dir);
+        if (!sendsDirectly(config, decision.sender.source)) return { decision: 'refuse', reason: loadMessages(dir, config.language).t('mcp_login_no_sender'), reply_to: decision.reply_to };
         // The sign-in answers the chat itself. The same script the agent runs, with the sender this message proves.
         (await import('./mcp-login')).holdLogin(dir, login.server, decision.sender.conversation, decision.sender.verified);
         return { decision: 'refuse', reason: '', silent: true };

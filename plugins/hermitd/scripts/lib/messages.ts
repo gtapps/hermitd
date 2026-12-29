@@ -46,6 +46,7 @@ export const EN = {
   mcp_usage: 'Usage: !mcp reconnect <server>, !mcp enable <server>, !mcp disable <server> or !mcp login <server>.',
   mcp_login_link: 'Sign in to {server} with the account the agent should use. Everyone who may use the agent then works through it.\n{url}\n\nAt the end the page may fail to load. That is expected: copy its whole address and paste it here within 10 minutes. Only you can, and the agent does not see it.',
   mcp_login_busy: 'Another sign-in is waiting. Try again when it is done, in at most 10 minutes.',
+  mcp_login_no_sender: 'No sign-in was started: the link can only be sent straight to a chat, and this one has no way to do that. Sign in at the agent\'s terminal with /mcp.',
   mcp_login_not_needed: 'No sign-in was started for {server}: {status}',
   mcp_login_ended: 'The sign-in to {server} was not finished. Ask for it again to start over.',
   mcp_login_done: 'You are signed in to {server}. The agent can use it after its next restart.',

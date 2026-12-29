@@ -264,6 +264,9 @@ async function sendScript(
   }
 }
 
+/** Can a script send to this channel, or only the agent through its reply tool? */
+export const sendsDirectly = (config: any, channel: string): boolean => channel in SENDERS || !!config?.channels?.[channel]?.send_script;
+
 /** A conversation key as a send target. */
 export function targetOf(key: string): { id: string; chat_id: string; thread?: string } {
   const { source, chat, thread } = parseKey(key);

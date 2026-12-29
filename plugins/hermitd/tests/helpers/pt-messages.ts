@@ -8,6 +8,7 @@ import { EN, enHash, buildMessages, messagesPath, type MessageKey } from '../../
 const PT_TEXT: Record<MessageKey, string> = {
   mcp_login_link: 'Inicia sessão em {server} com a conta que o agente deve usar. Todos os que podem usar o agente passam a trabalhar com ela.\n{url}\n\nNo fim, a página pode não abrir. É normal: copia o endereço completo e cola-o aqui nos próximos 10 minutos. Só tu o podes fazer, e o agente não o vê.',
   mcp_login_busy: 'Já há outro início de sessão à espera. Tenta de novo quando terminar, no máximo daqui a 10 minutos.',
+  mcp_login_no_sender: 'Não foi iniciada nenhuma sessão: a ligação só pode ser enviada diretamente para uma conversa, e esta não o permite. Inicia sessão no terminal do agente com /mcp.',
   mcp_login_not_needed: 'Não foi iniciada nenhuma sessão em {server}: {status}',
   mcp_login_ended: 'O início de sessão em {server} não foi concluído. Pede-o de novo para recomeçar.',
   mcp_login_done: 'A sessão em {server} está iniciada. O agente pode usá-la depois do próximo reinício.',

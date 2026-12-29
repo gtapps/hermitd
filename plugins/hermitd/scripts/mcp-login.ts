@@ -21,7 +21,7 @@ import { readConfigOrNull, readSettledConfig } from './lib/config-read';
 import { parseKey } from './lib/conversation-key';
 import { mcpArg } from './lib/harness-command';
 import { enqueue, modLoadedForResident } from './lib/harness-mod';
-import { acquireLock, lockHeld, releaseLock } from './lib/lockfile';
+import { acquireLock, releaseLock } from './lib/lockfile';
 import { writeFileAtomic } from './lib/md-write';
 import { loadMessages, type MessageKey } from './lib/messages';
 
@@ -31,15 +31,16 @@ const LINK_WAIT_MS = 30_000;
 /** The sign-in that waits for an address. It never holds the link or the address. */
 type Waiting = { chat: string; user: string | null; callback: string; until: number };
 const waitingFile = (dir: string) => path.join(dir, 'state', 'mcp-login.json');
+const leftBy = (dir: string) => [waitingFile(dir), `${waitingFile(dir)}.taken`];
 const lockFile = (dir: string) => path.join(dir, 'state', '.mcp-login.lock');
 
 const tell = (dir: string, chat: string, key: MessageKey, values: Record<string, string> = {}, sensitive = false) =>
   sendToChannel(dir, loadMessages(dir, readSettledConfig(dir).language).t(key, values), { target: targetOf(chat), sensitive });
 
-/** Starts the background process, which says in the chat how it goes. */
-export function holdLogin(dir: string, server: string, chat: string, user: string) {
+/** Starts the background process. `ipc` lets it say here how the start went; without it, it says so in the chat. */
+export function holdLogin(dir: string, server: string, chat: string, user: string, ipc = false) {
   const held = spawn(process.execPath, [import.meta.path, server, '--chat', chat, '--user', user, '--hold'],
-    { cwd: path.dirname(dir), detached: true, stdio: 'ignore' });
+    { cwd: path.dirname(dir), detached: true, stdio: ['ignore', 'ignore', 'ignore', ipc ? 'ipc' : 'ignore'] });
   held.unref();
   return held;
 }
@@ -54,11 +55,19 @@ function notNow(dir: string, server: string): string | null {
 
 async function hold(dir: string, server: string, sender: Sender): Promise<void> {
   const { source, chatId, conversation: chat, verified: user } = sender;
-  if (!acquireLock(lockFile(dir))) { await tell(dir, chat, 'mcp_login_busy'); return; }
+  /** To the agent's own call when it waits for the start, else to the chat. */
+  const report = async (reason: string, key?: MessageKey, values?: Record<string, string>) => {
+    if (process.send) process.send(reason);
+    else if (key) await tell(dir, chat, key, values);
+  };
+  if (!acquireLock(lockFile(dir))) { await report('another sign-in is waiting, for at most 10 minutes', 'mcp_login_busy'); return; }
+  // Other lock users in another process namespace, such as a sandboxed shell, take one over that is not touched for two minutes.
+  const alive = setInterval(() => { try { fs.utimesSync(lockFile(dir), new Date(), new Date()); } catch { /* it ends below */ } }, 30_000);
   let login: ReturnType<typeof Bun.spawn> | undefined;
   try {
+    for (const file of leftBy(dir)) fs.rmSync(file, { force: true });
     const reason = notNow(dir, server);
-    if (reason) { await tell(dir, chat, 'mcp_login_not_needed', { server, status: reason }); return; }
+    if (reason) { await report(reason, 'mcp_login_not_needed', { server, status: reason }); return; }
     // Claude Code signs in only on a terminal. A wide one keeps the link on one line.
     let screen = '';
     const text = new TextDecoder();
@@ -71,8 +80,9 @@ async function hold(dir: string, server: string, sender: Sender): Promise<void> 
     const back = url && URL.parse(URL.parse(url)?.searchParams.get('redirect_uri') ?? '');
     if (url && back && /^(?:localhost|127\.0\.0\.1|\[::1\])$/.test(back.hostname)) {
       // A link that did not arrive ends it: it is never handed to the model instead.
-      if (!(await tell(dir, chat, 'mcp_login_link', { server, url }, true)).ok) return;
+      if (!(await tell(dir, chat, 'mcp_login_link', { server, url }, true)).ok) { await report('the link did not reach the chat. It can be done at the agent\'s terminal with /mcp'); return; }
       writeFileAtomic(waitingFile(dir), JSON.stringify({ chat, user, callback: back.origin + back.pathname, until: Date.now() + WAIT_MS } satisfies Waiting) + '\n');
+      await report('');
       await Promise.race([login.exited, Bun.sleep(WAIT_MS)]);
     }
     if (login.exitCode !== 0) { await tell(dir, chat, 'mcp_login_ended', { server }); return; }
@@ -84,8 +94,9 @@ async function hold(dir: string, server: string, sender: Sender): Promise<void> 
     } catch { /* said below */ }
     if (!queued) await tell(dir, chat, 'mcp_login_done', { server });
   } finally {
+    clearInterval(alive);
     login?.kill();
-    for (const file of [waitingFile(dir), `${waitingFile(dir)}.taken`]) fs.rmSync(file, { force: true });
+    for (const file of leftBy(dir)) fs.rmSync(file, { force: true });
     releaseLock(lockFile(dir));
   }
 }
@@ -132,16 +143,12 @@ if (import.meta.main) {
   if (rest.includes('--hold')) { if (allowed) await hold(dir, server, sender); }
   else {
     const reason = !allowed ? `this person may not sign tools in: ${openToWords(who)}. Tell them in one line, in their language, who can ask`
-      : !modLoadedForResident(dir) ? 'the core mod has not loaded, so a pasted address could not be taken'
-      : lockHeld(lockFile(dir)) ? 'another sign-in is waiting, for at most 10 minutes' : notNow(dir, server);
-    if (reason) printJson({ status: 'not_started', reason });
-    else {
-      const held = holdLogin(dir, server, chat, user);
-      let ended = false;
-      held.on('exit', () => { ended = true; }).on('error', () => { ended = true; });
-      while (!ended && !fs.existsSync(waitingFile(dir))) await Bun.sleep(100);
-      printJson(ended ? { status: 'not_started', reason: 'the link did not reach the chat' } : { status: 'link_sent' });
-    }
+      : !modLoadedForResident(dir) ? 'the core mod has not loaded, so a pasted address could not be taken' : await new Promise<string>((resolve) => {
+        // An empty reason: the chat has the link.
+        holdLogin(dir, server, chat, user, true).on('message', said => resolve(String(said))).on('error', () => resolve('it did not start'))
+          .on('exit', () => resolve('it ended before the link was sent'));
+      });
+    printJson(reason ? { status: 'not_started', reason } : { status: 'link_sent' });
   }
   // The terminal it opened keeps the process alive.
   process.exit(0);

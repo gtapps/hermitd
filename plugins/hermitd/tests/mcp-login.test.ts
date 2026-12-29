@@ -50,6 +50,7 @@ function agent(config: object = {}) {
     cwd, dir, waiting,
     said: () => chat.requests.map(({ body }) => ({ to: String(body.chat_id), text: String(body.text) })),
     login: (server: string, user = 'op', room = '1') => run('mcp-login.ts', [server, '--chat', `telegram:${room}`, '--user', user]),
+    raw: (verb: string, text: string) => run('harness-mod.ts', [verb, 'resident', text]),
     command: (body: string, user = 'op', room = '1') => run('harness-mod.ts', ['intake', 'resident', say(body, user, room)]),
     paste: (address: string, user = 'op', room = '1') => run('harness-mod.ts', ['sign-in-address', 'resident', say(address, user, room)]),
     address: (state = 'GOODSTATE') => `${JSON.parse(fs.readFileSync(waiting, 'utf8')).callback}?code=SECRETCODE&state=${state}`,
@@ -154,6 +155,24 @@ test('a second sign-in waits for the first, on both routes', async () => {
   await queued(a.dir);
 });
 
+test('what a killed sign-in left behind is not taken for the link of the next one', async () => {
+  const a = agent();
+  fs.writeFileSync(a.waiting, JSON.stringify({ chat: 'telegram:1', user: 'op', callback: 'http://127.0.0.1:1/callback', until: Date.now() + 60_000 }));
+  expect((await a.login('erp')).status).toBe('not_started');
+  expect(fs.existsSync(a.waiting)).toBe(false);
+  const both = await Promise.all([a.login('crm'), a.login('crm', 'op2', '2')]);
+  expect(both.map(({ status }) => status).sort()).toEqual(['link_sent', 'not_started']);
+  await a.paste(a.address(), ...(both[0].status === 'link_sent' ? ['op', '1'] : ['op2', '2']) as [string, string]);
+  await queued(a.dir);
+});
+
+test('a channel no script can send to is told so by the command', async () => {
+  const a = agent({ channels: { custom: { enabled: true, allowed_users: ['op'], operators: ['op'] } } });
+  const refused = await a.raw('intake', '<channel source="custom" chat_id="9" user_id="op">!mcp login crm</channel>');
+  expect(refused).toMatchObject({ decision: 'refuse', reason: expect.stringContaining('/mcp'), reply_to: { source: 'custom', chat_id: '9' } });
+  expect(a.starts()).toBe(0);
+});
+
 test('a tool that works, or that nobody added, is left alone and named', async () => {
   const a = agent();
   expect(await a.login('erp')).toEqual({ status: 'not_started', reason: '✔ Connected' });
@@ -172,6 +191,6 @@ test('without a loaded mod nothing could take the address, so no link goes out',
 test('a link the chat did not get ends the sign-in and is not handed to the model', async () => {
   const a = agent();
   fs.rmSync(path.join(a.cwd, '.claude.local/channels/telegram/.env'));
-  expect(await a.login('crm')).toEqual({ status: 'not_started', reason: 'the link did not reach the chat' });
+  expect(await a.login('crm')).toEqual({ status: 'not_started', reason: expect.stringContaining('the link did not reach the chat') });
   expect(fs.existsSync(a.waiting)).toBe(false);
 });
