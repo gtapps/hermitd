@@ -34,9 +34,9 @@ export function recoveryTurnLive(dir: string, sessionId: string | undefined, las
 
 function superseded(entry: Unfinished, store: Record<string, Unfinished>, rows: any[]): boolean {
   return Object.values(store).some(other => other.routine_id === entry.routine_id && Date.parse(other.mark) > Date.parse(entry.mark))
-    || rows.some(row => row.routine_id === entry.routine_id &&
-      // A start alone may belong to this very dispatch if the store write failed.
-      (entry.started_at ? row.event === 'started' && row.detail !== 'retry' : row.event === 'dispatched')
+    || rows.some(row => row.routine_id === entry.routine_id
+      // A monitor start may belong to this dispatch if the store write failed. A fallback start cannot.
+      && (entry.started_at || row.delivery === 'cron-create' ? row.event === 'started' && row.detail !== 'retry' : row.event === 'dispatched')
       && Date.parse(row.ts) > Date.parse(entry.started_at ?? entry.dispatched_at ?? entry.mark));
 }
 
@@ -92,7 +92,7 @@ export function reconcileRoutines(dir: string, now: number, lastTurnCompleteAt?:
     let pending = false;
     for (const [key, entry] of Object.entries(store)) {
       const close = (reason: string) => {
-        logRoutineEvent(entry.routine_id, 'failed-interrupted', dir, entry.delivery, `${reason}:${reason === 'aborted' ? '-' : entry.cause ?? '-'}`);
+        if (entry.state !== 'lost') logRoutineEvent(entry.routine_id, 'failed-interrupted', dir, entry.delivery, `${reason}:${reason === 'aborted' ? '-' : entry.cause ?? '-'}`);
         delete store[key];
       };
       if (entry.state === 'started' && entry.session_id === sessionId && !live) {

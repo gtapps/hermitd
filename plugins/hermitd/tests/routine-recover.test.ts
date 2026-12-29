@@ -314,6 +314,16 @@ for (const change of ['removed', 'disabled', 'skill', 'chat', 'newer']) test(`he
   expect(stillLostRoutine(dir, key)).toBe(false);
   expect(lostRoutine(dir, key).status).toBe('skipped');
   expect(reconcileRoutines(dir, now).entries).toEqual([]);
+  expect(rows(dir).map(row => row.detail)).toEqual(['lost:update']);
+});
+
+test('a completed fallback run supersedes a pending monitor dispatch', () => {
+  const dir = fixture();
+  withUnfinished(dir, s => { s[key] = { routine_id: 'r', skill: 'test:run', delivery: 'monitor', state: 'interrupted', mark, dispatched_at: mark, attempts: 0 }; });
+  const events = ['started', 'fired'].map(event => JSON.stringify({ event, routine_id: 'r', delivery: 'cron-create', ts: new Date(now + 60000).toISOString() }));
+  fs.writeFileSync(path.join(dir, 'state/routine-metrics.jsonl'), events.join('\n') + '\n');
+  expect(reconcileRoutines(dir, now + 120000).entries).toEqual([]);
+  expect(readUnfinished(dir)).toEqual({});
 });
 
 test('update retains a queued monitor fire beyond dispatch lateness', () => {

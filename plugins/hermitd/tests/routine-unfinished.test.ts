@@ -19,6 +19,13 @@ test('writers re-read and merge; empty stores are deleted', () => {
   expect(fs.existsSync(path.join(dir, 'state/routine-unfinished.json'))).toBe(false);
 });
 
+test('an API failure without a session cannot claim pending work', () => {
+  const dir = freshDir();
+  markDispatched(dir, entry('one'));
+  stampInterrupted(dir, 'api', undefined, true);
+  expect(Object.values(readUnfinished(dir))[0].state).toBe('dispatched');
+});
+
 test('two processes merge concurrent admissions', async () => {
   const dir = freshDir();
   const module = path.resolve(import.meta.dir, '../scripts/lib/routines/unfinished.ts');
