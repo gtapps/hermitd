@@ -140,12 +140,12 @@ const REFUSALS: Record<string, string> = {
   shutdown: 'This hermit is shutting down. Resend the command once it is back.',
 };
 
-async function reply(dir: string, text: string, target: ReplyTarget, final?: boolean, truncated = false) {
+async function reply(dir: string, text: string, target: ReplyTarget, final: boolean, truncated = false) {
   const capNotice = loadMessages(dir, readSettledConfig(dir).language).t('command_result_truncated');
   if (truncated) text += `\n${capNotice}`;
   const sent = await sendToChannel(dir, text, {
     capNotice,
-    ...(final !== undefined ? { replyTo: target.message_id, final } : {}),
+    replyTo: target.message_id, final,
     target: { id: target.source, chat_id: target.chat_id, thread: target.thread }, timeoutMs: 6000,
   });
   if (sent.ok || sent.partial) return { decision: 'ok' };
@@ -174,7 +174,7 @@ function replyText(dir: string, entry: QueueEntry, legs: Leg[]): string {
 async function answerUnanswered(dir: string, unanswered: Unanswered[]): Promise<{ relays?: { text: string; reply_to: ReplyTarget }[] }> {
   const relays: { text: string; reply_to: ReplyTarget }[] = [];
   for (const { entry, legs } of unanswered) {
-    const sent = await reply(dir, replyText(dir, entry, legs), entry.reply_to!);
+    const sent = await reply(dir, replyText(dir, entry, legs), entry.reply_to!, true);
     if (sent.decision === 'send_failed') relays.push({ text: sent.text!, reply_to: entry.reply_to! });
   }
   return relays.length ? { relays } : {};
