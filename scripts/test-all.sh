@@ -113,11 +113,12 @@ slot=""
 SLOT_DIR="${HERMIT_TEST_SLOT_DIR:-/tmp/hermitd-test-slots-$(id -u)}"
 claim_slot() {
   local i tick holder waiting=""
-  if ! mkdir -p "$SLOT_DIR" 2>/dev/null || [ ! -w "$SLOT_DIR" ]; then
-    echo "test slot dir $SLOT_DIR unavailable; running without a slot"
-    return
-  fi
   while :; do
+    # Checked on every pass: the dir can be cleared from /tmp during a wait.
+    if ! mkdir -p "$SLOT_DIR" 2>/dev/null || [ ! -w "$SLOT_DIR" ]; then
+      echo "test slot dir $SLOT_DIR unavailable; running without a slot"
+      return
+    fi
     i=1
     while [ "$i" -le "$SLOTS" ]; do
       if ln -s "$$" "$SLOT_DIR/$i" 2>/dev/null; then slot="$SLOT_DIR/$i"; return; fi
@@ -130,7 +131,7 @@ claim_slot() {
     done
     [ -n "$waiting" ] || { echo "waiting for a test slot ($SLOTS in use)"; waiting=1; }
     # Notice a release promptly without retrying ln and readlink on busy
-    # slots each time. Recheck dead holders every two seconds as before.
+    # slots each time. Dead holders are rechecked about every two seconds.
     for ((tick = 0; tick < 20; tick++)); do
       sleep 0.1
       for ((i = 1; i <= SLOTS; i++)); do

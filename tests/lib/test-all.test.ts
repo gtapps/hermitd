@@ -292,6 +292,25 @@ rm -f "$TEST_RUNNER_ROOT/slots/1"
   }
 });
 
+test('a waiting run recovers when the slot dir is removed', async () => {
+  const root = fixture();
+  fs.mkdirSync(path.join(root, 'slots'));
+  fs.symlinkSync(String(process.pid), path.join(root, 'slots/1'));
+  fs.writeFileSync(path.join(root, 'bin/sleep'), `#!/bin/sh
+rm -r "$TEST_RUNNER_ROOT/slots"
+`, { mode: 0o755 });
+  const r = run(root, {}, ['hermitd-feed']);
+  try {
+    await until(() => r.proc.exitCode !== null);
+    expect(r.proc.exitCode).toBe(0);
+    expect(exists(root, 'hermitd-feed-args.json')).toBe(true);
+    expect(fs.readdirSync(path.join(root, 'slots'))).toEqual([]);
+  } finally {
+    r.proc.kill();
+    await finish(r, root);
+  }
+});
+
 test('a slot held by a dead PID is reclaimed', async () => {
   const root = fixture();
   fs.mkdirSync(path.join(root, 'slots'));
