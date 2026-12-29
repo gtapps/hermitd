@@ -203,7 +203,7 @@ test('a second unfiltered run waits for the only slot; a focused run does not', 
   const holder = run(root, env, ['hermitd']);
   // The waiter starts once the holder has the slot, so it cannot take it first.
   await until(() => exists(root, 'core-started'));
-  const waiter = run(root, env, ['hermitd-feed', '--', '--only-failures', '--timeout=60000']);
+  const waiter = run(root, env, ['hermitd-feed', '--', '--only-failures', '--timeout=60000', '--shard=1/2']);
   try {
     await until(() => waiter.stdout().includes('waiting for a test slot'));
     expect(waiter.stdout()).toContain('waiting for a test slot (1 in use)');
