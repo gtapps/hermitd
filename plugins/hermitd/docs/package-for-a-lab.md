@@ -64,7 +64,7 @@ Open the running agent with `hermitd attach` or in the Claude app and send this.
 ```text
 Write a one-page access summary of this agent for [who will read it, such as our client's IT], in [language], as .claude.local/access-summary.md. They have never used hermitd: say "the agent" and explain each term.
 
-Read the real settings. Run `.hermit/bin/hermitd-run access .hermit people` for who is named and what is not known, `access .hermit show <channel>:<chat id>` for the rights in a chat, and `access .hermit routes` for where approval questions go. For connected tools use your own tool list, never `claude mcp list` or `claude mcp get`, which can print keys.
+Read the real settings. Run `.hermit/bin/hermitd-run access .hermit people` for who is named and what is not known, `access .hermit show <channel>:<chat id>` for the rights in a chat, and `access .hermit routes` for where approval questions go. For a channel not known because of `plugin_access_script`, run `.hermit/bin/hermitd-run channel-access .hermit show <channel> <chat id>` for each of its chats you know, and say that other chats may exist. For connected tools use your own tool list, never `claude mcp list` or `claude mcp get`, which can print keys.
 
 Cover, in this order:
 1. Date, and what the agent is for.
@@ -95,7 +95,7 @@ The table names people by their id in each channel. Make a new page after a chan
 **Remove someone**
 
 1. Take them out of the chat or the company's chat account.
-2. Ask the agent to remove them from every list the table shows for them: `allowed_users`, `operators`, groups, rights and `browser.admins`.
-3. If the table says they can approve tool use, ask the agent to unpair them too. This is a separate list: someone who can no longer write to the agent can still approve.
+2. Ask the agent to remove them from every list the table shows for them: `allowed_users`, `operators`, groups, rights, the senders of each chat and `browser.admins`. If they are the only sender named in a chat, name someone else there first or turn that chat off: the last name cannot be removed.
+3. If the table lists them as `paired approver`, even on a channel that is off, ask the agent to unpair them too. This is a separate list: someone who can no longer write to the agent can still approve.
 4. If they used the connector, run `hermitd connector list` and `hermitd connector revoke <id>` on the host. If they had access to the host, remove that as well.
 5. Run `hermitd run access .hermit people --table` again. They should be gone.

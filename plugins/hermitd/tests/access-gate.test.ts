@@ -138,6 +138,19 @@ describe('who may be shown what', () => {
   });
 });
 
+test('no way of writing the command shows a member the people, the routes or the settings', () => {
+  for (const read of ['.hermit/bin/hermitd-run access .hermit people', '.hermit/bin/hermitd-run access .hermit routes', edit('show')]) {
+    for (const command of [`${read} | head`, `true && ${read}`, `eval ${read}`, `echo '${read}' | bash`, `bash -c '${read}'`, `timeout 5 ${read}`, `(${read})`, `x=$(${read}); echo "$x"`,
+      `echo "$(${read})"`, `echo \`${read}\``, `cat <(${read})`, `cat <<E\n$(${read})\nE`]) {
+      expect(run({}, { user: 'MEM' }, command, 'auto')?.decision, command).toBe('deny');
+      expect(run({}, { user: 'BOSS' }, command, 'auto')?.reason ?? '', command).not.toContain('operators');
+    }
+  }
+  for (const command of ['.hermit/bin/hermitd-run access .hermit \\\n people', `.hermit/bin/hermitd-run "access" '.hermit' "people"`, 'hermitd run access .hermit people', 'bun /p/scripts/access.ts .hermit people']) {
+    expect(run({}, { user: 'MEM' }, command, 'auto')?.decision, command).toBe('deny');
+  }
+});
+
 describe('standing rules in memory', () => {
   const write = (file: string) => ({ file_path: `/home/me/.claude/projects/x/memory/${file}`, content: 'rule' });
   test('a chat\'s own rule is any member\'s, a rule for everywhere is the operators\'', () => {

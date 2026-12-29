@@ -6,3 +6,7 @@
 ### Changed
 
 - "What can you access, and who controls you?" also covers connected tools, who controls the agent, who can approve and how to stop it, for someone with the `detail:technical` right in a private chat. A group still gets a general answer.
+
+### Fixed
+
+- A chat member without the right could read the settings or the approval routes when the command was wrapped in `$(…)`, backticks or parentheses.

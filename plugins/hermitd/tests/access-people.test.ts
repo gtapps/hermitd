@@ -44,7 +44,7 @@ test('a person appears once, with every list that names them', async () => {
   expect(one(view, 'discord:103')).toMatchObject({ lists: ['right detail:costs', 'allowed_users'], writes: 'open_chats', approves: 'no' });
   expect(view.people.map((row: any) => row.person)).not.toContain('routine:nightly');
   expect(view).toMatchObject({ browser_only: ['reception'], unknown: [] });
-  expect(view.channels).toEqual([{ channel: 'discord', enabled: true, allowed_users: 3, approvers: 2,
+  expect(view.channels).toEqual([{ channel: 'discord', enabled: true, drops_all: false, allowed_users: 3, approvers: 2,
     chats: [{ chat: '700', senders: 2, passive: false }, { chat: '800', senders: 'anyone', passive: true }] }]);
 });
 
@@ -60,9 +60,23 @@ test('an absent allowed_users leaves it to the channel, and a channel that is of
   const view = await read({ ...base, channels: { discord: open } });
   expect(view.channels[0].allowed_users).toBe('not_set');
   expect(one(view, 'discord:104').writes).toBe('yes');
-  expect(one(await read({ ...base, channels: { discord: { ...open, enabled: false } } }), 'discord:104').writes).toBe('no');
-  const direct = await read({ ...base, channels: { discord: open } }, { file: { ...access, dmPolicy: 'disabled', groups: {} } });
-  expect(one(direct, 'discord:101')).toMatchObject({ writes: 'no', approves: 'yes' });
+  const off = await read({ ...base, channels: { discord: { ...open, enabled: false } } });
+  expect(one(off, 'discord:104')).toMatchObject({ writes: 'no', approves: 'no' });
+  // The pairing stays in the file, so it is back when the channel is.
+  expect(one(off, 'discord:102')).toMatchObject({ writes: 'no', approves: 'channel_off', lists: expect.arrayContaining(['paired approver']) });
+});
+
+test('a channel whose policy is disabled drops group messages too, and its approvers stay', async () => {
+  const file = { ...access, dmPolicy: 'disabled' };
+  const view = await read(base, { file });
+  expect(view.people.map((row: any) => row.writes)).toEqual(view.people.map(() => 'no'));
+  expect(one(view, 'discord:102').approves).toBe('yes');
+  expect(await people(base, { file, args: ['--table'] })).toContain('Nobody, the channel drops every message');
+});
+
+test('a browser admin is matched on every channel they are named on', async () => {
+  const view = await read({ ...base, browser: { admins: [{ login: 'desk', mentions: { discord: '<@102>', telegram: 'tg://user?id=222' } }] } });
+  for (const person of ['discord:102', 'telegram:222']) expect(one(view, person).lists).toContain('browser.admins');
 });
 
 test('a channel access file that is missing, damaged or in another format is not known', async () => {

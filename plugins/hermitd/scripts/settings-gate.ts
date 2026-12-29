@@ -328,7 +328,7 @@ function creatorProblem(o: RoutineOrigin, list: 'routines' | 'monitors', dotted:
 /** The hermitd scripts a chat turn may run only with a right, and their arguments. */
 const RIGHTS_SCRIPT = new RegExp(String.raw`${RUNNER}["']?\s+(?:["'][^"'\n]*|\S*)(?<![\w-])(access|cost-report|doctor-check|harness-request|search|settings-edit|skills)(?:\.ts)?["']?(?=[\s;&|)]|$)((?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|[^;&|\n'"])*)`, 'g');
 const rightsScripts = (command: string): { name: string; args: string[] }[] => [...literalShellText(command).matchAll(RIGHTS_SCRIPT)]
-  .map(([, name, rest]) => ({ name, args: (rest.match(/(?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|[^\s'"])+/g) ?? []).map(arg => arg.replace(/['"]/g, '')) }));
+  .map(([, name, rest]) => ({ name, args: (rest.match(/(?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|[^\s'"])+/g) ?? []).map(arg => arg.replace(/[)`]+$/, '').replace(/['"]/g, '')) }));
 
 /** Programs that show or store a file they are given without running it. */
 const READS_FILES = /^(?:\S*\/)?(?:git|cat|head|tail|less|sed|jq|diff|wc|ls|stat|chmod|[ef]?grep|rg)$/;
