@@ -23,8 +23,8 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { retryContext } from './recover';
-import { clearEntries, markStarted, readUnfinished, withUnfinished, type Unfinished } from './unfinished';
+import { retryContext, stillPendingRoutine } from './recover';
+import { clearEntries, markStarted, readUnfinished, withUnfinished } from './unfinished';
 import { latestFires } from '../cron';
 import { readJson, emitJson, exitError, flagValue } from '../cli';
 import { hermitDir } from '../cc-compat';
@@ -50,10 +50,12 @@ const delivery = (deliveryIndex >= 0 ? args[deliveryIndex + 1] : args[0]?.starts
 
 if (!id) emitJson(PROCEED);
 
+const skipRetry = () => emitJson({ status: 'skip', reason: 'stale_retry' });
 let HERMIT_ROOT: string;
 try {
   HERMIT_ROOT = hermitDir();
 } catch {
+  if (args.includes('--retry')) skipRetry();
   emitJson(PROCEED); // fail-open: can't resolve the hermit dir → never silently kill the routine
 }
 
@@ -79,11 +81,8 @@ function routineEntry(): Json | null | undefined {
 const configured = routineEntry();
 const routine = configured ?? null;
 const retryKey = retryMark ? `${id}@${retryMark}` : '';
-const candidate = readUnfinished(HERMIT_ROOT)[retryKey];
-const eligibleRetry = (entry: Unfinished | undefined) => !!entry && entry.state === 'interrupted'
-  && entry.attempts === 0 && routine?.enabled !== false && !!routine
-  && routine.retry_after_crash !== false && routine.skill === entry.skill;
-let retryEntry = eligibleRetry(candidate) ? candidate : undefined;
+const retryEntry = retryMark ? readUnfinished(HERMIT_ROOT)[retryKey] : undefined;
+if (args.includes('--retry') && (!retryEntry || !stillPendingRoutine(HERMIT_ROOT, retryKey))) skipRetry();
 
 function skipEntry(): void {
   if (!retryEntry) clearEntries(HERMIT_ROOT, entry => entry.routine_id === id && entry.state === 'dispatched');
@@ -249,7 +248,7 @@ const reflect = await checkGate(routine, pause);
 
 if (retryEntry) {
   const claimed = withUnfinished(HERMIT_ROOT, store => {
-    if (!eligibleRetry(store[retryKey])) return false;
+    if (!stillPendingRoutine(HERMIT_ROOT, retryKey, Date.now(), store)) return false;
     store[retryKey].attempts++;
     store[retryKey].state = 'started';
     store[retryKey].retry = true;
@@ -259,7 +258,7 @@ if (retryEntry) {
     store[retryKey].session_id = readJson(path.join(HERMIT_ROOT, 'state/runtime.json'))?.cc_session_id;
     return true;
   });
-  if (!claimed) retryEntry = undefined;
+  if (!claimed) skipRetry();
 }
 // Stamp first: the ledger truncates to whole seconds, so a `started_at` taken before
 // the row could read the occurrence's own `started` row as a newer, superseding start.
@@ -272,7 +271,7 @@ if (!retryEntry && routine && typeof routine.skill === 'string') {
   const mark = delivery === 'monitor' ? consumedMark() : latestFires(routine.schedule, config?.timezone ?? null,
     new Date(at.getTime() - 8 * 86400000), at, 1)[0]?.toISOString();
   markStarted(HERMIT_ROOT, {
-    routine_id: id, skill: routine.skill, mark: mark ?? at.toISOString(), delivery,
+    routine_id: id, skill: routine.skill, chat: routine.chat ?? null, mark: mark ?? at.toISOString(), delivery,
     started_at: at.toISOString(), session_id: readJson(path.join(HERMIT_ROOT, 'state/runtime.json'))?.cc_session_id,
   });
 }

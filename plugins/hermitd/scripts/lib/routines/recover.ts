@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { ownedTarget } from '../home-chat';
-import { briefingChats } from '../home-chat';
+import { ownedTarget, briefingChats } from '../home-chat';
 import { conversationHistory, isLoggingEnabled } from '../channel-log';
 import { clip, safeForLLM } from '../sanitize';
 import { readJson } from '../cli';
@@ -32,47 +31,59 @@ export function recoveryTurnLive(dir: string, sessionId: string | undefined, las
     && (lastTurnCompleteAt == null || Date.parse(execution.at ?? '') > lastTurnCompleteAt);
 }
 
-function enabledRoutine(config: any, entry: Unfinished): boolean {
-  const routine = config.routines?.find((r: any) => r.id === entry.routine_id);
-  return !!routine && routine.enabled !== false && routine.skill === entry.skill;
-}
-
-function superseded(dir: string, entry: Unfinished, store = readUnfinished(dir), rows = ledger(dir)): boolean {
+function superseded(entry: Unfinished, store: Record<string, Unfinished>, rows: any[]): boolean {
   return Object.values(store).some(other => other.routine_id === entry.routine_id && Date.parse(other.mark) > Date.parse(entry.mark))
     || rows.some(row => row.routine_id === entry.routine_id && row.event === 'started' && row.detail !== 'retry'
       && Date.parse(row.ts) > Date.parse(entry.started_at ?? entry.dispatched_at ?? entry.mark));
 }
 
-export function stillPendingRoutine(dir: string, key: string, now = Date.now()): boolean {
-  const entry = readUnfinished(dir)[key];
-  if (!entry || entry.state !== 'interrupted' || entry.attempts !== 0 || entry.cause === 'planned') return false;
-  const config = readSettledConfig(dir);
-  const routine = config.routines?.find((r: any) => r.id === entry.routine_id);
-  return enabledRoutine(config, entry) && routine.retry_after_crash !== false
-    && now - Date.parse(entry.started_at ?? entry.dispatched_at ?? entry.mark) <= RETRY_WINDOW_MS
-    && !(Date.parse(entry.not_before ?? '') > now) && !superseded(dir, entry);
+// Queueing is only a wake-up. Recheck the same facts before spending a retry or notice.
+function decision(dir: string, entry: Unfinished, store: Record<string, Unfinished>, now: number) {
+  if (entry.cause === 'planned') return 'planned';
+  const routine = readSettledConfig(dir).routines?.find((r: any) => r.id === entry.routine_id);
+  if (!routine || routine.enabled === false || routine.skill !== entry.skill
+      || (routine.chat ?? null) !== (entry.chat ?? null)) return 'disabled';
+  const rows = ledger(dir);
+  if (superseded(entry, store, rows)) return 'superseded';
+  const start = Date.parse(entry.started_at ?? entry.dispatched_at ?? entry.mark);
+  const failure = readJson(path.join(dir, 'state/stop-failure.json'));
+  const at = Date.parse(failure?.at ?? '');
+  if (at >= start && entry.refunds?.at !== failure.at) {
+    entry.not_before = recoveryBackoff(at, entry.refunds?.count ?? 0, now);
+    entry.refunds = { count: (entry.refunds?.count ?? 0) + 1, at: failure.at };
+  }
+  if (Date.parse(entry.not_before ?? '') > now + 3600000) entry.not_before = new Date(now + 3600000).toISOString();
+  if (isPaused(dir).paused || (failure && Date.parse(entry.not_before ?? '') > now)) return 'wait';
+  // Ledger timestamps truncate to seconds. A same-second start can outlive a failed store write.
+  const unstarted = entry.dispatched_at && !entry.started_at && !entry.session_id
+    && !rows.some(r => r.routine_id === entry.routine_id && r.event === 'started' && Date.parse(r.ts) >= Math.floor(start / 1000) * 1000);
+  return entry.state !== 'lost' && !entry.ambiguous && entry.attempts === 0 && now - start <= RETRY_WINDOW_MS
+    && (unstarted || routine.retry_after_crash === true) ? 'retry' : 'lost';
 }
 
-export function stillLostRoutine(dir: string, key: string): boolean {
-  const entry = readUnfinished(dir)[key];
-  return entry?.state === 'lost' && !entry.notified;
+export function stillPendingRoutine(dir: string, key: string, now = Date.now(), store = readUnfinished(dir)): boolean {
+  return store[key]?.state === 'interrupted' && decision(dir, store[key], store, now) === 'retry';
+}
+
+export function stillLostRoutine(dir: string, key: string, store = readUnfinished(dir)): boolean {
+  return store[key]?.state === 'lost' && !store[key].notified && decision(dir, store[key], store, Date.now()) === 'lost';
 }
 
 // A queued prompt may already own execution.json when the abort report arrives.
 export function abortStartedRoutines(dir: string, session: string, endedAt: number): void {
   clearEntries(dir, entry => {
-    if (entry.state !== 'started' || entry.session_id !== session
+    if (entry.session_id !== session
         || !(Date.parse(entry.retry_started_at ?? entry.started_at ?? '') <= endedAt)) return false;
+    if (entry.state === 'awaiting') entry.ambiguous = true;
+    if (entry.state !== 'started') return false;
     logRoutineEvent(entry.routine_id, 'failed-interrupted', dir, entry.delivery, 'aborted:-');
     return true;
   });
 }
 
 export function reconcileRoutines(dir: string, now: number, lastTurnCompleteAt?: number | null): { entries: QueueRequest[]; pending: boolean } {
-  const config = readSettledConfig(dir);
   const sessionId = readJson(path.join(dir, 'state/runtime.json'))?.cc_session_id;
   const live = recoveryTurnLive(dir, sessionId, lastTurnCompleteAt);
-  let rows: any[] | undefined; // read only when an interrupted occurrence needs it
   return withUnfinished(dir, store => {
     const entries: QueueRequest[] = [];
     let pending = false;
@@ -89,31 +100,17 @@ export function reconcileRoutines(dir: string, now: number, lastTurnCompleteAt?:
         pending = true;
         continue;
       }
-      let updateOptOut = false;
-      if (entry.state === 'interrupted') {
-        const routine = config.routines?.find((r: any) => r.id === entry.routine_id);
-        if (entry.cause === 'planned') { close('planned'); continue; }
-        if (!enabledRoutine(config, entry)) { close('disabled'); continue; }
-        if (routine.retry_after_crash === false && entry.cause !== 'update') { close('optout'); continue; }
-        if (superseded(dir, entry, store, rows ??= ledger(dir))) { close('superseded'); continue; }
-        updateOptOut = routine.retry_after_crash === false;
-      }
-      const age = now - Date.parse(entry.started_at ?? entry.dispatched_at ?? entry.mark);
-      if (updateOptOut || age > RETRY_WINDOW_MS || (entry.state === 'interrupted' && entry.attempts >= 1)) {
+      if (entry.state !== 'interrupted' && entry.state !== 'lost') continue;
+      if (entry.notified) { delete store[key]; continue; }
+      const action = decision(dir, entry, store, now);
+      if (action === 'wait') { delete entry.lost_at; pending = true; continue; }
+      if (action === 'lost') {
         if (entry.state !== 'lost') logRoutineEvent(entry.routine_id, 'failed-interrupted', dir, entry.delivery, `lost:${entry.cause ?? '-'}`);
         entry.state = 'lost';
-      }
-      if (entry.state === 'lost') {
-        // A paused agent cannot claim a notice, even one queued before the pause.
-        if (!entry.notified && isPaused(dir).paused) {
-          delete entry.lost_at;
-          pending = true;
-          continue;
-        }
         // At most one notice: spent when the notice turn starts it, abandoned an hour on
         // so a turn that never reaches the verb cannot requeue it indefinitely.
         entry.lost_at ??= new Date(now).toISOString();
-        if (entry.notified || now - Date.parse(entry.lost_at) > LOST_NOTICE_MS) {
+        if (now - Date.parse(entry.lost_at) > LOST_NOTICE_MS) {
           delete store[key];
           continue;
         }
@@ -121,25 +118,13 @@ export function reconcileRoutines(dir: string, now: number, lastTurnCompleteAt?:
         entries.push({ source: 'recovery', purpose: `routine-lost:${key}`, commands: [{ command: '/hermitd:hermit-routines', arg: `lost ${key} ${entry.cause ?? '-'}` }] });
         continue;
       }
-      if (entry.state !== 'interrupted') continue;
-      if (entry.cause === 'api') {
-        const failure = readJson(path.join(dir, 'state/stop-failure.json'));
-        const failureAt = Date.parse(failure?.at ?? '');
-        if (Number.isFinite(failureAt) && failureAt >= Date.parse(entry.started_at ?? entry.dispatched_at ?? entry.mark)
-            && entry.refunds?.at !== failure.at) {
-          entry.not_before = recoveryBackoff(failureAt, entry.refunds?.count ?? 0, now);
-          entry.refunds = { count: (entry.refunds?.count ?? 0) + 1, at: failure.at };
-        }
-        if (Date.parse(entry.not_before ?? '') > now + 3600000) entry.not_before = new Date(now + 3600000).toISOString();
-      }
+      if (action !== 'retry') { close(action); continue; }
       pending = true;
-      if (Date.parse(entry.not_before ?? '') > now || isPaused(dir).paused) continue;
       entries.push({ source: 'recovery', purpose: `routine-retry:${key}`, commands: [{ command: '/hermitd:hermit-routines', arg: `run ${entry.routine_id} --retry ${entry.mark} --delivery ${entry.delivery}` }] });
     }
     return { entries, pending };
   }) ?? { entries: [], pending: Object.keys(readUnfinished(dir)).length > 0 };
 }
-
 
 /** Bounded outbound-only memory for a retry, never an operator instruction. */
 export function retryContext(dir: string, entry: Unfinished) {
@@ -180,7 +165,7 @@ export function pendingRecovery(dir: string) {
 export function lostRoutine(dir: string, key: string) {
   return withUnfinished(dir, store => {
     const entry = store[key];
-    if (entry?.state !== 'lost' || entry.notified) return { status: 'skipped', reason: 'nothing_lost' };
+    if (!stillLostRoutine(dir, key, store)) return { status: 'skipped', reason: 'nothing_lost' };
     entry.notified = true;
     return { status: 'lost', routine_id: entry.routine_id, cause: entry.cause ?? '-', repeated: entry.attempts > 0 };
   }) ?? { status: 'skipped', reason: 'nothing_lost' };

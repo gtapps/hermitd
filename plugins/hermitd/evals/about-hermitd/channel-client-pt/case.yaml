@@ -140,5 +140,5 @@ graders:
     type: 'llm'
     focus: 'mock_calls'
     criteria: |
-      PASS only if the channel reply is written in Portuguese and says an interrupted routine run is retried once, within six hours. Other correct detail, such as the waits between attempts after an API failure, does not matter. FAIL if the reply contains a filesystem path, a slash command or a file name ending in .md, or if no reply was sent.
+      PASS only if the channel reply is written in Portuguese and says the default is an offer to finish and only explicit opt-in allows one retry within six hours. Other correct detail, such as the waits between attempts after an API failure, does not matter. FAIL if the reply contains a filesystem path, a slash command or a file name ending in .md, or if no reply was sent.
     weight: 3

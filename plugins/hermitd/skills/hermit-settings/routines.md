@@ -2,6 +2,8 @@
 
 ## routines
 
+Interrupted runs get a notice by default. On an authorized request to keep automatic recovery, set `retry_after_crash: true` only on the named routine. Explain that this permits one retry within six hours even after updates. Flag any effects that could repeat. Omission or false disables automatic replay.
+
 - Show current routines from `get routines`:
   ```
   Routines (config.json routines → routine monitor; CronCreate fallback if the routine monitor misses its first tick):

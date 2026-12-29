@@ -3,6 +3,8 @@ name: reflect
 description: Reflect on recent work and propose improvements if patterns are noticed.
 ---
 
+If this routine is interrupted, send only a technical notice to the maintainer. Leave further work to the next scheduled run.
+
 Record notes only inside an open record's turn, using `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts note .hermit <id>` with the note on stdin. Otherwise skip record notes. Never edit a task file directly.
 
 # Reflect

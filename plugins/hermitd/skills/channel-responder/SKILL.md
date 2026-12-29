@@ -75,6 +75,8 @@ First apply `reference.md` § Standing role.
 
 Precedence: hook-classified commands, then a done-items clear, then a task decision answer, then an annotated task thread, then a selected-task continuation, then general classification.
 
+An answer to an interrupted routine offer is a new request. Resolve it from this chat's history, even after restart. Clarify ambiguity and check authority. On yes, check prior sends and the outside system first. Finish only proven missing work. If uncertain, ask before repeating an effect.
+
 Invoke `/hermitd:task` for an assignment at or above the TASKS.md threshold, any message in an annotated task thread, a confirmation, cancel or changed definition of done for a selected record, a `[conversation command: ...]` annotation, or a `WORKER <task-id> ...` completion.
 Acknowledge first through the channel.
 In task threads, apply `/hermitd:task`’s intake rules.

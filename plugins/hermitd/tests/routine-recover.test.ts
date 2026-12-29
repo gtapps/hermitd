@@ -22,15 +22,15 @@ function fixture(routine = {}) {
 const rows = (dir: string) => fs.readFileSync(path.join(dir, 'state/routine-metrics.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
 
 test('unclean interruption queues a retry without spending it', () => {
-  const dir = fixture();
+  const dir = fixture({ retry_after_crash: true });
   expect(reconcileRoutines(dir, now)).toEqual({ pending: true, entries: [{ source: 'recovery', purpose: `routine-retry:${key}`,
     commands: [{ command: '/hermitd:hermit-routines', arg: `run r --retry ${mark} --delivery monitor` }] }] });
   expect(stillPendingRoutine(dir, key, now)).toBe(true);
   expect(readUnfinished(dir)[key].attempts).toBe(0);
 });
 
-for (const reason of ['planned', 'optout', 'disabled', 'removed', 'skill', 'superseded']) test(`${reason} closes silently`, () => {
-  const dir = fixture(reason === 'optout' ? { retry_after_crash: false } : reason === 'disabled' ? { enabled: false } : reason === 'skill' ? { skill: 'changed' } : {});
+for (const reason of ['planned', 'disabled', 'removed', 'skill', 'superseded']) test(`${reason} closes silently`, () => {
+  const dir = fixture(reason === 'disabled' ? { enabled: false } : reason === 'skill' ? { skill: 'changed' } : {});
   if (reason === 'planned') withUnfinished(dir, s => { s[key].cause = 'planned'; });
   if (reason === 'removed') fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ routines: [] })));
   if (reason === 'superseded') markDispatched(dir, { routine_id: 'r', skill: 'test:run', mark: new Date(now + 60000).toISOString(), delivery: 'monitor' });
@@ -47,7 +47,7 @@ test('later ledger start supersedes an interrupted occurrence', () => {
 });
 
 test('API backoff parses offsets, processes each stamp once, and retries after not_before', () => {
-  const dir = fixture();
+  const dir = fixture({ retry_after_crash: true });
   withUnfinished(dir, s => { s[key].cause = 'api'; });
   let at = now;
   for (const minutes of [10, 30, 60, 60]) {
@@ -73,7 +73,7 @@ for (const cause of ['expired', 'retry']) test(`${cause} produces one lost event
 });
 
 test('pause preserves pending retry', () => {
-  const dir = fixture();
+  const dir = fixture({ retry_after_crash: true });
   fs.writeFileSync(path.join(dir, 'state/pause.json'), JSON.stringify({ reason: 'operator', by: 'test', at: mark }));
   // Use the public pause writer; its state contract is independent of this fixture.
   setPause(dir, { reason: 'operator', by: 'test' });
@@ -287,3 +287,74 @@ for (const delivery of ['monitor', 'cron-create']) {
     }
   });
 }
+
+for (const cause of ['unclean', 'api', 'update'] as const) {
+  for (const opt of [{}, { retry_after_crash: false }]) test(`${cause} offers once with ${JSON.stringify(opt)}`, () => {
+    const dir = fixture(opt);
+    withUnfinished(dir, s => { s[key].cause = cause; });
+    expect(reconcileRoutines(dir, now).entries[0].purpose).toBe(`routine-lost:${key}`);
+    stampInterrupted(dir, 'planned');
+    expect(reconcileRoutines(dir, now + 7200000).entries).toHaveLength(1);
+    expect(lostRoutine(dir, key).status).toBe('lost');
+    expect(lostRoutine(dir, key).status).toBe('skipped');
+  });
+}
+
+for (const change of ['removed', 'disabled', 'skill', 'chat', 'newer']) test(`held notice rechecks ${change}`, () => {
+  const dir = fixture({ retry_after_crash: false });
+  withUnfinished(dir, s => { s[key].cause = 'update'; });
+  reconcileRoutines(dir, now);
+  setPause(dir, { reason: 'operator', by: 'test' });
+  expect(lostRoutine(dir, key).status).toBe('skipped');
+  const r = { id: 'r', skill: change === 'skill' ? 'changed' : 'test:run', enabled: change !== 'disabled',
+    ...(change === 'chat' ? { chat: 'custom:other' } : {}) };
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ routines: change === 'removed' ? [] : [r] })));
+  if (change === 'newer') markDispatched(dir, { routine_id: 'r', skill: r.skill, mark: new Date(now + 60000).toISOString(), delivery: 'monitor' });
+  clearPause(dir);
+  expect(stillLostRoutine(dir, key)).toBe(false);
+  expect(lostRoutine(dir, key).status).toBe('skipped');
+  expect(reconcileRoutines(dir, now).entries).toEqual([]);
+});
+
+test('update retains a queued monitor fire beyond dispatch lateness', () => {
+  const dir = fixture();
+  withUnfinished(dir, s => { s[key] = { routine_id: 'r', skill: 'test:run', delivery: 'monitor', state: 'dispatched', mark, dispatched_at: mark, attempts: 0 }; });
+  stampInterrupted(dir, 'update', 'current');
+  stampInterrupted(dir, 'planned');
+  expect(reconcileRoutines(dir, now + 7200000).entries[0].purpose).toBe(`routine-retry:${key}`);
+});
+
+test('a sequence of usage failures holds the notice until recovery', () => {
+  const dir = fixture();
+  const file = path.join(dir, 'state/stop-failure.json');
+  for (let h = 0; h <= 5; h++) {
+    const at = now + h * 3600000;
+    fs.writeFileSync(file, JSON.stringify({ error: 'rate_limit', at: new Date(at).toISOString() }));
+    expect(reconcileRoutines(dir, at)).toEqual({ pending: true, entries: [] });
+  }
+  fs.unlinkSync(file);
+  expect(reconcileRoutines(dir, now + 7 * 3600000).entries[0].purpose).toBe(`routine-lost:${key}`);
+});
+
+test('Esc during delegated work suppresses even an opted-in replay', () => {
+  const dir = fixture({ retry_after_crash: true });
+  withUnfinished(dir, s => { s[key].state = 'awaiting'; });
+  abortStartedRoutines(dir, 'previous', now);
+  stampInterrupted(dir, 'update', 'previous');
+  expect(reconcileRoutines(dir, now).entries[0].purpose).toBe(`routine-lost:${key}`);
+});
+
+test('a same-second ledger start contradicts an apparently unstarted dispatch', () => {
+  const dir = fixture();
+  withUnfinished(dir, s => { s[key] = { routine_id: 'r', skill: 'test:run', delivery: 'monitor', state: 'interrupted',
+    mark, dispatched_at: new Date(now + 500).toISOString(), attempts: 0 }; });
+  fs.writeFileSync(path.join(dir, 'state/routine-metrics.jsonl'), JSON.stringify({ ts: mark, routine_id: 'r', event: 'started' }));
+  expect(reconcileRoutines(dir, now + 1000).entries[0].purpose).toBe(`routine-lost:${key}`);
+});
+
+test('an unrelated API failure leaves a running worker alone', () => {
+  const dir = fixture();
+  withUnfinished(dir, s => { s[key].state = 'awaiting'; });
+  stampInterrupted(dir, 'api', 'previous', true);
+  expect(readUnfinished(dir)[key].state).toBe('awaiting');
+});

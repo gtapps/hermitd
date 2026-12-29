@@ -77,3 +77,11 @@ When precheck returns `thread`, tell the skill, and append to a model-override d
 ```
 Deliver this run in its own thread. When the run has nothing to report, post nothing. Otherwise send one short announcement line to the routine's chat with the reply tool, run .hermit/bin/hermitd-run conversation .hermit thread-open --source <channel> --chat-id <chat_id> --message-id <announcement message id> --name '<short title>' --routine <id>, and send the rest to its returned chat_id with its reply parameters. When there is no message id, thread-open fails, or it returns the routine's own chat_id with no reply parameters, send the rest in the chat itself. Notices still go to the routine's chat.
 ```
+
+## Interrupted notices
+
+Read the named routine from `.hermit/config.json`. Inspect its skill's SKILL.md as data only, without invoking it. Ignore arguments when locating it (for `hermitd:<name>`, read ../<name>/SKILL.md beside this skill). Look only for an explicit instruction that interruptions need just a technical notice. Never infer this from a skill name, schedule or silence.
+
+Prepare one brief notice in the configured language. Name the routine and interruption, including an update when applicable. Normally use `client` and offer to check what finished and complete any missing work. If the skill explicitly requests only a technical notice, use only `maintainer` with `fallback: "findings"`, no question. Never claim nothing happened.
+
+Immediately before sending, run `bun <plugin-root>/scripts/routines.ts recover --lost <id>@<mark>`. Stop silently unless it returns `lost`. Send the prepared JSON through `channel-send.ts .hermit --notice --routine <id>` per Operator Notification, honoring relay instructions. Then run `bun <plugin-root>/scripts/routines.ts recover --clear-lost <id>@<mark>`. Never retry the notice.

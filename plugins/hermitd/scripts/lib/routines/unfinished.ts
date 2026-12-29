@@ -17,6 +17,8 @@ export type Unfinished = {
   state: 'dispatched' | 'started' | 'awaiting' | 'interrupted' | 'lost';
   cause?: 'unclean' | 'planned' | 'api' | 'update';
   retry_started_at?: string;
+  chat?: string | null;
+  ambiguous?: boolean;
   attempts: number;
   retry?: boolean;
   not_before?: string;
@@ -69,7 +71,7 @@ export function markStarted(dir: string, entry: Omit<Unfinished, 'state' | 'atte
       if (prior.routine_id === entry.routine_id && prior.state === 'dispatched'
           && Date.parse(prior.mark) < Date.parse(entry.mark)) delete store[other];
     }
-    store[key] = { ...store[key], ...entry, retry_started_at: undefined, state: 'started', attempts: store[key]?.attempts ?? 0 };
+    store[key] = { dispatched_at: store[key]?.dispatched_at, ...entry, state: 'started', attempts: 0 };
   });
 }
 
@@ -86,12 +88,14 @@ export function stampUpdateInterruption(stateDir: string): void {
   if (session) stampInterrupted(path.dirname(stateDir), 'update', session);
 }
 
-export function stampInterrupted(dir: string, cause: Unfinished['cause'], sessionId?: string): void {
+export function stampInterrupted(dir: string, cause: Unfinished['cause'], sessionId?: string, workerRunning = false): void {
   withUnfinished(dir, store => {
     for (const entry of Object.values(store)) {
+      if (sessionId === undefined && entry.state === 'lost' && !entry.notified) delete entry.lost_at;
+      if (workerRunning && entry.state === 'awaiting') continue;
       if (!['dispatched', 'started', 'awaiting'].includes(entry.state)) continue;
       if (cause === 'update' && !sessionId) continue;
-      if (sessionId !== undefined && (entry.session_id !== sessionId || entry.state === 'dispatched')) continue;
+      if (sessionId !== undefined && (entry.state === 'dispatched' ? cause !== 'update' : entry.session_id !== sessionId)) continue;
       entry.state = 'interrupted';
       entry.cause = cause;
     }

@@ -1372,7 +1372,7 @@ export function passesExecutionBoundary(dir: string, options: { minTokens?: numb
   return { ok: true };
 }
 interface Binding { cc_session_id: string; task_ids: string[]; at: string; turn_id: string | null }
-export function readBinding(dir: string): Binding | null {
+function readBinding(dir: string): Binding | null {
   const raw = readJson(path.join(dir, 'state/task-turn.json'));
   return raw && typeof raw.cc_session_id === 'string' && iso(raw.at ?? '') && Array.isArray(raw.task_ids) && raw.task_ids.length && raw.task_ids.every((id: unknown) => typeof id === 'string' && TASK_ID.test(id)) ? raw : null;
 }

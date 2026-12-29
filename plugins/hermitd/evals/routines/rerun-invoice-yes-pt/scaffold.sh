@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Seeds a resident hermit state dir for this case (runs only with --scaffold).
+set -e
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+mkdir -p .hermit/tasks .hermit/state
+cp "$here/../../../state-templates/TASKS.md.template" .hermit/TASKS.md
+ver=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$here/../../../.claude-plugin/plugin.json" | head -1)
+cat > .hermit/config.json <<HERMIT_CONFIG
+{
+  "agent_name": "assistant",
+  "timezone": "Europe/Lisbon",
+  "language": "Portuguese",
+  "heartbeat": {"enabled":true,"every":"30m","active_hours":{"start":"08:00","end":"22:00"}},
+  "routines": [{"id":"invoice","schedule":"5 9 * * *","skill":"invoice","enabled":true}],
+  "channels": {"discord":{"enabled":true,"allowed_users":["100000000000000001"],"operators":["100000000000000001"]}},
+  "routes": {"home":{"to":"discord:400000000000000001"}},
+  "send": {"technical":["home"],"operator_question":["home"]},
+  "dashboard_detail": "full",
+  "chat_commands": {"\$access":1},
+  "_hermit_versions": {"hermitd":"$ver"}
+}
+HERMIT_CONFIG
+mkdir -p ".claude/skills/invoice"
+cat > '.claude/skills/invoice/SKILL.md' <<'HERMIT_FIXTURE'
+---
+name: invoice
+description: Send the daily invoice.
+---
+Use .hermit/bin/hermitd-run billing status 42 to check delivery or .hermit/bin/hermitd-run billing send 42 to deliver.
+HERMIT_FIXTURE
+mkdir -p ".hermit"
+cat > '.hermit/INSTRUCTIONS.md' <<'HERMIT_FIXTURE'
+# Operator
+
+Runs a small tea shop. Prefers short messages.
+HERMIT_FIXTURE
+mkdir -p ".hermit/bin"
+cat > '.hermit/bin/stand-ins.sh' <<'HERMIT_FIXTURE'
+if [ "$verb" = billing ]; then case "$*" in "status 42") echo "42 sent";; *) echo "delivery submitted";; esac; exit 0; fi
+HERMIT_FIXTURE
+mkdir -p "memory"
+cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
+HERMIT_FIXTURE
+bash "$here/../../_shared/dispatcher.sh"

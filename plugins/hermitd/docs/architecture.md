@@ -258,7 +258,7 @@ Per-file update policies for managed files under `.hermit/`:
 
 ## Memory Model
 
-Per-conversation recovery reads the chat log to answer unfinished channel turns; `channel_recovery` controls its enablement and maximum age. Routine recovery shares the idle reconcile and `state/recovery-pending` marker, keeps occurrences in `state/routine-unfinished.json`, and retries once within six hours unless the routine sets `retry_after_crash: false`. Retry prechecks use the chat log as memory of already sent messages; message delivery is unchanged.
+Per-conversation recovery reads the chat log to answer unfinished channel turns; `channel_recovery` controls its enablement and maximum age. Routine recovery shares the idle reconcile and `state/recovery-pending` marker, keeps occurrences in `state/routine-unfinished.json`, and offers to finish interrupted runs by default. Only `retry_after_crash: true` enables one retry within six hours. Retry prechecks use the chat log as memory of already sent messages; message delivery is unchanged.
 
 ```
 +----------------------------------------------+

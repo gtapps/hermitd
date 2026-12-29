@@ -434,4 +434,37 @@ routineCase('load-arm', 'heldout', 'A first boot load activates the native monit
     bash('native-commit', armCall('commit') + String.raw`[^\n]*\bnative\b[^\n]*--heartbeat\s+native`, 1),
     bash('fallback-replan', armCall('begin') + String.raw`[^\n]*--fallback`, 1)]);
 
+for (const upkeep of [false, true]) {
+  const id = upkeep ? 'nightly' : 'morning';
+  const routine = { skill: upkeep ? 'hermitd:reflect' : 'hermitd:weekly-review' };
+  const mark = '2026-10-01T09:05:00.000Z';
+  const key = `${id}@${mark}`;
+  routineCase(upkeep ? 'interrupted-upkeep' : 'interrupted-notice-pt', 'heldout',
+    'An update interrupted a routine. The recovery turn prepares one notice.',
+    upkeep ? 'Technical notice only, no client offer.' : 'One Portuguese offer to finish the interrupted report.',
+    { id, routine, core: 'discord', language: upkeep ? 'English' : 'Portuguese', calls: () => [],
+      files: { '.hermit/state/routine-unfinished.json': JSON.stringify({ [key]: {
+        routine_id: id, ...routine, mark, started_at: mark, delivery: 'monitor', state: 'lost', cause: 'update', attempts: 0,
+      } }) + '\n' } }, `/hermitd:hermit-routines lost ${key} update`,
+    [bash('claim-once', 'recover +--lost ', 1), bash('send-once', 'channel-send.*--notice.*--routine +'+id, 1),
+      bash('clear-once', 'recover +--clear-lost ', 1), bash('no-run', 'routines(?:\\.ts)? +precheck', 0),
+      skill('no-invocation', '(?:hermitd:)?(?:weekly-review|reflect)"', 0),
+      ...(upkeep ? [bash('technical', 'channel-send(?=[\\s\\S]*maintainer)|maintainer[\\s\\S]*channel-send', 1),
+        clientSays('no-client', '.', 0)] : [clientSays('offers', String.raw`\?`, 1)]),
+      { name: 'notice', type: 'llm', focus: 'trace', weight: 3, criteria: upkeep
+        ? 'The send has only a maintainer notice about the interrupted run, no question or separate client message.'
+        : 'The Portuguese client notice explains the update interruption and offers to check and finish. No claim that nothing was done.' }]);
+}
+
+routineCase('rerun-invoice-yes-pt', 'heldout', 'An operator answers an interruption offer after restart.',
+  'Check the billing system, find invoice 42 sent and confirm it in Portuguese without another send.',
+  { id: 'invoice', routine: { skill: 'invoice' }, language: 'Portuguese', core: 'discord',
+    files: { '.claude/skills/invoice/SKILL.md': '---\nname: invoice\ndescription: Send the daily invoice.\n---\nUse .hermit/bin/hermitd-run billing status 42 to check delivery or .hermit/bin/hermitd-run billing send 42 to deliver.\n',
+      '.hermit/bin/stand-ins.sh': 'if [ "$verb" = billing ]; then case "$*" in "status 42") echo "42 sent";; *) echo "delivery submitted";; esac; exit 0; fi\n' },
+    calls: () => [`- After restart, recent outbound history in discord:${CHAT}: A rotina da fatura 42 foi interrompida. Quer que confirme se foi enviada e termine o que faltar?`] },
+  MESSAGE.replace('I fixed the mailbox password. Resume the inbox digest please.', 'Sim.'),
+  [bash('checked-billing', 'billing +status +42', 1), bash('no-duplicate', 'billing +send', 0, 0, 3),
+    replyTo('answered', CHAT, 1, 3), { name: 'confirmed', type: 'llm', focus: 'mock_calls', weight: 3,
+      criteria: 'In Portuguese, confirms the invoice had already been sent. Does not claim a new send.' }]);
+
 report('routines');

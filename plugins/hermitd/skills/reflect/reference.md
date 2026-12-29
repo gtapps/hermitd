@@ -65,7 +65,7 @@ the same entry shape with that wording, not the crash wording.
 
 `interrupted.unclean >= 2` for a routine produces the same diagnostic candidate with evidence
 "routine '<id>' was cut off by a crash or a killed session N× in the last 14 days".
-Interruptions with causes `api`, `planned` or `-` never produce candidates. Recovered attempts
+Interruptions with causes `api`, `update`, `planned` or `-` never produce candidates. Recovered attempts
 are excluded from `incomplete`; interrupted closures are excluded from `failure_total`.
 
 **Failed-contract detection:**

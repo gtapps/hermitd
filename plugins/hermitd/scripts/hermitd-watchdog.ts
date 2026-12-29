@@ -31,6 +31,7 @@ import { resolveResumeTarget } from './lib/resident-prompt';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { acquireLock, releaseLock, pidAlive } from './lib/lockfile';
+import { readUnfinished } from './lib/routines/unfinished';
 import { passesExecutionBoundary, type BoundaryReason } from './lib/tasks';
 import { evolveTurnRunning, readExecution } from './lib/turn-state';
 import { contextPolicyHash } from './lib/context-policy';
@@ -2874,7 +2875,11 @@ if (import.meta.main) {
       console.log(JSON.stringify({ error: 'invalid_seconds' }));
       process.exit(1);
     }
-    console.log(JSON.stringify(await awaitUpgrade(REAL_WORLD.paths.hermitRoot, {}, { quietCapMs: seconds * 1000 })));
+    console.log(JSON.stringify(await awaitUpgrade(REAL_WORLD.paths.hermitRoot, {}, { quietCapMs: seconds * 1000, boundary: dir => {
+      const session = readRuntimeJson(path.join(dir, 'state'))?.cc_session_id;
+      return session && Object.values(readUnfinished(dir)).some(e => e?.session_id === session && e.state === 'awaiting')
+        ? { ok: false, reason: 'worker-running' } : passesExecutionBoundary(dir);
+    } })));
   } else if (subcommand === 'restart') {
     const reason = process.argv[3] ?? 'manual';
     const flags = parseRestartFlags(process.argv.slice(4));

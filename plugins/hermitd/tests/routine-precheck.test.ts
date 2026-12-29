@@ -227,7 +227,7 @@ describe('routine-precheck — wake gate in fallback delivery', () => {
   test('SKIP on a fallback retry consumes the occurrence', withDir(async (dir) => {
     writeGatedConfig(dir, writeGate(dir, '#!/usr/bin/env bash\necho SKIP\n'));
     const mark = '2026-11-14T09:00:00.000Z';
-    markDispatched(hermit(dir), { routine_id: 'gated', skill: 'my-plugin:thing', mark, delivery: 'cron-create' });
+    markDispatched(hermit(dir), { routine_id: 'gated', skill: 'my-plugin:thing', mark, dispatched_at: new Date().toISOString(), delivery: 'cron-create' });
     stampInterrupted(hermit(dir), 'unclean');
     const r = await runScript('routines.ts', { args: ['precheck', 'gated', '--retry', mark, '--delivery', 'cron-create'], cwd: dir });
     expect(JSON.parse(r.stdout).status).toBe('skip');
@@ -251,12 +251,12 @@ import { markDispatched, readUnfinished, stampInterrupted } from '../scripts/lib
 import { readRunRecord, writeRunRecord } from '../scripts/lib/routines/run-record';
 import { pinFixtureScript } from './helpers/script-pins';
 
-const retryRoutine = { id: 'retry-me', skill: 'test:run', schedule: '* * * * *', enabled: true, expect_artifact: 'raw/retry.md' };
+const retryRoutine = { retry_after_crash: true, id: 'retry-me', skill: 'test:run', schedule: '* * * * *', enabled: true, expect_artifact: 'raw/retry.md' };
 function retryFixture(dir: string) {
   fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ timezone: 'UTC', routines: [retryRoutine] }));
   fs.writeFileSync(hermit(dir, 'state/runtime.json'), JSON.stringify({ cc_session_id: 'resident' }));
   fs.writeFileSync(hermit(dir, 'state/routine-schedule.json'), JSON.stringify({ 'retry-me': { last_consumed_mark: '2026-11-14T10:00:00Z' } }));
-  markDispatched(hermit(dir), { routine_id: 'retry-me', skill: 'test:run', mark: '2026-11-14T10:00:00Z', delivery: 'monitor' });
+  markDispatched(hermit(dir), { routine_id: 'retry-me', skill: 'test:run', mark: '2026-11-14T10:00:00Z', dispatched_at: new Date().toISOString(), delivery: 'monitor' });
 }
 const retryRun = (dir: string) => runScript('routines.ts', { cwd: dir,
   args: ['precheck', 'retry-me', '--retry', '2026-11-14T10:00:00Z', '--delivery', 'monitor'] });
@@ -288,16 +288,13 @@ for (const change of ['outcome', 'path']) test(`retry re-captures a baseline wit
   expect(readRunRecord(hermit(dir), 'retry-me')?.started_ts).not.toBe('old');
 }));
 
-test('forged or changed-skill retry proceeds as manual without spending a retry', withDir(async dir => {
+test('a stale retry cannot turn into a manual run', withDir(async dir => {
   retryFixture(dir);
-  await retryRun(dir); // dispatched is not eligible
-  expect(readMetricsRows(dir).at(-1).detail).toBeUndefined();
-  expect(Object.values(readUnfinished(hermit(dir)))[0].attempts).toBe(0);
+  expect(JSON.parse((await retryRun(dir)).stdout).status).toBe('skip');
   stampInterrupted(hermit(dir), 'unclean');
   fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ routines: [{ ...retryRoutine, skill: 'test:changed' }] }));
-  await retryRun(dir);
-  expect(readMetricsRows(dir).at(-1).detail).toBeUndefined();
-  expect(Object.values(readUnfinished(hermit(dir)))[0].skill).toBe('test:changed');
+  expect(JSON.parse((await retryRun(dir)).stdout).status).toBe('skip');
+  expect(Object.values(readUnfinished(hermit(dir)))[0]).toMatchObject({ state: 'interrupted', attempts: 0 });
 }));
 
 test('paused retry remains interrupted; fallback creates its latest schedule occurrence', withDir(async dir => {
