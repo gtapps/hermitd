@@ -2,10 +2,40 @@ import { expect, test } from 'bun:test';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { logMessage, rows } from '../scripts/lib/channel-log';
+import { version } from '../.claude-plugin/plugin.json';
 import { tick } from '../scripts/hermitd-watchdog';
 import { watchdogWorld } from './helpers/watchdog-world';
 import { costLogPath, transcriptDirFor } from '../scripts/lib/cc-compat';
 import type { LegStatus, QueueOutcome } from '../scripts/lib/harness-mod';
+
+test('weekly chat cleanup waits for upgrade and a week, independent of backup and recovery', async () => {
+  const f = watchdogWorld();
+  try {
+    const state = () => f.world.files.readJson(path.join(f.world.paths.stateDir, 'watchdog-state.json'));
+    const config = (hermitd: string) => f.put('config.json', { _hermit_versions: { hermitd }, backup: { enabled: false }, watchdog: { enabled: false } });
+    const root = f.world.paths.hermitRoot;
+    expect(logMessage(root, { source: 'test', chat_id: 'a', direction: 'in', text: 'expired', ts: '2000-01-01T00:00:00.000Z' }).ok).toBe(true);
+    expect(logMessage(root, { source: 'test', chat_id: 'a', direction: 'in', text: 'recent' }).ok).toBe(true);
+    config('0.0.1');
+    await tick(f.world);
+    expect(state().last_chat_prune_at).toBeUndefined();
+    config(version);
+    await tick(f.world);
+    expect(state().last_chat_prune_at).toBe(f.now);
+    const due = f.now + 7 * 86400000;
+    f.world.clock.nowMs = () => due - 1;
+    await tick(f.world);
+    expect(state().last_chat_prune_at).toBe(f.now);
+    expect(rows(root).rows).toHaveLength(2);
+    f.world.clock.nowMs = () => due;
+    await tick(f.world);
+    expect(state().last_chat_prune_at).toBe(due);
+    const deadline = Date.now() + 10000;
+    while (rows(root).rows.length === 2 && Date.now() < deadline) await Bun.sleep(20);
+    expect(rows(root).rows.map(row => row.text)).toEqual(['recent']);
+  } finally { f.cleanup(); }
+});
 
 test('orphan across two ticks sends one notice and never restarts', async () => {
   const f = watchdogWorld();

@@ -125,7 +125,7 @@ export const TABLE: Record<string, Spec> = {
     usage_auto_archive: bool(true, { nullable: true }),
     archive_retention_days: count(null),
     channel_log_enabled: bool(true),
-    channel_log_retention_days: count(90),
+    channel_log_retention_days: num(180, { range: [1, Infinity], integer: true, nullable: true }),
     dream_max_budget_usd: num(10, { above: 0 }),
   }),
   watchdog: shape({
@@ -242,8 +242,8 @@ function settleValue(spec: Spec, raw: Json): Json {
 
 /** Deletes every sparse tunable whose value equals its TABLE default, empty
  *  nested option lists, `_note` keys and blocks left empty. Never touches
- *  WRITTEN_PATHS, unknown keys or malformed values, so the settled config is
- *  unchanged. Mutates `config`; returns the removed dotted paths. */
+ *  WRITTEN_PATHS, unknown keys or malformed values, with one historical default
+ *  for chat retention. Mutates `config`; returns the removed dotted paths. */
 export function dropDefaults(config: Record<string, Json>): string[] {
   const removed: string[] = [];
   const walk = (obj: Record<string, Json>, rows: Record<string, Spec>, prefix: string) => {
@@ -256,7 +256,8 @@ export function dropDefaults(config: Record<string, Json>): string[] {
         if (Object.hasOwn(value, '_note')) { delete value._note; removed.push(`${dotted}._note`); }
         walk(value, spec.sub, dotted + '.');
         if (Object.keys(value).length === 0) delete obj[key];
-      } else if (isDefault(spec, value)) {
+      } else if (dotted === 'knowledge.channel_log_retention_days' ? value === 90 : isDefault(spec, value)) {
+        // The 1.4.57 migration must recognize the old template's 90 even on a skipped-version upgrade.
         delete obj[key];
         removed.push(dotted);
       }
@@ -324,6 +325,16 @@ export function publishesToClaude(config: Json): boolean {
   // The first start after the upgrade comes before the migration reads a declined publish.
   if (publish_authorized === false) return false;
   return (delivery === 'link' || dashboard === true) && foreignArtifactBackend(config) === null;
+}
+
+// A malformed limit must never fall back to a shorter retention period.
+export function chatRetentionDays(dir: string, version: string): number | null {
+  const raw = readConfigRaw(dir);
+  if (!version || raw?._hermit_versions?.hermitd !== version) return null;
+  if (raw.knowledge !== undefined && !isPlainObject(raw.knowledge)) return null;
+  const days = raw.knowledge?.channel_log_retention_days;
+  if (days === undefined) return settleConfig(raw).knowledge.channel_log_retention_days;
+  return Number.isSafeInteger(days) && days > 0 ? days : null;
 }
 
 /** Never throws: unreadable or malformed config settles to full defaults. */
