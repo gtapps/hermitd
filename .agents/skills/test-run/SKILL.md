@@ -29,13 +29,13 @@ When agents share a change, agree who runs each full suite before starting it. R
 
 From the repo root, run `bun run test` (every suite, one at a time, then root) or `bun run test <slug>`. The runner owns each suite's working directory, flags and timeout. Both are unfiltered runs that can wait for a host test slot and outlast the Bash tool's foreground timeout, so start them with `run_in_background` from the main session, not from a subagent, and wait for the completion notice.
 
-For a single suite, capture both streams in a temporary log, save the exit status before reading the log, and start with the final summary. Read failure details from the log as needed. A multi-suite run already prints one row per suite and the last 20 lines of each failed suite, with the full logs available on failure.
+For a single suite, capture both streams in a temporary log, save the exit status, then read the final summary. The dev, scribe and Laravel Forge suites print one summary per test file, so read them all. Read failure details from the log as needed. A multi-suite run already prints one row per suite and the last 20 lines of each failed suite, with the full logs available on failure.
 
 ### 2. Report
 
-Share the revision, local edits, command, relevant tool versions and exit status with the other agents.
+When agents share the change, share the revision, local edits, command, relevant tool versions and exit status with the other agents.
 
-Per-plugin block:
+Per-plugin block (a multi-suite run prints no counts for a passing suite, so give only its result):
 
 ```
 === <slug> ===
