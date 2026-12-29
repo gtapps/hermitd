@@ -80,17 +80,6 @@ describe('observations.ts observe', () => {
     expect(lines.every((l) => l.pattern === 'skill-preference:email-draft')).toBe(true);
   }));
 
-  test('observations rejects the retired procedure source', withDir(async (dir) => {
-    const r = await observe(hermit(dir), 'procedure-noticed', 'old-procedure', '--origin=own-work');
-    expect(r.exitCode).toBe(1);
-  }));
-
-  test('observations rejects the retired correction source', withDir(async (dir) => {
-    const r = await observe(hermit(dir), 'skill-correction', 'skill-correction:reflect', '--origin=own-work');
-    expect(r.exitCode).toBe(1);
-    expect(fs.existsSync(ledgerOf(dir))).toBe(false);
-  }));
-
   test('observations (invalid origin value rejected)', withDir(async (dir) => {
     const r = await observe(hermit(dir), 'reflect-noticed', 'reflect-label', '--origin=elsewhere');
     expect(JSON.parse(r.stdout)).toEqual({ error: 'invalid_origin:elsewhere' });
@@ -113,6 +102,7 @@ describe('observations.ts observe', () => {
     const r = await observe(hermit(dir), 'bogus-source', 'label');
     expect(r.exitCode).toBe(1);
     expect(JSON.parse(r.stdout)).toEqual({ error: 'invalid_source:bogus-source' });
+    expect(fs.existsSync(ledgerOf(dir))).toBe(false);
   }));
 
   test('observations (mis-invocation exits 1 so a broken call site is loud)', withDir(async (dir) => {

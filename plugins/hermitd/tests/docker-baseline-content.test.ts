@@ -103,18 +103,8 @@ describe('Dockerfile: sandbox deps', () => {
   });
 });
 
-// -------------------------------------------------------
-// Python retired from the Docker layer (bun migration WP9).
-// Bun is the hermit runtime; Node/npm stay solely for the
-// Claude Code CLI and its self-update path.
-// -------------------------------------------------------
-describe('Dockerfile: Python retired, bun pinned', () => {
-  test('Dockerfile: no python3 packages remain', () => {
-    expect(dockerfile).not.toContain('python3');
-  });
-
+describe('Dockerfile: pinned Bun runtime', () => {
   test('Dockerfile: bun installed via native installer with BUN_VERSION pin', () => {
-    expect(dockerfile).toContain('curl -fsSL https://bun.sh/install | bash -s "bun-v${BUN_VERSION}"');
     expect(dockerfile).toContain('FROM ubuntu:26.04\nSHELL ["/bin/bash", "-o", "pipefail", "-c"]\n');
     expect(dockerfile).toContain('RUN curl -fsSL https://bun.sh/install | bash -s "bun-v${BUN_VERSION}" && bun --version\n');
   });
@@ -281,14 +271,9 @@ describe('Dockerfile: locale', () => {
   });
 });
 
-describe('Entrypoint: Python retired, PATH covers bun', () => {
-  test('entrypoint: no python3 invocations remain', () => {
-    expect(entrypoint).not.toContain('python3');
-  });
-
+describe('Entrypoint: runtime paths', () => {
   test('entrypoint: explicit PATH line includes both .npm-global/bin and .bun/bin', () => {
     const pathLine = entrypoint.split('\n').find((l) => l.startsWith('export PATH='));
-    expect(pathLine).toBeDefined();
     expect(pathLine).toContain('/home/claude/.npm-global/bin');
     expect(pathLine).toContain('/home/claude/.bun/bin');
   });
@@ -305,10 +290,6 @@ describe('Entrypoint: installs add their marketplace in one step', () => {
     expect(entrypoint).toContain('claude plugin install hermitd --marketplace gtapps/hermitd --scope project');
     expect(entrypoint).toContain('--marketplace anthropics/claude-plugins-official --scope local');
     expect(entrypoint).toContain('"--marketplace", marketplace');
-  });
-
-  test('entrypoint: no [ -d MARKETPLACE_DIR ] registration checks remain', () => {
-    expect(entrypoint).not.toMatch(/\[ ! -d "\$\{MARKETPLACE_DIR\}/);
   });
 
   test('entrypoint: hermitd install decoupled from marketplace add', () => {

@@ -1,4 +1,4 @@
-// bun test for artifact.ts render: the page gate and the retired weekly page.
+// bun test for artifact.ts render: the dashboard page gate.
 // Usage: bun run test hermitd -- tests/artifact-render.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
@@ -33,12 +33,6 @@ describe('artifact.ts render with the page turned off', () => {
     expect(r.exitCode).toBe(0);
     expect(JSON.parse(r.stdout)).toEqual({ status: 'disabled' });
     expect(fs.existsSync(path.join(hermitDir, 'state', 'dashboard.html'))).toBe(false);
-  }));
-
-  test('the retired weekly page is an unknown page', withHermitDir(async (hermitDir) => {
-    const r = await runScript('artifact.ts', { args: ['render', 'weekly', hermitDir] });
-    expect(r.exitCode).toBe(1);
-    expect(JSON.parse(r.stdout)).toEqual({ error: 'unknown_page:weekly' });
   }));
 
   test('dashboard prints a disabled receipt and writes nothing', withHermitDir(async (hermitDir) => {

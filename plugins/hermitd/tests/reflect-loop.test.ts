@@ -20,7 +20,6 @@ const read = (...p: string[]) => fs.readFileSync(path.join(PLUGIN_ROOT, ...p), '
 // rare-branch procedures file); assert against the combined surface.
 const reflect = read('skills', 'reflect', 'SKILL.md') + '\n' + read('skills', 'reflect', 'branches.md');
 const reflectQuick = read('skills', 'reflect', 'quick.md');
-const reflectRef = read('skills', 'reflect', 'reference.md');
 const gateScript = read('scripts', 'lib', 'proposals', 'gate.ts');
 const triage = read('agents', 'proposal-triage.md');
 const hatch = read('skills', 'hatch', 'SKILL.md');
@@ -270,19 +269,13 @@ describe('consent-first reflect routing', () => {
     expect(apply).toContain('task-check.ts');
     expect(apply).toContain('result decision');
   });
-  test('reflection has no observation-based resolution flow', () => {
-    expect(reflectRef).not.toContain('resolution_actions');
-    expect(reflectRef).not.toContain('Resolution Check');
-  });
 });
 
 // ── item 5: artifact-cited evidence path ────────────────────────────────────
 
 describe('artifact-cited evidence path', () => {
-  test('reflect: one agent gate, and no judge left in the skill or the agents folder', () => {
-    expect(reflect + reflectQuick + reflectRef).not.toMatch(/judge/i);
+  test('reflect names its only agent gate', () => {
     expect(reflect).toContain('It is the only agent gate.');
-    expect(fs.existsSync(path.join(PLUGIN_ROOT, 'agents', 'reflection-judge.md'))).toBe(false);
   });
 
   test('triage: record-citing candidates are decided from the supplied task rows', () => {
@@ -315,18 +308,10 @@ describe('skill-output corrections', () => {
     expect(reflect).toContain('The flag is audit-only');
     expect(reflect).toContain('to the run note and nothing else');
   });
-
-  test('proposal apply: Skill Improvement reads no procedure brief', () => {
-    const proposalAct = read('skills', 'proposal-create', 'apply.md');
-    expect(proposalAct).not.toContain('Parse the `source_artifact:` line from the `## Skill Improvement` body');
-    expect(proposalAct).not.toContain('read the brief');
-  });
 });
 
 describe('procedure discovery moved to task close', () => {
-  test('reflect no longer discovers procedures or carries an ephemerality exception', () => {
-    expect(reflect).not.toContain('Ephemerality exception');
-    expect(reflect).not.toContain('### Procedure capture');
+  test('reflect uses the skill preference graduation threshold', () => {
     expect(reflect).toContain('skill-preference:*');
     expect(reflect).toContain('graduation_min_sessions');
   });

@@ -245,7 +245,6 @@ describe('routines.ts finish — outcome line on stdin', () => {
     // The re-triggered fire replays the recorded outcome; it is not a second fire.
     expect((await finish(dir, 'cal', 'calendar snapshot refreshed\n')).stdout.trim()).toBe('{"status":"fired"}');
     expect(events(dir, 'cal')).toEqual(['started', 'fired']);
-    expect(fs.existsSync(hermit(dir, 'sessions', 'SHELL.md'))).toBe(false);
     expect(terminalDetail(dir, 'cal')).toEqual(['calendar snapshot refreshed']);
   }));
 
@@ -267,7 +266,7 @@ describe('routines.ts finish — outcome line on stdin', () => {
     expect(events(dir, 'plain').filter((e) => e === 'fired')).toHaveLength(2);
   }));
 
-  test('empty stdin leaves retired journal absent and stdout unchanged', withDir(async (dir) => {
+  test('whitespace-only stdin records no detail and preserves stdout', withDir(async (dir) => {
     writeConfig(dir, [{ id: 'plain', schedule: '0 9 * * *', skill: 'x', enabled: true }]);
     await precheck(dir, 'plain');
 

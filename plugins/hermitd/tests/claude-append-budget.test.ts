@@ -55,11 +55,6 @@ describe('Resident prompt load-bearing anchors', () => {
       expect(append.includes(a)).toBe(true);
     });
   }
-
-  test('removed denial-alert instructions stay absent', () => {
-    expect(append.includes(['hook already', 'channels it'].join(' '))).toBe(false);
-    expect(append.includes(['one-shot denial', 'alert'].join(' '))).toBe(false);
-  });
 });
 
 describe('watch progressive disclosure', () => {

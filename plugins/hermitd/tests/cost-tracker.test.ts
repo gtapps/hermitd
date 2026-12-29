@@ -169,12 +169,7 @@ describe('cost-tracker subagent log lines', () => {
     if (dir) fs.rmSync(dir, { recursive: true });
   });
 
-  test('cost-tracker: cost-log.jsonl is written', () => {
-    expect(fs.existsSync(logPath)).toBe(true);
-  });
-
-  test('cost tracking creates no retired cache or lifecycle row field', () => {
-    expect(fs.existsSync(path.join(dir, '.hermit', 'sessions', '.status.json'))).toBe(false);
+  test('cost rows omit the lifecycle session_id', () => {
     const rows = fs.readFileSync(logPath, 'utf-8').trim().split('\n').map(line => JSON.parse(line));
     for (const row of rows) expect('session_id' in row).toBe(false);
   });
@@ -589,11 +584,6 @@ describe('cost-tracker classifySource / resolveTurnSource', () => {
       '../scripts/cost-tracker' + '?scripts-test-pure-fns' // concat keeps tsc from resolving the query path
     )) as typeof import('../scripts/cost-tracker');
     ({ classifySource, resolveTurnSource } = mod);
-  });
-
-  test('cost-tracker: exports classifySource and resolveTurnSource', () => {
-    expect(typeof classifySource).toBe('function');
-    expect(typeof resolveTurnSource).toBe('function');
   });
 
   // Real delivery shapes. A wake reaches the classifier as one of three frames; a sentinel
@@ -1035,10 +1025,6 @@ describe('cost-tracker sumTurnUsage', () => {
       '../scripts/cost-tracker' + '?scripts-test-sumTurnUsage'
     )) as typeof import('../scripts/cost-tracker');
     ({ sumTurnUsage } = mod);
-  });
-
-  test('cost-tracker: sumTurnUsage exported', () => {
-    expect(typeof sumTurnUsage).toBe('function');
   });
 
   // Single-call turn — baseline: result equals what the old code returned

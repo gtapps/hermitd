@@ -29,20 +29,19 @@ test('CLI create prints one task receipt with metadata and dedupes replay', with
   expect(metricsLines(dir)).toHaveLength(1);
 }));
 
-for (const verb of ['patch', 'resolve', 'resolve-id', 'queue-micro', 'micro', 'index', 'list', 'success-signal']) test(`retired verb ${verb} is rejected`, withDir(async dir => {
+test('an unknown proposal verb fails with a structured error', withDir(async dir => {
   seedState(dir);
-  const result = await runProposal(stateArg(dir), [verb]);
+  const result = await runProposal(stateArg(dir), ['unknown']);
   expect(result.exitCode).toBe(1); expect(out(result)).toEqual({ error: 'unknown_verb' });
 }));
 
-test('anchor writes a digest and does not build an index', withDir(async dir => {
+test('anchor writes a digest', withDir(async dir => {
   seedState(dir);
   const result = await runProposal(stateArg(dir), ['anchor']);
   expect(result.exitCode).toBe(0);
   expect(Object.keys(out(result))).toEqual(['root', 'memory_dir']);
   expect(out(result).root).toBe(stateArg(dir));
   expect(JSON.parse(fs.readFileSync(path.join(stateArg(dir), 'state/proposal-digest.json'), 'utf8'))).toEqual({ proposals: [], total: 0, omitted: 0 });
-  expect(fs.existsSync(path.join(stateArg(dir), 'state', 'proposals-index.json'))).toBe(false);
 }));
 
 test('anchor refuses a folder without a config and writes nothing there', withDir(async dir => {

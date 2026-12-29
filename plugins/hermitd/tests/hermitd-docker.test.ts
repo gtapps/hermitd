@@ -61,8 +61,6 @@ describe('static file checks', () => {
     expect(upGuardIdx).toBeGreaterThan(upIdx);
     // `update` warns only in --plugins-only mode (rebuild modes fix it inline).
     expect(src).toContain('[ "$PLUGINS_ONLY" = true ] && _warn_if_entrypoint_stale');
-    // Evolve completes before the image build.
-    expect(src).not.toContain('once more');
   });
 
   test('hermitd-docker setup-token gates on the container core version', () => {

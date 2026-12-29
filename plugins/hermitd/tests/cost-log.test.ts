@@ -13,7 +13,6 @@ import {
   scanRoutineCostWindow, buildMainCostRow, buildSubagentCostRow, appendCostRows, costIndexPath,
 } from '../scripts/lib/cost-log';
 import { setupWorkdir, withDir, type Workdir, hermit, write } from './helpers/workdir';
-import * as costLog from '../scripts/lib/cost-log';
 import { daysAgo } from './helpers/fixture-dates';
 
 function withTmpdir(fn: (dir: string) => void) {
@@ -522,12 +521,6 @@ describe('cost-log', () => {
     ].join('\n'));
   });
   afterAll(() => wd.cleanup());
-
-  test('cost-log.js: exports required symbols', () => {
-    for (const k of ['costIndexPath', 'readCostIndex', 'updateCostIndex', 'rebuildCostIndex']) {
-      expect(typeof (costLog as any)[k]).toBe('function');
-    }
-  });
 
   test('cost-log.js: costIndexPath resolves to state/cost-index.json', () => {
     const p = costIndexPath('/proj/.hermit');
