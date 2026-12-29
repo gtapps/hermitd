@@ -14,9 +14,9 @@ test('shipped skills and prompts record a chat answer only through the allowed c
   let taught = 0;
   for (const file of files) {
     const text = fs.readFileSync(path.join(root, file), 'utf8');
-    for (const [command] of text.matchAll(/[^`\n]*\btask(?:\.ts)?["']? answer\b[^`\n]*--chat\b[^`\n]*/g)) {
+    for (const [command] of text.matchAll(/[^`]*\btask(?:\.ts)?["']?\s+answer\b[^`]*--chat\b[^`]*/g)) {
       taught++;
-      if (!command.trim().startsWith(ALLOWED)) wrong.push(`${file}: ${command.trim()}`);
+      if (!command.trim().startsWith(ALLOWED) || /&&|;/.test(command)) wrong.push(`${file}: ${command.trim()}`);
     }
   }
   expect(wrong).toEqual([]);
