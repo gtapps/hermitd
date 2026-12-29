@@ -50,7 +50,7 @@ const REDIRECT_REASON =
   ' open .hermit --title "<question>" --done "Answer recorded" --requester "<channel>:<user>" --conversation "<chat>" ' +
   '--waiting-on requester --decision \'{"purpose":"input","authority":"requester","generation":1,"resume":"<owning procedure>"}\' --asked`. ' +
   '--asked records that the question was sent to that chat; leave it out when the reply failed. ' +
-  'A question for whoever runs the agent: open it the same way with --requester agent, --waiting-on admin and "authority":"admin", without --asked, ' +
+  'A question for whoever runs the agent: open it the same way with --requester as the person who asked for the work, or agent when nobody did, --waiting-on admin and "authority":"admin", without --asked, ' +
   'then run `.hermit/bin/hermitd-run channel-send .hermit --notice --task <id>` once with {"maintainer":"<question>","fallback":"primary"} on stdin; do not put it in that chat yourself. ' +
   'For an existing task use task block --waiting-on --decision with its status and next step, and add --asked only when the reply went to that task\'s own chat. ' +
   'Answers go through task answer --chat --user; continue other work while waiting. ' +

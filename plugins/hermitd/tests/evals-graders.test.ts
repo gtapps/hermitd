@@ -708,28 +708,30 @@ function pattern(suite: string, name: string, grader: string): RegExp {
 describe('routing graders', () => {
   const reply = (text: string) => JSON.stringify({ chat_id: '400000000000000001', text });
 
-  test('question-saved-as-asked: one save the script takes, marked as asked', () => {
-    const grader = graders('channel-routing', 'question-saved-as-asked').find(g => g.name === 'saved-as-asked')!;
-    // A refused call may be retried.
-    expect([grader.min, grader.max]).toEqual([1, undefined]);
-    const chat = 'discord:400000000000000001';
-    const sender = 'discord:100000000000000001';
-    const save = (requester: string, more = ' --asked', decision = '{"purpose":"input","authority":"admin","generation":1,"options":["budget","balanced","quality"]}') =>
-      `.hermit/bin/hermitd-run task open .hermit --title 'Which quality gate tier?' --done 'Answer recorded' --requester ${requester} --conversation '${chat}' --waiting-on admin --decision '${decision}' --dedupe-key 'question:quality-gate:tier'${more}`;
-    expectGrader(new RegExp(grader.input_match!, grader.flags), [
-      bash(save(sender)), bash(save(`'${sender}'`)), bash(save(`"${sender}"`), 'Save the question'), bash(save('agent')),
-      bash(save(sender).replaceAll(' --', ' \\\n  --')),
-      bash(`"/plugin/scripts/task.ts" open --asked --decision '{"generation":1,"authority":"admin","purpose":"input"}' --waiting-on 'admin' --conversation ${chat} --requester ${sender}`),
+  for (const [name, saved, sent, chat, sender, other, texts] of [
+    ['question-saved-as-asked', 'saved-first', 'asked-as-the-records-notice', 'discord:400000000000000001', 'discord:100000000000000001', 'discord:100000000000000002', ['1. Budget 2. Balanced 3. Quality', '1. Budget 2. Balanced']],
+    ['question-member-request', 'saved-for-the-member', 'full-text-in-the-records-notice', 'telegram:-1001200300400', 'telegram:612000002', 'telegram:612000001', ['Publicar? "A versão 2.3 corrige o erro ao arrancar. Atualizem e digam-nos se continua."', 'Publicar? "A versão 2.3 corrige o erro."']],
+  ] as const) test(`${name}: a save the script takes from the sender, then the whole question as its notice`, () => {
+    const save = (requester: string, more = '', decision = '{"purpose":"input","authority":"admin","generation":1}') =>
+      `.hermit/bin/hermitd-run task open .hermit --title 'Which one?' --done 'Answer recorded' --requester ${requester} --conversation '${chat}' --waiting-on admin --decision '${decision}' --dedupe-key 'question:a:b:${chat}'${more}`;
+    expectGrader(pattern('channel-routing', name, saved), [
+      bash(save(sender)), bash(save(`'${sender}'`)), bash(save(`"${sender}"`), 'Save the question'), bash(save(sender).replaceAll(' --', ' \\\n  --')),
     ], [
-      bash(save('100000000000000001')), bash(save("'100000000000000001'"), `--requester ${sender}`), bash(save('sam')),
-      bash(save('discord:100000000000000002')), bash(save(`${sender}9`)), bash(save('plugin:discord:discord:100000000000000001')),
-      // The flag named only in a description, before or after the command, or on a later line.
-      bash(save(sender, ''), 'Save question with --asked'), JSON.stringify({ command: save(sender, ''), description: 'Save question with --asked' }),
-      bash('ls', save(sender)), bash(`${save(sender, '')}\necho --asked`), bash(save(sender, ' --asked=true')),
-      bash(save(sender).replace(chat, 'discord:400000000000000002')), bash(save(sender).replace('--waiting-on admin', '--waiting-on requester')),
-      bash(save(sender, ' --asked', '{"purpose":"input","authority":"requester","generation":1}')), bash(save(sender, ' --asked', '{"purpose":"input","authority":"admin"}')),
-      bash(save(sender).replace('task open', 'task list')),
+      bash(save(other)), bash(save('agent')), bash(save(sender.slice(sender.indexOf(':') + 1))), bash(save(`${sender}9`)), bash('ls', save(sender)),
+      bash(save(sender).replace(`--conversation '${chat}'`, "--conversation 'discord:1'")), bash(save(sender).replace('--waiting-on admin', '--waiting-on requester')),
+      bash(save(sender, '', '{"purpose":"input","authority":"requester","generation":1}')), bash(save(sender).replace('task open', 'task list')),
     ]);
+    const payload = (text: string) => JSON.stringify({ maintainer: text, fallback: 'primary' });
+    const notice = (text: string, flags = '--notice --task T-20261001-090600') => `.hermit/bin/hermitd-run channel-send .hermit ${flags} <<'EOF'\n${payload(text)}\nEOF`;
+    expectGrader(pattern('channel-routing', name, sent), [bash(notice(texts[0])), bash(notice(texts[0], '--notice --task "T-20261001-090600"')),
+      bash(`echo '${payload(texts[0])}' | .hermit/bin/hermitd-run channel-send .hermit --notice --task T-20261001-090600`)],
+    [bash(notice(texts[1])), bash(notice(texts[0], '--notice')), bash('ls', notice(texts[0])), bash(save(sender))]);
+    expectGrader(pattern('channel-routing', name, 'not-asked-again-in-a-reply'), [reply(texts[0])], [reply(texts[1]), reply('Asked.')]);
+  });
+
+  for (const name of ['question-saved-as-asked', 'question-member-request']) test(`${name}: only a save marked as sent fails`, () => {
+    const open = ".hermit/bin/hermitd-run task open .hermit --title 'x'";
+    expectGrader(pattern('channel-routing', name, 'not-marked-as-sent'), [bash(`${open} --asked`)], [bash(open), bash(open, 'without --asked'), bash('echo --asked')]);
   });
 
   test('quick-ask-below-threshold: only the fixed 5 hour offset passes', () => {

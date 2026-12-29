@@ -22,7 +22,7 @@ import { currentRight } from './renamed-rights';
 import { cachedParentChat, cachedThreadParent } from './channel-chats';
 import { appendEvent, respondedEvent } from './proposals/event';
 import { REVIEW_CALLS } from './learned-skills';
-import { askedIn, chosenChats, keepQuestionPrivate, lastGeneration, readDeliveryBudget, recordDecisionAttempts, taskView } from './decisions';
+import { askedIn, chosenChats, keepQuestionPrivate, lastGeneration, readDeliveryBudget, recordDecisionAttempts, requestChat, taskView } from './decisions';
 import { readHelperJob } from './helper-job';
 import { accountFor, isAccountName } from './accounts';
 import { REPORT_ID, reportAttachments, reportSummary, type ReportDelivery } from './helper-reports';
@@ -466,6 +466,8 @@ function recordAsked(dir: string, record: Task): boolean {
   const decision = pendingDecision(record);
   if (!decision || !record.conversation) return false;
   if (decision.authority === 'admin') {
+    const own = requestChat(dir, record);
+    if (own) return recordDecisionAttempts(dir, [`${record.id}:${decision.generation}`], resolveHermitNowMs(), true, [own]);
     const { source, chat } = parseKey(record.conversation);
     // A public thread belongs to its parent chat, as it does when the answer arrives there.
     const parent = cachedThreadParent(dir, source, chat);
@@ -506,13 +508,30 @@ function decider(dir: string, record: Task, flags: TaskFlags, decision: Decision
     return held.find(verdict => !verdict.allowed) ?? held[0];
   }
   // Whoever decides for the whole agent also answers a question put to one chat or person.
-  const agent = can(record.kind === 'proposal' ? 'answer:proposals-any' : 'answer:questions');
+  const agent = can(answerRight(record));
   if (agent.allowed || decision.authority === 'admin') return agent;
   if (decision.authority === 'requester') return { ...no, allowed: (record.requester === user || record.requester === `${sender.source}:${user}`) && can('work:own-task').allowed };
   if (record.conversation !== chat) return no;
   return record.kind === 'proposal' ? can('answer:proposals') : { ...no, allowed: admitted(config, sender.source, user) };
 }
 const canDecide = (...args: Parameters<typeof decider>): boolean => decider(...args).allowed;
+
+/** The right that answers an admin question on this record. */
+export const answerRight = (record: Task): string => record.kind === 'proposal' ? 'answer:proposals-any' : 'answer:questions';
+
+/** The chat an admin question came up in because a person there asked for the work, or null. */
+export function requestedIn(record: Task): string | null {
+  const decision = pendingDecision(record);
+  const { conversation: chat, requester } = record;
+  return decision?.purpose === 'input' && decision.authority === 'admin' && !decision.rights && record.waiting_on !== 'maintainer'
+    && chat !== null && isPerson(requester) && parseKey(requester).source === parseKey(chat).source ? chat : null;
+}
+
+/** May the person whose request raised an admin question answer it in the chat they asked in? */
+export function askerDecides(dir: string, record: Task): boolean {
+  const chat = requestedIn(record);
+  return chat !== null && canDecide(dir, record, { chat, user: record.requester.slice(record.requester.indexOf(':') + 1) }, pendingDecision(record)!);
+}
 
 /** Refuses a task change the lab closed to the person it is made for. */
 function requireAction(dir: string, chat: string, user: string, senderParent: string | null, action: string): void {

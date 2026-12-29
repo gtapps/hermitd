@@ -56,6 +56,18 @@ for (const authority of ['requester', 'chat', 'admin']) test(`admin answers ${au
   } finally { f.cleanup(); }
 });
 
+test('with no place chosen, a question from a request and already sent with the reply tool is answered in its chat', () => {
+  const f = fixture(); try {
+    f.put('config.json', upgraded({ channels: { discord: { operators: ['admin'], allowed_users: ['admin', 'member'] } } }));
+    const open = (extra = {}) => f.openRecord({ purpose: 'input', authority: 'admin', generation: 1 }, { kind: false, requester: 'discord:member', conversation: 'discord:team', asked: true, ...extra }).id;
+    const id = open();
+    expect(f.answer(id, 'yes', 'member', { chat: 'discord:team' })).toMatchObject({ status: 'refused', reason: 'not_decider' });
+    expect(f.answer(undefined, 'yes', 'admin', { chat: 'discord:team' })).toMatchObject({ status: 'match', id });
+    const own = open({ requester: 'agent' });
+    expect(f.answer(own, 'yes', 'admin', { chat: 'discord:team' })).toEqual({ status: 'refused', reason: 'asked_elsewhere' });
+  } finally { f.cleanup(); }
+});
+
 test('dismiss cancels any open proposal as the operator and logs a decline only while consent was pending', () => {
   const f = fixture(); try {
     const metrics = () => { try { return fs.readFileSync(path.join(f.dir, 'state', 'proposal-metrics.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line)); } catch { return []; } };
