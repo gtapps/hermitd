@@ -16,13 +16,20 @@ afterAll(() => { for (const stop of stops) stop(); cleanup(); });
 const CLAUDE = `#!${process.execPath}
 import fs from 'node:fs';
 const [, , , verb, server] = process.argv;
-if (verb === 'get') { console.log(['crm', 'nolink', 'broken'].includes(server) ? server + ':\\n  Status: ! Needs authentication' : server === 'erp' ? 'erp:\\n  Status: ✔ Connected' : 'No MCP server named "' + server + '".'); process.exit(0); }
+if (verb === 'get' && server === 'swap') {
+  const file = process.env.LAB + '/.hermit/config.json';
+  const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  config.channels.custom.send_script = 'send.sh';
+  fs.writeFileSync(file, JSON.stringify(config));
+}
+if (verb === 'get') { console.log(['crm', 'nolink', 'broken', 'swap'].includes(server) ? server + ':\\n  Status: ! Needs authentication' : server === 'erp' ? 'erp:\\n  Status: ✔ Connected' : 'No MCP server named "' + server + '".'); process.exit(0); }
 if (!process.stdout.isTTY) process.exit(1);
 fs.appendFileSync(process.env.LAB + '/starts', server + '\\n');
 if (server === 'nolink') process.exit(1);
 const listener = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch(req) {
   const url = new URL(req.url);
   if (url.searchParams.get('state') === 'GIVEUP') { setTimeout(() => process.exit(1), 50); return new Response('stopped'); }
+  if (url.searchParams.get('state') === 'KILLED') { setTimeout(() => process.kill(process.pid, 'SIGKILL'), 50); return new Response('killed'); }
   if (server === 'broken') return new Response('down', { status: 500 });
   if (url.searchParams.get('state') !== 'GOODSTATE') return new Response('bad state', { status: 400 });
   setTimeout(() => process.exit(0), 50);
@@ -274,4 +281,42 @@ test('an address the sign-in fails on ends it with one answer', async () => {
   await a.raw('sign-in-address', a.from('m2', a.address()));
   await a.ended();
   expect(a.sent().slice(1)).toEqual([expect.stringMatching(/^to=9 reply=m2 final=1 The sign-in to broken was not finished/)]);
+});
+
+test('a sign-in stopped by a signal ends at once', async () => {
+  const a = custom();
+  expect(await a.ask('crm', 'm1')).toEqual({ status: 'link_sent' });
+  await fetch(a.address('KILLED'));
+  await a.ended();
+  expect(a.sent().slice(1)).toEqual([expect.stringMatching(/^to=9 reply=m1 final= late=1 The sign-in to crm was not finished/)]);
+});
+
+test('an address answered after its sign-in ended leaves the next one alone', async () => {
+  const a = custom();
+  const asked = Promise.withResolvers<void>();
+  const answer = Promise.withResolvers<Response>();
+  const old = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => { asked.resolve(); return answer.promise; } });
+  stops.push(() => old.stop(true));
+  fs.writeFileSync(a.waiting, JSON.stringify({ chat: 'custom:9', user: 'op', callback: `http://127.0.0.1:${old.port}/callback`, until: Date.now() + 60_000 }));
+  const paste = a.raw('sign-in-address', a.from('m1', a.address()));
+  await asked.promise;
+  fs.rmSync(`${a.waiting}.taken`);
+  expect(await a.ask('crm', 'm2')).toEqual({ status: 'link_sent' });
+  answer.resolve(new Response('down', { status: 500 }));
+  await paste;
+  expect(fs.existsSync(`${a.waiting}.taken`)).toBe(false);
+  await a.raw('sign-in-address', a.from('m3', a.address()));
+  await queued(a.dir);
+  expect(claim(a.dir, 'resident', '1.0.0')?.reply_to).toMatchObject({ message_id: 'm3' });
+  expect(a.sent()).toHaveLength(1);
+});
+
+test('a send script set up while the sign-in starts does not get a link without a message id', async () => {
+  const a = custom();
+  const file = path.join(a.dir, 'config.json');
+  const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  delete config.channels.custom.send_script;
+  fs.writeFileSync(file, JSON.stringify(config));
+  expect(await a.run('mcp-login.ts', ['swap', '--chat', 'custom:9', '--user', 'op'])).toEqual({ status: 'not_started', reason: expect.stringContaining('the link did not reach the chat') });
+  expect(a.sent()).toEqual([]);
 });

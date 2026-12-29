@@ -34,7 +34,7 @@ const waitingFile = (dir: string) => path.join(dir, 'state', 'mcp-login.json');
 const leftBy = (dir: string) => [waitingFile(dir), `${waitingFile(dir)}.taken`];
 const lockFile = (dir: string) => path.join(dir, 'state', '.mcp-login.lock');
 
-const tell = (dir: string, chat: string, key: MessageKey, values: Record<string, string>, opts: Pick<SendOptions, 'replyTo' | 'final' | 'late' | 'sensitive'>) =>
+const tell = (dir: string, chat: string, key: MessageKey, values: Record<string, string>, opts: Pick<SendOptions, 'replyTo' | 'final' | 'late' | 'sensitive' | 'config'>) =>
   sendToChannel(dir, loadMessages(dir, readSettledConfig(dir).language).t(key, values), { target: targetOf(chat), ...opts });
 
 /** Starts the background process. `ipc` lets it say here how the start went; without it, it says so in the chat. */
@@ -62,8 +62,9 @@ async function hold(dir: string, server: string, sender: Sender, message: string
     if (process.send) process.send(reason);
     else if (key) await tell(dir, chat, key, values, answer);
   };
-  // Without the message's id a send script, such as the relay's, may choose the chat itself.
-  if (!message && readConfigOrNull(dir)?.channels?.[source]?.send_script) {
+  // Without the message's id a send script, such as the relay's, may choose the chat itself. The link is sent by this same config.
+  const config = readConfigOrNull(dir);
+  if (!config || (!message && config.channels?.[source]?.send_script)) {
     await report('add --reply-to with the message_id of the request, so the link goes to this chat only', 'mcp_login_no_sender');
     return;
   }
@@ -90,7 +91,7 @@ async function hold(dir: string, server: string, sender: Sender, message: string
       return;
     }
     // A link that did not arrive ends it: it is never handed to the model instead.
-    if (!(await tell(dir, chat, 'mcp_login_link', { server, url }, { ...answer, sensitive: true })).ok) {
+    if (!(await tell(dir, chat, 'mcp_login_link', { server, url }, { ...answer, sensitive: true, config })).ok) {
       await report('the link did not reach the chat. It can be done at the agent\'s terminal with /mcp', 'mcp_login_ended', { server });
       return;
     }
@@ -98,9 +99,12 @@ async function hold(dir: string, server: string, sender: Sender, message: string
     writeFileAtomic(waitingFile(dir), JSON.stringify({ chat, user, callback: back.origin + back.pathname, until } satisfies Waiting) + '\n');
     await report('');
     const taken = () => readJson(leftBy(dir)[1]!);
-    while (login.exitCode === null && Date.now() < until && !taken()?.failed) await Promise.race([login.exited, Bun.sleep(500)]);
+    // A signal leaves `exitCode` null, so the end of the process is what counts.
+    let over = false;
+    const exited = login.exited.then(() => { over = true; });
+    while (!over && Date.now() < until && !taken()?.failed) await Promise.race([exited, Bun.sleep(500)]);
     // It may be ending on its own after an address it did not answer.
-    if (login.exitCode === null && taken()?.failed) await Promise.race([login.exited, Bun.sleep(2000)]);
+    if (taken()?.failed) await Promise.race([exited, Bun.sleep(2000)]);
     // The end answers the message with the address. With none, it is a late answer to the request, whose turn is over.
     const pasted: string | undefined = taken()?.pasted ?? undefined;
     const end = pasted ? { replyTo: pasted, final: true } : { replyTo: message, late: true };
@@ -142,6 +146,8 @@ export async function takeAddress(dir: string, prompt: string): Promise<void> {
       writeFileAtomic(`${file}.taken`, JSON.stringify({ ...waiting, pasted: env.messageId }) + '\n');
       taken = true;
       const answer = await fetch(back.href + address.search, { redirect: 'manual', signal: AbortSignal.timeout(15_000) }).catch(() => null);
+      // It ended meanwhile, with its own answer to this message, and another may be waiting now.
+      if (readJson(`${file}.taken`)?.until !== waiting.until) return;
       if (answer?.status === 400) {
         // Claude Code refuses the address of another sign-in and keeps waiting for its own.
         taken = false;

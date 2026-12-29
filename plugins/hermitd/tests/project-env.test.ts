@@ -23,7 +23,7 @@ function project(files: Record<string, string>): string {
 
 test('every environment name core scripts read is either blocked or listed here', () => {
   // Set per call for a send script or a watch, so a value in the file is always replaced.
-  const perCall = ['HERMIT_CHAT_ID', 'HERMIT_THREAD_ID', 'HERMIT_REPLY_TO', 'HERMIT_FINAL', 'HERMIT_WATCH'];
+  const perCall = ['HERMIT_CHAT_ID', 'HERMIT_THREAD_ID', 'HERMIT_REPLY_TO', 'HERMIT_FINAL', 'HERMIT_LATE', 'HERMIT_WATCH'];
   // Operator credentials and settings that belong in the file.
   const operator = ['HERMIT_BACKUP_TOKEN', 'HERMIT_TELEMETRY_TOKEN', 'AGENT_HOOK_PROFILE'];
   const names = new Set<string>();

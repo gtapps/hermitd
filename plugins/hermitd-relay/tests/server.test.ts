@@ -930,3 +930,21 @@ test('a script answers a closed prompt late, and never through another route', a
   expect(f.calls.at(-1)!.body).toEqual({ chat_id: ev.chat_id, reply_to: 'unknown', text: 'not finished' });
   await c.close();
 });
+
+test('a late script answer waits until the relay has recorded that the prompt closed', async () => {
+  const f = fakeFeeder(undefined, () => Response.json({ ok: true }), { ok: false, error: 'stale_reply' });
+  const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+  const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+  await c.init();
+  f.push({ chat_id: 'chat:A', user_id: '@alice:x', deferred: true, text: 'request', message_id: 'a1' });
+  await c.next(m => m.params?.meta?.message_id === 'a1');
+  const sent = Bun.spawn([process.execPath, '--no-install', path.resolve(SERVER, '../send.ts')], {
+    stdin: new TextEncoder().encode('not finished'), stderr: 'ignore',
+    env: { PATH: process.env.PATH ?? '', CHANNEL_STATE_DIR: state, HERMIT_CHAT_ID: 'chat:A', HERMIT_REPLY_TO: 'a1', HERMIT_LATE: '1' },
+  }).exited;
+  for (let i = 0; i < 200 && !f.calls.some(call => call.route === 'POST /send'); i++) await Bun.sleep(20);
+  f.push({ type: 'closed', chat_id: 'chat:A', message_id: 'a1', outcome: 'ended' });
+  expect(await sent).toBe(0);
+  expect(f.calls.at(-1)!.body).toEqual({ chat_id: 'chat:A', reply_to: 'a1', text: 'not finished', late: true });
+  await c.close();
+});

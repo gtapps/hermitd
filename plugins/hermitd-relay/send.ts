@@ -27,13 +27,13 @@ try {
     ...(!reply_to && !wake && { notice: true }),
     reply_to, ...(process.env.HERMIT_FINAL === '1' ? { final: true } : {}), wake,
   };
-  // The prompt it answers is over, so the relay's late delivery decides. A chat without one gets it as an ordinary reply.
-  const late = process.env.HERMIT_LATE === '1' ? await deferredReply(feeder, { chat_id: chatId, text, reply_to, thread_id: thread }) : undefined;
-  if (typeof late === 'string') {
-    if (late !== 'pending' && !late.startsWith('sent')) throw new Error(late);
-    process.exit(0);
-  }
   for (;;) {
+    // The prompt it answers is over, so the relay's late delivery decides. A chat without one gets it as an ordinary reply.
+    const late = process.env.HERMIT_LATE === '1' ? await deferredReply(feeder, { chat_id: chatId, text, reply_to, thread_id: thread }) : undefined;
+    if (typeof late === 'string') {
+      if (late !== 'pending' && !late.startsWith('sent')) throw new Error(late);
+      break;
+    }
     let failure: string;
     try {
       const timeout = wake ? Math.max(1, Math.floor(deadline - performance.now())) : 30000;
@@ -41,6 +41,8 @@ try {
       if (r.ok) break;
       failure = `send_failed:${r.error}`;
       if (r.error === 'no_open_turn_and_no_out_route') exit = 75;
+      // The feeder closed the prompt and the relay has not recorded that yet.
+      if (r.error === 'stale_reply' && process.env.HERMIT_LATE === '1' && performance.now() < deadline) { await Bun.sleep(100); continue; }
       if (!wake || r.error !== 'no_wake_turn') throw new Error(failure);
     } catch (error) {
       // A wake attempt cut short by the wait's deadline counts as no turn yet.
