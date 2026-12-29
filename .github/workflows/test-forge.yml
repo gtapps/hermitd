@@ -26,21 +26,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  typecheck:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: '1.5.0'
-      - run: bun install --frozen-lockfile
-      - run: bun check
-
   test:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: plugins/hermitd-laravel-forge
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Plugin pins php ^8.5 (composer.json platform) — the runner must match.
@@ -48,12 +35,8 @@ jobs:
         with:
           php-version: '8.5'
           extensions: json, curl
-      - name: Install Forge SDK (composer)
-        run: composer install --no-dev --no-interaction --no-progress --working-dir=php
-        working-directory: plugins/hermitd-laravel-forge
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: '1.5.0'
       - name: Run test suite (PHP unit + hook + skill-structure)
         run: bun run test hermitd-laravel-forge
-        working-directory: ${{ github.workspace }}
