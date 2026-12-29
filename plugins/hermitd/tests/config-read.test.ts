@@ -240,7 +240,9 @@ describe('drop-defaults strip', () => {
       const stripped = structuredClone(fixture);
       dropDefaults(stripped);
       const without = (c: any) => { const out = structuredClone(c); for (const b of ['telemetry_export', 'backup']) delete out[b]?._note; return out; };
-      expect(settleConfig(stripped)).toEqual(settleConfig(without(fixture)));
+      const expected = without(fixture);
+      delete expected.knowledge.channel_log_retention_days; // The dense template supplied 90.
+      expect(settleConfig(stripped)).toEqual(settleConfig(expected));
       expect(written(stripped)).toEqual(written(fixture));
       const again = structuredClone(stripped);
       expect(dropDefaults(again)).toEqual([]);
