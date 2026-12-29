@@ -26,11 +26,11 @@ const allowed: Record<string, string[]> = {
   block: ['decision', 'option', 'waiting-on', 'waiting-label', 'result-stdin', 'status-line', 'next', 'asked'],
   close: ['local', 'chat', 'user', 'by', 'actor', 'result-rev', 'reason', 'reason-stdin', 'claim'], cancel: ['chat', 'user', 'actor', 'reason', 'reason-stdin'], dismiss: ['reason-stdin'],
   'helper-eligible': ['conversation', 'folder'], receipt: ['report'], 'migrate-waiting': [], 'migrate-approvers': [],
-  list: ['open', 'all', 'conversation', 'requester', 'handle', 'id', 'dedupe-key', 'dedupe-prefix', 'json', 'owner', 'with-check', 'with-decisions', 'limit', 'chat', 'user'], standup: ['json', 'days', 'chat', 'user'],
+  list: ['open', 'recover-reports', 'all', 'conversation', 'requester', 'handle', 'id', 'dedupe-key', 'dedupe-prefix', 'json', 'owner', 'with-check', 'with-decisions', 'limit', 'chat', 'user'], standup: ['json', 'days', 'chat', 'user'],
 };
 const ID_VERBS = ['note', 'block', 'close', 'cancel', 'dismiss', 'lesson', 'check-snapshot', 'receipt'];
 const OPTIONAL_ID_VERBS = ['answer', 'report'];
-const BOOLEAN_FLAGS = new Set(['local', 'note-stdin', 'body-stdin', 'clear-waiting', 'result-stdin', 'reason-stdin', 'open', 'all', 'json', 'with-check', 'with-decisions', 'asked']);
+const BOOLEAN_FLAGS = new Set(['local', 'note-stdin', 'body-stdin', 'clear-waiting', 'result-stdin', 'reason-stdin', 'open', 'recover-reports', 'all', 'json', 'with-check', 'with-decisions', 'asked']);
 const takesNoValue = (verb: string, flag: string) => BOOLEAN_FLAGS.has(flag) || (verb === 'note' && flag === 'decision');
 // The refusal names its recovery, since a caller that skipped the task skill never read it.
 const THREAD_REQUIRED_NEXT = 'Open the task thread with conversation.ts thread-open from the origin message (--source, --chat-id, --message-id, --name), post the card there, then retry open with --conversation set to the returned key. Do not retry without --conversation.';

@@ -14,6 +14,7 @@ Classes:
 - **Poll:** Script checks on interval, emits only on change. Same polling model, less noise.
 
 ## Commands
+- `conversation`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/conversation.ts .hermit`
 - `task-open`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts open .hermit`
 - `duty-open`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/duties.ts open .hermit watch`
 - `task-list`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts list .hermit`
@@ -143,12 +144,13 @@ Read `config.json` → `monitors[]`, `state/watch-monitor.runtime.json`, and `st
 
 ### Handling notices
 
-For `REPORT_STORED`, `CLOUD_REPORT_STORED` or `CLOUD_REPORT_FAILED`, read [notices.md](notices.md) § Handling report notices.
-For a background completion matching `poll_task_id`, read [notices.md](notices.md) § Handling helper poll exits first.
-Check Monitor expiry below before self-exit. For other Monitor completions, read
-[notices.md](notices.md) § Handling self-exit notifications. For a watched-session idle
-or subscription-expiry notice, read [notices.md](notices.md) § Handling idle notices.
-Read the matching section before acting.
+Read the matching section of [notices.md](notices.md) before acting:
+
+- Startup `recover-reports`: Recovering reports
+- `REPORT_STORED`, `CLOUD_REPORT_STORED` or `CLOUD_REPORT_FAILED`: Handling report notices
+- Background completion matching `poll_task_id`: Handling helper poll exits first
+- Check Monitor expiry below before self-exit. Otherwise use Handling self-exit notifications.
+- Session idle or subscription expiry: Handling idle notices
 
 ### Handling Monitor expiry notices (`/watch notice <text>`)
 
