@@ -272,6 +272,26 @@ test('a waiting run takes a second slot once memory allows one', async () => {
   }
 });
 
+test('a released slot is claimed after a short sleep without waiting out the dead-holder interval', async () => {
+  const root = fixture();
+  fs.mkdirSync(path.join(root, 'slots'));
+  fs.symlinkSync(String(process.pid), path.join(root, 'slots/1'));
+  // Release the slot on the first sleep so the assertion needs no wall clock.
+  fs.writeFileSync(path.join(root, 'bin/sleep'), `#!/bin/sh
+echo "$1" >> "$TEST_RUNNER_ROOT/sleeps"
+rm -f "$TEST_RUNNER_ROOT/slots/1"
+`, { mode: 0o755 });
+  const r = run(root, {}, ['hermitd-feed']);
+  try {
+    expect(await r.proc.exited).toBe(0);
+    expect(fs.readFileSync(path.join(root, 'sleeps'), 'utf8').trim()).toBe('0.1');
+    expect(exists(root, 'hermitd-feed-args.json')).toBe(true);
+    expect(fs.readdirSync(path.join(root, 'slots'))).toEqual([]);
+  } finally {
+    await finish(r, root);
+  }
+});
+
 test('a slot held by a dead PID is reclaimed', async () => {
   const root = fixture();
   fs.mkdirSync(path.join(root, 'slots'));
