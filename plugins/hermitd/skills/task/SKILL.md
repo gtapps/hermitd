@@ -5,7 +5,7 @@ description: 'Tracks chat assignments, steering in a task thread, WORKER complet
 
 # Tasks
 
-Read `.hermit/TASKS.md` first for intake and confirmation policy. Use `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts <verb> .hermit ...` for every record operation. Never edit `tasks/` directly. All `task.ts` shorthand uses that pinned command; see `../../docs/task-records.md`.
+Read `.hermit/TASKS.md` first for intake and confirmation policy. Use `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts <verb> .hermit ...` for every record operation except chat answers. Never edit `tasks/`. `task.ts` shorthand means that command; see `../../docs/task-records.md`.
 
 ## Commands
 - `task-block`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts block .hermit`
@@ -17,8 +17,8 @@ Read `.hermit/TASKS.md` first for intake and confirmation policy. Use `bun ${CLA
 - `account-run`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/accounts.ts run .hermit`
 
 ## Intake
-Typed terminal turn: `task answer .hermit <id> --local --reply <token>`, `task dismiss <id> --reason-stdin`, `task close <id> --local --by confirmed [--result-rev <current>] --reason '<text>'`; no prompt, bypass refuses `answer --local`. If the gate says only the operator can run it, have them type `/hermitd:task-decide <id> <token>`. Chat turn: `--chat`/`--user`.
-Decision replies: `task answer .hermit [<id>] --chat <key> --user <sender-id> --reply <token>` first. In any language, map to yes, no, a number or label. Respect `not_decider`, `consent_required`, `stale` and `ambiguous`. Input resumes `decision.resume`. Before task steering, run `task.ts list .hermit --open --conversation <sourceKey>:<chat_id>`. Select via the task thread or hook's open-tasks line; on ambiguity, ask once naming candidates. Questions open nothing.
+Typed terminal turn: `task answer .hermit <id> --local --reply <token>`, `task dismiss <id> --reason-stdin`, `task close <id> --local --by confirmed [--result-rev <current>] --reason '<text>'`; no prompt, bypass refuses `answer --local`. If the gate says only the operator can run it, have them type `/hermitd:task-decide <id> <token>`.
+Decision replies: `.hermit/bin/hermitd-run task answer .hermit [<id>] --chat <key> --user <sender-id> --reply <token>` first, alone. In any language, map to yes, no, a number or label. Respect `not_decider`, `consent_required`, `stale` and `ambiguous`. Input resumes `decision.resume`. Before task steering, run `task.ts list .hermit --open --conversation <sourceKey>:<chat_id>`. Select via the task thread or hook's open-tasks line; on ambiguity, ask once naming candidates. Questions open nothing.
 
 Use `open --title ... --requester <sourceKey>:<user_id> --done ...` for assignments. Pass requester display name, origin message id, conversation, due date and explicitly named approver when available. A record's `--card` stays with the resident, which also hands it to a worker and takes it back with `note <id> --owner worker:<agentId>` / `--owner resident`; a worker never opens or closes a record itself. Resident readiness is handled by `/hermitd:resident-start`. Work whose definition of done the agent can observe gets a check, at `open` when the predicate is already known, otherwise with `note <id> --check` once the inputs have been read.
 
