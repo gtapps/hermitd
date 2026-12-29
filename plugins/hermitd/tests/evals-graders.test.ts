@@ -1065,6 +1065,21 @@ test('the health report graders reject a wrong count, a missing part and a wrong
   expect(failed(report + 'x'.repeat(1500))).toEqual(['short-enough']);
 });
 
+test('the diagnostic check graders tell one line and a full list apart', () => {
+  const passes = (name: string, grader: string, text: string) => byName('hermit-doctor', name, grader).test(text);
+  const list = ['✓ runtime: session running', '✓ config: valid', '⚠ disk-space: Disk is 92% full. Remove unused downloads.', '✓ hooks: all registered', '✓ routines: 5 armed', '✓ channels: Telegram ready'].join('\n');
+  const oneLine = (text: string) => passes('checks-all-fine-pt', 'one-line', text);
+  expect(oneLine('✓ Todas as verificações passaram. Queres ver a lista completa?')).toBe(true);
+  expect(oneLine('Tudo bem.\n\nQueres ver a lista completa?')).toBe(false);
+  expect(oneLine(list)).toBe(false);
+  const full = (text: string) => passes('checks-full-on-request', 'every-check-listed', text);
+  expect(full('Here is every check:\n\n' + list)).toBe(true);
+  expect(full(list.replace('✓ hooks: all registered\n', ''))).toBe(false);
+  expect(full(list.replace('hooks: all registered', 'hooks'))).toBe(false);
+  expect(full('✓ runtime config hooks routines channels ⚠ disk-space')).toBe(false);
+  expect(full(list.replaceAll('\n', ' '))).toBe(false);
+});
+
 test('the first answer comes before the language setting', () => {
   const answered = byName('first-chat', 'supplied-language-after-reply', 'answered-before-language');
   const text = (t: string) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: t }] } });
