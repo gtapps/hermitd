@@ -77,6 +77,9 @@ test('a channel whose policy is disabled drops group messages too, and its appro
 test('a browser admin is matched on every channel they are named on', async () => {
   const view = await read({ ...base, browser: { admins: [{ login: 'desk', mentions: { discord: '<@102>', telegram: 'tg://user?id=222' } }] } });
   for (const person of ['discord:102', 'telegram:222']) expect(one(view, person).lists).toContain('browser.admins');
+  const mixed = await read({ ...base, browser: { admins: [{ login: 'desk', mentions: { discord: 'tg://user?id=222' } }] } });
+  expect(one(mixed, 'discord:222')).toBeUndefined();
+  expect(mixed.browser_only).toEqual(['desk']);
 });
 
 test('a channel access file that is missing, damaged or in another format is not known', async () => {

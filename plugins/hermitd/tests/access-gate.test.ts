@@ -143,7 +143,7 @@ test('no way of writing the command shows a member the people, the routes or the
     for (const command of [`${read} | head`, `true && ${read}`, `eval ${read}`, `echo '${read}' | bash`, `bash -c '${read}'`, `timeout 5 ${read}`, `(${read})`, `x=$(${read}); echo "$x"`,
       `echo "$(${read})"`, `echo \`${read}\``, `cat <(${read})`, `cat <<E\n$(${read})\nE`]) {
       expect(run({}, { user: 'MEM' }, command, 'auto')?.decision, command).toBe('deny');
-      expect(run({}, { user: 'BOSS' }, command, 'auto')?.reason ?? '', command).not.toContain('operators');
+      expect(run({}, { user: 'BOSS' }, command, 'auto'), command).toBeNull();
     }
   }
   for (const command of ['.hermit/bin/hermitd-run access .hermit \\\n people', `.hermit/bin/hermitd-run "access" '.hermit' "people"`, 'hermitd run access .hermit people', 'bun /p/scripts/access.ts .hermit people']) {

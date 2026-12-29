@@ -113,8 +113,8 @@ export function readPeople(dir: string): People {
   if (!Array.isArray(admins)) unknown.push({ source: 'browser.admins', reason: 'unreadable' });
   else for (const admin of admins) {
     const ids = Object.entries(isDict(admin?.mentions) ? admin.mentions : {}).flatMap(([channel, handle]) => {
-      const id = typeof handle === 'string' ? /^(?:<@!?([^<>\s]+)>|(?:tg:\/\/user\?id=)?(\d+))$/.exec(handle.trim()) : null;
-      return id ? [`${channel}:${id[1] ?? id[2]}`] : [];
+      const id = typeof handle === 'string' ? (channel === 'telegram' ? /^(?:tg:\/\/user\?id=)?()(\d+)$/ : /^(?:<@!?([^<>\s]+)>|(\d+))$/).exec(handle.trim()) : null;
+      return id ? [`${channel}:${id[1] || id[2]}`] : [];
     });
     for (const person of ids) add(person, 'browser.admins');
     if (ids.length) continue;
