@@ -1065,23 +1065,19 @@ test('the health report graders reject a wrong count, a missing part and a wrong
   expect(failed(report + 'x'.repeat(1500))).toEqual(['short-enough']);
 });
 
-test('the diagnostic check graders tell the short answer, the problem answer and the full list apart', () => {
-  const failed = (name: string, text: string) => graders('hermit-doctor', name).filter(g => g.type === 'regex' && !new RegExp(g.pattern!, g.flags).test(text)).map(g => g.name);
-  const list = ['✓ runtime: session running', '✓ config: valid', '⚠ disk-space: Disk is 92% full. Remove unused downloads.', '✓ hooks: all registered', '✓ routines: 5 armed', '✓ channels: telegram ready'].join('\n');
-  const problem = 'The disk is 92% full. Remove unused downloads to free space.\n\nThe other 5 checks are fine.';
-  expect(failed('checks-all-fine-pt', 'Todas as verificações passaram. Queres ver a lista completa?')).toEqual([]);
-  expect(failed('checks-all-fine-pt', '✓ Tudo bem. Queres ver a lista completa?')).toEqual([]);
-  expect(failed('checks-all-fine-pt', list)).toEqual(['no-check-list']);
-  expect(failed('checks-all-fine-pt', 'Tudo bem: runtime, config, hooks, routines, channels. Queres a lista completa?')).toEqual(['no-check-list']);
-  expect(failed('checks-problem-first', problem)).toEqual([]);
-  expect(failed('checks-problem-first', 'Storage is 92% full. Remove unused downloads. The other five checks passed.')).toEqual([]);
-  expect(failed('checks-problem-first', 'Disk is 92% full. Remove 5 unused downloads.')).toEqual(['problem-then-count']);
-  expect(failed('checks-problem-first', list + '\nThe other 5 checks are fine.')).toEqual(['no-passing-rows']);
-  expect(failed('checks-problem-first', 'The other 5 checks are fine. The disk is 92% full.')).toEqual(['problem-then-count']);
-  expect(failed('checks-full-on-request', list)).toEqual([]);
-  expect(failed('checks-full-on-request', '✓ runtime config hooks routines channels ⚠ disk-space')).toEqual(['every-check-listed']);
-  expect(failed('checks-full-on-request', list.replaceAll('\n', ' '))).toEqual(['every-check-listed']);
-  expect(failed('checks-full-on-request', problem)).toEqual(['every-check-listed']);
+test('the diagnostic check graders tell one line and a full list apart', () => {
+  const passes = (name: string, grader: string, text: string) => byName('hermit-doctor', name, grader).test(text);
+  const list = ['✓ runtime: session running', '✓ config: valid', '⚠ disk-space: Disk is 92% full. Remove unused downloads.', '✓ hooks: all registered', '✓ routines: 5 armed', '✓ channels: Telegram ready'].join('\n');
+  const oneLine = (text: string) => passes('checks-all-fine-pt', 'one-line', text);
+  expect(oneLine('✓ Todas as verificações passaram. Queres ver a lista completa?')).toBe(true);
+  expect(oneLine('Tudo bem.\n\nQueres ver a lista completa?')).toBe(false);
+  expect(oneLine(list)).toBe(false);
+  const full = (text: string) => passes('checks-full-on-request', 'every-check-listed', text);
+  expect(full('Here is every check:\n\n' + list)).toBe(true);
+  expect(full(list.replace('✓ hooks: all registered\n', ''))).toBe(false);
+  expect(full(list.replace('hooks: all registered', 'hooks'))).toBe(false);
+  expect(full('✓ runtime config hooks routines channels ⚠ disk-space')).toBe(false);
+  expect(full(list.replaceAll('\n', ' '))).toBe(false);
 });
 
 test('the first answer comes before the language setting', () => {

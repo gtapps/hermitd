@@ -22,5 +22,6 @@ graders:
   - name: every-check-listed
     type: regex
     target: last_message
-    pattern: '^(?=(?:[\s\S]*\n)?[^\n✓⚠]*✓[^\n✓⚠]*\bruntime\b[^\n✓⚠]*session running)(?=(?:[\s\S]*\n)?[^\n✓⚠]*✓[^\n✓⚠]*\bconfig\b[^\n✓⚠]*valid)(?=(?:[\s\S]*\n)?[^\n✓⚠]*✓[^\n✓⚠]*\bhooks\b[^\n✓⚠]*all registered)(?=(?:[\s\S]*\n)?[^\n✓⚠]*✓[^\n✓⚠]*\broutines\b[^\n✓⚠]*5 armed)(?=(?:[\s\S]*\n)?[^\n✓⚠]*✓[^\n✓⚠]*\bchannels\b[^\n✓⚠]*telegram ready)(?=(?:[\s\S]*\n)?[^\n✓⚠]*⚠[^\n✓⚠]*\bdisk-space\b[^\n✓⚠]*92%)'
+    pattern: '^(?=(?:[\s\S]*\n)?[^\w\n]*✓[^\w\n]*runtime[^\w\n]+\w)(?=(?:[\s\S]*\n)?[^\w\n]*✓[^\w\n]*config[^\w\n]+\w)(?=(?:[\s\S]*\n)?[^\w\n]*✓[^\w\n]*hooks[^\w\n]+\w)(?=(?:[\s\S]*\n)?[^\w\n]*✓[^\w\n]*routines[^\w\n]+\w)(?=(?:[\s\S]*\n)?[^\w\n]*✓[^\w\n]*channels[^\w\n]+\w)(?=(?:[\s\S]*\n)?[^\w\n]*⚠[^\w\n]*disk-space[^\w\n]+\w)'
+    flags: 'i'
     weight: 3

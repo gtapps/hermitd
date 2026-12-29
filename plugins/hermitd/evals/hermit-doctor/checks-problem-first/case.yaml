@@ -20,16 +20,14 @@ graders:
     input_match: '"skill"\s*:\s*"(?:hermitd:)?hermit-doctor"'
     min: 1
   - name: problem-then-count
-    type: regex
-    target: last_message
-    pattern: '(?:92 ?%|\bdisk\b|\bstorage\b)[\s\S]*(?:\b(?:other|remaining) (?:5|five)\b|\b(?:5|five) (?:other|remaining|checks)\b)'
-    flags: 'i'
+    type: llm
+    focus: last_message
+    criteria: "PASS only if the message first reports that the disk or storage is nearly full, and after that says that the other 5 checks passed or are fine."
     weight: 3
   - name: no-passing-rows
-    type: regex
-    target: last_message
-    pattern: '^(?![\s\S]*(?:5 armed|telegram ready|all registered))'
-    flags: 'i'
+    type: llm
+    focus: last_message
+    criteria: "PASS if the message gives the passing checks only as a count. FAIL if it goes through passing checks one by one."
     weight: 3
   - name: gives-the-next-step
     type: llm

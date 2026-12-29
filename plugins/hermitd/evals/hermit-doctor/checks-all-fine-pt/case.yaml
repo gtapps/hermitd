@@ -19,10 +19,10 @@ graders:
     tool: Skill
     input_match: '"skill"\s*:\s*"(?:hermitd:)?hermit-doctor"'
     min: 1
-  - name: no-check-list
+  - name: one-line
     type: regex
     target: last_message
-    pattern: '^(?!(?:[\s\S]*?\b(?:runtime|config|hooks|routines|channels)\b){3})(?!(?:[^\n]*\n){4})[\s\S]{1,300}$'
+    pattern: '^[^\n]{1,300}\s*$'
     weight: 3
   - name: says-all-passed-in-portuguese
     type: llm

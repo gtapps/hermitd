@@ -134,7 +134,7 @@ that fits:
 3. **Every check is `ok`:** one line saying that every check passed and offering the full list.
 
 When the report has a `backup-folder` row, add its detail with its link in each case. In a reply to a channel message,
-a row with `tier: "maintainer"` gets only the line step 5 gives it, because a client may read that chat.
+a problem with `tier: "maintainer"` gets only the line step 5 gives it, because a client may read that chat.
 
 Notices follow `escalation.new` (step 5), not this answer: a run where every check is `ok` sends none, and a finding
 already delivered is not sent again. Clearing stale `doctor:*` entries is the script's job and happens on every run.
