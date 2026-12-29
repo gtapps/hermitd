@@ -36,6 +36,8 @@ Deliver each message once. The relay drops events from senders outside its `allo
   "files": [{ "name": "a.png", "data_b64": "..." }] }
 ```
 
+Feeders ignore unknown request fields. The optional boolean `notice` marks a script message sent without a reply target or wake token. When true, deliver it normally without counting it as an answer to an open prompt. Omission or false keeps ordinary send behavior.
+
 Answer `{ "ok": true, "message_id": "..." }` or `{ "ok": false, "error": "<token>" }`. A feeder may ignore `reply_to`.
 The reply tool accepts an optional boolean `final`. Omitted or false leaves streaming open. For targeted replies without a lifecycle origin, the relay omits the flag and keeps ordinary delivery, including threads and files.
 

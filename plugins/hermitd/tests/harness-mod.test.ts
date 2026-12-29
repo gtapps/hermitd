@@ -878,6 +878,17 @@ test('bridge recover answers a lost request, and a failed send returns a relay',
   expect(await call(wd, 'claim')).toEqual({ decision: 'pass', relays: [{ text: '/effort low: skipped (expired)', reply_to: { source: 'custom', chat_id: 'C1' } }] });
 });
 
+test('a stale final reply for an expired command returns one model relay with its original target', async () => {
+  const { wd, dir } = fixture();
+  // The sender exits 1 on stale_reply without retrying or dropping the target.
+  customChannel(wd, dir, '#!/bin/sh\ncat >/dev/null\necho "$HERMIT_CHAT_ID:$HERMIT_REPLY_TO:$HERMIT_FINAL" >> attempts\nexit 1\n');
+  const reply_to = { ...customChat().reply_to, message_id: 'old' };
+  enqueue(dir, { ...customChat(), reply_to }, Date.now() - 2 * 3600_000);
+  expect(await call(wd, 'claim')).toEqual({ decision: 'pass', relays: [{ text: '/effort low: skipped (expired)', reply_to }] });
+  expect(await call(wd, 'claim')).toEqual({ decision: 'pass' });
+  expect(fs.readFileSync(path.join(wd.dir, 'attempts'), 'utf8')).toBe('C1:old:1\n');
+});
+
 test('leg reasons are snake_case tokens; the text stays the human detail', () => {
   expect(legReason({ command: '/x', status: 'skipped', text: 'not run' })).toBe('not_run');
   expect(legReason({ command: '/x', status: 'unknown', text: 'deadline reached' })).toBe('deadline');
@@ -1253,7 +1264,7 @@ test('queued chat commands retain the inbound message id through claim', async (
   expect(claim(dir, 'resident', VERSION)?.reply_to).toEqual({ source: 'telegram', chat_id: '12345', message_id: 'M1' });
 });
 
-test('finalize and script replies target the prompt, recovery stays untargeted', async () => {
+test('finalize, recovery and script replies target the prompt', async () => {
   const { wd, dir } = fixture();
   customChannel(wd, dir, '#!/bin/sh\ncat >/dev/null\necho "$HERMIT_REPLY_TO:$HERMIT_FINAL" >> env.out\n');
   const reply_to = { ...customChat().reply_to, message_id: 'M1' };
@@ -1270,7 +1281,7 @@ test('finalize and script replies target the prompt, recovery stays untargeted',
   pinFixtureScript(wd.dir, 'weather.sh', 'command');
   expect(await call(wd, 'command-run', request)).toEqual({ decision: 'ok', outcome: 'ran' });
   expect(fs.readFileSync(path.join(wd.dir, 'env.out'), 'utf8').trim().split('\n'))
-    .toEqual(['M1:1', ':', 'M1:', 'M1:1', 'M1:1']);
+    .toEqual(['M1:1', 'M1:1', 'M1:', 'M1:1', 'M1:1']);
 });
 
 test('partial delivery does not repeat the result through the model', async () => {
