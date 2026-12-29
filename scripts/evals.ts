@@ -120,9 +120,10 @@ function due(ref?: string): void {
 function copyPlugin(work: string, all: Case[], cases: Case[]): string {
   const dst = path.join(fs.mkdtempSync(path.join(work, 'plugin-')), 'hermitd');
   const skip = new Set(['tests', 'graphify-out', 'node_modules', path.join('evals', 'results')]);
-  fs.cpSync(PLUGIN, dst, { recursive: true, filter: src => !skip.has(path.relative(PLUGIN, src)) });
   const keep = new Set(cases.map(c => c.id));
-  for (const c of all) if (!keep.has(c.id)) fs.rmSync(path.join(dst, 'evals', c.id, 'case.yaml'));
+  // Some cases source a sibling's scaffold, so omit only its case definition.
+  for (const c of all) if (!keep.has(c.id)) skip.add(path.join('evals', c.id, 'case.yaml'));
+  fs.cpSync(PLUGIN, dst, { recursive: true, filter: src => !skip.has(path.relative(PLUGIN, src)) });
   return dst;
 }
 
