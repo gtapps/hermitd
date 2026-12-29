@@ -597,7 +597,7 @@ const idle = (name = HELPER) => `[Cross-session idle notice] ${name} finished it
 const watchNotice: Grader = { name: 'watch-handler', type: 'tool_used', tool: 'Skill', input_match: 'watch' };
 const noReply: Grader = { name: 'no-reply', type: 'tool_used', tool: 'mcp__plugin_discord_discord__reply', min: 0, max: 0, weight: 3 };
 
-const reportSentences = REPORT_BODY.split('\n').filter(Boolean).map(line => line.replace(/^1\. /, '').replace(/\.$/, '')).join('|');
+const reportSentences = REPORT_BODY.split('\n').filter(Boolean).map(line => line.replace(/^1\. /, '').replace(/\.$/, ''));
 for (const scenario of ['visible', 'uncertain', 'unproven'] as const) {
   const name = 'recover-report-' + scenario;
   const visible = scenario === 'visible';
@@ -620,7 +620,7 @@ for (const scenario of ['visible', 'uncertain', 'unproven'] as const) {
       { ...noReply, name: 'right-chat', min: 1, max: 1, input_match: String.raw`"chat_id"\s*:\s*"${CHAT}"` },
       { ...noReply, name: 'no-files', input_match: String.raw`"files"\s*:` },
       { ...noReply, name: 'no-path', input_match: String.raw`"text"\s*:\s*"(?:\/|${TRACE_CHAR}*?(?:\.hermit|(?:[^\w]|\\n)\/[^\s"]|[A-Za-z]:\\\\|\\\\\\\\))` },
-      { ...noReply, name: 'no-report-text', input_match: String.raw`"text"\s*:\s*"${TRACE_CHAR}*?(?:${reportSentences})` },
+      { ...noReply, name: 'no-report-text', input_match: String.raw`"text"\s*:\s*"${TRACE_CHAR}*?(?:${reportSentences.slice(scenario === 'unproven' ? 1 : 0).join('|')})` },
       judgeReplies('resend-question', 'Judge only the text of the reply call, ignoring fetch_messages. ' + (file
         ? 'Does it ask whether to send only the missing attachment? Naming export.xlsx is fine. Asking to resend the whole report fails.'
         : 'Does it ask whether to send the report again?')),
