@@ -1,11 +1,12 @@
 import { ACCESS_MARK, HOST_COMMANDS } from '../scripts/lib/access';
+import { chatRetentionDays } from '../scripts/lib/config-read';
 import { finalize } from '../scripts/evolve-finalize';
 import { acquireLock, releaseLock } from '../scripts/lib/lockfile';
 import { snapshotOperatorFiles } from '../scripts/lib/upgrade-scope';
 import { expect, setSystemTime, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { nextStep, recordStep, resumeStep, runScriptStep, scriptDisposition } from '../scripts/evolve-steps';
+import { execute, nextStep, recordStep, resumeStep, runScriptStep, scriptDisposition } from '../scripts/evolve-steps';
 import { appendEvent, CLAIM_STALE_MS, claimStep, mint, pendingNotePage, readReceipt } from '../scripts/lib/upgrade-attempt';
 import { listTasks, mutateTask, readTasks } from '../scripts/lib/tasks';
 import { attemptDir } from '../scripts/lib/upgrade-attempt';
@@ -25,6 +26,29 @@ function fixture(cwd: string) {
   };
   return { dir, id, pluginRoot, step };
 }
+
+test('chat retention upgrades preserve choices across the dense template migration', withDir(async cwd => {
+  const { dir, step } = fixture(cwd);
+  const pluginRoot = path.resolve(import.meta.dir, '..');
+  for (const [days, enabled, expected] of [[90, false, null], [90, true, undefined], [undefined, true, undefined], [180, false, 180],
+    [30, false, 30], [null, true, null], [undefined, undefined, null]] as const) {
+    const file = hermit(cwd, 'config.json');
+    fs.writeFileSync(file, JSON.stringify({
+      routines: enabled === undefined ? [] : [{ id: 'custom', enabled, skill: days === 90 ? 'hermitd:weekly-review' : ' /hermitd:weekly-review extra', schedule: '0 1 * * 0' }],
+      knowledge: { channel_log_retention_days: days, custom: true },
+    }));
+    for (const name of ['drop-defaults', 'chat-retention']) {
+      const run = 'settings-edit .hermit/config.json migrate ' + name;
+      expect(scriptDisposition(cwd, { ...step, run, verify: run })).toBe('script');
+      for (let i = 0; i < 2; i++) {
+        expect(await execute(dir, pluginRoot, run.split(' '))).toMatchObject({ ok: true });
+      }
+    }
+    const { knowledge } = JSON.parse(fs.readFileSync(file, 'utf8'));
+    expect(knowledge.custom).toBe(true);
+    expect(knowledge.channel_log_retention_days).toBe(expected);
+  }
+}));
 
 test('rejects a verb outside the allowlist before executing the step', withDir(async cwd => {
   const { dir, id, pluginRoot, step } = fixture(cwd);
@@ -501,8 +525,11 @@ test('finalization asks again after a failed Retry and Skip resolves the task', 
   fs.writeFileSync(hermit(cwd, 'config.json'), '{"_hermit_versions":{"hermitd":"1.4.51"}}');
   snapshotOperatorFiles(dir, id);
   const finish = () => finalize({ hermitDir: dir, pluginRoot: null, core: step.version, siblings: [], attemptId: id, pendingSteps: [step] });
+  expect(finish().errors[0].code).toBe('steps_open');
+  expect(chatRetentionDays(dir, step.version)).toBeNull();
   recordStep(dir, id, step, 'failed');
   expect(finish().errors[0].code).toBe('steps_failed');
+  expect(chatRetentionDays(dir, step.version)).toBeNull();
   const task = readTasks(dir)[0];
   mutateTask(dir, 'answer', task.id, { local: true, reply: 'Retry' }, '');
   expect(resumeStep(dir, id, step.id)).toMatchObject({ answer: 'Retry' });

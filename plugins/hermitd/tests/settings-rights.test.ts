@@ -89,6 +89,7 @@ const OPEN: [string, Call][] = [
   ['chat:instructions-any', edit(`set channels.discord.instructions ${json([{ chat_id: '7', text: 'Be brief' }])}`)],
   ['chat:listen-any', edit(`set channels.discord.passive_chats ${json(['7'])}`)],
   ['access:unpair', '.hermit/bin/hermitd-run channel-access .hermit unpair discord 3'],
+  ['settings:change', edit('set knowledge.channel_log_retention_days 30')],
   ['settings:change', edit('set agent_name Rex')],
   ['settings:instructions', edit(`set voice.prose ${json('be brief')}`)],
   ['settings:change', edit('set boot_skill /a:b')],

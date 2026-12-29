@@ -419,7 +419,15 @@ const migrations: Record<string, Migration> = {
         + (left.length ? ' The settings in `left` still hold null because no other value means the same. The health check names them until each gets a value.' : '') };
     },
   },
-  // The file keeps only what the operator changed: strip tunables still at their default.
+  'chat-retention': noArgs(config => {
+    if (config.knowledge !== undefined && !isPlainObject(config.knowledge)) return;
+    if (config.knowledge?.channel_log_retention_days !== undefined) return;
+    if (Array.isArray(config.routines) && config.routines.some((r: Json) =>
+      r?.enabled === true && typeof r.skill === 'string' && /^\s*\/?hermitd:weekly-review(?:\s|$)/.test(r.skill))) return;
+    config.knowledge ??= {};
+    config.knowledge.channel_log_retention_days = null;
+    return { changed: 'knowledge.channel_log_retention_days' };
+  }),
   'drop-defaults': noArgs(config => {
     const removed = dropDefaults(config);
     if (removed.length) return { removed };

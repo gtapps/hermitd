@@ -318,7 +318,7 @@ Out-of-session supervisor that detects dead or wedged sessions and restarts them
 **Decision flow (one `run` cycle):**
 0. Stamp `last_run` (current UTC) into `state/watchdog-state.json` — before any gate or early exit, so it records that the scheduler/loop fired the script even when `enabled: false`. `hermit-doctor` reads this as the watchdog liveness signal (stale/missing ⇒ "enabled but not firing" when recovery is on, "scheduler isn't firing" when only hygiene needs the tick).
 
-Pause enforcement runs next, followed by steps 1–2. Telemetry export (with a 5-second wall cap) and state backup follow step 2, before the recovery config gate. These maintenance checks run even when watchdog recovery is disabled.
+Pause enforcement runs next, followed by steps 1–2. Telemetry export (with a 5-second wall cap), state backup and chat retention follow step 2, before the recovery config gate. These maintenance checks run even when watchdog recovery is disabled.
 
 Steps 1–2 are **scheduler-owned context-hygiene** — the watchdog script runs them unconditionally, before the `enabled` gate at step 3.
 
@@ -663,8 +663,8 @@ Optional. Controls domain knowledge retention and startup injection. Who may fin
 | `raw_retention_days` | integer | `14` | Days before raw artifacts are archived to `raw/.archive/` by the weekly review |
 | `compiled_budget_chars` | integer | `2500` | Character budget for the compiled knowledge catalog injected on fresh and resumed SessionStart (range: 500–6000); post-compaction startup uses a separate bounded delta capsule |
 | `working_set_warn` | integer | `20` | Warn in weekly review when unsuperseded compiled artifact count exceeds this |
-| `channel_log_enabled` | boolean | `true` | Episodic channel-log capture (PROP-010) — set `false` to disable both capture hooks. Per-channel `channels.<name>.log_chats` overrides this switch both ways. Existing rows are untouched; disabled capture adds no new rows |
-| `channel_log_retention_days` | integer | `90` | Days before rows are pruned from `state/channel-log.sqlite`, regardless of review history. Nightly dream reads transcripts independently of this log |
+| `channel_log_enabled` | boolean | `true` | Episodic channel-log capture (PROP-010) — set `false` to disable both capture hooks. Per-channel `channels.<name>.log_chats` overrides this switch both ways. Disabling capture leaves previously logged rows subject to retention |
+| `channel_log_retention_days` | integer/null | `180` | The background timer checks weekly and deletes incoming and outgoing messages older than this many days across all chats. `null` keeps everything. Invalid values skip deletion. See [chat retention](#chat-retention). |
 | `usage_stale_days` | integer | `30` | Days without tracked use before the weekly review lists a compiled doc as untouched |
 | `usage_auto_archive` | boolean/null | `true` | Let the weekly review move untouched compiled docs to `compiled/.archive/`. `false` or `null` only lists them |
 | `archive_retention_days` | integer/null | `null` | Days before entries in `raw/.archive/` are purged. `null` keeps them forever |
@@ -676,12 +676,18 @@ Optional. Controls domain knowledge retention and startup injection. Who may fin
   "compiled_budget_chars": 2500,
   "working_set_warn": 20,
   "channel_log_enabled": true,
-  "channel_log_retention_days": 90,
+  "channel_log_retention_days": 180,
   "dream_max_budget_usd": 10
 }
 ```
 
 Modify with `/hermit-settings`. Validated by `validate-config.ts` when present.
+
+### Chat retention
+
+The watchdog checks `state/channel-log.sqlite` once a week, starting a week after it first sees a matching installed core version. The host timer or Docker loop runs cleanup even with recovery, backups, reflection and weekly reports off. An agent opened only by hand without a background timer gets no automatic cleanup.
+
+Deleted messages disappear from chat history and recall searches. Messages on the original platform, transcripts used by nightly dream, private copies and saved knowledge stay intact. To keep the old limit, set `knowledge.channel_log_retention_days` to `90`. An upgrade saves `null` when the weekly review was disabled or missing and no limit was saved. A review paused after failures still counts as enabled. A saved limit applies even when the report is off.
 
 ---
 
