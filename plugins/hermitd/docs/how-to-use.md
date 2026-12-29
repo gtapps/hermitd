@@ -95,6 +95,18 @@ The first 50 lines, up to 2,000 characters, load at startup, `/clear` and after 
 
 Rule of thumb: `CLAUDE.md` is read by every session in the project, helpers and subagents included; `INSTRUCTIONS.md` holds standing instructions only the resident agent needs. See [the FAQ](faq.md#instructionsmd-vs-claudemd--where-does-it-go).
 
+#### Where a limit goes
+
+| What you want | Where it goes | What it does |
+| --- | --- | --- |
+| Something that must never happen, such as placing an order | A saved rule: ask the agent, or use `/hermitd:hermit-settings rules` | Enforced in auto mode only, by Claude Code's own check. Reaches the agent and the helpers it launches after the rule takes effect. |
+| How everyone works in this folder | `CLAUDE.md` | Read by the agent and its helpers. The check sees it too, but it is weaker than a saved rule for limits on actions Claude Code does not already treat as risky. |
+| The agent's role, tone and priorities | `INSTRUCTIONS.md`, with tone in its `voice` setting | Guides the main agent. Not enforced: the check does not see it. |
+
+A saved rule goes in one of two lists. `hard_deny` holds even when someone asks. `soft_deny` gives way to a direct request, and a helper takes the task it was given as one, so use `hard_deny` for what must never happen.
+
+A saved rule does not reach helpers on another machine, sessions opened through the Remote Control gate, or workers that are not Claude Code. Write the limit into the task you give those.
+
 ### Replacing the resident prompt
 
 The hermit's built-in behavior rules come from the plugin's resident prompt. INSTRUCTIONS.md comes first, then the instructions of a chat, then memory, and all of them take precedence over those rules. To replace the rules themselves, create `.hermit/resident-prompt.md`. At every start the hermit then uses that file as its whole resident prompt instead of the shipped one. Claude Code's own system prompt stays underneath, and spawned helper sessions keep their own prompt (see [Replacing the helper prompt](#replacing-the-helper-prompt)). Empty or delete the file to go back to the shipped prompt. Changes take effect at the next restart. Asked from chat, the agent edits this file only for someone who may change its instructions.
