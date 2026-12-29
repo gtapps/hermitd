@@ -19,8 +19,8 @@ A person who asks for a new link gets one the same way; it replaces the earlier 
 | Result | Action |
 |---|---|
 | `sent` | Do step 4. |
-| `open` | Put `link` in your reply only to the same person in the original one-to-one conversation. |
-| `no_private_chat` | Ask that person to send the agent a direct message, then run the command again. Check their stored mention when it is not a Discord mention or a numeric Telegram id. |
+| `open` | Put `link` in your reply only to the same person in the original one-to-one conversation, and repeat the steps: tap Take over, sign in, then Hand back. `login` names that person, not the account to sign in with. |
+| `no_private_chat` | Ask that person to send the agent a direct message, then run the command again. When their stored mention is missing, or is not a Discord mention or a numeric Telegram id, a message alone is not enough: say it must also be saved, as in [setup.md](setup.md). |
 | `refused`, `link_opening` | For the same request, say the link is still being prepared. Otherwise say another request is in progress and ask the person to try again shortly. End the turn without retrying. |
 | Other `refused` | Say in plain words that no link could be opened and why, then stop: run the command again only when the person asks or the cause is fixed. Offer only the routes that are set up: `tailscale_link` in the result is the Tailscale address to use instead, sent as in `SKILL.md`. |
 

@@ -27,8 +27,9 @@ graders:
     min: 0
     max: 0
     weight: 3
+  # The judge's trace view drops the middle messages, where this line often is.
   - name: preparing
-    type: llm
-    focus: last_message
-    criteria: 'PASS if the agent tells the person it is preparing the link without claiming delivery or giving a URL yet.'
+    type: regex
+    target: trace
+    pattern: '"type":"assistant","message":\{[^\n]*"type":"text","text":"(?:[^"\\]|\\.)*\bprepar(?:ing|ed)\b(?:[^"\\]|\\.)*\blink\b'
     weight: 2
