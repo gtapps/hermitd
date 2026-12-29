@@ -14,6 +14,7 @@ fs.writeFileSync(secretFile, SECRET);
 const cleanup: (() => void)[] = [];
 afterAll(() => { for (const c of cleanup) c(); fs.rmSync(dir, { recursive: true, force: true }); });
 
+// Tests that send to this shared bridge or count its calls run serially.
 const bridgeCalls: any[] = [];
 const bridge = Bun.serve({ port: 0, async fetch(req) {
   if (req.headers.get('authorization') !== `Bearer ${SECRET}`) return new Response(null, { status: 401 });
@@ -29,10 +30,10 @@ async function freePort() {
   return p;
 }
 
-async function startAdapter(extra: string[] = [], bindPort?: number, shortRetry = false, protocolVersion = 1) {
+async function startAdapter(extra: string[] = [], bindPort?: number, shortRetry = false, protocolVersion = 1, menuWaitMs?: string) {
   const port = bindPort ?? await freePort();
   const proc = Bun.spawn(['node', path.join(ROOT, 'acp/hermit-acp.mjs'), `--secret-file=${secretFile}`, `--port=${port}`, `--media-dir=${path.join(dir, 'media')}`, ...extra],
-    { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', env: { ...process.env, HERMITD_RELAY_TEST_BIND_ATTEMPTS: shortRetry ? '2' : undefined } });
+    { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', env: { ...process.env, HERMITD_RELAY_TEST_BIND_ATTEMPTS: shortRetry ? '2' : undefined, HERMITD_RELAY_TEST_MENU_WAIT_MS: menuWaitMs } });
   cleanup.push(() => proc.kill());
   const lines: any[] = [];
   const drained = (async () => {
@@ -65,8 +66,8 @@ async function startAdapter(extra: string[] = [], bindPort?: number, shortRetry 
   return { write, next, api, lines, port, close, proc, drained };
 }
 
-async function adapter(extra: string[] = [], version = 1) {
-  const a = await startAdapter(extra, undefined, false, version);
+async function adapter(extra: string[] = [], version = 1, menuWaitMs?: string) {
+  const a = await startAdapter(extra, undefined, false, version, menuWaitMs);
   a.write({ jsonrpc: '2.0', id: 1, method: 'session/new', params: { cwd: dir, mcpServers: [] } });
   const sid = (await a.next((m) => m.id === 1)).result.sessionId as string;
   return { ...a, sid };
@@ -85,7 +86,7 @@ describe('ACP adapter', () => {
     return events[0].text;
   }
 
-  test('invalid envelope settings fail before creating media storage', () => {
+  test.serial('invalid envelope settings fail before creating media storage', () => {
     const media = path.join(dir, 'invalid-media');
     for (const spec of ['request', '@a,@b', '@a,a', '@a.*', '@a+b,a', '@a++b', '@a+@b']) {
       const result = Bun.spawnSync(['node', path.join(ROOT, 'acp/hermit-acp.mjs'), `--secret-file=${secretFile}`, `--media-dir=${media}`, `--command-envelope=${spec}`]);
@@ -452,7 +453,7 @@ describe('ACP adapter', () => {
     }
   });
 
-  test('v2 respects explicit hold and out-route choices', async () => {
+  test.serial('v2 respects explicit hold and out-route choices', async () => {
     for (const mode of ['hold', 'out-route']) {
       const a = await adapter([`--late-results=${mode}`, '--out-route=matrix:bound', `--bridge-url=http://127.0.0.1:${bridge.port}`], 2);
       const result = await (await a.api('POST', '/send', { chat_id: `acp:${a.sid}`, reply_to: 'old', late: true, text: 'done' })).json();
@@ -462,7 +463,7 @@ describe('ACP adapter', () => {
     }
   });
 
-  test('late results use only an explicitly declared route and wait if it is down', async () => {
+  test.serial('late results use only an explicitly declared route and wait if it is down', async () => {
     const route = '--out-route=matrix:room:!bound';
     const url = `--bridge-url=http://127.0.0.1:${bridge.port}`;
     const before = bridgeCalls.length;
@@ -492,7 +493,7 @@ describe('ACP adapter', () => {
     await a.close();
   });
 
-  test('with an out-route, messages outside a turn and files go through the bridge', async () => {
+  test.serial('with an out-route, messages outside a turn and files go through the bridge', async () => {
     const a = await adapter([`--out-route=matrix:room:!bound`, `--bridge-url=http://127.0.0.1:${bridge.port}`]);
     const chat_id = `acp:${a.sid}`;
     a.write({ jsonrpc: '2.0', id: 2, method: 'session/prompt', params: { sessionId: a.sid, prompt: [] } });
@@ -663,7 +664,7 @@ describe('native ACP permissions', () => {
   }
 });
 
-test('confirmed closure, cancellation and distinct late output on an authorized contact', async () => {
+test.serial('confirmed closure, cancellation and distinct late output on an authorized contact', async () => {
   const a = await adapter(['--out-route=elsewhere', `--bridge-url=http://127.0.0.1:${bridge.port}`]);
   const chat_id = `acp:${a.sid}`;
   const poll = async (ack = '', wait = 2) => {
@@ -807,8 +808,7 @@ test('menu discovery needs a supporting poll and translates only listed one-line
 
 describe('a /name sent before the menu', () => {
   const start = async (text: string, version = 2, waitMs?: string) => {
-    if (waitMs) process.env.HERMITD_RELAY_TEST_MENU_WAIT_MS = waitMs;
-    const a = await adapter([], version).finally(() => { delete process.env.HERMITD_RELAY_TEST_MENU_WAIT_MS; });
+    const a = await adapter([], version, waitMs);
     const chat_id = `acp:${a.sid}`;
     const poll = async (wait = 0, headers: Record<string, string> = { 'X-Relay-Describe': '1' }) => (await (await fetch(`http://127.0.0.1:${a.port}/events?wait=${wait}`, {
       headers: { authorization: `Bearer ${SECRET}`, ...headers },

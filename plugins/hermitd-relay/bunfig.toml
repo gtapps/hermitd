@@ -1,0 +1,3 @@
+[test]
+# Each channel and adapter runs in a separate process with its own listener.
+concurrentTestGlob = ["**/server.test.ts", "**/acp-and-hook.test.ts"]
