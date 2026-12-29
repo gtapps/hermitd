@@ -1,3 +1,4 @@
+import { entryHash } from '../scripts/lib/routines/failure-pause';
 import { ACCESS_MARK, HOST_COMMANDS } from '../scripts/lib/access';
 import { chatRetentionDays } from '../scripts/lib/config-read';
 import { finalize } from '../scripts/evolve-finalize';
@@ -26,6 +27,29 @@ function fixture(cwd: string) {
   };
   return { dir, id, pluginRoot, step };
 }
+
+test('upkeep notice upgrade matches shipped ids and skills without changing lab choices or lifting pauses', withDir(async cwd => {
+  const { dir, step } = fixture(cwd);
+  const pluginRoot = path.resolve(import.meta.dir, '..');
+  const defaults = JSON.parse(fs.readFileSync(path.join(pluginRoot, 'state-templates/config.json.template'), 'utf8')).routines;
+  expect(defaults.filter((r: any) => r.on_interrupt === 'technical').map((r: any) => r.id)).toEqual([
+    'hermitd:dream', 'hermitd:reflect', 'hermitd:doctor', 'hermitd:capability-brainstorm', 'hermitd:make-me-proactive',
+  ]);
+  const original = defaults.map(({ on_interrupt, ...r }: any) => r);
+  const custom = [{ ...original[0], id: 'copy' }, { ...original[1], skill: 'custom' }, { ...original[2], on_interrupt: 'technical' }];
+  const file = hermit(cwd, 'config.json');
+  const run = 'settings-edit .hermit/config.json migrate upkeep-notices';
+  expect(scriptDisposition(cwd, { ...step, run, verify: run })).toBe('script');
+  for (const routines of [original, custom]) {
+    fs.writeFileSync(file, JSON.stringify({ routines }));
+    for (let i = 0; i < 2; i++) {
+      expect(await execute(dir, pluginRoot, run.split(' '))).toMatchObject({ ok: true });
+      const saved = JSON.parse(fs.readFileSync(file, 'utf8')).routines;
+      expect(saved).toEqual(routines === original ? defaults : custom);
+      expect(saved.map(entryHash)).toEqual(routines.map(entryHash));
+    }
+  }
+}));
 
 test('chat retention upgrades preserve choices across the dense template migration', withDir(async cwd => {
   const { dir, step } = fixture(cwd);

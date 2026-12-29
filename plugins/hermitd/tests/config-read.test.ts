@@ -255,7 +255,9 @@ describe('drop-defaults strip', () => {
     dropDefaults(stripped);
     // The retired health block, approvals, operator_profile, weekly_review and publish_authorized keys are now unknown, so cleanup
     // preserves them; a written `dashboard: true` or `queue_nudge_minutes: 60` is no longer the default and stays.
-    expect(stripped).toEqual({ ...template, health: dense.health, approvals: dense.approvals, operator_profile: dense.operator_profile, artifacts: { dashboard: true, weekly_review: false, publish_authorized: null }, tasks: { queue_nudge_minutes: 60 } });
+    // Only the separate upkeep-notices upgrade adds on_interrupt to older routines.
+    const routines = template.routines.map(({ on_interrupt, ...r }: any) => r);
+    expect(stripped).toEqual({ ...template, routines, health: dense.health, approvals: dense.approvals, operator_profile: dense.operator_profile, artifacts: { dashboard: true, weekly_review: false, publish_authorized: null }, tasks: { queue_nudge_minutes: 60 } });
   });
 
   test('custom, malformed, unknown and null-disable values stay', () => {

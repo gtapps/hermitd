@@ -2,6 +2,8 @@
 
 ## routines
 
+Interrupted runs never repeat automatically. For maintainer-only interruption notices, `set routines.<index>.on_interrupt technical`. Use `unset` on that field to restore the chat offer to check and finish.
+
 - Show current routines from `get routines`:
   ```
   Routines (config.json routines → routine monitor; CronCreate fallback if the routine monitor misses its first tick):

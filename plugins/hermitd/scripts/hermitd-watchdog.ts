@@ -31,6 +31,7 @@ import { resolveResumeTarget } from './lib/resident-prompt';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { acquireLock, releaseLock, pidAlive } from './lib/lockfile';
+import { readUnfinished } from './lib/routines/unfinished';
 import { passesExecutionBoundary, type BoundaryReason } from './lib/tasks';
 import { evolveTurnRunning, readExecution } from './lib/turn-state';
 import { contextPolicyHash } from './lib/context-policy';
@@ -2833,6 +2834,11 @@ function parseRestartFlags(args: string[]): { quiet: boolean; boot: string | nul
 
 export type UpgradeReadiness = { status: 'ready' } | { status: 'timeout'; reason: string };
 
+function upgradeBoundary(dir: string): ReturnType<typeof passesExecutionBoundary> {
+  return Object.values(readUnfinished(dir)).some(e => e?.state === 'awaiting')
+    ? { ok: false, reason: 'worker-running' } : passesExecutionBoundary(dir);
+}
+
 /** Wait for migrations first, then a quiet execution boundary. */
 export async function awaitUpgrade(hermitRoot: string, expected: Record<string, string> = {}, options: {
   evolveCapMs?: number;
@@ -2855,7 +2861,7 @@ export async function awaitUpgrade(hermitRoot: string, expected: Record<string, 
   }
   const quietStart = now();
   for (;;) {
-    const boundary = (options.boundary ?? passesExecutionBoundary)(hermitRoot);
+    const boundary = (options.boundary ?? upgradeBoundary)(hermitRoot);
     if (boundary.ok) return { status: 'ready' };
     const remaining = (options.quietCapMs ?? 15 * 60 * 1000) - (now() - quietStart);
     if (remaining <= 0) return { status: 'timeout', reason: boundary.reason.replaceAll('-', '_') };

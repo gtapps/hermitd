@@ -289,6 +289,9 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
       }
       validateChat(r.chat, `routines[${i}]`, 'routine');
       validateCreator(r.creator, `routines[${i}]`);
+      if (r.on_interrupt !== undefined && r.on_interrupt !== 'technical') {
+        errors.push(`routines[${i}]: on_interrupt must be "technical" (omit to offer to check and finish)`);
+      }
       if (r.thread != null && r.thread !== 'per-run') {
         errors.push(`routines[${i}]: thread must be "per-run" (omit to post flat in the routine's chat)`);
       }
@@ -328,9 +331,6 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
             warnings.push(`routines[${i}]: hold_notes has no effect without a script "precheck"`);
           }
         }
-      }
-      if (r.retry_after_crash !== undefined && typeof r.retry_after_crash !== 'boolean') {
-        errors.push(`routines[${i}]: retry_after_crash must be boolean`);
       }
       if (r.max_consecutive_failures !== undefined
         && !(Number.isInteger(r.max_consecutive_failures) && r.max_consecutive_failures >= 0)) {

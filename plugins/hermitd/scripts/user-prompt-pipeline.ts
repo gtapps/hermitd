@@ -42,7 +42,8 @@ import { isLoggingEnabled } from './lib/channel-log';
 import { isAllowedSender } from './lib/channel-auth';
 import type { HarnessDecision } from './lib/harness-mod';
 import { openOperatorTurn, turnStarted } from './lib/turn-state';
-import { classifySource } from './lib/trigger-source';
+import { withUnfinished } from './lib/routines/unfinished';
+import { classifySource, wakeOwners, notificationKind } from './lib/trigger-source';
 
 import { hermitDir, transcriptPath as ccTranscriptPath, sessionId as ccSessionId } from './lib/cc-compat';
 import { parseChannelEnvelope } from './lib/channel-envelope';
@@ -85,6 +86,7 @@ export async function runPromptPipeline(raw: string, harnessMode = false,
   let operatorActivityKept = false;
   let residentAdmitted = false;
   let admittedSession: string | null = null;
+  let batch: string[] = [];
   let admittedSource: string | null = null;
   let admittedConversation: string | null = null;
   let admittedSince = new Date().toISOString();
@@ -173,6 +175,7 @@ export async function runPromptPipeline(raw: string, harnessMode = false,
     residentAdmitted = !guest;
     admittedSession = sessionId;
     admittedSource = classifySource(prompt);
+    if (notificationKind(prompt) === 'event' || prompt.startsWith('ROUTINE_DUE ')) batch = wakeOwners(prompt)?.routines ?? [];
 
     await stage('resident-gate', () => {
       if (!ctx.envelope) return;
@@ -270,6 +273,14 @@ export async function runPromptPipeline(raw: string, harnessMode = false,
         markUnfinished(stateDir(), admittedConversation, admittedSince);
       } catch { /* Recovery admission never changes prompt output. */ }
     }
+    // Bind only delivered monitor fires. Another batch may still be queued at Esc or StopFailure.
+    if (residentAdmitted && admittedSession && batch.length) withUnfinished(stateDir(), store => {
+      for (const entry of Object.values(store)) {
+        if (entry.state !== 'dispatched' || !batch.includes(entry.routine_id)) continue;
+        entry.session_id = admittedSession!;
+        entry.started_at = admittedSince;
+      }
+    });
     if (residentAdmitted) turnStarted(stateDir(), admittedSession, admittedSource);
   }
 

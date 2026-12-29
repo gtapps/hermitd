@@ -51,13 +51,13 @@ import { emitJson, exitError, isHelp, printUsage } from './lib/cli'; // fs only;
 
 const USAGE: Record<string, string> = {
   due: 'routines due <hermit-state-dir>',
-  precheck: 'routines precheck <routine-id> [delivery | --retry <mark> --delivery <delivery>]',
+  precheck: 'routines precheck <routine-id> [delivery]',
   'tz-shift': "routines tz-shift '<cron-expr>' '<from-tz>'",
   finish: 'routines finish <routine-id> [delivery] [--failed] [--outcome-stdin]',
   resume: 'routines resume [hermit-dir] <routine-id>',
   'log-event': "routines log-event <routine-id> '<event>' [delivery]",
   health: 'routines health [hermit-dir] [--days N]',
-  recover: 'routines recover --report | --lost <routine-id> | --clear-lost <routine-id> | --context <routine-id>',
+  recover: 'routines recover --report | --lost <id>@<mark> | --clear-lost <id>@<mark>',
   arm: 'routines arm anchor|check|begin|commit <hermit-dir> <plugin-root> [args]',
 };
 
@@ -136,11 +136,9 @@ switch (verb) {
   case 'recover': {
     const { hermitDir } = await import('./lib/cc-compat');
     const { emit } = await import('./lib/cli');
-    const { readUnfinished } = await import('./lib/routines/unfinished');
-    const { retryContext, recoveryReport, pendingRecovery, lostRoutine, clearLostRoutine } = await import('./lib/routines/recover');
+    const { recoveryReport, pendingRecovery, lostRoutine, clearLostRoutine } = await import('./lib/routines/recover');
     const dir = hermitDir();
     if (rest[0] === '--report') {
-      // Store before ledger: a reconcile in between shows a run twice instead of dropping it.
       const pending = pendingRecovery(dir);
       emitJson({ routines: recoveryReport(dir), pending });
     }
@@ -148,10 +146,6 @@ switch (verb) {
     else if (rest[0] === '--clear-lost' && rest[1]) {
       clearLostRoutine(dir, rest[1]);
       emit('OK');
-    } else if (rest[0] === '--context' && rest[1]) {
-      const entry = Object.values(readUnfinished(dir)).filter(e => e.routine_id === rest[1]
-        && (e.state === 'interrupted' || e.retry)).sort((a, b) => Date.parse(b.mark) - Date.parse(a.mark))[0];
-      emitJson(entry ? { retry: retryContext(dir, entry) } : { status: 'skipped', reason: 'nothing_unfinished' });
     } else emitJson({ error: 'usage', usage: [USAGE.recover] });
     break;
   }

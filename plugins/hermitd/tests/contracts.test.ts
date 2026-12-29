@@ -613,7 +613,7 @@ describe('routine precheck validation', () => {
     const template = readJson(path.join(TEMPLATES, 'config.json.template'));
     const id = 'hermitd:make-me-proactive';
     expect(template.routines.find((routine: { id: string }) => routine.id === id)).toEqual({
-      id, schedule: '0 10 15 * *', skill: id, enabled: true,
+      id, schedule: '0 10 15 * *', skill: id, on_interrupt: 'technical', enabled: true,
     });
     expect(runValidate({ routines: template.routines }).errors).toEqual([]);
   });
@@ -3552,6 +3552,9 @@ describe('stale plugin runtime header', () => {
   const emitter = read(path.join(SCRIPTS, 'check-upgrade.sh'));
   const renderer = read(path.join(SCRIPTS, 'startup-context.ts'));
   const sessionStart = read(path.join(SKILLS, 'resident-start', 'SKILL.md'));
+  test('readiness leaves routine notifications to recovery', () => {
+    expect(sessionStart).not.toContain('routines.ts recover --report');
+  });
   const brief = read(path.join(SKILLS, 'brief', 'SKILL.md'));
 
   test('check-upgrade.sh reports the stale status; startup-context.ts renders the header', () => {

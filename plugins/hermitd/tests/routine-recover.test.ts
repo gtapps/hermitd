@@ -2,103 +2,93 @@ import { afterAll, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { freshDirFactory } from './helpers/workdir';
-import { reconcileRoutines, stillPendingRoutine } from '../scripts/lib/routines/recover';
+import { abortStartedRoutines, claimLostRoutine, reconcileRoutines, lostRoutine, clearLostRoutine } from '../scripts/lib/routines/recover';
 import { markDispatched, markStarted, stampInterrupted, readUnfinished, withUnfinished } from '../scripts/lib/routines/unfinished';
 import { clearRecoveryPending, markUnfinished, clearConversations } from '../scripts/lib/channel-recovery';
+import { clearPause, setPause } from '../scripts/lib/pause';
+import { runScript } from './helpers/run';
+import { upgraded } from './helpers/access';
+
 const { freshDir, cleanup } = freshDirFactory('routine-recovery-');
 afterAll(cleanup);
 const now = Date.parse('2026-11-14T10:00:00Z');
 const mark = new Date(now).toISOString();
 const key = `r@${mark}`;
-function fixture(routine = {}) {
+function fixture(routine = {}, cause: 'unclean' | 'planned' | 'update' | 'api' = 'unclean') {
   const dir = freshDir();
   fs.mkdirSync(path.join(dir, 'state'));
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ routines: [{ id: 'r', skill: 'test:run', enabled: true, ...routine }] })));
   fs.writeFileSync(path.join(dir, 'state/runtime.json'), JSON.stringify({ cc_session_id: 'current' }));
   markStarted(dir, { routine_id: 'r', skill: 'test:run', mark, started_at: mark, delivery: 'monitor', session_id: 'previous' });
-  stampInterrupted(dir, 'unclean');
+  stampInterrupted(dir, cause, 'previous');
   return dir;
 }
+test('recover --lost rechecks the current recipient even after preparing a notice', async () => {
+  const dir = fixture();
+  reconcileRoutines(dir, now);
+  const read = async () => JSON.parse((await runScript('routines.ts', { args: ['recover', '--lost', key], env: { AGENT_DIR: dir } })).stdout);
+  expect(await read()).toMatchObject({ status: 'lost', recipient: 'client' });
+  const routine = { id: 'r', skill: 'test:run', on_interrupt: 'technical' };
+  const save = (...routines: object[]) => fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ routines })));
+  save(routine);
+  expect(await read()).toMatchObject({ status: 'lost', recipient: 'maintainer' });
+  save({ ...routine, on_interrupt: 'typo' });
+  expect((await read()).status).toBe('skipped');
+  save(routine, routine);
+  expect((await read()).recipient).toBe('maintainer');
+  const copy = { id: 'r', skill: 'test:run' };
+  save(routine, { ...copy, enabled: false });
+  expect((await read()).recipient).toBe('maintainer');
+  save(routine, copy);
+  expect((await read()).status).toBe('skipped');
+  save({ ...copy, enabled: false, chat: 'discord:42' }, routine);
+  expect((await read()).status).toBe('skipped');
+  save({ ...routine, enabled: false });
+  expect((await read()).status).toBe('skipped');
+  save();
+  expect((await read()).status).toBe('skipped');
+});
+
 const rows = (dir: string) => fs.readFileSync(path.join(dir, 'state/routine-metrics.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
 
-test('unclean interruption queues a retry without spending it', () => {
-  const dir = fixture();
-  expect(reconcileRoutines(dir, now)).toEqual({ pending: true, entries: [{ source: 'recovery', purpose: `routine-retry:${key}`,
-    commands: [{ command: '/hermitd:hermit-routines', arg: `run r --retry ${mark} --delivery monitor` }] }] });
-  expect(stillPendingRoutine(dir, key, now)).toBe(true);
-  expect(readUnfinished(dir)[key].attempts).toBe(0);
-});
-
-for (const reason of ['planned', 'optout', 'disabled', 'removed', 'skill', 'superseded']) test(`${reason} closes silently`, () => {
-  const dir = fixture(reason === 'optout' ? { retry_after_crash: false } : reason === 'disabled' ? { enabled: false } : reason === 'skill' ? { skill: 'changed' } : {});
-  if (reason === 'planned') withUnfinished(dir, s => { s[key].cause = 'planned'; });
-  if (reason === 'removed') fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ routines: [] })));
-  if (reason === 'superseded') markDispatched(dir, { routine_id: 'r', skill: 'test:run', mark: new Date(now + 60000).toISOString(), delivery: 'monitor' });
-  expect(reconcileRoutines(dir, now).entries).toEqual([]);
-  expect(readUnfinished(dir)[key]).toBeUndefined();
-  expect(rows(dir)[0].detail).toBe(`${['removed', 'skill'].includes(reason) ? 'disabled' : reason}:${reason === 'planned' ? 'planned' : 'unclean'}`);
-});
-
-test('later ledger start supersedes an interrupted occurrence', () => {
-  const dir = fixture();
-  fs.writeFileSync(path.join(dir, 'state/routine-metrics.jsonl'), JSON.stringify({ routine_id: 'r', event: 'started', ts: new Date(now + 60000).toISOString() }) + '\n');
-  expect(reconcileRoutines(dir, now + 60000).entries).toEqual([]);
-  expect(rows(dir).at(-1).detail).toBe('superseded:unclean');
-});
-
-test('API backoff parses offsets, processes each stamp once, and retries after not_before', () => {
-  const dir = fixture();
-  withUnfinished(dir, s => { s[key].cause = 'api'; });
-  let at = now;
-  for (const minutes of [10, 30, 60, 60]) {
-    fs.writeFileSync(path.join(dir, 'state/stop-failure.json'), JSON.stringify({ at: new Date(at).toISOString().replace('Z', '+00:00') }));
-    expect(reconcileRoutines(dir, at)).toEqual({ pending: true, entries: [] });
-    expect(reconcileRoutines(dir, at)).toEqual({ pending: true, entries: [] });
-    expect(readUnfinished(dir)[key].not_before).toBe(new Date(at + minutes * 60000).toISOString());
-    at += minutes * 60000;
-    expect(reconcileRoutines(dir, at).entries).toHaveLength(1);
+for (const cause of ['planned', 'unclean', 'update', 'api'] as const) test(cause + ' keeps one notice until delivery', () => {
+  const dir = fixture({ retry_after_crash: true }, cause);
+  for (let day = 0; day < 5; day++) {
+    stampInterrupted(dir, 'planned');
+    expect(reconcileRoutines(dir, now + day * 86400000).entries).toEqual([{
+      source: 'recovery', purpose: 'routine-lost:' + key,
+      commands: [{ command: '/hermitd:hermit-routines', arg: 'lost ' + key + ' ' + cause }],
+    }]);
+    const at = now + day * 86400000;
+    expect(claimLostRoutine(dir, key, at)).toBe(true);
+    expect(lostRoutine(dir, key).status).toBe('lost');
+    expect(reconcileRoutines(dir, at + 60000)).toEqual({ pending: true, entries: [] });
+    expect(claimLostRoutine(dir, key, at + 60000)).toBe(false);
   }
+  expect(rows(dir).map(row => row.detail)).toEqual(['lost:' + cause]);
+  clearLostRoutine(dir, key);
+  expect(lostRoutine(dir, key).status).toBe('skipped');
+  expect(reconcileRoutines(dir, now)).toEqual({ pending: false, entries: [] });
 });
 
-for (const cause of ['expired', 'retry']) test(`${cause} produces one lost event and a pending notice`, () => {
+test('a queued dispatch gets a notice even after a later fire and a long pause', () => {
   const dir = fixture();
-  if (cause === 'retry') withUnfinished(dir, s => { s[key].attempts = 1; });
-  const at = cause === 'expired' ? now + 6 * 3600000 + 1 : now;
-  const result = reconcileRoutines(dir, at);
-  expect(result.pending).toBe(true);
-  expect(result.entries[0].purpose).toBe(`routine-lost:${key}`);
-  expect(readUnfinished(dir)[key].state).toBe('lost');
-  reconcileRoutines(dir, at);
-  expect(rows(dir)).toHaveLength(1);
-});
-
-test('pause preserves pending retry', () => {
-  const dir = fixture();
-  fs.writeFileSync(path.join(dir, 'state/pause.json'), JSON.stringify({ reason: 'operator', by: 'test', at: mark }));
-  // Use the public pause writer; its state contract is independent of this fixture.
+  clearLostRoutine(dir, key);
+  markDispatched(dir, { routine_id: 'r', skill: 'test:run', mark, delivery: 'monitor' });
+  stampInterrupted(dir, 'update');
   setPause(dir, { reason: 'operator', by: 'test' });
   expect(reconcileRoutines(dir, now)).toEqual({ pending: true, entries: [] });
-});
-import { setPause } from '../scripts/lib/pause';
-
-test('Esc-aborted starts close, live turns wait, completion boundary defeats stale execution', () => {
-  for (const live of [true, false]) {
-    const dir = fixture();
-    withUnfinished(dir, s => { s[key].state = 'started'; s[key].session_id = 'current'; delete s[key].cause; });
-    fs.writeFileSync(path.join(dir, 'state/execution.json'), JSON.stringify({ state: 'in_flight', cc_session_id: 'current', at: mark }));
-    expect(reconcileRoutines(dir, now, live ? now - 1 : now)).toEqual({ pending: live, entries: [] });
-    if (!live) expect(rows(dir)[0].detail).toBe('aborted:-');
-  }
+  markStarted(dir, { routine_id: 'r', skill: 'test:run', mark: new Date(now + 60000).toISOString(), delivery: 'monitor' });
+  clearPause(dir);
+  expect(reconcileRoutines(dir, now + 86400000).entries[0].purpose).toBe('routine-lost:' + key);
 });
 
-test('dispatch-only and unsupported awaiting occurrences are not pending; live awaiting is', () => {
+test('report retains interruption history after notice delivery', async () => {
   const dir = fixture();
-  withUnfinished(dir, s => { s[key].state = 'dispatched'; });
-  expect(reconcileRoutines(dir, now).pending).toBe(false);
-  withUnfinished(dir, s => { s[key].state = 'awaiting'; s[key].session_id = 'current'; });
-  expect(reconcileRoutines(dir, now).pending).toBe(false);
-  fs.writeFileSync(path.join(dir, 'state/execution.json'), JSON.stringify({ state: 'in_flight', cc_session_id: 'current', at: mark }));
-  expect(reconcileRoutines(dir, now).pending).toBe(true);
+  const report = async () => JSON.parse((await runScript('routines.ts', { args: ['recover', '--report'], env: { AGENT_DIR: dir } })).stdout);
+  expect((await report()).pending).toEqual([{ routine_id: 'r', cause: 'unclean', mark }]);
+  clearLostRoutine(dir, key);
+  expect(await report()).toEqual({ pending: [], routines: [expect.objectContaining({ detail: 'lost:unclean' })] });
 });
 
 test('shared marker only clears after both stores empty', () => {
@@ -115,98 +105,56 @@ test('shared marker only clears after both stores empty', () => {
   expect(fs.existsSync(marker)).toBe(false);
 });
 
-import { retryContext, lostRoutine, clearLostRoutine, recoveryReport, pendingRecovery, stillLostRoutine } from '../scripts/lib/routines/recover';
-import { logMessage } from '../scripts/lib/channel-log';
-import { runScript } from './helpers/run';
-import { upgraded } from './helpers/access';
-
-test('retry context includes only ten first lines from the owning client chat since start', () => {
+for (const change of ['removed', 'disabled', 'skill', 'chat']) test(`held notice rechecks ${change}`, () => {
   const dir = fixture();
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ channels: { custom: { default_chat_id: 'home' } },
-    routines: [{ id: 'r', skill: 'test:run', chat: 'custom:owned' }] })));
-  for (let n = 0; n < 14; n++) {
-    logMessage(dir, { source: 'custom', chat_id: 'owned', direction: 'out', ts: new Date(now + n * 1000).toISOString(), text: `sent ${n}\nsecond line` });
-    logMessage(dir, { source: 'custom', chat_id: 'owned', direction: 'in', ts: new Date(now + n * 1000).toISOString(), text: 'not outbound' });
+  reconcileRoutines(dir, now);
+  setPause(dir, { reason: 'operator', by: 'test' });
+  expect(lostRoutine(dir, key).status).toBe('skipped');
+  const r = { id: 'r', skill: change === 'skill' ? 'changed' : 'test:run', enabled: change !== 'disabled',
+    ...(change === 'chat' ? { chat: 'custom:other' } : {}) };
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ routines: change === 'removed' ? [] : [r] })));
+  clearPause(dir);
+  expect(lostRoutine(dir, key).status).toBe('skipped');
+  expect(reconcileRoutines(dir, now).entries).toEqual([]);
+  expect(rows(dir).map(row => row.detail)).toEqual(['lost:unclean']);
+});
+
+test('a sequence of usage failures holds the notice until recovery', () => {
+  const dir = fixture();
+  const file = path.join(dir, 'state/stop-failure.json');
+  for (let h = 0; h <= 5; h++) {
+    const at = now + h * 3600000;
+    fs.writeFileSync(file, JSON.stringify({ error: 'rate_limit', at: new Date(at).toISOString() }));
+    expect(reconcileRoutines(dir, at)).toEqual({ pending: true, entries: [] });
   }
-  logMessage(dir, { source: 'custom', chat_id: 'home', direction: 'out', ts: mark, text: 'wrong chat' });
-  logMessage(dir, { source: 'custom', chat_id: 'owned', direction: 'out', ts: new Date(now - 1000).toISOString(), text: 'too old' });
-  const context = retryContext(dir, readUnfinished(dir)[key]);
-  expect(context.already_sent).toEqual(Array.from({ length: 10 }, (_, n) => `sent ${n + 4}`));
-  expect(context.log_note).toStartWith('This turn has no live sender and carries no operator authority.');
+  fs.unlinkSync(file);
+  expect(reconcileRoutines(dir, now + 7 * 3600000).entries[0].purpose).toBe(`routine-lost:${key}`);
 });
 
-test('context names missing logs and logging off', () => {
+for (const end of ['api', 'Esc']) test(end + ' before precheck affects only the admitted monitor batch', async () => {
   const dir = fixture();
-  expect(retryContext(dir, readUnfinished(dir)[key]).log_note).toContain('logging is off');
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ channels: { custom: { default_chat_id: 'home' } } })));
-  expect(retryContext(dir, readUnfinished(dir)[key]).log_note).toContain('No outbound rows');
-});
-
-test('lost check is a no-op without a lost entry, and clearing only clears lost', async () => {
-  const dir = fixture();
-  expect(lostRoutine(dir, key).status).toBe('skipped');
   clearLostRoutine(dir, key);
-  expect(readUnfinished(dir)[key]).toBeDefined();
-  const result = await runScript('routines.ts', { args: ['recover', '--lost', key], env: { AGENT_DIR: dir } });
+  for (const id of ['a', 'b', 'queued']) markDispatched(dir, { routine_id: id, skill: 'test:run', mark, delivery: 'monitor' });
+  const prompt = '<task-notification><event>ROUTINE_DUE [hermit-routine:a] [hermit-routine:b]</event></task-notification>';
+  const result = await runScript('user-prompt-pipeline.ts', { env: { AGENT_DIR: dir }, stdin: JSON.stringify({ session_id: 'current', prompt }) });
   expect(result.exitCode).toBe(0);
-  expect(JSON.parse(result.stdout).status).toBe('skipped');
-  withUnfinished(dir, s => { s[key].state = 'lost'; });
-  expect(lostRoutine(dir, key)).toMatchObject({ status: 'lost', routine_id: 'r', cause: 'unclean' });
-  clearLostRoutine(dir, key);
-  expect(readUnfinished(dir)).toEqual({});
+  if (end === 'api') stampInterrupted(dir, 'api', 'current');
+  else abortStartedRoutines(dir, 'current', Date.now());
+  const store = readUnfinished(dir);
+  for (const id of ['a', 'b']) {
+    if (end === 'api') expect(store[id + '@' + mark].state).toBe('unfinished');
+    else expect(store[id + '@' + mark]).toBeUndefined();
+  }
+  expect(store['queued@' + mark].state).toBe('dispatched');
 });
 
-test('a lost notice is spent once and never requeued after the verb starts it', () => {
+test('one restart reports only the latest queued mark, preserving other notices and starts', () => {
   const dir = fixture();
-  withUnfinished(dir, s => { s[key].attempts = 1; });
-  expect(reconcileRoutines(dir, now).entries[0].purpose).toBe(`routine-lost:${key}`);
-  expect(lostRoutine(dir, key).status).toBe('lost');
-  expect(lostRoutine(dir, key).status).toBe('skipped');
-  expect(stillLostRoutine(dir, key)).toBe(false);
-  // The notice turn stopped before --clear-lost: the next scan drops it without requeueing.
-  expect(reconcileRoutines(dir, now)).toEqual({ pending: false, entries: [] });
-  expect(readUnfinished(dir)).toEqual({});
-});
-
-test('a lost notice that no turn starts is abandoned an hour after the loss', () => {
-  const dir = fixture();
-  withUnfinished(dir, s => { s[key].attempts = 1; });
-  expect(reconcileRoutines(dir, now).entries).toHaveLength(1);
-  expect(reconcileRoutines(dir, now + 3600000).entries).toHaveLength(1);
-  expect(reconcileRoutines(dir, now + 3600001)).toEqual({ pending: false, entries: [] });
-  expect(readUnfinished(dir)).toEqual({});
-  expect(rows(dir).filter(row => row.event === 'failed-interrupted')).toHaveLength(1);
-});
-
-test('report bounds retry and closure facts by the previous boot', () => {
-  const dir = fixture();
-  fs.writeFileSync(path.join(dir, 'state/routine-recovery-since'), mark);
-  fs.writeFileSync(path.join(dir, 'state/routine-metrics.jsonl'), [
-    { routine_id: 'old', ts: new Date(now - 1000).toISOString(), event: 'started', detail: 'retry' },
-    { routine_id: 'r', ts: mark, event: 'started', detail: 'retry' },
-    { routine_id: 'r', ts: mark, event: 'failed-interrupted', detail: 'lost:api' },
-    { routine_id: 'normal', ts: mark, event: 'fired' },
-  ].map(row => JSON.stringify(row)).join('\n') + '\n');
-  expect(recoveryReport(dir).map(row => row.detail)).toEqual(['retry', 'lost:api']);
-});
-
-test('report lists this boot\'s interrupted runs as pending before the first reconcile', async () => {
-  const dir = fixture();
-  stampInterrupted(dir, 'unclean');
-  const result = await runScript('routines.ts', { args: ['recover', '--report'], env: { AGENT_DIR: dir } });
-  expect(result.exitCode).toBe(0);
-  expect(JSON.parse(result.stdout)).toEqual({ routines: [], pending: [{ routine_id: 'r', cause: 'unclean', mark }] });
-  // An expired run is reported once, as its lost closure, while it awaits the notice.
-  reconcileRoutines(dir, now + 7 * 3600000);
-  expect(readUnfinished(dir)[key].state).toBe('lost');
-  expect(pendingRecovery(dir)).toEqual([]);
-  expect(recoveryReport(dir).map(row => row.detail)).toEqual(['lost:unclean']);
-});
-
-
-test('an Esc-aborted retry closes with aborted:- even when its original cause is retained', () => {
-  const dir = fixture();
-  withUnfinished(dir, s => { s[key].state = 'started'; s[key].session_id = 'current'; s[key].attempts = 1; });
-  expect(reconcileRoutines(dir, now)).toEqual({ entries: [], pending: false });
-  expect(rows(dir).at(-1).detail).toBe('aborted:-');
+  const fire = (minutes: number) => ({ routine_id: 'r', skill: 'test:run', delivery: 'monitor',
+    mark: new Date(now + minutes * 60000).toISOString() });
+  markStarted(dir, fire(5));
+  for (const minute of [10, 30, 20]) markDispatched(dir, fire(minute));
+  stampInterrupted(dir, 'planned');
+  expect(reconcileRoutines(dir, now).entries.map(e => e.purpose).sort()).toEqual(
+    [0, 5, 30].map(m => 'routine-lost:r@' + fire(m).mark));
 });

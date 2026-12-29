@@ -1,5 +1,5 @@
 import { enabledAddedCommands } from './lib/chat-commands';
-import { reconcileRoutines } from './lib/routines/recover';
+import { abortStartedRoutines, reconcileRoutines } from './lib/routines/recover';
 // JSON-only bridge between the Claude Code mod and core's resident-owned state.
 import { clearAllConversations, clearRecoveryPending, reconcileChannels } from './lib/channel-recovery';
 import fs from 'node:fs';
@@ -263,9 +263,8 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
       return { decision: 'ok', state: path.join(dir, 'state'), session_id: sessionId };
     }
     case 'reconcile': {
-      const options = payload ? JSON.parse(payload) : {};
       const now = Date.now();
-      const routines = reconcileRoutines(dir, now, options.lastTurnCompleteAt);
+      const routines = reconcileRoutines(dir, now);
       const channels = await reconcileChannels(dir, now);
       const queued = [...routines.entries, ...channels.entries].map(entry => enqueue(dir, entry));
       const pending = routines.pending || channels.pending;
@@ -355,6 +354,7 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
       // An interrupted turn fires no Stop or StopFailure; the mod reports its end instead.
       const input = JSON.parse(payload) as { at: number; reason: string };
       // The open operator-turn marker would otherwise hold monitor-delivered routines for its TTL.
+      abortStartedRoutines(dir, sessionId, input.at);
       (await import('./lib/turn-state')).turnEnded(dir, { cause: 'interrupt', session: sessionId, at: input.at, reason: input.reason });
       return { decision: 'ok' };
     }
