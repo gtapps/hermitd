@@ -6,6 +6,7 @@ on:
     paths:
       - 'plugins/hermitd-laravel-forge/**'
       - 'tests/lib/**'
+      - '!tests/lib/*.test.ts'
       - '.github/workflows/test-forge.yml'
       - 'scripts/test-all.sh'
       - 'package.json'
@@ -15,6 +16,7 @@ on:
     paths:
       - 'plugins/hermitd-laravel-forge/**'
       - 'tests/lib/**'
+      - '!tests/lib/*.test.ts'
       - '.github/workflows/test-forge.yml'
       - 'scripts/test-all.sh'
       - 'package.json'
