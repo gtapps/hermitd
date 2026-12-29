@@ -1,6 +1,7 @@
 name: Shared Checks
 # All seven plugin suites use the same root tsconfig. Check the full checkout
-# once alongside the prose lint. The sparse checkout still needs its own check.
+# once alongside the prose lint. core-without-dev in test-cross-plugin.yml keeps
+# its own check, because its checkout leaves out hermitd-dev.
 on:
   push:
     branches: [main]
@@ -9,6 +10,7 @@ on:
       - 'tests/**'
       - '.claude-plugin/marketplace.json'
       - '.github/workflows/test-*.yml'
+      - 'scripts/*.ts'
       - 'scripts/test-all.sh'
       - 'package.json'
       - 'bun.lock'
@@ -19,6 +21,7 @@ on:
       - 'tests/**'
       - '.claude-plugin/marketplace.json'
       - '.github/workflows/test-*.yml'
+      - 'scripts/*.ts'
       - 'scripts/test-all.sh'
       - 'package.json'
       - 'bun.lock'
