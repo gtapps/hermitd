@@ -70,13 +70,12 @@ function notificationKind(text: string): 'event' | 'completion' | null {
 const isPeerFrame = (t: string): boolean =>
   t.startsWith('Another Claude session sent a message') || t.startsWith('Message from @');
 
-// A recovery run the core mod queues as `/hermitd:hermit-routines run <id> --retry` or
-// `lost <id>@<mark>`. Only the plugin-stamped opener counts, so a typed copy does not.
+// Only the plugin-stamped opener counts, so a typed copy does not.
 function recoveryRoutineId(t: string, opener?: Json): string | null {
   if (opener?.type !== 'user' || opener.origin?.kind !== 'plugin' || opener.origin?.name !== 'hermitd'
       || !/<command-name>\/?hermitd:hermit-routines<\/command-name>/.test(t)) return null;
   const args = t.match(/<command-args>([^<]*)<\/command-args>/)?.[1] ?? '';
-  return args.match(/^run ([A-Za-z0-9._:-]+) --retry(?:\s|$)/)?.[1] ?? args.match(/^lost ([A-Za-z0-9._:-]+)@/)?.[1] ?? null;
+  return args.match(/^lost ([A-Za-z0-9._:-]+)@/)?.[1] ?? null;
 }
 
 // Classify a turn's trigger source from the text of its triggering entry. Only the

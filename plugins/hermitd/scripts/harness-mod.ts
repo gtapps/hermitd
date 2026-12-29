@@ -263,9 +263,8 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
       return { decision: 'ok', state: path.join(dir, 'state'), session_id: sessionId };
     }
     case 'reconcile': {
-      const options = payload ? JSON.parse(payload) : {};
       const now = Date.now();
-      const routines = reconcileRoutines(dir, now, options.lastTurnCompleteAt);
+      const routines = reconcileRoutines(dir, now);
       const channels = await reconcileChannels(dir, now);
       const queued = [...routines.entries, ...channels.entries].map(entry => enqueue(dir, entry));
       const pending = routines.pending || channels.pending;

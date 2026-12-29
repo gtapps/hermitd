@@ -119,13 +119,16 @@ for (const kind of ['resident', 'guest', 'subagent']) test(`routine interruption
   markStarted(root, { routine_id: 'r', skill: 'test:run', mark: 'm', delivery: 'monitor', session_id: STOP_FAILURE_PAYLOAD.session_id });
   if (kind === 'guest') markGuest(path.join(root, 'state'), STOP_FAILURE_PAYLOAD.session_id);
   await run(dir, JSON.stringify({ ...STOP_FAILURE_PAYLOAD, ...(kind === 'subagent' ? { agent_id: 'worker' } : {}) }));
-  expect(Object.values(readUnfinished(root))[0]).toMatchObject(kind === 'resident' ? { state: 'interrupted', cause: 'api' } : { state: 'started' });
+  expect(Object.values(readUnfinished(root))[0]).toMatchObject(kind === 'resident' ? { state: 'unfinished', cause: 'api' } : { state: 'started' });
 }));
 
 for (const state of ['started', 'awaiting'] as const) for (const type of ['monitor', 'shell', 'subagent']) test(`StopFailure during ${state} work with running ${type}`, withDir(async dir => {
   const root = path.join(dir, '.hermit');
   markStarted(root, { routine_id: 'r', skill: 'test:run', mark: 'm', delivery: 'monitor', session_id: STOP_FAILURE_PAYLOAD.session_id });
-  withUnfinished(root, store => { store['r@m'].state = state; });
+  withUnfinished(root, store => {
+    store['r@m'].state = state;
+    if (state === 'awaiting') store['r@m'].session_id = 'before-clear';
+  });
   await run(dir, JSON.stringify({ ...STOP_FAILURE_PAYLOAD, background_tasks: [{ status: 'running', type }] }));
-  expect(readUnfinished(root)['r@m'].state).toBe(type === 'subagent' && state === 'awaiting' ? 'awaiting' : 'interrupted');
+  expect(readUnfinished(root)['r@m'].state).toBe(type === 'subagent' && state === 'awaiting' ? 'awaiting' : 'unfinished');
 }));

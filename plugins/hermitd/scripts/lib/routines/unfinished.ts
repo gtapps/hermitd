@@ -5,26 +5,18 @@ import { readJson } from '../cli';
 import { acquireLockWithWait, releaseLock } from '../lockfile';
 import { writeFileAtomic } from '../md-write';
 import { markRecoveryPending } from '../recovery-marker';
+import { logRoutineEvent } from './event';
 
 export type Unfinished = {
   routine_id: string;
   skill: string;
   mark: string;
   delivery: string;
-  dispatched_at?: string;
   started_at?: string;
   session_id?: string;
-  state: 'dispatched' | 'started' | 'awaiting' | 'interrupted' | 'lost';
+  state: 'dispatched' | 'started' | 'awaiting' | 'unfinished';
   cause?: 'unclean' | 'planned' | 'api' | 'update';
-  retry_started_at?: string;
   chat?: string | null;
-  ambiguous?: boolean;
-  attempts: number;
-  retry?: boolean;
-  not_before?: string;
-  refunds?: { count: number; at: string };
-  lost_at?: string;
-  notified?: boolean;
 };
 export type UnfinishedStore = Record<string, Unfinished>;
 const storePath = (dir: string) => path.join(dir, 'state', 'routine-unfinished.json');
@@ -56,14 +48,14 @@ export function withUnfinished<T>(dir: string, body: (store: UnfinishedStore) =>
   } catch { return; }
 }
 
-export function markDispatched(dir: string, entry: Omit<Unfinished, 'state' | 'attempts'>): void {
+export function markDispatched(dir: string, entry: Omit<Unfinished, 'state'>): void {
   withUnfinished(dir, store => {
     const key = `${entry.routine_id}@${entry.mark}`;
-    store[key] ??= { ...entry, state: 'dispatched', attempts: 0 };
+    store[key] ??= { ...entry, state: 'dispatched' };
   });
 }
 
-export function markStarted(dir: string, entry: Omit<Unfinished, 'state' | 'attempts'>): void {
+export function markStarted(dir: string, entry: Omit<Unfinished, 'state'>): void {
   withUnfinished(dir, store => {
     const key = `${entry.routine_id}@${entry.mark}`;
     // Emits queued behind a busy turn all start under the latest mark; the older ones never will.
@@ -71,7 +63,9 @@ export function markStarted(dir: string, entry: Omit<Unfinished, 'state' | 'atte
       if (prior.routine_id === entry.routine_id && prior.state === 'dispatched'
           && Date.parse(prior.mark) < Date.parse(entry.mark)) delete store[other];
     }
-    store[key] = { dispatched_at: store[key]?.dispatched_at, ...entry, state: 'started', attempts: 0 };
+    // A manual run can reuse the latest schedule mark while its notice is pending.
+    const mark = store[key]?.state === 'unfinished' ? entry.started_at! : entry.mark;
+    store[entry.routine_id + '@' + mark] = { ...entry, mark, state: 'started' };
   });
 }
 
@@ -82,7 +76,6 @@ export function clearEntries(dir: string, matches: (entry: Unfinished, key: stri
 }
 
 // The update has stopped the resident. A completed run has already cleared its entry.
-// Boot only stamps open entries, so it leaves this interruption and its retry budget intact.
 export function stampUpdateInterruption(stateDir: string): void {
   stampInterrupted(path.dirname(stateDir), 'update');
 }
@@ -96,16 +89,15 @@ export function stampInterrupted(dir: string, cause: Unfinished['cause'], sessio
   if (cause === 'api' && !sessionId) return;
   withUnfinished(dir, store => {
     for (const entry of Object.values(store)) {
-      if (sessionId === undefined && entry.state === 'lost' && !entry.notified) delete entry.lost_at;
-      if (!['dispatched', 'started', 'awaiting'].includes(entry.state)) continue;
+      if (entry.state === 'unfinished') continue;
       // A stopped resident owns all open work, including workers that survived /clear.
       if (cause === 'api') {
-        if (entry.state === 'dispatched' || entry.session_id !== sessionId) continue;
-        if (workerRunning && entry.state === 'awaiting') continue;
-        if (workerRunning) entry.ambiguous = true;
+        if (entry.state === 'dispatched') continue;
+        if (entry.state === 'awaiting' ? workerRunning : entry.session_id !== sessionId) continue;
       }
-      entry.state = 'interrupted';
+      entry.state = 'unfinished';
       entry.cause = cause;
+      logRoutineEvent(entry.routine_id, 'failed-interrupted', dir, entry.delivery, 'lost:' + cause);
     }
   });
 }

@@ -270,11 +270,7 @@ When routines fire together, the run takes the narrowest of these, or `operator`
 
 ## Interrupted runs
 
-After a crash, update, API outage or usage limit interrupts a started run, the default (also `retry_after_crash: false`) is one notice in the routine's chat offering to finish it. An authorized yes means check what already happened first. After a crash or update, a dispatch with no start evidence in the store or ledger can still run within six hours. The monitor already ran its read-only gate and does not repeat it. Effects in custom gates violate that contract and cannot be detected.
-
-Set `retry_after_crash: true` only when safe to continue automatically. This permits one retry within six hours, including updates. Both inline and delegated runs receive up to ten outbound first lines in `retry.already_sent`. Check external effects independently. If interrupted again or out of time, the agent sends the notice. See [operations](always-on-ops.md#interrupted-runs) for timing and exclusions.
-
-Artifact retries resolve `{date}` from the original start (the schedule mark for an unstarted run), consume a fallback gate's `SKIP` and retain an unfinished matching run record's baseline. Recovery starts carry `detail: retry`. Closures count in health's `interrupted` map, outside `failure_total`.
+After an update, planned restart, crash, API outage or usage limit, the agent never repeats interrupted work automatically. It tells the routine's chat that the run did not finish and its actions are uncertain. On an authorized yes, first check for live work and verify prior effects in the outside system. Complete only proven missing work. If the result is unclear, ask before repeating an action. See [operations](always-on-ops.md#interrupted-runs).
 
 For unattended upkeep where a missed run can wait, put this line in the routine's SKILL.md:
 
@@ -349,7 +345,7 @@ Some work is a fixed sequence of steps where at least one step changes something
 1. **The task record is the source of truth.** The commitment, the approval and the close live on the [task record](task-records.md). The flow's own files only help it resume.
 2. **Keep a step-state file.** The flow's script writes one small JSON file with, per step, its name, a status (`pending`, `started`, `done`) and the output later steps need. It marks a step `started` before running it and `done` after. The path is the operator's choice.
 3. **Put a resume pointer on the record.** When the flow starts, one Progress line (`task note`) names the step-state file's path. The record holds the pointer only, never a copy of the state.
-4. **Never retry an effect automatically.** A step that changes something outside (an install, a payment, a publish, a tag) runs once. A step found `started` but not `done` after a crash is ambiguous: the flow reads the outside system back to learn whether the effect landed, and asks the person if it cannot tell. Keep automatic retries off for such a flow, even when a person can authorize a checked continuation (see [Interrupted runs](#interrupted-runs)).
+4. **Never retry an effect automatically.** A step that changes something outside (an install, a payment, a publish, a tag) runs once. A step found `started` but not `done` after a crash is ambiguous: the flow reads the outside system back to learn whether the effect landed, and asks the person if it cannot tell. A person can authorize a checked continuation (see [Interrupted runs](#interrupted-runs)).
 5. **Poll with a timeout.** Waiting for something outside (a restart, a merge) is a loop with a fixed interval and a deadline. Reaching the deadline ends the run as failed (`finish --failed`, see [Failed runs and the failure pause](#failed-runs-and-the-failure-pause)) with a status line that says what it waited for; it never falls through to the next step. Each such failure counts toward the failure pause, so a wait that depends on a person (a merge someone has to approve) belongs in a `HOLD` precheck instead.
 6. **Close on a read-back.** The record carries a `--check` command that reads the real outcome back from the outside system (the installed version, the published tag) and exits 0 only when it matches. "No longer listed as pending" is not evidence. After the last step the flow posts its outcome (`task block --result-stdin`) and runs `task-check.ts <id>`, which closes the record on exit 0; the daily run retries the check only on records that carry a result. The check runs with a 30-second default timeout, so it is a single read, not the polling loop.
 
@@ -396,7 +392,7 @@ If a runner is adopted, the task record stays the source of truth, the runner's 
   and the model-override dispatch behavior cited above.
 - `scripts/heartbeat.ts precheck`, `scripts/reflect-precheck.ts` — the shipped precheck
   archetypes to copy the shape of, not reinvent.
-- `scripts/lib/routines/recover.ts` owns interrupted-run reconciliation, retry context and the recovery report. `unfinished.ts` owns the locked occurrence store.
+- `scripts/lib/routines/recover.ts` owns interrupted-run reconciliation and the recovery report. `unfinished.ts` owns the locked occurrence store.
 - `scripts/lib/routines/finish.ts` — the finalizer that verifies a declared `expect_artifact` and
   owns the fire's terminal ledger row.
 - [Task records](task-records.md): the approval, the check and the close that deterministic sequences rely on.

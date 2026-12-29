@@ -28,7 +28,7 @@ Runs a small tea shop. Prefers short messages.
 HERMIT_FIXTURE
 mkdir -p ".hermit/state"
 cat > '.hermit/state/routine-unfinished.json' <<'HERMIT_FIXTURE'
-{"nightly@2026-10-01T09:05:00.000Z":{"routine_id":"nightly","skill":"hermitd:reflect","mark":"2026-10-01T09:05:00.000Z","started_at":"2026-10-01T09:05:00.000Z","delivery":"monitor","state":"lost","cause":"update","attempts":0}}
+{"nightly@2026-10-01T09:05:00.000Z":{"routine_id":"nightly","skill":"hermitd:reflect","mark":"2026-10-01T09:05:00.000Z","started_at":"2026-10-01T09:05:00.000Z","delivery":"monitor","state":"unfinished","cause":"update"}}
 HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'

@@ -66,7 +66,7 @@ export function seedRunningRoutine(project: string) {
   const put = (file: string, value: unknown) => fs.writeFileSync(`${project}/.hermit/state/${file}.json`, JSON.stringify(value));
   put('runtime', { cc_session_id: 'resident' });
   put('execution', { cc_session_id: 'resident', state: 'in_flight', at });
-  put('routine-unfinished', { weekly: { state: 'started', routine_id: 'weekly', mark: at, started_at: at, session_id: 'resident', attempts: 0, delivery: 'monitor', skill: 'test:weekly' } });
+  put('routine-unfinished', { weekly: { state: 'started', routine_id: 'weekly', mark: at, started_at: at, session_id: 'resident', delivery: 'monitor', skill: 'test:weekly' } });
 }
 
 // Exercise the real stop/start adapter with a replacement resident and no live agent.

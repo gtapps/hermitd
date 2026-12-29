@@ -2532,7 +2532,7 @@ for (const mode of ['unclean', 'clean', 'stale-error']) test(`boot routine cause
   markStarted('.hermit', { routine_id: 'r', skill: 'test:run', mark: 'm', delivery: 'monitor' });
   const cause = checkStaleRuntime({}, 'gone');
   stampInterrupted('.hermit', cause);
-  expect(Object.values(readUnfinished('.hermit'))[0]).toMatchObject({ state: 'interrupted', cause: mode === 'unclean' ? 'unclean' : 'planned' });
+  expect(Object.values(readUnfinished('.hermit'))[0]).toMatchObject({ state: 'unfinished', cause: mode === 'unclean' ? 'unclean' : 'planned' });
 });
 
 describe('managed image bypass lock', () => {

@@ -212,7 +212,7 @@ export function foldRoutineHistory(
       // A second `started` with the previous attempt still open means the first
       // one never reached `finish`. That is the signal the old subtraction was
       // reaching for, measured directly.
-      if (open.has(row.id) && inWindow && row.detail !== 'retry') entry.incomplete += 1;
+      if (open.has(row.id) && inWindow) entry.incomplete += 1;
       if (inWindow) entry.starts += 1;
       open.set(row.id, row.ts);
       dispatchedOpen.delete(row.id);

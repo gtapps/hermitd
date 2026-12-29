@@ -96,7 +96,7 @@ export function run(args: string[], outcome = ''): void {
   }
 
   // The resident session can change during delegated work. A queued fire has not started yet.
-  clearEntries(hermit, entry => entry.routine_id === id && entry.state !== 'dispatched');
+  clearEntries(hermit, entry => entry.routine_id === id && (entry.state === 'started' || entry.state === 'awaiting'));
 
   // Model-written, possibly from untrusted input; later turns read it back.
   const firstLine = outcome.split('\n').map(l => l.trim()).find(Boolean);

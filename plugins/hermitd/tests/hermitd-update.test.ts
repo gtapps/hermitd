@@ -168,7 +168,7 @@ exec "$(dirname "$0")/hermitd-run.real" "$@"
           args: ['--yes', ...(scenario === 'no-cc-update' ? ['--no-cc-update'] : [])], cwd: f.proj,
           env: { ...f.env, LIVE_CALLS: log, LIVE_SCENARIO: scenario, TMUX: scenario === 'self-run' ? '/tmp/tmux-test,1,0' : '' },
         });
-        if (active) expect(readJson(hermit(f.proj, 'state/routine-unfinished.json')).weekly.state).toBe(scenario === 'stop-fails' ? 'started' : 'interrupted');
+        if (active) expect(readJson(hermit(f.proj, 'state/routine-unfinished.json')).weekly.state).toBe(scenario === 'stop-fails' ? 'started' : 'unfinished');
         if (scenario === 'interrupted') {
           expect(r.exitCode).toBe(130);
           expect(r.stderr).toContain('Update interrupted before the restart; rerun `hermitd update` to finish.');

@@ -214,11 +214,10 @@ describe('foldRoutineHistory — last_outcome', () => {
     expect(e.last_outcome).toEqual({ ts: daysAgo(1), detail: 'nothing new' });
   });
 
-  test('ignores interrupted closures, retry starts, and rows outside the window', () => {
+  test('ignores interrupted closures and and rows outside the window', () => {
     const e = only([
       row('dream', 'started', daysAgo(20)), detailRow('dream', 'fired', daysAgo(20), 'old run'),
       row('dream', 'started', daysAgo(2)), detailRow('dream', 'failed-interrupted', daysAgo(2), 'lost:api'),
-      detailRow('dream', 'started', daysAgo(1), 'retry'),
     ]);
     expect(e.last_outcome).toBeNull();
   });
@@ -500,13 +499,7 @@ test('interrupted closures count causes without failure or orphan counts, includ
     failures: {}, orphan_terminals: 0, unhandled: 0, unhandled_open: false, open_attempt: false });
 });
 
-test('a recovered start closes its old attempt without counting incomplete', () => {
-  const e = only([row('r', 'started', daysAgo(3)),
-    JSON.stringify({ routine_id: 'r', event: 'started', ts: daysAgo(2), detail: 'retry' }), row('r', 'fired', daysAgo(2))]);
-  expect(e).toMatchObject({ fires: 1, incomplete: 0, open_attempt: false });
-});
-
-for (const args of ['run plug:r --retry 2026-11-14T10:00:00Z --delivery monitor', 'lost plug:r@2026-11-14T10:00:00Z api']) {
+for (const args of ['lost plug:r@2026-11-14T10:00:00Z api']) {
   test(`routine attribution requires plugin origin: ${args}`, () => {
     const text = `<command-name>/hermitd:hermit-routines</command-name><command-args>${args}</command-args>`;
     expect(classifySource(text, { type: 'user', origin: { kind: 'plugin', name: 'hermitd' } })).toBe('routine:plug:r');

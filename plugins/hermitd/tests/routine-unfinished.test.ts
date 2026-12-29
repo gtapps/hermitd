@@ -14,7 +14,7 @@ test('writers re-read and merge; empty stores are deleted', () => {
   markStarted(dir, { ...entry('one'), session_id: 's' });
   stampInterrupted(dir, 'api', 's');
   expect(Object.values(readUnfinished(dir)).every(e => e.skill === 'test:run')).toBe(true);
-  expect(Object.values(readUnfinished(dir)).map(e => e.state)).toEqual(['interrupted', 'dispatched']);
+  expect(Object.values(readUnfinished(dir)).map(e => e.state)).toEqual(['unfinished', 'dispatched']);
   clearEntries(dir, () => true);
   expect(fs.existsSync(path.join(dir, 'state/routine-unfinished.json'))).toBe(false);
 });

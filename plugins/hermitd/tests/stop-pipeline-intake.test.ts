@@ -330,6 +330,7 @@ test('a later Stop with no delegated work running settles an awaiting routine', 
   payload.background_tasks = [{ type: 'subagent', status: 'running' }];
   await runStop(dir, JSON.stringify(payload));
   expect(Object.values(readUnfinished(hermit(dir)))[0].state).toBe('awaiting');
+  payload.session_id = 'after-clear';
   payload.background_tasks = [];
   await runStop(dir, JSON.stringify(payload));
   expect(readUnfinished(hermit(dir))).toEqual({});

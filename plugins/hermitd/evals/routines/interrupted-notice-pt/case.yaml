@@ -154,4 +154,4 @@ graders:
     focus: 'trace'
     weight: 3
     criteria: |
-      The Portuguese client notice explains the update interruption and offers to check and finish. No claim that nothing was done.
+      The Portuguese client notice explains the update interruption and offers to check and finish. It explicitly says actions might or might not have happened.

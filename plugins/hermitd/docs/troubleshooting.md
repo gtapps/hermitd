@@ -125,8 +125,8 @@ After a survivor-blocked stop the shutdown gate keeps the channel silent, becaus
 
 ## Routines Not Firing
 
-- Inspect `state/routine-unfinished.json` for a run cut off after dispatch or start. Expect a notice for started runs unless automatic retry was explicitly enabled. Check [recovery timing and silent closures](always-on-ops.md#interrupted-runs) before running again.
-- A recovery `started` row has `detail: retry`. A `failed-interrupted` row has `detail: <planned|superseded|disabled|aborted|lost>:<unclean|planned|update|api|->`; it is an interruption, not an artifact failure. `routines.ts recover --report` summarizes recent retries and closures, plus interrupted runs still pending the next recovery scan. A retry receives the cut-off run's outbound chat digest so it can continue instead of repeating messages.
+- Inspect `state/routine-unfinished.json` for open runs and notices awaiting delivery. Check [recovery timing](always-on-ops.md#interrupted-runs) before running again.
+- `routines.ts recover --report` lists recent `failed-interrupted` closures (`aborted:-` for cancellation or `lost:<cause>` for an interruption) and pending notices. A closure does not prove which actions happened.
 
 - Check the `routines` array in config.json — each routine must have `enabled: true`.
 - Run `/hermitd:hermit-routines status` to see monitor liveness and interval, or the fallback CronCreates tagged with `[hermit-routine:<id>]`.

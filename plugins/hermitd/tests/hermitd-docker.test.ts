@@ -756,7 +756,7 @@ exit 0
           UPDATE_SCENARIO: scenario, DOCKER_STUB_CALLS: callsFile, DOCKER_STUB_LIST: path.join(stub, 'list.json'),
         },
       });
-      if (active) expect(readJson(hermit(proj, 'state/routine-unfinished.json')).weekly.state).toBe('interrupted');
+      if (active) expect(readJson(hermit(proj, 'state/routine-unfinished.json')).weekly.state).toBe('unfinished');
       expect(r.stderr).not.toContain('project-wrapper-ran');
       if (outerState) {
         expect(fs.readFileSync(path.join(outerState.dir, 'update-history.jsonl'), 'utf8')).toBe('host log\n');

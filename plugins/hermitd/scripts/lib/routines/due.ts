@@ -336,7 +336,7 @@ for (const id of dueIds) {
   const routine = eligible.find((r: Json) => r.id === id);
   markDispatched(hermitDir, {
     routine_id: id, skill: routine.skill, chat: routine.chat ?? null, mark: schedule[id].last_consumed_mark,
-    delivery: 'monitor', dispatched_at: now().toISOString(),
+    delivery: 'monitor',
   });
 }
 
