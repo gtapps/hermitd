@@ -54,7 +54,8 @@ export async function sendTakeoverLink(dir: string, taskId: string, message: str
   if (!linkRoute(browser)) return refuse('links_off');
   if (browserDeployment(dir) === 'docker_host') return refuse('docker_host_session');
   if (!handbackWatched(config)) return refuse('handback_monitor_missing');
-  const task = readTasks(dir).find(record => record.id === taskId && record.status === 'open');
+  const openTask = () => readTasks(dir).find(record => record.id === taskId && record.status === 'open');
+  const task = openTask();
   const admin = browser.admins.find((entry: { login?: string } | null) => entry?.login && entry.login === task?.waiting_label);
   if (!task || !admin || task.waiting_on !== 'admin' || !task.waiting_since) return refuse('task_not_waiting_on_admin');
 
@@ -78,6 +79,12 @@ export async function sendTakeoverLink(dir: string, taskId: string, message: str
   if (!control) return refuse('viewer_not_running');
   const opened = await control({ action: 'open', task: taskId, login: admin.login });
   if (opened.status !== 'open') return refuse(opened.reason);
+  // The task may have been cancelled or reassigned while the address was opening.
+  const current = openTask();
+  if (current?.waiting_on !== 'admin' || current.waiting_label !== admin.login) {
+    await control({ action: 'close', url: opened.url });
+    return { status: 'refused', reason: 'task_not_waiting_on_admin' };
+  }
   if (!target) return { status: 'open', login: admin.login, link: opened.url };
   const sent = await sendToChannel(dir, message.replace(PLACEHOLDER, () => opened.url), { target, sensitive: true, recordHealth: false });
   if (!sent.ok) {

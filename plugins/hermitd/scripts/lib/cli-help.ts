@@ -46,8 +46,9 @@ export const COMMANDS: Record<string, CommandHelp> = {
       '--cc-only        update only Claude Code (Docker only)', '--actor kind:id  who asked, for the update record'],
   },
   doctor: {
-    summary: 'Check an agent for problems', args: '[name] [--fix]',
-    notes: ['--fix   offer the available repairs, such as a Bun upgrade or a pending Docker review'],
+    summary: 'Check an agent for problems', args: '[name] [--fix] [--full] [--json]',
+    notes: ['--fix    offer the available repairs, such as a Bun upgrade or a pending Docker review',
+      '--full   print every check, then the problems again', '--json   print the full report as JSON'],
   },
   prune: {
     summary: 'Forget agents whose folder is gone, with their saved approvals and credentials', args: '[name]',

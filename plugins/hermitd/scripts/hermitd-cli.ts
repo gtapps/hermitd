@@ -47,17 +47,17 @@ function restoreTmuxEnvironment(project: string): void {
     if (key !== 'BUN_OPTIONS' && key !== 'BASH_ENV') process.env[key] ??= value;
   }
 }
-function execute(command: string, args: string[], project: string, env: Record<string, string> = {}, pipeStderr = false): number {
+function execute(command: string, args: string[], project: string, env: Record<string, string> = {}, pipeStderr = false, stdout: 'inherit' | 2 = 'inherit'): number {
   const result = spawnSync(command, args, {
     cwd: project, env: { ...process.env, ...env },
-    ...(pipeStderr ? { stdio: ['inherit', 'inherit', 'pipe'], maxBuffer: 64 * 1024 * 1024 } : { stdio: 'inherit' }),
+    ...(pipeStderr ? { stdio: ['inherit', stdout, 'pipe'], maxBuffer: 64 * 1024 * 1024 } : { stdio: ['inherit', stdout, 'inherit'] }),
   });
   if (pipeStderr && result.stderr?.length) process.stderr.write(result.stderr);
   if (result.error) console.error(`[hermit] ${result.error.message}`);
   return result.status ?? 1;
 }
-function wrapper(project: string, name: string, args: string[]): number {
-  return execute('bash', [path.join(project, '.hermit/bin', name), ...args], project);
+function wrapper(project: string, name: string, args: string[], stdout: 'inherit' | 2 = 'inherit'): number {
+  return execute('bash', [path.join(project, '.hermit/bin', name), ...args], project, {}, false, stdout);
 }
 function findProject(cwd: string): string | undefined {
   for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
@@ -103,9 +103,9 @@ function enterDockerFolder(project: string, typed?: string): string | undefined 
   if (folder) process.env.PWD = folder;
   return folder;
 }
-function dockerScript(project: string, args: string[], host: Host, env: Record<string, string> = {}): number {
+function dockerScript(project: string, args: string[], host: Host, env: Record<string, string> = {}, stdout: 'inherit' | 2 = 'inherit'): number {
   return execute('bash', [path.join(host.installPath, 'scripts/hermitd-docker.sh'), ...args], project,
-    { ...env, HERMIT_HOST_REMEDY: hostRemedy(host) });
+    { ...env, HERMIT_HOST_REMEDY: hostRemedy(host) }, false, stdout);
 }
 
 function dockerInstalledRows(project: string, ccOnly: boolean): PluginRow[] {
@@ -264,6 +264,8 @@ async function updateProject(project: string, args: string[], docker: boolean, t
   return dockerScript(project, ['update', ...args.filter(arg => arg !== '-y' && arg !== '--yes'), '--yes'], fresh,
     { ...env, HERMIT_RENDERER_WARNED: newerSnapshot(project, hostVersion(fresh)) ? '1' : '' });
 }
+/** Where doctor's progress lines and its child commands' output go: stderr when stdout carries only the JSON report. */
+type DoctorOutput = { say: (line: string) => void; stdout: 'inherit' | 2 };
 type DoctorCheck = { id: string; status: 'ok' | 'warn' | 'fail'; detail: string; diagnosis?: string; fix?: string; installed_version?: string };
 /**
  * An update passes its attempt id to the doctor --fix it runs, and the value can outlive the update
@@ -284,30 +286,31 @@ function updateRunning(project: string, id: string | undefined): boolean {
   });
 }
 
-function upgradeBun(project: string, docker: boolean, problem: BunProblem, run: string[]): number | null {
-  const [command, ...args] = run;
+function upgradeBun(project: string, docker: boolean, problem: BunProblem, run: string[], args: string[], out: DoctorOutput): number | null {
+  const [command, ...upgradeArgs] = run;
   const file = command === 'brew' ? Bun.which('brew', { PATH: hostEnv.PATH }) : command;
   if (!file) {
     console.error('Homebrew is missing from PATH. ' + problem.text);
     return null;
   }
-  console.log(problem.text + ' All agents of this user share this Bun. Upgrading now.');
-  const result = spawnSync(file, args, { cwd: '/', env: hostEnv, stdio: 'inherit' });
+  out.say(problem.text + ' All agents of this user share this Bun. Upgrading now.');
+  const result = spawnSync(file, upgradeArgs, { cwd: '/', env: hostEnv, stdio: ['inherit', out.stdout, 'inherit'] });
   const next = pathBun();
   if (result.status !== 0 || !next || !Bun.semver.satisfies(next.version, '>=' + problem.minimum)) {
     console.error('Bun upgrade failed or PATH still selects an unsupported Bun. ' + (next?.realPath ?? 'Check PATH.'));
     return null;
   }
-  console.log(`Bun is now ${next.version}.`);
-  if (!docker) console.log('Run `hermitd restart` to refresh the watchdog PATH.');
-  return spawnSync(next.realPath, [import.meta.path, 'doctor', '--fix'], {
+  out.say(`Bun is now ${next.version}.`);
+  if (!docker) out.say('Run `hermitd restart` to refresh the watchdog PATH.');
+  return spawnSync(next.realPath, [import.meta.path, 'doctor', ...args], {
     cwd: project, env: { ...hostEnv, BUN_OPTIONS: bunIsolation }, stdio: 'inherit',
   }).status ?? 1;
 }
 
 function doctorProject(project: string, args: string[], useDocker: boolean, up: boolean): number {
-  const fix = args[0] === '--fix';
-  if (args.length > (fix ? 1 : 0)) throw new Error(usage('doctor'));
+  if (args.some(arg => !['--fix', '--full', '--json'].includes(arg))) throw new Error(usage('doctor'));
+  const [fix, full, json] = ['--fix', '--full', '--json'].map(flag => args.includes(flag));
+  const out: DoctorOutput = json ? { say: console.error, stdout: 2 } : { say: console.log, stdout: 'inherit' };
   let host: ReturnType<typeof hostInstall>;
   try { host = hostInstall(project); }
   catch (error) {
@@ -334,8 +337,9 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
     try { snapshot = rendererCheck(project, hostVersion(host)); }
     catch (error) { snapshotError = error instanceof Error ? error.message : String(error); }
   }
+  let report: { ts?: string; checks: DoctorCheck[]; [key: string]: unknown };
   const checks = (): DoctorCheck[] => {
-    const report = useDocker ? capture('bash', dockerArgs([]))
+    report = useDocker ? capture('bash', dockerArgs([]))
       : capture(process.execPath, [path.join(host.installPath, 'scripts/doctor-check.ts'), path.join(project, '.hermit')]);
     if (!Array.isArray(report?.checks) || report.checks.length === 0 || !report.checks.every((row: DoctorCheck) =>
       row && typeof row.id === 'string' && ['ok', 'warn', 'fail'].includes(row.status) && typeof row.detail === 'string')) {
@@ -386,10 +390,10 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
     : !(process.stdin.isTTY && process.stdout.isTTY)
       ? 'skipped: needs a terminal; run `hermitd doctor --fix` on the host' : '';
   if (fix && problem) {
-    if (!problem.run) console.log(problem.text);
-    else if (skip) console.log('host-bun: ' + skip);
+    if (!problem.run) out.say(problem.text);
+    else if (skip) out.say('host-bun: ' + skip);
     else {
-      const code = upgradeBun(project, useDocker, problem, problem.run);
+      const code = upgradeBun(project, useDocker, problem, problem.run, args, out);
       if (code !== null) return code;
     }
   }
@@ -398,12 +402,12 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
   if (fix) {
     const outcomes = new Map<string, string>();
     if (pending && !before.some(row => row.fix === 'rebuild')) {
-      if (skip) console.log('docker-approval: ' + skip);
-      else if (problem) console.log('docker-approval: skipped until Bun is upgraded.');
+      if (skip) out.say('docker-approval: ' + skip);
+      else if (problem) out.say('docker-approval: skipped until Bun is upgraded.');
       else {
-        console.log('A Docker change is waiting for your approval. Opening the review.');
+        out.say('A Docker change is waiting for your approval. Opening the review.');
         const code = execute(process.execPath, [path.join(host.installPath, 'scripts/approve.ts'), project], '/',
-          { BUN_OPTIONS: bunIsolation, HERMIT_APPROVE_SUMMARY: '' });
+          { BUN_OPTIONS: bunIsolation, HERMIT_APPROVE_SUMMARY: '' }, false, out.stdout);
         outcomes.set('docker-approval', code === 0 ? 'applied' : 'not applied');
       }
     }
@@ -423,7 +427,7 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
         } else if (row.fix === 'watchdog-install') {
           if (useDocker) outcomes.set(row.fix, 'skipped: watchdog install needs tmux mode');
           else {
-            const code = wrapper(project, 'hermitd-watchdog', ['install']);
+            const code = wrapper(project, 'hermitd-watchdog', ['install'], out.stdout);
             outcomes.set(row.fix, code === 0 ? 'applied' : `failed: exit ${code}`);
           }
         } else if (row.fix === 'rebuild') {
@@ -431,8 +435,8 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
           else if (updateRunning(project, process.env.HERMIT_UPGRADE_ATTEMPT)) outcomes.set(row.fix, 'skipped: rebuild skipped during update; run `hermitd doctor --fix`');
           else if (!process.stdin.isTTY) outcomes.set(row.fix, 'skipped: rebuild needs a terminal; run `hermitd doctor --fix` on the host');
           else {
-            console.log("Rebuilding the agent's image (a few minutes)...");
-            const code = dockerScript(project, ['doctor', 'rebuild', ...(row.installed_version ? [row.installed_version] : [])], host);
+            out.say("Rebuilding the agent's image (a few minutes)...");
+            const code = dockerScript(project, ['doctor', 'rebuild', ...(row.installed_version ? [row.installed_version] : [])], host, {}, out.stdout);
             outcomes.set(row.fix, code === 0 ? 'applied' : `failed: exit ${code}`);
           }
         } else outcomes.set(row.fix, 'skipped: unknown repair');
@@ -445,6 +449,7 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
       catch (error) {
         if (!rebuilt) throw error;
         after = [{ id: 'recheck', status: 'warn', detail: `${error instanceof Error ? error.message : error}; rerun \`hermitd doctor\` once the agent has started` }];
+        report = { ts: new Date().toISOString(), checks: after };
       }
     }
     for (const [repair, outcome] of outcomes) {
@@ -455,15 +460,22 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
       } else if (repair === 'rebuild' && rebuilt) {
         suffix = '; the container stayed up, the agent may still be starting';
       }
-      console.log(`${repair}: ${outcome}${suffix}`);
+      out.say(`${repair}: ${outcome}${suffix}`);
     }
     if (!repairStarted && after.some(row => row.status !== 'ok')) {
-      console.log('No repairs could be applied.');
+      out.say('No repairs could be applied.');
     }
   }
+  const exitCode = verdictLine(after).startsWith('FAIL') ? 1 : 0;
+  if (json) {
+    // The report for a container that is down is made on the host and carries no `ts`.
+    printJson({ ts: new Date().toISOString(), ...report!, checks: after });
+    return exitCode;
+  }
   const remaining = after.filter(row => row.status !== 'ok');
+  if (full) console.log(after.map(row => `${row.status} ${row.id}: ${row.detail}`).join('\n') + '\n');
   if (fix && remaining.length) console.log(`${remaining.length} finding(s) need you:`);
-  const visible = after.filter(row => row.status !== 'ok' || (useDocker && row.id === 'image'));
+  const visible = after.filter(row => row.status !== 'ok' || (!full && useDocker && row.id === 'image'));
   visible.forEach((row, i) => console.log(`${i + 1}. ${row.status} ${row.id}: ${row.detail}`));
   if (!remaining.length) console.log('All checks passed.');
   else if (!remaining.some(row => row.status === 'fail')) console.log(`No failures; ${remaining.length} warning(s).`);
@@ -471,7 +483,7 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
     const repairs = before.filter(row => row.fix).length + Number(!!problem?.run) + Number(pending);
     if (repairs) console.log(`\`hermitd doctor --fix\` can act on ${repairs} of these.`);
   }
-  return verdictLine(after).startsWith('FAIL') ? 1 : 0;
+  return exitCode;
 }
 // The core install the audit runs from: a caller's HERMIT_PLUGIN_ROOT when it names a core
 // plugin root, otherwise the agent's installed core.

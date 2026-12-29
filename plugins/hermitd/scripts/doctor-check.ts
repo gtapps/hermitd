@@ -3099,7 +3099,7 @@ if (import.meta.main) {
       // Routine precheck gate (lib/routines/gate.ts runDoctorGate). SKIP only when
       // nothing is owed AND the ledger itself is trustworthy; either failure must
       // wake so the skill's own path for an untrusted ledger (SKILL.md step 5: send
-      // nothing, return the per-check lines) still gets to run. The escalation
+      // nothing, return the findings) still gets to run. The escalation
       // ledger is idempotent across runs (`notified` only flips on a confirmed
       // send), so the skill re-running these checks on a WAKE re-offers the same
       // findings rather than losing them. A granted tool can only be looked up by the

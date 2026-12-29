@@ -333,6 +333,21 @@ describe.skipIf(!TMUX || isContainer())('agents sharing one tmux server', () => 
     } finally { h.close(); }
   });
 
+  test("a restart from inside the agent takes a sign-in menu setting saved since, and gives the server none", async () => {
+    const h = host();
+    try {
+      h.env('menu', {});
+      const first = await h.start('menu');
+      expect(first.seen.DISABLE_LOGIN_COMMAND).toBe('1');
+      const file = path.join(h.roots.menu, '.hermit/config.json');
+      const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+      fs.writeFileSync(file, JSON.stringify({ ...config, env: { ...config.env, DISABLE_LOGIN_COMMAND: '0' } }));
+      h.tmux(['kill-server']);
+      expect((await h.start('menu', first.seen)).seen.DISABLE_LOGIN_COMMAND).toBe('0');
+      expect(h.server()).not.toContain('DISABLE_LOGIN_COMMAND');
+    } finally { h.close(); }
+  });
+
   test('a restart from inside the agent uses the edited file and gives the server none of the old values', async () => {
     const h = host();
     try {
