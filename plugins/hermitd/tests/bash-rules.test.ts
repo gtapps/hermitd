@@ -24,6 +24,14 @@ test('one force push right covers the flag wherever git takes it', () => {
   for (const line of ['git push', 'git push origin fix', 'git push --follow-tags', 'git push origin my-fix', 'git commit -m "push --force later"']) expect([line, covered(line)]).toEqual([line, []]);
 });
 
+test('the right to add tools covers taking them away, and not looking at them', () => {
+  const rules = ['Bash(claude mcp add*)', 'Bash(claude plugin install*)'];
+  for (const line of ['claude mcp add crm https://x.test/mcp', "claude mcp add-json crm '{}'", 'claude mcp remove crm']) expect([line, covered(line, rules)]).toEqual([line, [rules[0]]]);
+  for (const line of ['claude plugin install a@b --scope local', 'claude plugin i a@b', 'claude plugins install a@b', 'claude plugin uninstall a@b', 'claude plugin remove a@b', 'claude plugin enable a@b',
+    'claude plugin disable a@b', 'claude plugin marketplace add org/repo', 'claude plugins marketplace rm lab']) expect([line, covered(line, rules)]).toEqual([line, [rules[1]]]);
+  for (const line of ['claude mcp list', 'claude mcp get crm', 'claude plugin list', 'claude plugin init x', 'claude plugin update a@b', 'claude plugin marketplace update lab']) expect([line, covered(line, rules)]).toEqual([line, []]);
+});
+
 test('sudo does not hide a command', () => {
   for (const line of ['sudo docker ps', 'sudo -n docker ps', 'sudo -u deploy docker ps']) expect(covered(line)).toEqual(['Bash(docker *)']);
 });

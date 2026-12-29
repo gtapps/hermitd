@@ -49,7 +49,8 @@ function decide(command: string, turn: object[], config: object = {}, extra: obj
   return verdict?.reason ?? null;
 }
 
-const OPERATORS = ['docker restart web', 'kubectl rollout restart deployment/web', "ssh deploy@app 'sudo systemctl restart nginx'", 'git push origin main', 'git commit --no-verify -m wip'];
+const OPERATORS = ['docker restart web', 'kubectl rollout restart deployment/web', "ssh deploy@app 'sudo systemctl restart nginx'", 'git push origin main', 'git commit --no-verify -m wip',
+  'claude mcp add --transport http crm https://mcp.example.com/mcp', 'claude plugin install notes@lab --scope local'];
 const CLOSED = ['git push --force-with-lease origin fix', 'git push -f', 'git reset --hard HEAD~1', 'npm publish'];
 const setup = (proposal: object) => `.hermit/bin/hermitd-run settings-edit .hermit/config.json access-setup apply <<'P'\n${JSON.stringify(proposal)}\nP`;
 const edit = (rest: string) => `.hermit/bin/hermitd-run settings-edit .hermit/config.json ${rest}`;
@@ -71,7 +72,7 @@ describe('the defaults', () => {
     expect(decide(command, [TYPED])).toBeNull();
   });
   test('ordinary commands are nobody\'s to refuse', () => {
-    for (const turn of [[from('member')], [HEARTBEAT], [PEER]]) for (const command of ['git push origin my-branch', 'ls', 'git commit -m "docker notes"', 'npm test']) {
+    for (const turn of [[from('member')], [HEARTBEAT], [PEER]]) for (const command of ['git push origin my-branch', 'ls', 'git commit -m "docker notes"', 'npm test', 'claude mcp list', 'claude mcp get crm', 'claude plugin list']) {
       expect(decide(command, turn)).toBeNull();
     }
   });
@@ -95,6 +96,16 @@ describe('what the lab grants', () => {
     const chat_grants = { 'discord:7': { 'Bash(terraform *)': ['members'] } };
     expect([decide('terraform plan', [from('member', '7')], { chat_grants }), decide('terraform plan', [from('op')], { chat_grants })]).toEqual([null, null]);
     expect(decide('terraform plan', [from('member')], { chat_grants })).toContain('operators');
+  });
+  test('adding tools opened to members of one chat, and named for a routine', () => {
+    const add = ['claude mcp add crm https://mcp.example.com/mcp', 'claude mcp remove crm', 'claude plugin install notes@lab'];
+    const chat_grants = { 'discord:100': { 'Bash(claude mcp add*)': ['members'], 'Bash(claude plugin install*)': ['members'] } };
+    for (const command of add) {
+      expect(decide(command, [from('member')], { chat_grants })).toBeNull();
+      expect(decide(command, [from('member', '7')], { chat_grants })).toContain('open only to operators');
+      expect(decide(command, [fire('nightly')])).toContain('No person started this turn');
+    }
+    expect(decide(add[0], [fire('nightly')], { grants: { 'Bash(claude mcp add*)': ['operators', 'routine:nightly'] } })).toBeNull();
   });
   test('two matching rules: the sender needs both', () => {
     const grants = { 'Bash(git push *)': ['members'] };
