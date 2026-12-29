@@ -46,6 +46,8 @@ Code is strict TypeScript for Bun: two-space indentation, single quotes, semicol
 - `bun run test` runs every suite, then the root tests. `bun run test <slug>` runs one plugin, and `bun run test <slug> -- <file or -t pattern>` narrows a Bun suite (Core, Feed, Connector, Relay). The runner owns working directories, flags, and timeouts, so never run bare `bun test` in a plugin dir ([testing](plugins/hermitd/docs/testing.md)).
 - `bun run dev <target-project>` launches Claude Code in a target project with this checkout's plugins. Hatch core there with `/hermitd:hatch`, then run a domain plugin's own `/<slug>:hatch` where it has one.
 
+When agents share a change, assign each full suite to one agent's main session, not a subagent. Share the command, revision, local edits, relevant tool versions and result. Rerun for changed inputs, uncertain results or requested independent verification. Capture verbose output in a temporary log and read the summary first, preserving the test exit status.
+
 A change is done when:
 
 - A behavior change has regression coverage, the plugin's full suite passing, and a clean `bun check`. A shared contract change also passes `bun run test root`. Plugin guides list special prerequisites.
