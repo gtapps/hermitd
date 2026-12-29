@@ -2,7 +2,7 @@ import { afterAll, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { freshDirFactory } from './helpers/workdir';
-import { reconcileRoutines, stillPendingRoutine } from '../scripts/lib/routines/recover';
+import { abortStartedRoutines, reconcileRoutines, stillPendingRoutine } from '../scripts/lib/routines/recover';
 import { markDispatched, markStarted, stampInterrupted, readUnfinished, withUnfinished } from '../scripts/lib/routines/unfinished';
 import { clearRecoveryPending, markUnfinished, clearConversations } from '../scripts/lib/channel-recovery';
 const { freshDir, cleanup } = freshDirFactory('routine-recovery-');
@@ -217,6 +217,38 @@ for (const retry of [true, false]) test(`update during delegated work with retry
   stampInterrupted(dir, 'update', 'current');
   stampInterrupted(dir, 'planned');
   expect(reconcileRoutines(dir, now).entries.map(e => e.purpose)).toEqual([`routine-${retry ? 'retry' : 'lost'}:${key}`]);
+});
+
+for (const scenario of ['queued', 'expired', 'exhausted']) test(`update notice survives a long pause: ${scenario}`, () => {
+  const dir = fixture({ retry_after_crash: scenario !== 'queued' });
+  withUnfinished(dir, s => {
+    s[key].cause = 'update';
+    if (scenario === 'exhausted') s[key].attempts = 1;
+  });
+  if (scenario === 'queued') expect(reconcileRoutines(dir, now).entries).toHaveLength(1);
+  setPause(dir, { reason: 'operator', by: 'test' });
+  const hour = 3600000;
+  for (const elapsed of [1, 7, 24]) {
+    expect(reconcileRoutines(dir, now + elapsed * hour)).toEqual({ pending: true, entries: [] });
+  }
+  clearPause(dir);
+  expect(reconcileRoutines(dir, now + 25 * hour).entries.map(e => e.purpose)).toEqual([`routine-lost:${key}`]);
+  expect(lostRoutine(dir, key).status).toBe('lost');
+  expect(lostRoutine(dir, key).status).toBe('skipped');
+  expect(reconcileRoutines(dir, now + 25 * hour).pending).toBe(false);
+  expect(rows(dir)).toHaveLength(1);
+});
+
+test('a fresh start under the same mark survives a delayed Esc from a retry', () => {
+  const dir = fixture();
+  withUnfinished(dir, s => {
+    Object.assign(s[key], { state: 'started', session_id: 'current', attempts: 1, retry_started_at: mark });
+  });
+  markStarted(dir, { routine_id: 'r', skill: 'test:run', mark, started_at: new Date(now + 5000).toISOString(),
+    delivery: 'cron-create', session_id: 'current' });
+  abortStartedRoutines(dir, 'current', now + 1000);
+  stampInterrupted(dir, 'update', 'current');
+  expect(readUnfinished(dir)[key]).toMatchObject({ state: 'interrupted', cause: 'update' });
 });
 
 test('a pause longer than the notice window preserves an opted-out update interruption', () => {

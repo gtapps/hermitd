@@ -97,8 +97,6 @@ export function reconcileRoutines(dir: string, now: number, lastTurnCompleteAt?:
         if (routine.retry_after_crash === false && entry.cause !== 'update') { close('optout'); continue; }
         if (superseded(dir, entry, store, rows ??= ledger(dir))) { close('superseded'); continue; }
         updateOptOut = routine.retry_after_crash === false;
-        // The notice cannot be claimed during a pause. Start its hour when it can be queued.
-        if (updateOptOut && isPaused(dir).paused) { pending = true; continue; }
       }
       const age = now - Date.parse(entry.started_at ?? entry.dispatched_at ?? entry.mark);
       if (updateOptOut || age > RETRY_WINDOW_MS || (entry.state === 'interrupted' && entry.attempts >= 1)) {
@@ -106,6 +104,12 @@ export function reconcileRoutines(dir: string, now: number, lastTurnCompleteAt?:
         entry.state = 'lost';
       }
       if (entry.state === 'lost') {
+        // A paused agent cannot claim a notice, even one queued before the pause.
+        if (!entry.notified && isPaused(dir).paused) {
+          delete entry.lost_at;
+          pending = true;
+          continue;
+        }
         // At most one notice: spent when the notice turn starts it, abandoned an hour on
         // so a turn that never reaches the verb cannot requeue it indefinitely.
         entry.lost_at ??= new Date(now).toISOString();

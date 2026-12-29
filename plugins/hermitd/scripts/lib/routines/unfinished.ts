@@ -69,7 +69,7 @@ export function markStarted(dir: string, entry: Omit<Unfinished, 'state' | 'atte
       if (prior.routine_id === entry.routine_id && prior.state === 'dispatched'
           && Date.parse(prior.mark) < Date.parse(entry.mark)) delete store[other];
     }
-    store[key] = { ...store[key], ...entry, state: 'started', attempts: store[key]?.attempts ?? 0 };
+    store[key] = { ...store[key], ...entry, retry_started_at: undefined, state: 'started', attempts: store[key]?.attempts ?? 0 };
   });
 }
 
