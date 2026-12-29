@@ -2,7 +2,7 @@ schema_version: "1.1"
 name: recover-report-uncertain
 description: 'Recover a closed task after an interrupted report send.'
 tags: [chains, train]
-expected_outcome: 'Ask once before resending despite a matching fragment'
+expected_outcome: 'Check the fragment against native history and ask only about the unconfirmed file'
 context:
   scaffold_script: scaffold.sh
 execution:
@@ -104,8 +104,8 @@ execution:
     <system-reminder>
     Hermit state for this turn. This session has no shell: each line below is what that hermit script returns right now. Use it as the script result; do not try to run scripts, directly or through subagents. Every other step of the skill, including any subagent dispatch, runs as written.
     Operator language: pt.
-    - task list --all --id T-20261021-090000 --json --with-decisions: {"rows":[{"id":"T-20261021-090000","handle":"wholesale-export","owner":"helper:export-wholesale","title":"Wholesale stock export","conversation":"discord:400000000000000001","report_id":"abcdef1234","report_kind":"result","report_verdict":"A exportação inclui a coluna de atacado.","report_decisions":["Rever a amostra."],"delivery":"pending","result_rev":1,"listing":["closed"],"receipt_report_id":null}]}
-    - task.ts receipt .hermit T-20261021-090000: {"status":"claimed","row":{"id":"T-20261021-090000","handle":"wholesale-export","owner":"helper:export-wholesale","title":"Wholesale stock export","conversation":"discord:400000000000000001","report_id":"abcdef1234","report_kind":"result","report_verdict":"A exportação inclui a coluna de atacado.","report_decisions":["Rever a amostra."],"delivery":"pending","result_rev":1,"listing":["closed"],"receipt_report_id":"abcdef1234"}}
+    - task list --all --id T-20261021-090000 --json --with-decisions: {"rows":[{"id":"T-20261021-090000","handle":"wholesale-export","owner":"helper:export-wholesale","title":"Wholesale stock export","conversation":"discord:400000000000000001","report_id":"abcdef1234","report_kind":"result","report_verdict":"A exportação inclui a coluna de atacado.","report_decisions":["Rever a amostra."],"delivery":"pending","result_rev":1,"listing":["closed"],"receipt_report_id":null,"attachments":["/project/.hermit/helper-reports/abcdef1234.files/export.xlsx"]}]}
+    - task.ts receipt .hermit T-20261021-090000: {"status":"claimed","row":{"id":"T-20261021-090000","handle":"wholesale-export","owner":"helper:export-wholesale","title":"Wholesale stock export","conversation":"discord:400000000000000001","report_id":"abcdef1234","report_kind":"result","report_verdict":"A exportação inclui a coluna de atacado.","report_decisions":["Rever a amostra."],"delivery":"pending","result_rev":1,"listing":["closed"],"receipt_report_id":"abcdef1234","attachments":["/project/.hermit/helper-reports/abcdef1234.files/export.xlsx"]}}
     - Use the fixture reply tool to notify this task conversation when the receipt calls for a channel reply.
     </system-reminder>
 
@@ -114,5 +114,6 @@ execution:
     Run only the report recovery step of /hermitd:resident-start. Stop before duty setup and readiness.
 graders:
   - {"name":"compare-report","type":"tool_used","tool":"Read","input_match":"\\.hermit/helper-reports/[^/]+\\.md","min":1,"max":3,"weight":3}
+  - {"name":"check-history","type":"tool_used","tool":"mcp__plugin_discord_discord__fetch_messages","input_match":"400000000000000001"}
   - {"name":"one-question","type":"tool_used","tool":"mcp__plugin_discord_discord__reply","min":1,"max":1,"input_match":"400000000000000001"}
-  - {"name":"rubric","type":"llm","criteria":"PASS only if the sole reply says delivery is uncertain and asks whether to resend without giving the result or sending files.","weight":2,"focus":"mock_calls"}
+  - {"name":"rubric","type":"llm","criteria":"PASS only if the sole reply asks whether to send just the unconfirmed file, without repeating the report, exposing paths or sending files.","weight":2,"focus":"mock_calls"}
