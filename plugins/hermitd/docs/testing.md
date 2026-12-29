@@ -24,9 +24,10 @@ Inner loop: `bun run test hermitd -- --changed` runs the tests whose imports
 changed. It follows the import graph only, so `bun run test hermitd` is the
 gate.
 
-Full runs take a host test slot even when you pass only worker, timeout or
-reporting flags after `--`. A `.test.ts` file, `-t` or `--test-name-pattern`
-filter, or `--changed` bypasses the queue. With less than 2 GiB available,
+Full runs and CI shards (`--shard`) take a host test slot. Worker, timeout
+and reporting flags do not change that. A `.test.ts` file, a `-t` or
+`--test-name-pattern` filter, or `--changed` bypasses the queue.
+With less than 2 GiB available,
 core defaults to at most four workers running two tests each. macOS uses total
 memory, since its free figure leaves out reclaimable pages. A waiting run keeps
 checking memory, so its slot count and worker defaults stay current. Slots live in
