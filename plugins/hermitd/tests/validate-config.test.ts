@@ -5,6 +5,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PLUGIN_ROOT } from './helpers/run';
 
+test('routine interruption routing accepts only technical or omission', () => {
+  const errors = (on_interrupt?: unknown) => validate({ routines: [{ id: 'r', skill: 's', schedule: '0 1 * * *', on_interrupt }] })
+    .errors.filter(e => e.includes('on_interrupt'));
+  expect(errors()).toEqual([]);
+  expect(errors('technical')).toEqual([]);
+  for (const invalid of ['client', true, null]) expect(errors(invalid)).toHaveLength(1);
+});
+
 test('standalone clear settings are validated and the retired flag is ignored', () => {
   const valid = { context_hygiene: { clear: { enabled: true, quiet: '1h', max_age: '24h', min_tokens: 20000 } }, tasks: { queue_nudge_minutes: 60 } };
   expect(validate(valid).errors.filter(e => /context_hygiene|tasks/.test(e))).toEqual([]);
@@ -249,18 +257,6 @@ test('channel format accepts only declared converters or passthrough', () => {
 test('channel recovery max_age requires a duration', () => {
   expect(validate({ channel_recovery: { enabled: true, max_age: '6h' } }).errors.filter(error => error.includes('channel_recovery'))).toEqual([]);
   expect(validate({ channel_recovery: { max_age: 'tomorrow' } }).errors.some(error => error.includes('channel_recovery.max_age'))).toBe(true);
-});
-
-test('retry_after_crash is optional boolean and does not change the registered prompt hash', () => {
-  const routine = { id: 'r', skill: 'test:run', schedule: '0 9 * * *', enabled: true };
-  for (const value of [true, false, undefined]) {
-    expect(validate({ routines: [{ ...routine, retry_after_crash: value }] }).errors.filter(e => e.includes('retry_after_crash'))).toEqual([]);
-  }
-  for (const value of [null, 'false', 0]) {
-    expect(validate({ routines: [{ ...routine, retry_after_crash: value }] }).errors.some(e => e.includes('retry_after_crash'))).toBe(true);
-  }
-  const { promptHash } = require('../scripts/lib/routines/registry');
-  expect(promptHash(routine, routine.schedule, '/plugin')).toBe(promptHash({ ...routine, retry_after_crash: false }, routine.schedule, '/plugin'));
 });
 
 test('max_consecutive_failures is an optional non-negative integer', () => {

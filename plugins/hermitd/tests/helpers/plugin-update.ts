@@ -1,5 +1,7 @@
 import { expect } from 'bun:test';
 import fs from 'node:fs';
+import path from 'node:path';
+import { hostTarget } from '../../scripts/lib/update-target-host';
 import { spawn } from 'node:child_process';
 import { runBash } from './run';
 
@@ -57,4 +59,23 @@ export async function runInterruptedBash(
     try { process.kill(-child.pid!, 'SIGKILL'); } catch {}
     await closed;
   }
+}
+
+export function seedRunningRoutine(project: string) {
+  const at = new Date().toISOString();
+  const put = (file: string, value: unknown) => fs.writeFileSync(`${project}/.hermit/state/${file}.json`, JSON.stringify(value));
+  put('runtime', { cc_session_id: 'resident' });
+  put('execution', { cc_session_id: 'resident', state: 'in_flight', at });
+  put('routine-unfinished', { weekly: { state: 'started', routine_id: 'weekly', mark: at, started_at: at, session_id: 'resident', delivery: 'monitor', skill: 'test:weekly' } });
+}
+
+// Exercise the real stop/start adapter with a replacement resident and no live agent.
+export async function updateTaskFixture(dir: string) {
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(bin, { recursive: true });
+  for (const [name, id] of [['stop', 'old'], ['start', 'new']]) {
+    fs.writeFileSync(path.join(bin, 'hermitd-' + name), `#!/bin/sh\necho '{"cc_session_id":"${id}"}' > .hermit/state/runtime.json\n`, { mode: 0o755 });
+  }
+  expect(await hostTarget(path.dirname(dir)).bounce()).toBe(true);
+  expect(JSON.parse(fs.readFileSync(path.join(dir, 'state/runtime.json'), 'utf8')).cc_session_id).toBe('new');
 }

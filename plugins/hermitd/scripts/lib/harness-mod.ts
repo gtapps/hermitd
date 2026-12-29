@@ -1,7 +1,7 @@
 // Resident-owned state for the native harness command executor: one durable queue that
 // chat, the terminal, the watchdog, shutdown, update and pause write and the core mod
 // drains with `$.command.run`. No tmux fallback.
-import { recoveryTurnLive, stillPendingRoutine, stillLostRoutine } from './routines/recover';
+import { recoveryTurnLive, claimLostRoutine } from './routines/recover';
 import { claimUpgradeReport } from './upgrade-attempt';
 import { claimAttempt, stillUnfinished } from './channel-recovery';
 import { isPaused } from './pause';
@@ -390,10 +390,8 @@ export function claim(
             } else if (purpose.startsWith('channel-recover:')) {
               const key = purpose.slice('channel-recover:'.length);
               verdict = !stillUnfinished(dir, key) ? 'done' : claimAttempt(dir, key, now) ? 'run' : 'wait';
-            } else if (purpose.startsWith('routine-retry:')) {
-              verdict = stillPendingRoutine(dir, purpose.slice('routine-retry:'.length), now) ? 'run' : 'done';
             } else if (purpose.startsWith('routine-lost:')) {
-              verdict = stillLostRoutine(dir, purpose.slice('routine-lost:'.length)) ? 'run' : 'done';
+              verdict = claimLostRoutine(dir, purpose.slice('routine-lost:'.length), now) ? 'run' : 'done';
             } else verdict = 'done';
           }
         } catch {}

@@ -23,10 +23,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { retryContext } from './recover';
-import { clearEntries, markStarted, readUnfinished, withUnfinished, type Unfinished } from './unfinished';
+import { clearEntries, markStarted, readUnfinished } from './unfinished';
 import { latestFires } from '../cron';
-import { readJson, emitJson, exitError, flagValue } from '../cli';
+import { readJson, emitJson, exitError } from '../cli';
 import { hermitDir } from '../cc-compat';
 import { readConfigOrNull, readConfigRaw } from '../config-read';
 import { isPaused } from '../pause';
@@ -34,7 +33,7 @@ import { applyGateOutcome, isHold, markHoldNotice, pauseFor, readPauses, type Ro
 import { composeHoldNotice } from './hold-notice';
 import { logRoutineEvent } from './event';
 import { wasDispatched } from './history';
-import { clearRunRecord, readRunRecord, resolveArtifactPath, statIdentity, validateExpectArtifact, writeRunRecord } from './run-record';
+import { clearRunRecord, resolveArtifactPath, statIdentity, validateExpectArtifact, writeRunRecord } from './run-record';
 import { utcISOStamp } from '../time';
 import { announceGateApproval, BUILTIN_REFLECT, readReflectGate, runGate } from './gate';
 
@@ -44,9 +43,8 @@ const PROCEED = { status: 'proceed' };
 
 const id = process.argv[2];
 const args = process.argv.slice(3);
-const retryMark = flagValue(args, '--retry');
-const deliveryIndex = args.indexOf('--delivery');
-const delivery = (deliveryIndex >= 0 ? args[deliveryIndex + 1] : args[0]?.startsWith('--') ? undefined : args[0]) || 'cron-create';
+if (args[0]?.startsWith('--')) exitError('usage: routines precheck <routine-id> [delivery]');
+const delivery = args[0] || 'cron-create';
 
 if (!id) emitJson(PROCEED);
 
@@ -78,21 +76,9 @@ function routineEntry(): Json | null | undefined {
 
 const configured = routineEntry();
 const routine = configured ?? null;
-const retryKey = retryMark ? `${id}@${retryMark}` : '';
-const candidate = readUnfinished(HERMIT_ROOT)[retryKey];
-const eligibleRetry = (entry: Unfinished | undefined) => !!entry && entry.state === 'interrupted'
-  && entry.attempts === 0 && routine?.enabled !== false && !!routine
-  && routine.retry_after_crash !== false && routine.skill === entry.skill;
-let retryEntry = eligibleRetry(candidate) ? candidate : undefined;
 
-function skipEntry(): void {
-  if (!retryEntry) clearEntries(HERMIT_ROOT, entry => entry.routine_id === id && entry.state === 'dispatched');
-}
-
-/** A gate answer consumes the occurrence, retry included; leaving it pending would requeue it every scan. */
 function consumeOccurrence(): void {
-  if (retryEntry) clearEntries(HERMIT_ROOT, (_entry, key) => key === retryKey);
-  else skipEntry();
+  clearEntries(HERMIT_ROOT, entry => entry.routine_id === id && entry.state === 'dispatched');
 }
 
 /** Skip as `held`, handing the run the hold's notice when it is the run's to send. */
@@ -184,12 +170,7 @@ function captureArtifactBaseline(): void {
     }
 
     const timezone = typeof config.timezone === 'string' ? config.timezone : null;
-    const resolved = resolveArtifactPath(pattern.trim(), timezone,
-      retryEntry ? new Date(retryEntry.started_at ?? retryEntry.mark) : new Date());
-    if (retryEntry) {
-      const existing = readRunRecord(HERMIT_ROOT, id);
-      if (existing && !existing.outcome && existing.resolved_path === resolved) return;
-    }
+    const resolved = resolveArtifactPath(pattern.trim(), timezone, new Date());
     writeRunRecord(HERMIT_ROOT, id, {
       started_ts: utcISOStamp(),
       resolved_path: resolved,
@@ -200,7 +181,7 @@ function captureArtifactBaseline(): void {
 
 /**
  * Whether the id was a routine when this fire was sent. A fallback prompt is built from config, so its
- * id was one; `due` stamps `dispatched` before it wakes the session, and a retry has its unfinished entry.
+ * id was one; `due` stamps `dispatched` before it wakes the session.
  */
 function wasRoutine(): boolean {
   return args.includes('cron-create')
@@ -211,7 +192,7 @@ function wasRoutine(): boolean {
 // A due id removed from config: no fire opens, so nothing is stamped.
 if (configured === null) {
   if (!wasRoutine()) exitError(`unknown_routine:${id} (no routine has this name; usage: routines precheck <routine-id> [delivery])`);
-  skipEntry();
+  consumeOccurrence();
   emitJson({ status: 'skip', reason: 'unknown_id' });
 }
 
@@ -223,7 +204,7 @@ try {
 }
 if (paused) {
   stamp('skipped-paused');
-  skipEntry();
+  consumeOccurrence();
   emitJson({ status: 'skip', reason: 'paused' });
 }
 
@@ -231,7 +212,7 @@ if (paused) {
 const pause = routine ? pauseFor(readPauses(HERMIT_ROOT), routine) : null;
 if (pause && !isHold(pause)) {
   stamp('skipped-auto-paused');
-  skipEntry();
+  consumeOccurrence();
   emitJson({ status: 'skip', reason: 'auto_paused' });
 }
 // A hold whose notice is pending: `due` woke this fire only to hand it over, marked
@@ -247,23 +228,8 @@ if (pause && (pause.notice === 'pending' || delivery === 'monitor')) {
 // must not leave an attempt the ledger would later read as abandoned.
 const reflect = await checkGate(routine, pause);
 
-if (retryEntry) {
-  const claimed = withUnfinished(HERMIT_ROOT, store => {
-    if (!eligibleRetry(store[retryKey])) return false;
-    store[retryKey].attempts++;
-    store[retryKey].state = 'started';
-    store[retryKey].retry = true;
-    store[retryKey].skill = routine.skill;
-    store[retryKey].started_at ??= new Date().toISOString();
-    store[retryKey].session_id = readJson(path.join(HERMIT_ROOT, 'state/runtime.json'))?.cc_session_id;
-    return true;
-  });
-  if (!claimed) retryEntry = undefined;
-}
-// Stamp first: the ledger truncates to whole seconds, so a `started_at` taken before
-// the row could read the occurrence's own `started` row as a newer, superseding start.
-stamp('started', retryEntry ? 'retry' : undefined);
-if (!retryEntry && routine && typeof routine.skill === 'string') {
+stamp('started');
+if (routine && typeof routine.skill === 'string') {
   const config = readConfigOrNull(HERMIT_ROOT);
   const at = new Date();
   // CronCreate fires within minutes of their mark; an eight-day window covers weekly
@@ -271,7 +237,7 @@ if (!retryEntry && routine && typeof routine.skill === 'string') {
   const mark = delivery === 'monitor' ? consumedMark() : latestFires(routine.schedule, config?.timezone ?? null,
     new Date(at.getTime() - 8 * 86400000), at, 1)[0]?.toISOString();
   markStarted(HERMIT_ROOT, {
-    routine_id: id, skill: routine.skill, mark: mark ?? at.toISOString(), delivery,
+    routine_id: id, skill: routine.skill, chat: routine.chat ?? null, mark: mark ?? at.toISOString(), delivery,
     started_at: at.toISOString(), session_id: readJson(path.join(HERMIT_ROOT, 'state/runtime.json'))?.cc_session_id,
   });
 }
@@ -280,4 +246,4 @@ captureArtifactBaseline();
 const dispatch = routine ? { skill: routine.skill, ...Object.fromEntries(['model', 'effort', 'reflect_after', 'chat', 'thread']
   .filter(key => routine[key] != null).map(key => [key, routine[key]])) } : {};
 
-emitJson({ ...PROCEED, ...dispatch, ...(reflect ? { reflect } : {}), ...(retryEntry ? { retry: retryContext(HERMIT_ROOT, retryEntry) } : {}) });
+emitJson({ ...PROCEED, ...dispatch, ...(reflect ? { reflect } : {}) });

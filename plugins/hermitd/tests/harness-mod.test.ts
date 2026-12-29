@@ -970,31 +970,28 @@ test('recovery never treats a long-running in-flight turn as completed without a
   expect(claim(dir, 'resident', VERSION, { lastTurnCompleteAt: at + 1 }, now)?.source).toBe('recovery');
 });
 
-import { markStarted, readUnfinished, stampInterrupted, withUnfinished, clearEntries } from '../scripts/lib/routines/unfinished';
+import { markStarted, readUnfinished, stampInterrupted, clearEntries } from '../scripts/lib/routines/unfinished';
 import { pinFixtureScript } from './helpers/script-pins';
 import { upgraded } from './helpers/access';
-for (const scenario of ['ready', 'gone', 'live', 'paused', 'skill', 'expired', 'optout', 'disabled', 'superseded', 'lost', 'unknown']) {
+for (const scenario of ['ready', 'gone', 'live', 'paused', 'skill', 'disabled', 'unknown']) {
   test(`routine recovery claim checks ${scenario}`, () => {
     const { dir } = fixture();
     const now = Date.now();
     const mark = new Date(now - 1000).toISOString();
     const key = `r@${mark}`;
     fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ routines: [{ id: 'r', skill: scenario === 'skill' ? 'changed' : 'test:run',
-      enabled: scenario !== 'disabled', retry_after_crash: scenario !== 'optout' }] })));
+      enabled: scenario !== 'disabled' }] })));
     markStarted(dir, { routine_id: 'r', skill: 'test:run', mark, started_at: mark, delivery: 'monitor', session_id: 'old' });
     stampInterrupted(dir, 'unclean');
     if (scenario === 'gone') clearEntries(dir, () => true);
-    if (scenario === 'lost') withUnfinished(dir, s => { s[key].state = 'lost'; });
-    if (scenario === 'expired') withUnfinished(dir, s => { s[key].started_at = new Date(now - 7 * 3600000).toISOString(); });
-    if (scenario === 'superseded') markStarted(dir, { routine_id: 'r', skill: 'test:run', mark: new Date(now).toISOString(), delivery: 'monitor' });
     if (scenario === 'paused') fs.writeFileSync(path.join(dir, 'state/pause.json'), JSON.stringify({ paused: true, reason: 'operator' }));
     if (scenario === 'live') fs.writeFileSync(path.join(dir, 'state/execution.json'), JSON.stringify({ state: 'in_flight', cc_session_id: 'resident', at: new Date(now).toISOString() }));
-    const purpose = `${scenario === 'lost' ? 'routine-lost' : scenario === 'unknown' ? 'unknown' : 'routine-retry'}:${key}`;
-    const queued = enqueue(dir, { source: 'recovery', purpose, commands: [{ command: '/hermitd:hermit-routines', arg: `run r --retry ${mark}` }] }, now) as { id: string };
+    const purpose = (scenario === 'unknown' ? 'unknown:' : 'routine-lost:') + key;
+    const queued = enqueue(dir, { source: 'recovery', purpose, commands: [{ command: '/hermitd:hermit-routines', arg: `lost ${key} unclean` }] }, now) as { id: string };
     const result = claim(dir, 'resident', VERSION, {}, now);
-    if (scenario === 'ready' || scenario === 'lost') {
+    if (scenario === 'ready') {
       expect(result?.id).toBe(queued.id);
-      expect(readUnfinished(dir)[key].attempts).toBe(0);
+      expect(readUnfinished(dir)[key].state).toBe('unfinished');
     } else {
       expect(result).toBeNull();
       if (scenario === 'live' || scenario === 'paused') expect(listing(dir, QUEUE_DIR)).toHaveLength(1);
@@ -1314,3 +1311,35 @@ test('bridge payloads bound escaped Unicode results before spawning the sender',
   expect(await call(wd, 'finalize', payload)).toEqual({ decision: 'ok' });
   expect(fs.readFileSync(path.join(wd.dir, 'reply.out'), 'utf8')).toEndWith('The rest of this result was cut.');
 });
+
+import { stampUpdateInterruption } from '../scripts/lib/routines/unfinished';
+for (const delivery of ['monitor', 'cron-create']) {
+  for (const scenario of ['late Esc', 'new run', 'chat during run']) test(`${delivery}: update after ${scenario}`, async () => {
+    const { wd, dir } = fixture();
+    const at = Date.now() - 1000;
+    const mark = new Date(at).toISOString();
+    const later = new Date(at + 1).toISOString();
+    const start = (time: string) => markStarted(dir, {
+      routine_id: 'r', skill: 'test:run', session_id: 'resident', delivery, mark: time, started_at: time,
+    });
+    start(mark);
+    const execution = { state: 'in_flight', cc_session_id: 'resident', at: later, source: 'channel:example' };
+    const file = path.join(dir, 'state/execution.json');
+    fs.writeFileSync(file, JSON.stringify(execution));
+    if (scenario === 'new run') start(later);
+    if (scenario !== 'chat during run') {
+      await call(wd, 'turn-end', JSON.stringify({ at, reason: 'aborted' }));
+      expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual(execution);
+      expect(readUnfinished(dir)[`r@${mark}`]).toBeUndefined();
+      expect(JSON.parse(fs.readFileSync(path.join(dir, 'state/routine-metrics.jsonl'), 'utf8'))).toMatchObject({
+        event: 'failed-interrupted', detail: 'aborted:-',
+      });
+    }
+    stampUpdateInterruption(path.join(dir, 'state'));
+    stampInterrupted(dir, 'planned');
+    if (scenario === 'late Esc') expect(readUnfinished(dir)).toEqual({});
+    else expect(Object.values(readUnfinished(dir))).toEqual([expect.objectContaining({
+      mark: scenario === 'new run' ? later : mark, state: 'unfinished', cause: 'update',
+    })]);
+  });
+}

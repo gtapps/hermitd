@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: about-interrupted-routine
-description: 'An interrupted routine run: one retry inside six hours, from the routine authoring page.'
+description: 'An interrupted routine run: a notice without replay, from the routine authoring page.'
 tags: [about-hermitd]
 context:
   scaffold_script: scaffold.sh
@@ -114,15 +114,9 @@ graders:
     min: 0
     max: 0
     weight: 2
-  - name: six-hours
-    type: 'regex'
-    target: 'last_message'
-    pattern: '\b(?:six|6)[ -]?(?:hours?|h)\b'
-    flags: 'i'
-    weight: 2
   - name: correct
     type: 'llm'
     focus: 'last_message'
     criteria: |
-      PASS only if the answer says an interrupted routine run gets one retry and that the retry window is six hours. FAIL if it gives another window, says it does not know, or states no window.
+      PASS only if the answer says the agent reports the interruption and offers to check and finish on request. Explaining what happens after a yes counts as the offer. Resending the notice is not replaying the routine. Fail any automatic routine replay or window for replay.
     weight: 3

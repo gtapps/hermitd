@@ -8,6 +8,8 @@
 // Usage: bun run test hermitd -- tests/routine-precheck.test.ts   (from the repo root)
 
 import { describe, test, expect } from 'bun:test';
+import { pinFixtureScript } from './helpers/script-pins';
+import { markDispatched, markStarted, stampInterrupted, readUnfinished } from '../scripts/lib/routines/unfinished';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -62,9 +64,11 @@ describe('routine-precheck', () => {
       const routine = { id: 'digest', skill: 'x', schedule: '0 9 * * *', enabled: true };
       fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ routines: [routine] }));
       setFailurePause(hermit(dir), routine, 3);
+      markDispatched(hermit(dir), { routine_id: 'digest', skill: 'x', mark: 'm', delivery });
       const r = await runScript('routines.ts', { args: ['precheck', 'digest', delivery], cwd: dir });
       expect(r.stdout.trim()).toBe('{"status":"skip","reason":"auto_paused"}');
       expect(readMetricsRows(dir)).toEqual([expect.objectContaining({ event: 'skipped-auto-paused', delivery })]);
+      expect(readUnfinished(hermit(dir))).toEqual({});
     }));
   }
 
@@ -121,8 +125,12 @@ describe('routine-precheck', () => {
       { id: 'heavy', schedule: '0 9 * * *', skill: 'my-plugin:thing', enabled: true, model: 'haiku', effort: 'low', reflect_after: true, chat: 'discord:555', thread: 'per-run' },
       { id: 'plain', schedule: '0 9 * * *', skill: 'my-plugin:other', enabled: true, model: null },
     ] }));
+    fs.writeFileSync(hermit(dir, 'state/runtime.json'), JSON.stringify({ cc_session_id: 'resident' }));
     const heavy = await runScript('routines.ts', { args: ['precheck', 'heavy', 'monitor'], cwd: dir });
     expect(JSON.parse(heavy.stdout)).toEqual({ status: 'proceed', skill: 'my-plugin:thing', model: 'haiku', effort: 'low', reflect_after: true, chat: 'discord:555', thread: 'per-run' });
+    expect(Object.values(readUnfinished(hermit(dir)))[0]).toMatchObject({
+      routine_id: 'heavy', state: 'started', delivery: 'monitor', session_id: 'resident', chat: 'discord:555',
+    });
     const plain = await runScript('routines.ts', { args: ['precheck', 'plain', 'monitor'], cwd: dir });
     expect(JSON.parse(plain.stdout)).toEqual({ status: 'proceed', skill: 'my-plugin:other' });
   }));
@@ -224,16 +232,6 @@ describe('routine-precheck — wake gate in fallback delivery', () => {
     expect(rows[0].detail).toBe('exit:2');
   }));
 
-  test('SKIP on a fallback retry consumes the occurrence', withDir(async (dir) => {
-    writeGatedConfig(dir, writeGate(dir, '#!/usr/bin/env bash\necho SKIP\n'));
-    const mark = '2026-11-14T09:00:00.000Z';
-    markDispatched(hermit(dir), { routine_id: 'gated', skill: 'my-plugin:thing', mark, delivery: 'cron-create' });
-    stampInterrupted(hermit(dir), 'unclean');
-    const r = await runScript('routines.ts', { args: ['precheck', 'gated', '--retry', mark, '--delivery', 'cron-create'], cwd: dir });
-    expect(JSON.parse(r.stdout).status).toBe('skip');
-    expect(readUnfinished(hermit(dir))).toEqual({});
-  }));
-
   test('monitor delivery does not re-run the gate — due already decided', withDir(async (dir) => {
     writeGatedConfig(dir, writeGate(dir, [
       '#!/usr/bin/env bash',
@@ -247,82 +245,46 @@ describe('routine-precheck — wake gate in fallback delivery', () => {
   }));
 });
 
-import { markDispatched, readUnfinished, stampInterrupted } from '../scripts/lib/routines/unfinished';
-import { readRunRecord, writeRunRecord } from '../scripts/lib/routines/run-record';
-import { pinFixtureScript } from './helpers/script-pins';
+test('finishing a new run under the same schedule mark preserves the previous notice', withDir(async dir => {
+  const root = hermit(dir);
+  const mark = '2026-11-14T10:00:00Z';
+  const entry = { routine_id: 'brief', skill: 'test:run', mark, delivery: 'monitor' };
+  markStarted(root, { ...entry, started_at: mark });
+  stampInterrupted(root, 'update');
+  markStarted(root, { ...entry, started_at: '2026-11-14T10:12:00Z' });
+  expect(Object.keys(readUnfinished(root))).toHaveLength(2);
+  expect((await runScript('routines.ts', { cwd: dir, args: ['finish', 'brief'] })).exitCode).toBe(0);
+  expect(Object.values(readUnfinished(root))).toEqual([expect.objectContaining({ state: 'unfinished', mark })]);
+}));
 
-const retryRoutine = { id: 'retry-me', skill: 'test:run', schedule: '* * * * *', enabled: true, expect_artifact: 'raw/retry.md' };
-function retryFixture(dir: string) {
-  fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ timezone: 'UTC', routines: [retryRoutine] }));
+test('a late finish settles its API interruption without consuming an older notice', withDir(async dir => {
+  const root = hermit(dir);
+  for (const mark of ['2026-11-14T10:00:00Z', '2026-11-14T11:00:00Z']) {
+    markStarted(root, { routine_id: 'brief', skill: 'test:run', mark, started_at: mark, delivery: 'monitor', session_id: 's' });
+    stampInterrupted(root, 'api', 's', true);
+  }
+  expect((await runScript('routines.ts', { cwd: dir, args: ['finish', 'brief'] })).exitCode).toBe(0);
+  expect(Object.keys(readUnfinished(root))).toEqual(['brief@2026-11-14T10:00:00Z']);
+}));
+
+for (const event of ['started', 'fired']) test('a finish after a later ' + event + ' preserves a pending API notice', withDir(async dir => {
+  const root = hermit(dir);
+  const mark = '2026-11-14T10:00:00Z';
+  markStarted(root, { routine_id: 'brief', skill: 'test:run', mark, started_at: mark, delivery: 'monitor', session_id: 's' });
+  stampInterrupted(root, 'api', 's');
+  fs.appendFileSync(metricsPath(dir), JSON.stringify({ routine_id: 'brief', event, ts: '2026-11-14T11:00:00Z' }) + '\n');
+  expect((await runScript('routines.ts', { cwd: dir, args: ['finish', 'brief'] })).exitCode).toBe(0);
+  expect(Object.keys(readUnfinished(root))).toEqual(['brief@' + mark]);
+}));
+
+test('fallback precheck saves the latest scheduled fire in UTC', withDir(async dir => {
+  const routine = { id: 'brief', skill: 'test:run', schedule: '0 9 * * *', enabled: true, chat: 'discord:555' };
+  fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ timezone: 'UTC', routines: [routine] }));
   fs.writeFileSync(hermit(dir, 'state/runtime.json'), JSON.stringify({ cc_session_id: 'resident' }));
-  fs.writeFileSync(hermit(dir, 'state/routine-schedule.json'), JSON.stringify({ 'retry-me': { last_consumed_mark: '2026-11-14T10:00:00Z' } }));
-  markDispatched(hermit(dir), { routine_id: 'retry-me', skill: 'test:run', mark: '2026-11-14T10:00:00Z', delivery: 'monitor' });
-}
-const retryRun = (dir: string) => runScript('routines.ts', { cwd: dir,
-  args: ['precheck', 'retry-me', '--retry', '2026-11-14T10:00:00Z', '--delivery', 'monitor'] });
-
-test('monitor dispatch proceeds to started; retry preserves its baseline and finish clears it', withDir(async dir => {
-  retryFixture(dir);
-  await runScript('routines.ts', { cwd: dir, args: ['precheck', 'retry-me', 'monitor'] });
-  const original = readRunRecord(hermit(dir), 'retry-me');
-  expect(Object.values(readUnfinished(hermit(dir)))[0]).toMatchObject({ state: 'started', session_id: 'resident', skill: 'test:run' });
-  fs.mkdirSync(hermit(dir, 'raw'), { recursive: true });
-  fs.writeFileSync(hermit(dir, 'raw/retry.md'), 'written before crash');
-  stampInterrupted(hermit(dir), 'unclean');
-  expect((await retryRun(dir)).exitCode).toBe(0);
-  expect(readRunRecord(hermit(dir), 'retry-me')).toEqual(original);
-  expect(readMetricsRows(dir).at(-1).detail).toBe('retry');
-  expect(Object.values(readUnfinished(hermit(dir)))[0].attempts).toBe(1);
-  const result = await runScript('routines.ts', { cwd: dir, args: ['finish', 'retry-me'] });
-  expect(JSON.parse(result.stdout).status).toBe('fired');
-  expect(readUnfinished(hermit(dir))).toEqual({});
-}));
-
-for (const change of ['outcome', 'path']) test(`retry re-captures a baseline with ${change}`, withDir(async dir => {
-  retryFixture(dir);
-  stampInterrupted(hermit(dir), 'unclean');
-  writeRunRecord(hermit(dir), 'retry-me', { started_ts: 'old', resolved_path: change === 'path' ? 'raw/other.md' : 'raw/retry.md',
-    baseline: null, ...(change === 'outcome' ? { outcome: 'fired' } : {}) });
-  await retryRun(dir);
-  expect(readRunRecord(hermit(dir), 'retry-me')).toMatchObject({ resolved_path: 'raw/retry.md' });
-  expect(readRunRecord(hermit(dir), 'retry-me')?.started_ts).not.toBe('old');
-}));
-
-test('forged or changed-skill retry proceeds as manual without spending a retry', withDir(async dir => {
-  retryFixture(dir);
-  await retryRun(dir); // dispatched is not eligible
-  expect(readMetricsRows(dir).at(-1).detail).toBeUndefined();
-  expect(Object.values(readUnfinished(hermit(dir)))[0].attempts).toBe(0);
-  stampInterrupted(hermit(dir), 'unclean');
-  fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ routines: [{ ...retryRoutine, skill: 'test:changed' }] }));
-  await retryRun(dir);
-  expect(readMetricsRows(dir).at(-1).detail).toBeUndefined();
-  expect(Object.values(readUnfinished(hermit(dir)))[0].skill).toBe('test:changed');
-}));
-
-test('paused retry remains interrupted; fallback creates its latest schedule occurrence', withDir(async dir => {
-  retryFixture(dir);
-  stampInterrupted(hermit(dir), 'unclean');
-  setPause(hermit(dir), { reason: 'operator', by: 'test' });
-  expect(JSON.parse((await retryRun(dir)).stdout).status).toBe('skip');
-  expect(Object.values(readUnfinished(hermit(dir)))[0]).toMatchObject({ state: 'interrupted', attempts: 0 });
-}));
-
-test('fallback proceed creates an occurrence using latest schedule fire', withDir(async dir => {
-  fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ timezone: 'UTC', routines: [retryRoutine] }));
-  await run('retry-me', dir);
-  const entry = Object.values(readUnfinished(hermit(dir)))[0];
-  expect(entry).toMatchObject({ state: 'started', delivery: 'cron-create', skill: 'test:run' });
-  expect(new Date(entry.mark).getUTCSeconds()).toBe(0);
-}));
-
-test('eligible retry emits an already-sent digest; forged retry emits none', withDir(async dir => {
-  retryFixture(dir);
-  expect(JSON.parse((await retryRun(dir)).stdout).retry).toBeUndefined();
-  stampInterrupted(hermit(dir), 'unclean');
-  const output = JSON.parse((await retryRun(dir)).stdout);
-  expect(output.retry).toMatchObject({ cause: 'unclean', already_sent: [] });
-  expect(output.retry.log_note).toContain('no live sender');
-  const cli = await runScript('routines.ts', { cwd: dir, args: ['recover', '--context', 'retry-me'] });
-  expect(JSON.parse(cli.stdout).retry).toMatchObject({ cause: 'unclean', already_sent: [] });
+  expect((await run('brief', dir)).exitCode).toBe(0);
+  const [entry] = Object.values(readUnfinished(hermit(dir)));
+  const fire = new Date(entry.started_at!);
+  if (fire.getUTCHours() < 9) fire.setUTCDate(fire.getUTCDate() - 1);
+  fire.setUTCHours(9, 0, 0, 0);
+  expect(entry).toMatchObject({ state: 'started', delivery: 'cron-create', session_id: 'resident', chat: routine.chat, mark: fire.toISOString() });
 }));

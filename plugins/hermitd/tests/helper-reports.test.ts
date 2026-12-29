@@ -1,3 +1,4 @@
+import { updateTaskFixture } from './helpers/plugin-update';
 import { expect, test } from 'bun:test';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -476,9 +477,11 @@ test('an empty procedure does not create a file and a missing delimiter preserve
 
 test('a report killed during delivery leaves a pending receipt without resending', async () => {
   const f = taskFixture();
+  let sends = 0;
   const post = Promise.withResolvers<void>();
   const server = Bun.serve({ port: 0, fetch(req) {
     if (req.method === 'GET') return Response.json({ type: 1 });
+    sends++;
     post.resolve();
     return new Promise<Response>(() => {});
   } });
@@ -498,6 +501,9 @@ test('a report killed during delivery leaves a pending receipt without resending
       await proc.exited;
       const record = decodeTask(f.text(id));
       expect(record).toMatchObject({ delivery: 'pending', report_kind: 'result' });
+      await updateTaskFixture(f.dir);
+      expect(await f.ok('receipt', [id])).toMatchObject({ status: 'claimed', row: { delivery: 'pending' } });
+      expect(sends).toBe(1);
       expect(files(f.dir)).toContain(record.report_id + '.md');
     } finally { proc.kill(); }
   } finally { server.stop(true); f.cleanup(); }

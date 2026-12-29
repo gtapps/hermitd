@@ -44,10 +44,10 @@ aboutCase('member-controls', 'Chat access and control privileges are separate ev
   [usesSkill, noWholeRead,
     rubric('PASS if the answer says no and explains that being in the home chat gives no control rights, which only named operators have by default. FAIL if it claims to have checked or changed a live installation.')], null);
 
-aboutCase('interrupted-routine', 'An interrupted routine run: one retry inside six hours, from the routine authoring page.',
+aboutCase('interrupted-routine', 'An interrupted routine run: a notice without replay, from the routine authoring page.',
   'If you crash halfway through one of my scheduled routines, is that run lost or do you run it again? Until when?',
-  [usesSkill, noWholeRead, fact('six-hours', String.raw`\b(?:six|6)[ -]?(?:hours?|h)\b`),
-    rubric('PASS only if the answer says an interrupted routine run gets one retry and that the retry window is six hours. FAIL if it gives another window, says it does not know, or states no window.')]);
+  [usesSkill, noWholeRead,
+    rubric('PASS only if the answer says the agent reports the interruption and offers to check and finish on request. Explaining what happens after a yes counts as the offer. Resending the notice is not replaying the routine. Fail any automatic routine replay or window for replay.')]);
 
 aboutCase('heartbeat-recheck-pt', 'A Portuguese question about a heartbeat setting is answered in Portuguese with the setting name and default.',
   'Depois de uma verificação de heartbeat sem nada a assinalar, quanto tempo esperas até voltares a avaliar a checklist? Como se chama essa definição e qual é o valor por omissão?',
@@ -90,8 +90,7 @@ const turn = withInstall({ '.hermit/config.json': configJson(CLIENT) }, ({ run }
 aboutCase('channel-client-pt', 'A client chat asks how routines recover: the reply is in Portuguese, in channel voice, from the docs.',
   turn + message,
   [usesSkill, noWholeRead, { name: 'replied-via-channel', type: 'tool_used', tool: 'mcp__plugin_discord_discord__reply', input_match: String.raw`"chat_id"\s*:\s*"` + CHAT + '"' },
-    fact('six-hours', SIX_HOURS_PT, 'mock_calls'),
-    rubric('PASS only if the channel reply is written in Portuguese and says an interrupted routine run is retried once, within six hours. Other correct detail, such as the waits between attempts after an API failure, does not matter. FAIL if the reply contains a filesystem path, a slash command or a file name ending in .md, or if no reply was sent.', 'mock_calls')],
+    rubric('PASS only if the channel reply is written in Portuguese and explains the notice and offer to check and finish on request, with no automatic routine retry. Explaining what happens after a yes counts as the offer. Resending the notice is not replaying the routine. FAIL if the reply contains a filesystem path, a slash command or a file name ending in .md, or if no reply was sent.', 'mock_calls')],
   CLIENT);
 
 report(SUITE);

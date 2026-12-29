@@ -1,3 +1,4 @@
+import { updateTaskFixture } from './helpers/plugin-update';
 import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -334,10 +335,13 @@ test('block --option refuses a lone, empty or repeated label and a second decisi
   } finally { f.cleanup(); }
 });
 
-test('a fresh CLI process answers the durable question after runtime state is cleared', async () => {
+test('only the decider can answer a durable question after an update', async () => {
   const f = fixture(); try {
     const { id } = f.openRecord();
-    f.put('state/runtime.json', {});
+    const before = f.text(id);
+    await updateTaskFixture(f.dir);
+    expect(await f.ok('answer', [id, '--chat', chat, '--user', 'member', '--reply', 'yes'])).toMatchObject({ status: 'refused', reason: 'not_decider' });
+    expect(f.text(id)).toBe(before);
     const result = await f.ok('answer', [id, '--chat', chat, '--user', 'admin', '--reply', 'yes']);
     expect(result).toMatchObject({ status: 'match', id });
     expect(f.read(id)).toMatchObject({ waiting_on: null, approved_by: 'admin' });

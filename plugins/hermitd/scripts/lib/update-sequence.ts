@@ -17,7 +17,10 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { ROUTINE_ID_RE } from '../validate-config';
 import { appliesTo, SCOPE_RANK } from './plugin-install';
+import { readExecution } from './turn-state';
+import { readUnfinished } from './routines/unfinished';
 import { utcISOStamp } from './time';
 import { appendEvent, join, mint, parseActor, type Attempt, type ReceiptEvent } from './upgrade-attempt';
 import { UPDATE_PROMPT_TIMEOUT_MS } from './terminal-prompt';
@@ -145,6 +148,15 @@ export interface UpdateOptions {
 /** Operator terminal lines, written synchronously so they interleave with child output in order. */
 export const out = (line = '') => { fs.writeSync(1, line + '\n'); };
 export const err = (line: string) => { fs.writeSync(2, line + '\n'); };
+
+function busyWork(stateDir: string): string {
+  const dir = path.dirname(stateDir);
+  const turn = readExecution(dir);
+  const running = Object.values(readUnfinished(dir)).filter(e => e?.state === 'awaiting'
+    || (e?.state === 'started' && turn.state === 'in_flight'));
+  if (running.length === 1 && typeof running[0]?.routine_id === 'string' && ROUTINE_ID_RE.test(running[0].routine_id)) return ` running routine ${running[0].routine_id}`;
+  return '';
+}
 
 /** How long the restart waits for a quiet agent before it goes ahead. */
 const QUIET_WAIT_SECS = 120;
@@ -672,7 +684,7 @@ export async function runUpdate(target: UpdateTarget, opts: UpdateOptions): Prom
       const r = await run(['.hermit/bin/hermitd-watchdog', 'await-quiet', String(QUIET_WAIT_SECS)]);
       let reply: { status?: unknown; reason?: unknown } = {};
       try { reply = JSON.parse(r.out); } catch {}
-      if (reply.status === 'timeout') out(`[hermit] The agent is still busy (${reply.reason}); restarting now, and the conversation resumes.`);
+      if (reply.status === 'timeout') out(`[hermit] The agent is still busy${busyWork(target.stateDir())} (${reply.reason}); restarting now.`);
     }
   } catch (e) {
     if (!(e instanceof UpdateExit)) {
