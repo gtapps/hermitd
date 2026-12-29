@@ -45,8 +45,8 @@ for slug in "${BUN_TEST_SLUGS[@]}" "${RUN_ALL_SLUGS[@]}" root; do
 done
 
 # The core worker count, tests per worker, and the host's test slot count. Core
-# keeps 16 tests in flight: 8 workers x 2 on hosts with 8 or more cores, else up
-# to 4 workers x 4 (Bun 1.5.0 on 12 cores: 8x2 ran in 83s for 784 CPU-s, 4x4 in
+# normally keeps up to 16 tests in flight: 8 workers x 2 on 8+ cores, else
+# up to 4 workers x 4 (Bun 1.5.0 on 12 cores: 8x2 ran in 83s for 784 CPU-s, 4x4 in
 # 87s for 775 CPU-s; Bun 1.4.5: 989 MB peak RSS at 8x2, and on a 4-vCPU CI runner
 # 4x4 was fastest). One unfiltered core run uses about
 # CORE_CORES_PER_RUN cores and CORE_PEAK_RSS bytes at peak, so a host admits as
@@ -56,14 +56,15 @@ done
 # escapes into the integers.
 CORE_CORES_PER_RUN=10
 CORE_PEAK_RSS=$((1024 * 1024 * 1024))
-read -r CORE_WORKERS CORE_CONCURRENCY SLOTS <<EOF
-$(env -u FORCE_COLOR bun -e '
-const os = require("node:os");
-const cores = os.availableParallelism();
-const slots = Math.max(1, Math.min(Math.floor(cores / +process.argv[1]), Math.floor(os.freemem() / +process.argv[2])));
-console.log(...(cores >= 8 ? [8, 2] : [Math.min(4, cores), 4]), slots);
-' "$CORE_CORES_PER_RUN" "$CORE_PEAK_RSS")
+read_host() {
+  read -r CORES FREE_BYTES <<EOF
+$(env -u FORCE_COLOR bun -e 'const os = require("node:os"); console.log(os.availableParallelism(), os.freemem());')
 EOF
+}
+read_host
+SLOTS=$((CORES / CORE_CORES_PER_RUN))
+if (( FREE_BYTES / CORE_PEAK_RSS < SLOTS )); then SLOTS=$((FREE_BYTES / CORE_PEAK_RSS)); fi
+if (( SLOTS < 1 )); then SLOTS=1; fi
 
 # Flags every suite gets: --timeout bounds a hung test, and the concurrency
 # caps are a contention budget, since every core file runs its tests
@@ -72,7 +73,19 @@ EOF
 # Forwarded args come last, so they win.
 bun_flags() {
   case "$1" in
-    hermitd) echo "--parallel=$CORE_WORKERS --max-concurrency=$CORE_CONCURRENCY --timeout=45000" ;;
+    hermitd)
+      local workers=4 concurrency=4
+      # Leave another run's worth of headroom for the rest of the host.
+      # With less available, halve the number of subprocess-heavy tests in flight.
+      if (( FREE_BYTES < 2 * CORE_PEAK_RSS )); then
+        concurrency=2
+      elif (( CORES >= 8 )); then
+        workers=8
+        concurrency=2
+      fi
+      if (( workers > CORES )); then workers=$CORES; fi
+      echo "--parallel=$workers --max-concurrency=$concurrency --timeout=45000"
+      ;;
     hermitd-relay) echo "--parallel=4 --timeout=45000" ;;
     *) echo "--timeout=45000" ;;
   esac
@@ -105,7 +118,12 @@ claim_slot() {
   while :; do
     i=1
     while [ "$i" -le "$SLOTS" ]; do
-      if ln -s "$$" "$SLOT_DIR/$i" 2>/dev/null; then slot="$SLOT_DIR/$i"; return; fi
+      if ln -s "$$" "$SLOT_DIR/$i" 2>/dev/null; then
+        slot="$SLOT_DIR/$i"
+        # Memory can change considerably while another suite runs.
+        if [ -n "$waiting" ]; then read_host; fi
+        return
+      fi
       holder="$(readlink "$SLOT_DIR/$i" 2>/dev/null)"
       if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
         rm -f "$SLOT_DIR/$i"
@@ -127,7 +145,18 @@ cleanup() {
 }
 trap cleanup EXIT
 
-[ "${#forward[@]}" -gt 0 ] || claim_slot
+# Worker, reporter and timeout flags alone still select the whole suite.
+# Keep the documented file, name and changed-file filters out of the queue.
+focused() {
+  local arg
+  for arg in "$@"; do
+    case "$arg" in
+      *.test.ts|-t|--test-name-pattern|--test-name-pattern=*|--changed|--changed=*) return 0 ;;
+    esac
+  done
+  return 1
+}
+focused ${forward[@]+"${forward[@]}"} || claim_slot
 
 # One suite streams its own output and exit status.
 if [ "${#suites[@]}" -eq 1 ]; then
