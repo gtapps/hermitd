@@ -6,6 +6,7 @@ on:
     paths:
       - 'plugins/hermitd-connector/**'
       - 'tests/lib/**'
+      - '!tests/lib/*.test.ts'
       - '.github/workflows/test-connector.yml'
       - 'scripts/test-all.sh'
       - 'package.json'
@@ -15,6 +16,7 @@ on:
     paths:
       - 'plugins/hermitd-connector/**'
       - 'tests/lib/**'
+      - '!tests/lib/*.test.ts'
       - '.github/workflows/test-connector.yml'
       - 'scripts/test-all.sh'
       - 'package.json'

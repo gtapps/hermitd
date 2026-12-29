@@ -6,6 +6,7 @@ on:
     paths:
       - 'plugins/hermitd-relay/**'
       - 'tests/lib/**'
+      - '!tests/lib/*.test.ts'
       - '.github/workflows/test-relay.yml'
       - 'scripts/test-all.sh'
       - 'package.json'
@@ -15,6 +16,7 @@ on:
     paths:
       - 'plugins/hermitd-relay/**'
       - 'tests/lib/**'
+      - '!tests/lib/*.test.ts'
       - '.github/workflows/test-relay.yml'
       - 'scripts/test-all.sh'
       - 'package.json'
