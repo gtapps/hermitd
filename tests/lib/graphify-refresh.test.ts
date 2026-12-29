@@ -12,7 +12,7 @@ test('graph refresh skips only successful, unchanged targets with intact outputs
     fs.writeFileSync(path.join(root, file), text, { mode: 0o755 });
   };
   const run = (cmd: string[], env: Record<string, string> = {}): string[] => {
-    const result = Bun.spawnSync(cmd, { cwd: root, env: { ...process.env, PATH: root + ':' + process.env.PATH, GRAPHIFY_FORCE: '', ...env } });
+    const result = Bun.spawnSync(cmd, { cwd: root, env: { ...process.env, PATH: root + ':' + process.env.PATH, GRAPHIFY_FORCE: '', GRAPHIFY_VIZ_NODE_LIMIT: '', XDG_CONFIG_HOME: path.join(root, 'graphify-out/config'), ...env } });
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     return result.stdout.toString().match(/^updated .+$/gm) ?? [];
   };
@@ -27,6 +27,7 @@ echo "updated \${PWD##*/}"
 [ "\${FAIL:-}" != "\${PWD##*/}" ] || exit 1
 mkdir -p graphify-out
 touch graphify-out/{graph.json,graph.html,GRAPH_REPORT.md,manifest.json}
+[ -z "\${NO_HTML:-}" ] || rm graphify-out/graph.html
 `);
     run(['git', 'init', '-q']);
     run(['git', 'add', '--', '.gitignore', 'graphify', 'plugins']);
@@ -51,6 +52,18 @@ touch graphify-out/{graph.json,graph.html,GRAPH_REPORT.md,manifest.json}
     expect(refresh({ GRAPHIFY_FORCE: '1', FAIL: 'demo' })).toEqual(all);
     expect(refresh()).toEqual(['updated demo']);
     expect(refresh({ VERSION: '2' })).toEqual(all);
+    expect(refresh({ VERSION: '2', GRAPHIFY_FORCE: 'true' })).toEqual(all);
+    expect(refresh({ VERSION: '2', GRAPHIFY_VIZ_NODE_LIMIT: '0' })).toEqual(all);
+    expect(refresh()).toEqual(all);
+    write('graphify-out/config/git/ignore', '*.py\n');
+    expect(refresh()).toEqual(all);
+    expect(refresh()).toEqual([]);
+    write('plugins/demo/graphify-out/.graph.html.stale', '');
+    expect(refresh()).toEqual(['updated demo']);
+    expect(refresh()).toEqual(['updated demo']);
+    fs.unlinkSync(path.join(root, 'plugins/demo/graphify-out/.graph.html.stale'));
+    expect(refresh({ NO_HTML: '1' })).toEqual(['updated demo']);
+    expect(refresh()).toEqual([]);
     write('.graphifyignore', '*.ts');
     expect(refresh({ VERSION: '2' })).toEqual(all);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }

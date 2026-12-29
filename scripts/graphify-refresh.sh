@@ -28,6 +28,7 @@ cd "$(git rev-parse --show-toplevel)"
 # inputs and generated files still match. Any uncertainty falls back to update.
 root="$PWD"
 exclude="$(git rev-parse --path-format=absolute --git-path info/exclude)"
+global_exclude="$(git config --path --get core.excludesFile)" || global_exclude="${XDG_CONFIG_HOME:-${HOME:-}/.config}/git/ignore"
 version="$(graphify --version 2>/dev/null)" || version=''
 snapshot() {
   local tree extra file
@@ -36,9 +37,10 @@ snapshot() {
   git diff --quiet HEAD -- . || return 1
   extra="$(git ls-files --others --exclude-standard -- .)" || return 1
   [ -z "$extra" ] || return 1
-  printf '%s\n' "$PWD" "$version" "$tree"
+  printf '%s\n' "$PWD" "$version" "$tree" \
+    "viz=${GRAPHIFY_VIZ_NODE_LIMIT:-}" "scale=${GRAPHIFY_AMBIGUOUS_SCALE:-}"
   # Plugin scans inherit ignore rules up to the repository root.
-  for file in "$root"/{,plugins/}{.gitignore,.graphifyignore} "$exclude"; do
+  for file in "$root"/{,plugins/}{.gitignore,.graphifyignore} "$exclude" "$global_exclude"; do
     if [ -f "$file" ]; then
       printf '%s\n' "$file"
       git hash-object --no-filters "$file" || return 1
@@ -47,14 +49,18 @@ snapshot() {
 }
 
 outputs() {
-  git hash-object --no-filters graphify-out/{graph.json,graph.html,GRAPH_REPORT.md,manifest.json} 2>/dev/null
+  # Graphify exits 0 after a failed HTML render and leaves this marker to retry.
+  [ ! -e graphify-out/.graph.html.stale ] || return 1
+  git hash-object --no-filters graphify-out/{graph.json,GRAPH_REPORT.md,manifest.json} 2>/dev/null || return 1
+  # Graphify writes no HTML when visualization is disabled or has nothing to show.
+  [ ! -f graphify-out/graph.html ] || git hash-object --no-filters graphify-out/graph.html
 }
 
 refresh() {
   local label="$1" stamp=graphify-out/.refresh-snapshot before after files
   echo "--- $label"
   before="$(snapshot)" || before=''
-  if [ -n "$before" ] && [ -f "$stamp" ] && [ "${GRAPHIFY_FORCE:-}" != 1 ] &&
+  if [ -n "$before" ] && [ -f "$stamp" ] && [ -z "${GRAPHIFY_FORCE:-}" ] &&
      files="$(outputs)" && printf '%s\n%s\n' "$before" "$files" | cmp -s - "$stamp"; then
     echo "graphify-refresh: unchanged, skipping"
     return
