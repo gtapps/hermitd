@@ -1,0 +1,177 @@
+// Signing the agent in to a tool from chat: both ways to start it, who may finish it, and that the link and address stay out of every file.
+import { afterAll, expect, test } from 'bun:test';
+import fs from 'node:fs';
+import path from 'node:path';
+import { INFLIGHT_DIR, QUEUE_DIR, QUEUE_PROTOCOL, claim } from '../scripts/lib/harness-mod';
+import { upgraded } from './helpers/access';
+import { startHttpStub } from './helpers/http-stub';
+import { runScript } from './helpers/run';
+import { freshDirFactory } from './helpers/workdir';
+
+const { freshDir, cleanup } = freshDirFactory('hermit-mcp-login-');
+const stops: (() => void)[] = [];
+afterAll(() => { for (const stop of stops) stop(); cleanup(); });
+
+// Stands in for Claude Code's own sign-in, as probed on 2.1.358: it needs a terminal, prints the link, and ends at the first address with its `state`.
+const CLAUDE = `#!${process.execPath}
+import fs from 'node:fs';
+const [, , , verb, server] = process.argv;
+if (verb === 'get') { console.log(server === 'crm' ? 'crm:\\n  Status: ! Needs authentication' : server === 'erp' ? 'erp:\\n  Status: ✔ Connected' : 'No MCP server named "' + server + '".'); process.exit(0); }
+if (!process.stdout.isTTY) process.exit(1);
+fs.appendFileSync(process.env.LAB + '/starts', server + '\\n');
+const listener = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch(req) {
+  const url = new URL(req.url);
+  if (url.searchParams.get('state') !== 'GOODSTATE') return new Response('bad state', { status: 400 });
+  setTimeout(() => process.exit(0), 50);
+  return new Response('done');
+} });
+console.log('Open this link:\\nhttps://auth.example/authorize?client_id=x&redirect_uri=' + encodeURIComponent('http://127.0.0.1:' + listener.port + '/callback') + '&state=GOODSTATE\\n');
+`;
+
+function agent(config: object = {}) {
+  const cwd = freshDir();
+  const dir = path.join(cwd, '.hermit');
+  const chat = startHttpStub();
+  stops.push(chat.stop);
+  const bin = path.join(cwd, 'bin');
+  const channel = path.join(cwd, '.claude.local/channels/telegram');
+  for (const folder of [path.join(dir, 'state'), bin, channel]) fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(bin, 'claude'), CLAUDE, { mode: 0o755 });
+  fs.writeFileSync(path.join(channel, '.env'), 'TELEGRAM_BOT_TOKEN=t\n');
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ timezone: 'UTC',
+    channels: { telegram: { enabled: true, allowed_users: ['op', 'op2', 'member'], operators: ['op', 'op2'], bot_username: 'bot', bot_user_id: '777' } }, ...config })));
+  fs.writeFileSync(path.join(dir, 'state/runtime.json'), JSON.stringify({ version: 1, cc_session_id: 'resident', runtime_mode: 'interactive' }));
+  fs.writeFileSync(path.join(dir, 'state/harness-mod-loaded.json'), JSON.stringify({ session_id: 'resident', queue: QUEUE_PROTOCOL }));
+  const env = { AGENT_DIR: dir, LAB: cwd, HERMIT_TELEGRAM_API_URL: chat.url, PATH: `${bin}:${process.env.PATH}` };
+  const run = async (script: string, args: string[]) => JSON.parse((await runScript(script, { cwd, env, args })).stdout);
+  const say = (body: string, user: string, room: string) => `<channel source="telegram" chat_id="${room}" user="${user}" user_id="${user}">${body}</channel>`;
+  const waiting = path.join(dir, 'state/mcp-login.json');
+  return {
+    cwd, dir, waiting,
+    said: () => chat.requests.map(({ body }) => ({ to: String(body.chat_id), text: String(body.text) })),
+    login: (server: string, user = 'op', room = '1') => run('mcp-login.ts', [server, '--chat', `telegram:${room}`, '--user', user]),
+    command: (body: string, user = 'op', room = '1') => run('harness-mod.ts', ['intake', 'resident', say(body, user, room)]),
+    paste: (address: string, user = 'op', room = '1') => run('harness-mod.ts', ['sign-in-address', 'resident', say(address, user, room)]),
+    address: (state = 'GOODSTATE') => `${JSON.parse(fs.readFileSync(waiting, 'utf8')).callback}?code=SECRETCODE&state=${state}`,
+    starts: () => { try { return fs.readFileSync(path.join(cwd, 'starts'), 'utf8').trim().split('\n').length; } catch { return 0; } },
+  };
+}
+async function until<T>(read: () => T | undefined | false): Promise<T> {
+  for (let i = 0; i < 200; i++) { const value = read(); if (value) return value; await Bun.sleep(50); }
+  throw new Error('nothing happened');
+}
+const NO_MATCH = 'fits no sign-in that is waiting';
+const queued = (dir: string) => until(() => fs.existsSync(path.join(dir, 'state', QUEUE_DIR)) && fs.readdirSync(path.join(dir, 'state', QUEUE_DIR))[0]);
+/** Every file the agent's folder holds, the channel log's database included. */
+const everything = (cwd: string) => (fs.readdirSync(cwd, { recursive: true }) as string[]).map(file => path.join(cwd, file))
+  .filter(file => fs.statSync(file).isFile() && !file.endsWith('/bin/claude')).map(file => fs.readFileSync(file, 'latin1')).join('\n');
+
+for (const route of ['the agent', '!mcp login'] as const) {
+  test(`${route} starts it, the person pastes the address, and the tool is reconnected with neither kept anywhere`, async () => {
+    // Someone who holds only the sign-in right can finish the whole thing.
+    const a = agent({ grants: { 'login:tools': ['telegram:member'] } });
+    if (route === 'the agent') expect(await a.login('crm', 'member')).toEqual({ status: 'link_sent' });
+    else expect(await a.command('!mcp login crm', 'member')).toEqual({ decision: 'refuse', reason: '', silent: true });
+    await until(() => fs.existsSync(a.waiting));
+    expect(a.said()).toEqual([{ to: '1', text: expect.stringContaining('https://auth.example/authorize?') }]);
+    expect(everything(a.cwd)).not.toContain('auth.example');
+    expect(await a.paste(a.address(), 'member')).toEqual({ decision: 'ok' });
+    await queued(a.dir);
+    const entry = claim(a.dir, 'resident', '1.0.0');
+    expect(entry).toMatchObject({ commands: [{ command: '/mcp', arg: 'reconnect crm' }], reply_to: { source: 'telegram', chat_id: '1' } });
+    expect(fs.readdirSync(path.join(a.dir, 'state', INFLIGHT_DIR))).toHaveLength(1);
+    await until(() => !fs.existsSync(path.join(a.dir, 'state/.mcp-login.lock')));
+    expect(fs.existsSync(a.waiting)).toBe(false);
+    expect(`${everything(a.cwd)}${JSON.stringify(a.said())}`).not.toContain('SECRETCODE');
+    expect(a.said()).toHaveLength(1);
+  });
+}
+
+test('a member without the right starts nothing on either route', async () => {
+  const a = agent({ grants: { 'session:mcp': ['members'] } });
+  expect(await a.login('crm', 'member')).toEqual({ status: 'not_started', reason: expect.stringContaining('open only to operators') });
+  expect((await a.command('!mcp login crm', 'member')).decision).toBe('pass');
+  // The right to reconnect is another one, and still theirs.
+  expect((await a.command('!mcp reconnect crm', 'member')).decision).toBe('queued');
+  expect([a.starts(), a.said()]).toEqual([0, []]);
+});
+
+test('`!mcp` turned off turns off its login too', async () => {
+  const a = agent({ chat_commands: { mcp: { enabled: false } } });
+  expect((await a.command('!mcp login crm')).decision).toBe('pass');
+  expect(a.starts()).toBe(0);
+});
+
+test('only the person who asked, in the same chat, with the address of this sign-in, once', async () => {
+  const a = agent();
+  await a.login('crm');
+  const good = a.address();
+  for (const [address, user, room] of [[good, 'op2', '1'], [good, 'member', '1'], [good, 'op', '2'], [a.address('OTHER'), 'op', '1'], [good.replace(/:\d+/, ':1'), 'op', '1']] as const) {
+    const before = a.said().length;
+    await a.paste(address, user, room);
+    expect(a.said().slice(before)).toEqual([{ to: room, text: expect.stringContaining(NO_MATCH) }]);
+    expect(fs.existsSync(a.waiting)).toBe(true);
+  }
+  // Someone the channel does not let in hears nothing.
+  const before = a.said().length;
+  await a.paste(good, 'stranger');
+  expect(a.said()).toHaveLength(before);
+  await Promise.all([a.paste(good), a.paste(good)]);
+  await queued(a.dir);
+  await a.paste(good);
+  expect(a.said().slice(before).map(({ text }) => text.includes(NO_MATCH))).toEqual([true, true]);
+  expect(fs.readdirSync(path.join(a.dir, 'state', QUEUE_DIR))).toHaveLength(1);
+});
+
+test('an expired address, and one whose right was taken away meanwhile, are not used', async () => {
+  const a = agent();
+  await a.login('crm');
+  const [good, saved] = [a.address(), JSON.parse(fs.readFileSync(a.waiting, 'utf8'))];
+  fs.writeFileSync(a.waiting, JSON.stringify({ ...saved, until: Date.now() - 1 }));
+  await a.paste(good);
+  expect(a.said().at(-1)!.text).toContain(NO_MATCH);
+  fs.writeFileSync(a.waiting, JSON.stringify(saved));
+  const file = path.join(a.dir, 'config.json');
+  const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  fs.writeFileSync(file, JSON.stringify({ ...config, grants: { 'login:tools': [] } }));
+  await a.paste(good);
+  expect(a.said().at(-1)!.text).toContain(NO_MATCH);
+  expect(fs.existsSync(path.join(a.dir, 'state', QUEUE_DIR))).toBe(false);
+  // Ends the background process.
+  fs.writeFileSync(file, JSON.stringify(config));
+  await a.paste(good);
+  await queued(a.dir);
+});
+
+test('a second sign-in waits for the first, on both routes', async () => {
+  const a = agent();
+  await a.login('crm');
+  expect(await a.login('crm', 'op2', '2')).toEqual({ status: 'not_started', reason: expect.stringContaining('another sign-in is waiting') });
+  await a.command('!mcp login crm', 'op2', '2');
+  await until(() => a.said().some(({ to, text }) => to === '2' && text.includes('Another sign-in is waiting')));
+  expect(a.starts()).toBe(1);
+  await a.paste(a.address());
+  await queued(a.dir);
+});
+
+test('a tool that works, or that nobody added, is left alone and named', async () => {
+  const a = agent();
+  expect(await a.login('erp')).toEqual({ status: 'not_started', reason: '✔ Connected' });
+  await a.command('!mcp login nosuch');
+  expect((await until(() => a.said()[0])).text).toContain('No sign-in was started for nosuch: No MCP server named');
+  expect(a.starts()).toBe(0);
+});
+
+test('without a loaded mod nothing could take the address, so no link goes out', async () => {
+  const a = agent();
+  fs.rmSync(path.join(a.dir, 'state/harness-mod-loaded.json'));
+  expect((await a.login('crm')).status).toBe('not_started');
+  expect(a.starts()).toBe(0);
+});
+
+test('a link the chat did not get ends the sign-in and is not handed to the model', async () => {
+  const a = agent();
+  fs.rmSync(path.join(a.cwd, '.claude.local/channels/telegram/.env'));
+  expect(await a.login('crm')).toEqual({ status: 'not_started', reason: 'the link did not reach the chat' });
+  expect(fs.existsSync(a.waiting)).toBe(false);
+});

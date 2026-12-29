@@ -204,7 +204,7 @@ The docker-setup wizard walks you through the right auth method and ensures `.en
 
 ## MCP servers
 
-See the [access model](access-model.md#connections) for connection ownership and revocation. To add a server or a plugin, [ask the agent in chat](security.md#tools-from-chat). The rest of this section is about servers a project declares in `.mcp.json`.
+See the [access model](access-model.md#connections) for connection ownership and revocation. To add a server or a plugin, [ask the agent in chat](security.md#tools-from-chat), and [sign it in](access-model.md#tool-sign-in) there too. The rest of this section is about servers a project declares in `.mcp.json`.
 
 The Docker entrypoint seeds workspace trust but does not approve servers declared in the project's `.mcp.json`. To enroll a server, add its name to `enabledMcpjsonServers` in the project's `.claude/settings.json`, preserving the file's other settings:
 

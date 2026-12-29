@@ -6,6 +6,12 @@ import path from 'node:path';
 import { EN, enHash, buildMessages, messagesPath, type MessageKey } from '../../scripts/lib/messages';
 
 const PT_TEXT: Record<MessageKey, string> = {
+  mcp_login_link: 'Inicia sessão em {server} com a conta que o agente deve usar. Todos os que podem usar o agente passam a trabalhar com ela.\n{url}\n\nNo fim, a página pode não abrir. É normal: copia o endereço completo e cola-o aqui nos próximos 10 minutos. Só tu o podes fazer, e o agente não o vê.',
+  mcp_login_busy: 'Já há outro início de sessão à espera. Tenta de novo quando terminar, no máximo daqui a 10 minutos.',
+  mcp_login_not_needed: 'Não foi iniciada nenhuma sessão em {server}: {status}',
+  mcp_login_ended: 'O início de sessão em {server} não foi concluído. Pede-o de novo para recomeçar.',
+  mcp_login_done: 'A sessão em {server} está iniciada. O agente pode usá-la depois do próximo reinício.',
+  mcp_login_no_match: 'Este endereço não corresponde a nenhum início de sessão à tua espera aqui, por isso não foi usado. Pede um novo se ainda precisares.',
   command_result_truncated: 'O resto deste resultado foi cortado.',
   command_desc_pause: 'Pausar o agente',
   command_desc_stop: 'Pausar o agente',
@@ -28,9 +34,9 @@ const PT_TEXT: Record<MessageKey, string> = {
   command_desc_doctor: 'Verificar a configuração do agente',
   command_desc_checkup: 'Verificar a configuração do agente',
   'command_desc_reload-plugins': 'Recarregar os plugins',
-  command_desc_mcp: 'Religar, ativar ou desativar um servidor MCP',
+  command_desc_mcp: 'Iniciar sessão, religar, ativar ou desativar um servidor MCP',
   command_desc_context: 'Mostrar o uso do contexto',
-  mcp_usage: 'Uso: !mcp reconnect <servidor>, !mcp enable <servidor> ou !mcp disable <servidor>.',
+  mcp_usage: 'Uso: !mcp reconnect <servidor>, !mcp enable <servidor>, !mcp disable <servidor> ou !mcp login <servidor>.',
   mcp_channel_gate: '"{server}" serve um canal de chat deste agente, por isso fica ligado. Desligá-lo pelo chat pode cortar o chat que o volta a ligar. Para o permitir, defina `channel_mcp_gate: false`.',
   task_report_truncated: 'O resto deste relatório está na tarefa.',
   question_waiting: 'Isto aguarda uma resposta das pessoas que gerem este agente.',

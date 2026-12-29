@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { readJson } from './cli';
-import type { Sender } from './access';
+import { accessPolicy, may, type Sender } from './access';
 import { chatCommandAccess } from './chat-commands';
 import { readConfigOrNull, readSettledConfig } from './config-read';
 import { ARG_COMMANDS, ARG_RE, BARE_COMMANDS, COMMAND_MARKER_TTL_SECS, FREE_TEXT_MAX, freeText, mcpArg, type ParsedCommand } from './harness-command';
@@ -334,8 +334,10 @@ function sweep(dir: string, now: number, unanswered: Unanswered[]): Listed[] {
 }
 
 /** Whether the person who queued this in chat may still run every command in it. */
-function stillAllowed(dir: string, { sender, source, commands }: QueueEntry): boolean {
+function stillAllowed(dir: string, { sender, source, commands, purpose }: QueueEntry): boolean {
   const config = readConfigOrNull(dir);
+  // The reconnect that ends a sign-in belongs to it, so it takes the sign-in's right.
+  if (purpose?.startsWith('mcp-login:')) return may(config, accessPolicy(config), sender!, 'login:tools').allowed;
   const names = source === 'cancel' ? ['cancel'] : commands.map(({ command }) => command.slice(1));
   return config !== null && names.every(name => chatCommandAccess(config, name, sender!).access === 'run');
 }

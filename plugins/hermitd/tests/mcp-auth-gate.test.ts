@@ -10,7 +10,7 @@ afterAll(cleanup);
 
 const typed = { kind: 'human' };
 
-async function gate(event: string, prompt: string | null, entry: any = {}, origin: any = typed, joined: any = null, opener: any = {}) {
+async function gate(prompt: string | null, entry: any = {}, origin: any = typed, joined: any = null, opener: any = {}) {
   const dir = freshDir();
   const hermit = path.join(dir, '.hermit');
   fs.mkdirSync(hermit, { recursive: true });
@@ -19,33 +19,28 @@ async function gate(event: string, prompt: string | null, entry: any = {}, origi
   if (prompt !== null) fs.writeFileSync(transcript, [{ type: 'user', origin: origin === typed && prompt.startsWith('<channel') ? { kind: 'channel' } : origin, ...opener, message: { content: prompt } }, ...(joined ? [joined] : [])].map(row => JSON.stringify(row)).join('\n') + '\n');
   const result = await runScript('mcp-auth-gate.ts', {
     cwd: dir, env: { AGENT_DIR: hermit },
-    stdin: JSON.stringify({ hook_event_name: event, transcript_path: transcript, cwd: dir }),
+    stdin: JSON.stringify({ hook_event_name: 'PreToolUse', transcript_path: transcript, cwd: dir }),
   });
   expect(result.exitCode).toBe(0);
   return result.stdout ? JSON.parse(result.stdout).hookSpecificOutput : null;
 }
 const channel = (user = 'a', chat = 'home') => `<channel source="custom" chat_id="${chat}" user_id="${user}">sign in</channel>`;
 
-test('binding gate permits admins and terminal, denies members, refuses an unknown origin', async () => {
-  expect(await gate('PreToolUse', channel(), { operators: ['a'], allowed_users: ['a', 'b'] })).toBeNull();
+test('the tool runs only at the terminal: a chat never gets its link, and a member hears who can ask', async () => {
+  expect((await gate(channel(), { operators: ['a'], allowed_users: ['a', 'b'] })).permissionDecisionReason).toContain('mcp-login');
   // Neither being first on the list nor writing in the home chat makes anyone an admin of a non-technical agent.
-  for (const entry of [{ allowed_users: ['a', 'b'] }, { default_chat_id: 'home' }]) expect((await gate('PreToolUse', channel(), entry)).permissionDecision).toBe('deny');
-  expect((await gate('PreToolUse', channel('b'), { allowed_users: ['a', 'b'] })).permissionDecision).toBe('deny');
-  expect(await gate('PreToolUse', 'sign in')).toBeNull();
-  expect((await gate('PreToolUse', null)).permissionDecision).toBe('deny');
+  for (const entry of [{ allowed_users: ['a', 'b'] }, { default_chat_id: 'home' }]) expect((await gate(channel(), entry)).permissionDecisionReason).toContain('Only an admin');
+  expect((await gate(channel('b'), { allowed_users: ['a', 'b'] })).permissionDecisionReason).toContain('Only an admin');
+  expect(await gate('sign in')).toBeNull();
+  expect((await gate(null)).permissionDecision).toBe('deny');
 });
 
-test('every chat or unproven origin gets the terminal-only reconnect instruction, never the link', async () => {
-  for (const [entry, prompt] of [
-    [{ allowed_users: ['a', 'b'], maintainer_channel_id: 'admin' }, channel()],
-    [{ allowed_users: ['a', 'b'] }, channel()],
-    [{ allowed_users: ['a', 'b'] }, channel('b')],
-    [{}, null],
-  ] as [any, string | null][]) {
-    const text = (await gate('PostToolUse', prompt, entry)).additionalContext;
-    for (const phrase of ['Do not show the sign-in link', 'cannot finish', 'admin must reconnect', "agent's terminal", '--notice', '/mcp', 'without the link', 'status is delivered', 'reflect the send result']) expect(text).toContain(phrase);
-  }
-  expect(await gate('PostToolUse', 'sign in')).toBeNull();
+test('someone who may is sent to the script, and a turn nobody started to whoever runs the agent', async () => {
+  const chat = (await gate(channel(), { operators: ['a'], allowed_users: ['a', 'b'] })).permissionDecisionReason;
+  expect(chat).toContain('hermitd-run mcp-login <server> --chat <key> --user <user_id>');
+  expect(chat).toContain('Never ask for, show or repeat');
+  const nobody = (await gate(null)).permissionDecisionReason;
+  for (const phrase of ['channel-send .hermit --notice', 'operator_question', 'status is delivered']) expect(nobody).toContain(phrase);
 });
 
 // Each pair is what Claude Code recorded for that wake, probed on 2.1.316. A scheduled prompt has no origin.
@@ -56,10 +51,9 @@ const WAKES: [any, string][] = [
   [{ kind: 'plugin', name: 'hermitd' }, 'The hermitd plugin sent a message: go'],
 ];
 
-test('no wake can finish a sign-in without an approver, and none shows the link', async () => {
+test('no wake can finish a sign-in without an approver', async () => {
   for (const [origin, prompt] of WAKES) {
-    expect((await gate('PreToolUse', prompt, {}, origin)).permissionDecision).toBe('deny');
-    expect((await gate('PostToolUse', prompt, {}, origin)).additionalContext).toContain('Do not show the sign-in link');
+    expect((await gate(prompt, {}, origin)).permissionDecision).toBe('deny');
   }
 });
 
@@ -71,24 +65,20 @@ test('a wake or member joining a turn takes away what the turn proved', async ()
   const member: [any, string] = [{ kind: 'channel', server: 'custom' }, channel('b')];
   for (const [origin, prompt] of [...WAKES, member]) {
     const wake = queued(origin, prompt);
-    expect((await gate('PreToolUse', 'sign in', admins, typed, wake)).permissionDecision).toBe('deny');
-    expect((await gate('PostToolUse', 'sign in', admins, typed, wake)).additionalContext).toContain('Do not show the sign-in link');
-    expect((await gate('PreToolUse', channel(), admins, typed, wake)).permissionDecision).toBe('deny');
-    expect((await gate('PostToolUse', channel(), admins, typed, wake)).additionalContext).toContain('Do not show the sign-in link');
+    expect((await gate('sign in', admins, typed, wake)).permissionDecision).toBe('deny');
+    expect((await gate(channel(), admins, typed, wake)).permissionDecision).toBe('deny');
   }
 });
 
 test('a background session proves nobody typed, whatever its launch prompt is stamped', async () => {
   const bg = { sessionKind: 'bg', promptSource: 'typed' };
-  expect((await gate('PreToolUse', 'sign in', {}, typed, null, bg)).permissionDecision).toBe('deny');
-  expect((await gate('PostToolUse', 'sign in', {}, typed, null, bg)).additionalContext).toContain('Do not show the sign-in link');
+  expect((await gate('sign in', {}, typed, null, bg)).permissionDecision).toBe('deny');
 });
 
 test('a person typing during the turn keeps it proven', async () => {
   const more = queued(typed, 'and the other tool');
-  expect(await gate('PreToolUse', 'sign in', {}, typed, more)).toBeNull();
-  expect(await gate('PostToolUse', 'sign in', {}, typed, more)).toBeNull();
-  expect(await gate('PreToolUse', channel(), { operators: ['a'], allowed_users: ['a', 'b'] }, typed, more)).toBeNull();
+  expect(await gate('sign in', {}, typed, more)).toBeNull();
+  expect((await gate(channel(), { operators: ['a'], allowed_users: ['a', 'b'] }, typed, more)).permissionDecisionReason).toContain('mcp-login');
 });
 
 test('a fire or hand-back read as its chat still cannot finish a sign-in', async () => {

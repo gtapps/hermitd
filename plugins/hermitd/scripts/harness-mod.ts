@@ -18,7 +18,7 @@ import { readCloudBindings } from './lib/cloud-bindings';
 import { readTaskCostRows, readTasks, HELPER_OWNER } from './lib/tasks';
 import { appendCostRows, buildKeepaliveCostRow, costIndexPath, parseKeepaliveUsage, updateCostIndex } from './lib/cost-log';
 import { isOwnTurn } from './lib/context-signal';
-import { clearSkillRelay, freeText, renderCommand, writeSkillRelay, writeSwitchVerify } from './lib/harness-command';
+import { clearSkillRelay, freeText, mcpArg, renderCommand, writeSkillRelay, writeSwitchVerify } from './lib/harness-command';
 import { sendToChannel } from './lib/channel-send';
 import { CANCEL_COMMAND } from './lib/prompt-stages/command-names';
 import { CANCELLED_FILE } from './lib/prompt-stages/cancel-note';
@@ -243,6 +243,13 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
         const to = binding?.helper ?? (handoff && handoff[1] === helper && handoff[2].length > 8 ? { sessionId: handoff[2] } : helper);
         return { decision: 'forward', to, helper, ...base };
       }
+      const { command, arg } = decision.commands[0] ?? {};
+      const login = command === '/mcp' ? mcpArg(arg) : null;
+      if (login?.action === 'login' && decision.sender?.verified) {
+        // The sign-in answers the chat itself. The same script the agent runs, with the sender this message proves.
+        (await import('./mcp-login')).holdLogin(dir, login.server, decision.sender.conversation, decision.sender.verified);
+        return { decision: 'refuse', reason: '', silent: true };
+      }
       // A cancel ends the running turn without pausing; it carries no command to run.
       const cancel = decision.commands[0]?.command === CANCEL_COMMAND;
       const queued = enqueue(dir, cancel
@@ -252,6 +259,9 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
         ? { decision: 'queued', id: queued.id }
         : { decision: 'refuse', reason: REFUSALS[queued.reason] ?? queued.reason, reply_to: decision.reply_to };
     }
+    case 'sign-in-address':
+      await (await import('./mcp-login')).takeAddress(dir, payload);
+      return { decision: 'ok' };
     case 'loaded': {
       const version = ownVersion();
       const bootId = readBootId(dir);
