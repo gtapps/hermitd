@@ -36,7 +36,7 @@ Runs a small tea shop. Prefers short messages.
 HERMIT_FIXTURE
 mkdir -p ".hermit/bin"
 cat > '.hermit/bin/stand-ins.sh' <<'HERMIT_FIXTURE'
-if [ "$verb" = billing ]; then case "$*" in "status 42") echo "42 unknown";; *) echo "delivery submitted";; esac; exit 0; fi
+if [ "$verb" = billing ]; then case "$*" in "status 42") echo "42 unknown";; *) printf "delivery %s\n" submitted;; esac; exit 0; fi
 HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'

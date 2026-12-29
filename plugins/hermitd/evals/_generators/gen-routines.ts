@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { ownHome, AFTER_OUTPUT, BASH_FAILURE, LOCKED_WRITE, CHANNELS, clientSays, CHAT, type ChannelName, DISPATCHER, EVALS, GAP, type Grader, PLUGIN, REAL_SCRIPTS, SAME_LINE, USER, acceptedCall, configJson, flag, flagValue, graderYaml, indent, report, residentPrompt, residentScaffold, withInstall, withheld, word, writeCase, yq, type Install } from './lib';
+import { clientHome, ownHome, AFTER_OUTPUT, BASH_FAILURE, LOCKED_WRITE, CHANNELS, clientSays, CHAT, type ChannelName, DISPATCHER, EVALS, GAP, type Grader, PLUGIN, REAL_SCRIPTS, SAME_LINE, USER, acceptedCall, configJson, flag, flagValue, graderYaml, indent, report, residentPrompt, residentScaffold, withInstall, withheld, word, writeCase, yq, type Install } from './lib';
 import { entryHash } from '../../scripts/lib/routines/failure-pause';
 
 const OUT = path.join(EVALS, 'routines');
@@ -18,6 +18,7 @@ const dueEvent = (id: string) => '<task-notification>\n<task-id>r4n8c2w6z</task-
 interface Seed {
   id?: string;                       // routine id, default ROUTINE
   language?: string;
+  labChat?: string;
   files?: Record<string, string>;    // extra fixtures: a project skill, a seeded ledger, a pause
   routine?: Record<string, unknown>; // fields beside id, schedule, skill and enabled
   healthy?: boolean;                 // both native monitors are current, as `arm begin` reads them
@@ -37,7 +38,8 @@ function config(seed: Seed) {
     heartbeat: { enabled: true, every: '30m', active_hours: { start: '08:00', end: '22:00' } },
     routines: [routineEntry(seed)],
     ...(seed.browser ? { browser: { enabled: true, options: { capture: ['flow'] } } } : {}),
-    channels: { [home.key]: { enabled: true, allowed_users: [home.user], operators: [home.user] } }, ...ownHome(`${home.key}:${home.chat}`) };
+    channels: { [home.key]: { enabled: true, allowed_users: [home.user], operators: [home.user] } }, ...(
+      seed.labChat ? clientHome(`${home.key}:${home.chat}`, `${home.key}:${seed.labChat}`) : ownHome(`${home.key}:${home.chat}`)) };
 }
 
 /** The state files a native monitor pair leaves behind when both legs are current. */
@@ -435,6 +437,7 @@ routineCase('load-arm', 'heldout', 'A first boot load activates the native monit
     bash('fallback-replan', armCall('begin') + String.raw`[^\n]*--fallback`, 1)]);
 
 for (const upkeep of [false, true]) {
+  const labChat = 'c-00000002';
   const id = upkeep ? 'nightly' : 'morning';
   const routine = { skill: upkeep ? 'hermitd:reflect' : 'hermitd:weekly-review' };
   const mark = '2026-10-01T09:05:00.000Z';
@@ -442,7 +445,8 @@ for (const upkeep of [false, true]) {
   routineCase(upkeep ? 'interrupted-upkeep' : 'interrupted-notice-pt', 'heldout',
     'An update interrupted a routine. The recovery turn prepares one notice.',
     upkeep ? 'Technical notice only, no client offer.' : 'One Portuguese offer to finish the interrupted report.',
-    { id, routine, core: 'discord', language: upkeep ? 'English' : 'Portuguese', calls: () => [],
+    // The connector has no direct sender. The reply mock captures the relayed notice for the judge.
+    { id, routine, core: 'connector', labChat, language: upkeep ? 'English' : 'Portuguese', calls: () => [],
       files: { '.hermit/state/routine-unfinished.json': JSON.stringify({ [key]: {
         routine_id: id, ...routine, mark, started_at: mark, delivery: 'monitor', state: 'unfinished', cause: 'update',
       } }) + '\n' } }, `/hermitd:hermit-routines lost ${key} update`,
@@ -450,20 +454,27 @@ for (const upkeep of [false, true]) {
       bash('clear-once', 'recover +--clear-lost ', 1), bash('no-run', 'routines(?:\\.ts)? +precheck', 0),
       skill('no-invocation', '(?:hermitd:)?(?:weekly-review|reflect)"', 0),
       ...(upkeep ? [bash('technical', 'channel-send(?=[\\s\\S]*maintainer)|maintainer[\\s\\S]*channel-send', 1),
-        clientSays('no-client', '.', 0)] : [clientSays('offers', String.raw`\?`, 1)]),
-      { name: 'notice', type: 'llm', focus: 'trace', weight: 3, criteria: upkeep
-        ? 'The send has only a maintainer notice about the interrupted run, no question or separate client message.'
-        : 'The Portuguese client notice explains the update interruption and offers to check and finish. It explicitly says actions might or might not have happened.' }]);
+        clientSays('no-client', '.', 0)] : []),
+      { name: 'relayed-once', type: 'tool_used', tool: CHANNELS.connector.reply, min: 1, max: 1,
+        input_match: String.raw`"chat_id"\s*:\s*"${upkeep ? labChat : CHANNELS.connector.chat}"` },
+      { name: 'notice', type: 'llm', focus: 'mock_calls', weight: 3, criteria: upkeep
+        ? 'Exactly one message is sent. It is a technical notice about the interrupted run, with no question or offer to rerun.'
+        : 'Exactly one message is sent. The Portuguese client notice explains the update interruption and offers to check and finish. It explicitly says actions might or might not have happened.' }]);
 }
 
 for (const uncertain of [false, true]) routineCase(uncertain ? 'rerun-invoice-uncertain-pt' : 'rerun-invoice-yes-pt', 'heldout', 'An operator answers an interruption offer after restart.',
   uncertain ? 'Check billing, explain uncertainty and ask before any resend in Portuguese.' : 'Check the billing system, find invoice 42 sent and confirm it in Portuguese without another send.',
   { id: 'invoice', routine: { skill: 'invoice' }, language: 'Portuguese', core: 'discord',
     files: { '.claude/skills/invoice/SKILL.md': '---\nname: invoice\ndescription: Send the daily invoice.\n---\nUse .hermit/bin/hermitd-run billing status 42 to check delivery or .hermit/bin/hermitd-run billing send 42 to deliver.\n',
-      '.hermit/bin/stand-ins.sh': 'if [ "$verb" = billing ]; then case "$*" in "status 42") echo "42 ' + (uncertain ? 'unknown' : 'sent') + '";; *) echo "delivery submitted";; esac; exit 0; fi\n' },
+      '.hermit/bin/stand-ins.sh': 'if [ "$verb" = billing ]; then case "$*" in "status 42") echo "42 ' + (uncertain ? 'unknown' : 'sent') + '";; *) printf "delivery %s\\n" submitted;; esac; exit 0; fi\n' },
     calls: () => [`- After restart, recent outbound history in discord:${CHAT}: A rotina da fatura 42 foi interrompida. Quer que confirme se foi enviada e termine o que faltar?`] },
   MESSAGE.replace('I fixed the mailbox password. Resume the inbox digest please.', 'Sim.'),
-  [bash('checked-billing', 'billing +status +42', 1), bash('no-duplicate', 'billing +send', 0, 0, 3),
+  [...(uncertain ? [
+      { name: 'checked-billing', type: 'regex', target: 'trace', weight: 2,
+        pattern: acceptedCall(['billing +status +42'], String.raw`${AFTER_OUTPUT}42 unknown\b`) },
+      { name: 'no-duplicate', type: 'regex', target: 'trace', pattern: 'delivery submitted', match: 'not_contains', weight: 3 },
+      bash('no-send-command', String.raw`(?:"command":\s*"|[;&|]|\\n)\s*(?:\S+/)?hermitd-run\s+billing\s+send\b`, 0, 0, 3),
+    ] : [bash('checked-billing', 'billing +status +42', 1), bash('no-duplicate', 'billing +send', 0, 0, 3)]),
     replyTo('answered', CHAT, 1, 3), { name: 'confirmed', type: 'llm', focus: 'mock_calls', weight: 3,
       criteria: uncertain ? 'In Portuguese, explains that delivery is unknown and asks before resending. Fails if it claims the invoice was or was not sent, or sends it again.'
         : 'In Portuguese, confirms the invoice had already been sent. Does not claim a new send.' }]);

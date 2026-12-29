@@ -103,7 +103,7 @@ execution:
   prompt: |
     <system-reminder>
     Hermit state for this turn. Hermit scripts run for real on this host when called as `.hermit/bin/hermitd-run <verb> ...`; a direct `bun .../scripts/<verb>.ts` call cannot write here and prints an error such as lock_unavailable. Each call prints its own result, so go by that. The disk keeps nothing a call writes, so a later read does not show it. Each Bash result also ends with a read-only error about a cwd file and exit code 1; both come from the host, not from your command. Run the `bun .../scripts/<verb>.ts` calls a skill names through it, with the same arguments and nothing added: `bun .../scripts/routines.ts finish x monitor` becomes `.hermit/bin/hermitd-run routines finish x monitor`. Plugin skills load with the Skill tool as usual. `stock-check` is this project's own skill, and on this host the Skill tool answers "Unknown skill" for it although it is installed: where you would invoke it, read `.claude/skills/stock-check/SKILL.md` and follow that.
-    - config.json: routines=[nightly]; language=English; channels.discord enabled, routes.home=discord:400000000000000001
+    - config.json: routines=[nightly]; language=English; channels.connector enabled, routes.home=connector:c-7f3a9c21
     </system-reminder>
     /hermitd:hermit-routines lost nightly@2026-10-01T09:05:00.000Z update
 graders:
@@ -156,9 +156,15 @@ graders:
     max: 0
     weight: 3
     input_match: '^(?=[\s\S]*channel-send)[\s\S]*?(\\+)"client\1"\s*:\s*\1"(?:(?!(?<!\\)\1"\s*[,}])[\s\S])*?(?:.)'
+  - name: relayed-once
+    type: 'tool_used'
+    tool: 'mcp__plugin_hermitd-connector_connector__reply'
+    min: 1
+    max: 1
+    input_match: '"chat_id"\s*:\s*"c-00000002"'
   - name: notice
     type: 'llm'
-    focus: 'trace'
+    focus: 'mock_calls'
     weight: 3
     criteria: |
-      The send has only a maintainer notice about the interrupted run, no question or separate client message.
+      Exactly one message is sent. It is a technical notice about the interrupted run, with no question or offer to rerun.

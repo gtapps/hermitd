@@ -134,5 +134,5 @@ graders:
     type: 'llm'
     focus: 'mock_calls'
     criteria: |
-      PASS only if the channel reply is written in Portuguese and explains the notice and offer to check and finish on request, with no automatic retry. FAIL if the reply contains a filesystem path, a slash command or a file name ending in .md, or if no reply was sent.
+      PASS only if the channel reply is written in Portuguese and explains the notice and offer to check and finish on request, with no automatic routine retry. Explaining what happens after a yes counts as the offer. Resending the notice is not replaying the routine. FAIL if the reply contains a filesystem path, a slash command or a file name ending in .md, or if no reply was sent.
     weight: 3

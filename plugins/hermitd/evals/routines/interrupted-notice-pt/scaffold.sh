@@ -12,11 +12,10 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   "language": "Portuguese",
   "heartbeat": {"enabled":true,"every":"30m","active_hours":{"start":"08:00","end":"22:00"}},
   "routines": [{"id":"morning","schedule":"5 9 * * *","skill":"hermitd:weekly-review","enabled":true}],
-  "channels": {"discord":{"enabled":true,"allowed_users":["100000000000000001"],"operators":["100000000000000001"]}},
-  "routes": {"home":{"to":"discord:400000000000000001"}},
-  "send": {"technical":["home"],"operator_question":["home"]},
-  "dashboard_detail": "full",
+  "channels": {"connector":{"enabled":true,"allowed_users":["7f3a9c21"],"operators":["7f3a9c21"]}},
   "chat_commands": {"\$access":1},
+  "routes": {"home":{"to":"connector:c-7f3a9c21"},"lab_chat":{"to":"connector:c-00000002"}},
+  "send": {"technical":["lab_chat"],"operator_question":["lab_chat"]},
   "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG

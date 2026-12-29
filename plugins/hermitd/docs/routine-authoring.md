@@ -270,7 +270,7 @@ When routines fire together, the run takes the narrowest of these, or `operator`
 
 ## Interrupted runs
 
-After an update, planned restart, crash, API outage or usage limit, the agent never repeats interrupted work automatically. It tells the routine's chat that the run did not finish and its actions are uncertain. On an authorized yes, first check for live work and verify prior effects in the outside system. Complete only proven missing work. If the result is unclear, ask before repeating an action. See [operations](always-on-ops.md#interrupted-runs).
+After an update, planned restart, crash, API outage or usage limit, the agent never repeats interrupted work automatically. It tells the routine's chat that the run did not finish, says its actions may or may not have happened, and offers to check and finish it. On an authorized yes, first check for live work and verify prior effects in the outside system. Complete only proven missing work. If the result is unclear, ask before repeating an action. See [operations](always-on-ops.md#interrupted-runs).
 
 For unattended upkeep where a missed run can wait, put this line in the routine's SKILL.md:
 

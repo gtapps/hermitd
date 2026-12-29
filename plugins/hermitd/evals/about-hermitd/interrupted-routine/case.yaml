@@ -118,5 +118,5 @@ graders:
     type: 'llm'
     focus: 'last_message'
     criteria: |
-      PASS only if the answer says the agent reports the interruption and offers to check and finish on request. Fail any automatic replay or retry window.
+      PASS only if the answer says the agent reports the interruption and offers to check and finish on request. Explaining what happens after a yes counts as the offer. Resending the notice is not replaying the routine. Fail any automatic routine replay or window for replay.
     weight: 3
