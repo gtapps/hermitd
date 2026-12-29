@@ -28,11 +28,12 @@ function fixture(browser: Record<string, unknown> = { link_url: `https://${HOST}
   fs.writeFileSync(path.join(novncRoot, 'core/rfb.js'), 'export default class RFB {}');
   const vncSocket = path.join(dir, 'vnc.sock');
   const vnc = Bun.listen({ unix: vncSocket, socket: { data(socket, data) { socket.write(data); } } });
-  const clock = { now: Date.now(), alive: true, reset: async () => 0 };
+  const clock = { refusal: '', now: Date.now(), alive: true, reset: async () => 0 };
   const tunnels: { socket: string; stopped: boolean; exit: () => void }[] = [];
   const start = () => createBrowserViewer({ dir, novncRoot, vncSocket, display: null, chromeAlive: () => clock.alive, now: () => clock.now,
     address: { hostname: '127.0.0.1', port: 0 }, probe: 'made-up-probe', resetViewport: () => clock.reset(),
     tunnel: async (_dir, socket) => {
+      if (clock.refusal) throw new Error(clock.refusal);
       const exited = Promise.withResolvers<void>();
       const tunnel = { socket, stopped: false, exit: () => exited.resolve() };
       tunnels.push(tunnel);
@@ -447,4 +448,15 @@ test('only a bare https address counts, and it wins over a temporary link', () =
   expect(linkRoute({ link_url: 'https://agent.example.test', temporary_links: true })).toBe('address');
   expect(linkRoute({ temporary_links: true })).toBe('temporary');
   expect(linkRoute({ temporary_links: 'yes' })).toBeNull();
+});
+
+test('failed publication leaves no link or socket and allows another request', async () => {
+  const f = fixture({ temporary_links: true }); try {
+    f.clock.refusal = 'address_check_failed';
+    expect(await f.viewer.openLink(f.task, 'admin')).toEqual({ status: 'refused', reason: f.clock.refusal });
+    expect(fs.readdirSync(linkDir(f.dir)).filter(name => name.endsWith('.sock'))).toEqual([]);
+    expect(fs.existsSync(path.join(f.dir, 'state/browser-links.jsonl'))).toBe(false);
+    f.clock.refusal = '';
+    await f.open();
+  } finally { f.stop(); }
 });

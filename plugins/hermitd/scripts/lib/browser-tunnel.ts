@@ -4,6 +4,8 @@ import { Resolver } from 'node:dns/promises';
 import { downloadVerified } from '../browser-install';
 import { BROWSER_PINS } from './browser-pins';
 import { browserDataDir, browserSocketDir } from './browser-runtime';
+import { readSettledConfig } from './config-read';
+import { isContainer } from './container';
 import { readJson } from './cli';
 import { writeFileAtomic } from './md-write';
 
@@ -15,8 +17,8 @@ export const linkControlSocket = (dir: string): string => path.join(linkDir(dir)
 export interface Tunnel { host: string; stop: () => void; exited: Promise<unknown> }
 export interface TunnelOptions {
   binary?: string; signal?: AbortSignal; waitMs?: number;
-  /** Resolves once the new name is in Cloudflare's own DNS. */
-  published?: (host: string) => Promise<void>;
+  /** Resolves only after a positive DNS answer. */
+  published?: (host: string, signal: AbortSignal, guarded: boolean) => Promise<void>;
 }
 export type TunnelStart = (dir: string, socket: string, options?: TunnelOptions) => Promise<Tunnel>;
 
@@ -38,27 +40,62 @@ async function installCloudflared(data = browserDataDir()): Promise<string> {
   return target;
 }
 
-/**
- * Asks Cloudflare's own name server, never the system resolver: a lookup made too early is remembered
- * as "no such name" by the resolver the person's phone may share. Gives up after 20 seconds, because
- * the network guard answers every DNS query itself.
- */
-async function namePublished(host: string): Promise<void> {
-  const deadline = Date.now() + 20_000;
-  let resolver: Resolver | undefined;
-  while (Date.now() < deadline) {
+interface PublicationResolver {
+  resolveNs(name: string): Promise<string[]>;
+  resolve4(name: string): Promise<string[]>;
+  setServers(servers: string[]): void;
+}
+const dnsResolver = () => new Resolver({ timeout: 2000, tries: 1 });
+
+/** Prefer the authority so an early miss cannot poison a cache shared with the phone. */
+export async function namePublished(host: string, signal: AbortSignal, guarded: boolean,
+  makeResolver: () => PublicationResolver = dnsResolver, now = Date.now, sleep: (ms: number) => Promise<void> = Bun.sleep) {
+  const started = now();
+  const system = makeResolver();
+  // Both guard modes redirect port 53, even if nameserver discovery succeeds.
+  let resolver = system;
+  if (!guarded) {
     try {
-      if (!resolver) {
-        const system = new Resolver({ timeout: 2000, tries: 1 });
-        const [server] = await system.resolveNs('trycloudflare.com');
-        const own = new Resolver({ timeout: 2000, tries: 1 });
-        own.setServers([(await system.resolve4(server))[0]]);
-        resolver = own;
-      }
-      if ((await resolver.resolve4(host)).length) return;
-    } catch {}
-    await Bun.sleep(1000);
+      const [server] = await system.resolveNs('trycloudflare.com');
+      const own = makeResolver();
+      own.setServers([(await system.resolve4(server))[0]]);
+      resolver = own;
+    } catch {
+      // Discovery unavailable. The system resolver still has to give a positive answer.
+    }
   }
+  // Include discovery in the budget. Leave room for a cached negative answer to expire after 60s.
+  const deadline = () => started + (resolver === system ? 72_000 : 60_000);
+  let answered = false, failures = 0;
+  while (now() < deadline()) {
+    if (resolver === system && now() < started + 5000) await sleep(started + 5000 - now());
+    signal.throwIfAborted();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      // A resolver can spend its timeout on each configured server.
+      const addresses = await Promise.race([
+        resolver.resolve4(host),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('address_check_failed')), deadline() - now());
+        }),
+      ]);
+      if (addresses.length && now() < deadline()) return;
+      answered = true;
+      failures = 0;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOTFOUND' || code === 'ENODATA') {
+        answered = true;
+        failures = 0;
+      } else if (!answered && resolver !== system && now() < deadline()) {
+        // Discovery can work even where only the local resolver may send DNS queries.
+        resolver = system;
+        continue;
+      } else if (++failures >= 3) break;
+    } finally { clearTimeout(timer); }
+    await sleep(Math.min(1000, Math.max(0, deadline() - now())));
+  }
+  throw new Error(!answered || failures >= 3 ? 'address_check_failed' : 'address_not_published');
 }
 
 /** Opens a Cloudflare quick tunnel whose only origin is `socket`. Errors are the refusal reasons people hear about. */
@@ -103,7 +140,15 @@ export const startTunnel: TunnelStart = async (dir, socket, options = {}) => {
     stop();
     throw new Error(limited ? 'cloudflare_limit' : 'cloudflare_unavailable');
   }
-  await (options.published ?? namePublished)(host);
+  const publication = new AbortController();
+  void child.exited.then(() => publication.abort(new Error('cloudflare_unavailable')));
+  try {
+    const guarded = isContainer() && readSettledConfig(dir).docker?.security?.network?.enabled === true;
+    await (options.published ?? namePublished)(host, publication.signal, guarded);
+  } catch (error) {
+    stop();
+    throw error;
+  }
   if (child.exitCode !== null || child.signalCode !== null || options.signal?.aborted) { stop(); throw new Error('cloudflare_unavailable'); }
   return { host, stop, exited: child.exited };
 };
