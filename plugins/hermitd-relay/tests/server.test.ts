@@ -13,6 +13,8 @@ const SECRET = 'test-secret-0123456789';
 const cleanup: (() => void)[] = [];
 afterAll(() => { for (const c of cleanup) c(); });
 
+// Tests that release a port and rely on it staying free run serially.
+
 // A fake `claude` answers the relay's menu lookup, so no test reaches the real binary.
 // FAKE_CLAUDE_MODE picks garbled output or a failure; FAKE_CLAUDE_LOG records each call.
 const FAKE_BIN = fs.mkdtempSync(path.join(os.tmpdir(), 'relay-bin-'));
@@ -300,7 +302,7 @@ describe('relay channel', () => {
     await c.close();
   });
 
-  test('reply distinguishes a rejected send from a refused connection', async () => {
+  test.serial('reply distinguishes a rejected send from a refused connection', async () => {
     const feeder = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => Response.json({ ok: false, error: 'declined' }) });
     cleanup.push(() => feeder.stop(true));
     const { state, project } = setup([{ url: `http://127.0.0.1:${feeder.port}`, prefixes: ['chat:'] }]);
@@ -668,7 +670,7 @@ test('a failed, garbled or missing skill lookup leaves the chat commands and is 
   }
 });
 
-test('a deferred reply and an independent background result leave the follow-up open', async () => {
+test.serial('a deferred reply and an independent background result leave the follow-up open', async () => {
   const reservation = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() });
   const url = `http://127.0.0.1:${reservation.port}`;
   const port = reservation.port;
