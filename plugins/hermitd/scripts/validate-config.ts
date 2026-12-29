@@ -525,6 +525,11 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
     }
   }
 
+  const ping = config.watchdog?.ping_url_env;
+  if (typeof ping === 'string' && !ENV_VAR_RE.test(ping)) {
+    errors.push('watchdog.ping_url_env: must be an uppercase environment variable name');
+  }
+
   const telemetry = config.telemetry_export;
   if (isPlainObject(telemetry)) {
     const dest: Json = isPlainObject(telemetry.destination) ? telemetry.destination : {};

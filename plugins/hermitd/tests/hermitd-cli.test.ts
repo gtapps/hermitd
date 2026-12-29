@@ -643,9 +643,9 @@ for (const [rows, short, code] of [
     // The report the check script saves and prints: the CLI hands it on with every key.
     const saved = { ts: '2026-10-01T09:00:00.000Z', checks: rows, escalation: { new: [], resolved: [], persisted: true, prior_state_known: true } };
     write(f.report, JSON.stringify(saved));
-    expect(await f.run(['doctor'], f.p)).toMatchObject({ exitCode: code, stdout: short });
+    expect(await f.run(['doctor'], f.p)).toMatchObject({ exitCode: code, stdout: short + 'watchdog-ping: off\n' });
     const all = rows.map(row => `${row.status} ${row.id}: ${row.detail}\n`).join('');
-    expect(await f.run(['doctor', '--full'], f.p)).toMatchObject({ exitCode: code, stdout: `${all}\n${short}` });
+    expect(await f.run(['doctor', '--full'], f.p)).toMatchObject({ exitCode: code, stdout: `${all}\n${short}watchdog-ping: off\n` });
     for (const flags of [['--json'], ['--full', '--json'], ['--json', '--full']]) {
       const r = await f.run(['doctor', 'demo', ...flags]);
       expect(r).toMatchObject({ exitCode: code, stderr: '' });
@@ -668,7 +668,7 @@ printf '%s' '{"checks":[{"id":"watchdog","status":"ok","detail":"firing"}]}' > d
 test('doctor --fix --full lists every check after the repair, then what is left', async () => {
   const f = doctorFixture([runtimeOk, gap]);
   const r = await f.run(['doctor', '--full', '--fix'], f.p, { TMUX_LIVE: '0' });
-  expect(r.stdout).toBe('evolve: queued\nok runtime: ready\nwarn version-currency: upgrade pending\n\n1 finding(s) need you:\n1. warn version-currency: upgrade pending\nNo failures; 1 warning(s).\n');
+  expect(r.stdout).toBe('evolve: queued\nok runtime: ready\nwarn version-currency: upgrade pending\n\n1 finding(s) need you:\n1. warn version-currency: upgrade pending\nNo failures; 1 warning(s).\nwatchdog-ping: off\n');
 });
 test('doctor --json prints nothing on stdout when the check cannot run', async () => {
   const f = doctorFixture([gap]);
@@ -1554,4 +1554,15 @@ test('cc-only can repair a broken CLI unless a newer renderer establishes skew',
   expect(refused.exitCode).toBe(42);
   expect(refused.stderr).toContain('claude plugin update hermitd@mp --scope project');
   expect(f.calls()).toBe(before);
+});
+
+test('outside alarm status stays local even with restart disabled', async () => {
+  const f = doctorFixture([runtimeOk]);
+  write(path.join(f.p, '.hermit/config.json'), JSON.stringify({ watchdog: { ping_url_env: 'OUTSIDE_URL' } }));
+  write(path.join(f.p, '.env'), 'OUTSIDE_URL=https://example.invalid/private-marker');
+  write(path.join(f.p, '.hermit/state/watchdog-ping.json'), '{"name":"OUTSIDE_URL","result":"timeout"}');
+  const result = await f.run(['doctor'], f.p);
+  expect(result.stdout).toContain('watchdog-ping: configured restart_disabled last=timeout');
+  expect(result.stdout + result.stderr).not.toContain('private-marker');
+  expect(JSON.parse((await f.run(['doctor', '--json'], f.p)).stdout).checks).toEqual([runtimeOk]);
 });
