@@ -37,6 +37,7 @@ Answer each one in every plan or critique, on top of the product principles abov
 - **Operator reach.** What does the operator ask in chat, what does the agent do and say back, and which eval covers it? A docs or config change alone is enough only for extension points that builders use.
 - **Language agnostic.** Does it work for an operator writing in any language, without matching on English words?
 - **Compared with.** After the Native first check, compare with Claude Tag (official docs) and, for browser and agent-runtime work, Hermes Agent (its source, not its docs) and agent-browser's own guidance. Cite each source, say what to borrow and what does not apply, and skip any with nothing relevant.
+- **Always-on.** If the agent restarts or gets another message midway, what is saved, what could repeat, and who is told?
 
 ## Build and verify
 
