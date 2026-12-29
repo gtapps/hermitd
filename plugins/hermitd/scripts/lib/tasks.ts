@@ -1352,6 +1352,22 @@ export function eligibleHelper(dir: string, conversation: string | null, folder:
   return { eligible: true, helper: candidate.owner, bg_id: bgId, account: candidate.account };
 }
 
+// Startup needs the current report even when its task closed before the send.
+function recoverReports(dir: string, records: Task[], limit: number) {
+  const now = resolveHermitNowMs();
+  const folder = path.join(dir, 'helper-reports');
+  const pending = records.flatMap(({ id, report_id, receipt_report_id, delivery, conversation }) => {
+    if (delivery !== 'pending' || !conversation || !report_id || report_id === receipt_report_id) return [];
+    try {
+      if (!fs.lstatSync(folder).isDirectory()) return [];
+      const file = fs.lstatSync(path.join(folder, report_id + '.md'));
+      if (!file.isFile() || file.mtimeMs > now || now - file.mtimeMs > 7 * 86400000) return [];
+      return [{ id, report_id, conversation, stored_at: file.mtime.toISOString() }];
+    } catch { return []; } // A missing report must not break the open inventory.
+  }).sort((a, b) => a.stored_at.localeCompare(b.stored_at));
+  return { recovery: pending.slice(0, limit), recovery_omitted: Math.max(0, pending.length - limit) };
+}
+
 export function listTasks(dir: string, flags: TaskFlags = {}, records = readTasks(dir)) {
   const owner = flag(flags, 'owner');
   const dedupePrefix = flag(flags, 'dedupe-prefix');
@@ -1365,7 +1381,8 @@ export function listTasks(dir: string, flags: TaskFlags = {}, records = readTask
     && (dedupePrefix === undefined || r.dedupe_key?.startsWith(dedupePrefix))
     && ['conversation', 'requester', 'handle', 'id', 'dedupe-key'].every(key => !flag(flags, key) || r[key === 'dedupe-key' ? 'dedupe_key' : key as 'id'] === flag(flags, key)));
   const rows = selected.slice(0, limit).map(r => ({ id: r.id, handle: r.handle, dedupe_key: r.dedupe_key, kind: r.kind, decision: r.decision, approved_rev: r.approved_rev, approved_by: r.approved_by, source: r.source, category: r.category, tags: r.tags, listing: taskListing(r, records), requester: r.requester, title: r.title, due: r.due, result_rev: r.result_rev, report_id: r.report_id, report_kind: r.report_kind, delivery: r.delivery, ...(flags['with-decisions'] ? { receipt_report_id: r.receipt_report_id, next_step: r.stall_next, ...reportSummary(dir, r.report_id), ...reportAttachments(dir, r.report_id) } : {}), owner: r.owner, account: r.account, last_worker: r.last_worker, delegated: r.delegated, result: r.result === null ? null : clip(r.result.split(/\r?\n/).find(line => line.trim()) ?? '', 200), result_len: r.result?.length ?? 0, waiting_on: r.waiting_on, waiting_label: r.waiting_label, closed_by: r.closed_by, check: r.check, conversation: r.conversation, card_chat_id: r.card_chat_id, card_message_id: r.card_message_id }));
-  return { rows, total: selected.length, omitted: selected.length - rows.length, execution: readExecution(dir, { registryFallback: true }) };
+  const recovery = flags['recover-reports'] && !flags.chat && !flags.user ? recoverReports(dir, records, limit) : {};
+  return { rows, total: selected.length, omitted: selected.length - rows.length, ...recovery, execution: readExecution(dir, { registryFallback: true }) };
 }
 
 export type BoundaryReason = 'execution-not-idle' | 'stale-identity' | 'idle-too-fresh' | 'worker-running' | 'registry-busy' | 'under-token-floor';
