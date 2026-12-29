@@ -98,8 +98,9 @@ const CHANNEL_LISTS = ['isolate_chats', 'shared_chats', 'unsearchable_chats', 'o
 const CHANNEL_FIELDS = ['enabled', 'state_dir', 'allowed_users', 'passive_chats', 'home', ...CHANNEL_LISTS];
 // Setup asks for these two, although a change from chat takes a closed right.
 const ASKED_BY_SETUP = ['remote', 'permission_mode'];
-// Kept by other scripts, or a say over approvals that has no protected path of its own.
-const NEVER_FROM_SETUP = ['_hermit_versions', 'always_on', 'tasks.chat_decided_proposals'];
+// No protected path covers these: two are kept by other scripts, one decides approvals, and one
+// installs plugins at container start, which docker-setup checks and confirms first.
+const NEVER_FROM_SETUP = ['_hermit_versions', 'always_on', 'tasks.chat_decided_proposals', 'docker.recommended_plugins'];
 const ORDINARY_RIGHTS = [null, 'settings:change', 'settings:instructions'];
 
 /** Why setup may not save this setting, or null. Rights, routes, credentials and code have their own writers. */
@@ -164,7 +165,10 @@ function assembleConfig(existing: Json, exists: boolean): { after: Json; priorEr
     onlyFields(choice, BROWSER_FIELDS, 'browser');
     config.browser = { ...(config.browser ?? {}) };
     for (const key of BROWSER_FIELDS) if (Object.hasOwn(choice, key)) config.browser[key] = choice[key];
-    if (choice.default === 'chrome') config.chrome = true;
+    if (choice.default === 'chrome') {
+      if (answers.chrome === false) throw new Error('invalid_answers:chrome');
+      config.chrome = true;
+    }
   }
 
   if (Object.hasOwn(answers, 'transcription')) {
@@ -179,11 +183,11 @@ function assembleConfig(existing: Json, exists: boolean): { after: Json; priorEr
   }
 
   if (Object.hasOwn(answers, 'routines')) {
-    const routinesAnswer = answers.routines || {};
+    const routinesAnswer = answers.routines;
     onlyFields(routinesAnswer, ROUTINE_FIELDS, 'routines');
-    // A time without `enabled`, or `enabled` without a time, would remove the briefs it asks for.
+    // Only an explicit `enabled: false` may remove both briefs, so `enabled: true` needs a time.
     const { enabled, morning_time, evening_time } = routinesAnswer;
-    if ((morning_time || evening_time) ? typeof enabled !== 'boolean' : enabled) throw new Error('invalid_answers:routines');
+    if (typeof enabled !== 'boolean' || (enabled && !morning_time && !evening_time)) throw new Error('invalid_answers:routines');
     config.routines = Array.isArray(config.routines) ? config.routines : [];
     for (const slot of ['morning', 'evening']) {
       const id = `hermitd:${slot}`;
@@ -251,8 +255,11 @@ function assembleConfig(existing: Json, exists: boolean): { after: Json; priorEr
       config.channels[name] = merged;
     }
     // The home chat channel setup asked for. Without an answer, pairing or the first reply saves one.
+    let homeSet = false;
     for (const [name, ans] of Object.entries<Json>(answerChannels)) {
       if (ans?.home === undefined || ans.home === null) continue;
+      if (homeSet) throw new Error(`invalid_answers:channels.${name}.home:one_home_only`);
+      homeSet = true;
       if (typeof ans.home !== 'string' || !ans.home) throw new Error(`invalid_answers:channels.${name}.home`);
       const block = setHome(config, name, ans.home, { moved: true });
       if (block) throw new Error(`invalid_answers:channels.${name}.home:${block}`);
