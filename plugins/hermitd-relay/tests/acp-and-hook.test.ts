@@ -23,16 +23,18 @@ const bridge = Bun.serve({ port: 0, async fetch(req) {
 } });
 cleanup.push(() => bridge.stop(true));
 
-async function freePort() {
-  const s = Bun.serve({ port: 0, fetch: () => new Response() });
-  const p = s.port;
-  s.stop(true);
-  return p;
-}
+// Let Node bind its own port. Releasing a reservation before spawning the
+// adapter lets a parallel fixture claim it and answer our requests.
+const reportPort = path.join(dir, 'report-port.cjs');
+fs.writeFileSync(reportPort, `
+require('node:diagnostics_channel').tracingChannel('net.server.listen').subscribe({
+  asyncEnd({ server }) { console.log(JSON.stringify({ boundPort: server.address().port })); }
+});
+`);
 
 async function startAdapter(extra: string[] = [], bindPort?: number, shortRetry = false, protocolVersion = 1, menuWaitMs?: string) {
-  const port = bindPort ?? await freePort();
-  const proc = Bun.spawn(['node', path.join(ROOT, 'acp/hermit-acp.mjs'), `--secret-file=${secretFile}`, `--port=${port}`, `--media-dir=${path.join(dir, 'media')}`, ...extra],
+  const preload = bindPort === undefined ? ['--require', reportPort] : [];
+  const proc = Bun.spawn(['node', ...preload, path.join(ROOT, 'acp/hermit-acp.mjs'), `--secret-file=${secretFile}`, `--port=${bindPort ?? 0}`, `--media-dir=${path.join(dir, 'media')}`, ...extra],
     { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', env: { ...process.env, HERMITD_RELAY_TEST_BIND_ATTEMPTS: shortRetry ? '2' : undefined, HERMITD_RELAY_TEST_MENU_WAIT_MS: menuWaitMs } });
   cleanup.push(() => proc.kill());
   const lines: any[] = [];
@@ -49,6 +51,8 @@ async function startAdapter(extra: string[] = [], bindPort?: number, shortRetry 
     for (let t = 0; t < 5000; t += 20) { const f = lines.find(match); if (f) return f; await Bun.sleep(20); }
     throw new Error('timed out');
   };
+  const port: number = bindPort ?? (await next(m => m.boundPort)).boundPort;
+  if (bindPort === undefined) lines.shift(); // The port report precedes the first ACP request.
   const api = async (method: string, route: string, body?: object) => {
     for (let i = 0; i < 100; i++) {
       try {
@@ -474,7 +478,7 @@ describe('ACP adapter', () => {
     const wait = { ok: false, error: 'wait' };
     expect(await send([route, url])).toEqual(wait);
     const enabled = [route, '--late-results=out-route'];
-    expect(await send([...enabled, `--bridge-url=http://127.0.0.1:${await freePort()}`])).toEqual(wait);
+    expect(await send([...enabled, '--bridge-url=http://127.0.0.1:0'])).toEqual(wait);
     expect(await send([...enabled, url])).toMatchObject({ ok: true, via: 'gateway_send' });
     expect(bridgeCalls.slice(before)).toEqual([{ route: '/send', body: { chat_id: 'matrix:room:!bound', text: 'result' } }]);
   });
