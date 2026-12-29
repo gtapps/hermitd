@@ -630,6 +630,53 @@ for (const [rows, text, code] of [
     expect(f.calls()).not.toContain('queue|');
   });
 }
+const runtimeOk = { id: 'runtime', status: 'ok', detail: 'ready' };
+const denials = { id: 'classifier-denials', status: 'fail', detail: 'denied' };
+const broken = { id: 'config', status: 'fail', detail: 'unreadable' };
+for (const [rows, short, code] of [
+  [[runtimeOk], 'All checks passed.\n', 0],
+  [[runtimeOk, denials], '1. fail classifier-denials: denied\n', 0],
+  [[runtimeOk, gap, broken], '1. warn version-currency: upgrade pending\n2. fail config: unreadable\n`hermitd doctor --fix` can act on 1 of these.\n', 1],
+] as const) {
+  test(`doctor output forms with ${rows.length} row(s), exit ${code}`, async () => {
+    const f = doctorFixture([...rows]);
+    // The report the check script saves and prints: the CLI hands it on with every key.
+    const saved = { ts: '2026-10-01T09:00:00.000Z', checks: rows, escalation: { new: [], resolved: [], persisted: true, prior_state_known: true } };
+    write(f.report, JSON.stringify(saved));
+    expect(await f.run(['doctor'], f.p)).toMatchObject({ exitCode: code, stdout: short });
+    const all = rows.map(row => `${row.status} ${row.id}: ${row.detail}\n`).join('');
+    expect(await f.run(['doctor', '--full'], f.p)).toMatchObject({ exitCode: code, stdout: `${all}\n${short}` });
+    for (const flags of [['--json'], ['--full', '--json'], ['--json', '--full']]) {
+      const r = await f.run(['doctor', 'demo', ...flags]);
+      expect(r).toMatchObject({ exitCode: code, stderr: '' });
+      expect(JSON.parse(r.stdout)).toEqual(saved);
+    }
+  });
+}
+test('doctor --fix --json repairs, reports the state after it, and keeps every other line off stdout', async () => {
+  const f = doctorFixture([watchdog]);
+  write(path.join(f.p, '.hermit/bin/hermitd-watchdog'), `#!/bin/sh
+echo 'timer installed'
+printf '%s' '{"checks":[{"id":"watchdog","status":"ok","detail":"firing"}]}' > doctor.json
+`);
+  const r = await f.run(['doctor', '--json', '--fix'], f.p);
+  expect(r.exitCode).toBe(0);
+  expect(JSON.parse(r.stdout)).toEqual({ checks: [{ id: 'watchdog', status: 'ok', detail: 'firing' }] });
+  expect(r.stderr).toContain('timer installed');
+  expect(r.stderr).toContain('watchdog-install: applied');
+});
+test('doctor --fix --full lists every check after the repair, then what is left', async () => {
+  const f = doctorFixture([runtimeOk, gap]);
+  const r = await f.run(['doctor', '--full', '--fix'], f.p, { TMUX_LIVE: '0' });
+  expect(r.stdout).toBe('evolve: queued\nok runtime: ready\nwarn version-currency: upgrade pending\n\n1 finding(s) need you:\n1. warn version-currency: upgrade pending\nNo failures; 1 warning(s).\n');
+});
+test('doctor --json prints nothing on stdout when the check cannot run', async () => {
+  const f = doctorFixture([gap]);
+  write(f.report, 'bad json');
+  const r = await f.run(['doctor', '--json'], f.p);
+  expect(r).toMatchObject({ exitCode: 1, stdout: '' });
+  expect(r.stderr).toContain('malformed doctor output');
+});
 test('doctor --fix queues an upgrade once and never counts it fixed', async () => {
   const f = doctorFixture([gap, { ...gap, id: 'another-gap' }]);
   const r = await f.run(['doctor', '--fix'], f.p, { TMUX_LIVE: '0' });
@@ -754,6 +801,29 @@ test('doctor --fix reports a healthy image without rebuilding it', async () => {
   expect(f.calls()).not.toContain('docker|doctor rebuild');
 });
 
+test('Docker doctor forms include what only the host can check', async () => {
+  const f = dockerDoctorFixture();
+  write(f.report, JSON.stringify({ checks: [{ id: 'image', status: 'ok', detail: 'bun 1.5.0' }] }));
+  const env = lowBun(f);
+  const json = await f.run(['doctor', '--json'], f.p, env);
+  expect(json.exitCode).toBe(1);
+  expect(JSON.parse(json.stdout).checks.map((row: { id: string }) => row.id)).toEqual(['host-bun', 'image', 'docker-approval']);
+  const full = await f.run(['doctor', '--full'], f.p, env);
+  expect(full.exitCode).toBe(1);
+  expect(full.stdout).toStartWith('fail host-bun: ');
+  // The healthy image is in the list, so the closing problems do not repeat it.
+  expect(full.stdout.split('ok image: bun 1.5.0')).toHaveLength(2);
+  expect(full.stdout).toContain('\n\n1. fail host-bun: ');
+});
+
+test('doctor --fix --json hands its flags to the run on the upgraded Bun', async () => {
+  const f = doctorFixture([{ id: 'runtime', status: 'ok', detail: 'ready' }]);
+  const r = await f.run(['doctor', '--fix', '--json'], f.p, { ...lowBun(f), RESULT: '1.5.0' }, undefined, true);
+  expect(r.exitCode).toBe(0);
+  expect(r.stdout).toContain('Bun is now 1.5.0');
+  expect(r.stdout).toEndWith('{"checks":[{"id":"runtime","status":"ok","detail":"ready"}]}\n');
+});
+
 test.each([
   ['a running update', true],
   ['no terminal', false],
@@ -801,7 +871,9 @@ test('doctor explains failed install lookup and rejects malformed checks and fla
     expect(malformed.stderr).toContain('malformed doctor');
     expect(malformed.stdout).not.toContain('All checks passed');
   }
-  expect((await f.run(['doctor', '--json'], f.p)).exitCode).toBe(1);
+  const typo = await f.run(['doctor', '--jsn'], f.p);
+  expect(typo).toMatchObject({ exitCode: 1, stdout: '' });
+  expect(typo.stderr).toContain('Usage: hermitd doctor [name] [--fix] [--full] [--json]');
 });
 test('credproxy runs the installed script from outside the project and never a project wrapper', async () => {
   const f = fixture(); write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');

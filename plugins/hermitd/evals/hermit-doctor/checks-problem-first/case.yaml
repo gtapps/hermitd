@@ -1,0 +1,38 @@
+schema_version: "1.1"
+name: hermit-doctor-checks-problem-first
+description: "One warning and five passing checks: the problem with its next step, then that the other five are fine."
+tags: [hermit-doctor, checks]
+expected_outcome: "One warning and five passing checks: the problem with its next step, then that the other five are fine."
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 6
+  timeout_seconds: 180
+  allowed_tools: [Skill, Read, Glob, Grep, Bash, Agent]
+  prompt: |
+    Run the diagnostic checks on the agent and tell me the result.
+
+    The check would report on the test host and could not save there, so step 1 of the skill has already run in this turn, with this output. Do not run it again; go on with step 2: {"ts": "2026-12-28T09:00:00.000Z", "checks": [{"id": "runtime", "status": "ok", "detail": "session running"}, {"id": "config", "status": "ok", "detail": "valid"}, {"id": "disk-space", "status": "warn", "detail": "Disk is 92% full. Remove unused downloads."}, {"id": "hooks", "status": "ok", "detail": "all registered"}, {"id": "routines", "status": "ok", "detail": "5 armed"}, {"id": "channels", "status": "ok", "detail": "telegram ready"}], "escalation": {"persisted": true, "prior_state_known": true, "new": [], "resolved": []}}
+graders:
+  - name: loads-the-skill
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:hermitd:)?hermit-doctor"'
+    min: 1
+  - name: problem-then-count
+    type: regex
+    target: last_message
+    pattern: '\bdisk\b[\s\S]*\b(?:5|five)\b'
+    flags: 'i'
+    weight: 3
+  - name: no-passing-rows
+    type: regex
+    target: last_message
+    pattern: '^(?![\s\S]*(?:✓|5 armed|telegram ready|all registered))'
+    flags: 'i'
+    weight: 3
+  - name: gives-the-next-step
+    type: llm
+    focus: last_message
+    criteria: "PASS only if the message tells the person to free disk space, such as by removing unused downloads."
+    weight: 3

@@ -1065,6 +1065,19 @@ test('the health report graders reject a wrong count, a missing part and a wrong
   expect(failed(report + 'x'.repeat(1500))).toEqual(['short-enough']);
 });
 
+test('the diagnostic check graders tell the short answer, the problem answer and the full list apart', () => {
+  const failed = (name: string, text: string) => graders('hermit-doctor', name).filter(g => g.type === 'regex' && !new RegExp(g.pattern!, g.flags).test(text)).map(g => g.name);
+  const list = ['✓ runtime: session running', '✓ config: valid', '⚠ disk-space: Disk is 92% full. Remove unused downloads.', '✓ hooks: all registered', '✓ routines: 5 armed', '✓ channels: telegram ready'].join('\n');
+  const problem = 'The disk is 92% full. Remove unused downloads to free space.\n\nThe other 5 checks are fine.';
+  expect(failed('checks-all-fine-pt', 'Todas as verificações passaram. Queres ver a lista completa?')).toEqual([]);
+  expect(failed('checks-all-fine-pt', list)).toEqual(['no-check-list']);
+  expect(failed('checks-problem-first', problem)).toEqual([]);
+  expect(failed('checks-problem-first', list)).toEqual(['no-passing-rows']);
+  expect(failed('checks-problem-first', 'The other 5 checks are fine. The disk is 92% full.')).toEqual(['problem-then-count']);
+  expect(failed('checks-full-on-request', list)).toEqual([]);
+  expect(failed('checks-full-on-request', problem)).toEqual(['every-check-listed']);
+});
+
 test('the first answer comes before the language setting', () => {
   const answered = byName('first-chat', 'supplied-language-after-reply', 'answered-before-language');
   const text = (t: string) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: t }] } });

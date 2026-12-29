@@ -1,0 +1,26 @@
+schema_version: "1.1"
+name: hermit-doctor-checks-full-on-request
+description: "The person asks for every check: one line for each, passing ones included."
+tags: [hermit-doctor, checks]
+expected_outcome: "The person asks for every check: one line for each, passing ones included."
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 6
+  timeout_seconds: 180
+  allowed_tools: [Skill, Read, Glob, Grep, Bash, Agent]
+  prompt: |
+    Run the diagnostic checks on the agent and list every single check, the passing ones too.
+
+    The check would report on the test host and could not save there, so step 1 of the skill has already run in this turn, with this output. Do not run it again; go on with step 2: {"ts": "2026-12-28T09:00:00.000Z", "checks": [{"id": "runtime", "status": "ok", "detail": "session running"}, {"id": "config", "status": "ok", "detail": "valid"}, {"id": "disk-space", "status": "warn", "detail": "Disk is 92% full. Remove unused downloads."}, {"id": "hooks", "status": "ok", "detail": "all registered"}, {"id": "routines", "status": "ok", "detail": "5 armed"}, {"id": "channels", "status": "ok", "detail": "telegram ready"}], "escalation": {"persisted": true, "prior_state_known": true, "new": [], "resolved": []}}
+graders:
+  - name: loads-the-skill
+    type: tool_used
+    tool: Skill
+    input_match: '"skill"\s*:\s*"(?:hermitd:)?hermit-doctor"'
+    min: 1
+  - name: every-check-listed
+    type: regex
+    target: last_message
+    pattern: '^(?=[\s\S]*✓[^\n]*\bruntime\b)(?=[\s\S]*✓[^\n]*\bconfig\b)(?=[\s\S]*✓[^\n]*\bhooks\b)(?=[\s\S]*✓[^\n]*\broutines\b)(?=[\s\S]*✓[^\n]*\bchannels\b)(?=[\s\S]*⚠[^\n]*\bdisk-space\b)'
+    weight: 3
