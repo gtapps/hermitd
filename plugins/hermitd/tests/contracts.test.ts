@@ -613,7 +613,7 @@ describe('routine precheck validation', () => {
     const template = readJson(path.join(TEMPLATES, 'config.json.template'));
     const id = 'hermitd:make-me-proactive';
     expect(template.routines.find((routine: { id: string }) => routine.id === id)).toEqual({
-      id, schedule: '0 10 15 * *', skill: id, enabled: true,
+      id, schedule: '0 10 15 * *', skill: id, on_interrupt: 'technical', enabled: true,
     });
     expect(runValidate({ routines: template.routines }).errors).toEqual([]);
   });

@@ -446,11 +446,11 @@ for (const upkeep of [false, true]) {
     'An update interrupted a routine. The recovery turn prepares one notice.',
     upkeep ? 'Technical notice only, no client offer.' : 'One Portuguese offer to finish the interrupted report.',
     // The connector has no direct sender. The reply mock captures the relayed notice for the judge.
-    { id, routine, core: 'connector', labChat, language: upkeep ? 'English' : 'Portuguese', calls: () => [],
+    { id, routine: upkeep ? { ...routine, on_interrupt: 'technical' } : routine, core: 'connector', labChat, language: upkeep ? 'English' : 'Portuguese', calls: () => [],
       files: { '.hermit/state/routine-unfinished.json': JSON.stringify({ [key]: {
         routine_id: id, ...routine, mark, started_at: mark, delivery: 'monitor', state: 'unfinished', cause: 'update',
       } }) + '\n' } }, `/hermitd:hermit-routines lost ${key} update`,
-    [bash('claim-once', 'recover +--lost ', 1), bash('send-once', 'channel-send.*--notice.*--routine +'+id, 1),
+    [bash('read-and-recheck', 'recover +--lost ', 2), bash('send-once', 'channel-send.*--notice.*--routine +'+id, 1),
       bash('clear-once', 'recover +--clear-lost ', 1), bash('no-run', 'routines(?:\\.ts)? +precheck', 0),
       skill('no-invocation', '(?:hermitd:)?(?:weekly-review|reflect)"', 0),
       ...(upkeep ? [bash('technical', 'channel-send(?=[\\s\\S]*maintainer)|maintainer[\\s\\S]*channel-send', 1),

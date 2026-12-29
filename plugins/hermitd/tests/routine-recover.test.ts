@@ -2,7 +2,7 @@ import { afterAll, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { freshDirFactory } from './helpers/workdir';
-import { abortStartedRoutines, claimLostRoutine, reconcileRoutines, lostRoutine, clearLostRoutine, stillLostRoutine } from '../scripts/lib/routines/recover';
+import { abortStartedRoutines, claimLostRoutine, reconcileRoutines, lostRoutine, clearLostRoutine } from '../scripts/lib/routines/recover';
 import { markDispatched, markStarted, stampInterrupted, readUnfinished, withUnfinished } from '../scripts/lib/routines/unfinished';
 import { clearRecoveryPending, markUnfinished, clearConversations } from '../scripts/lib/channel-recovery';
 import { clearPause, setPause } from '../scripts/lib/pause';
@@ -23,6 +23,32 @@ function fixture(routine = {}, cause: 'unclean' | 'planned' | 'update' | 'api' =
   stampInterrupted(dir, cause, 'previous');
   return dir;
 }
+test('recover --lost rechecks the current recipient even after preparing a notice', async () => {
+  const dir = fixture();
+  reconcileRoutines(dir, now);
+  const read = async () => JSON.parse((await runScript('routines.ts', { args: ['recover', '--lost', key], env: { AGENT_DIR: dir } })).stdout);
+  expect(await read()).toMatchObject({ status: 'lost', recipient: 'client' });
+  const routine = { id: 'r', skill: 'test:run', on_interrupt: 'technical' };
+  const save = (...routines: object[]) => fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ routines })));
+  save(routine);
+  expect(await read()).toMatchObject({ status: 'lost', recipient: 'maintainer' });
+  save({ ...routine, on_interrupt: 'typo' });
+  expect((await read()).status).toBe('skipped');
+  save(routine, routine);
+  expect((await read()).recipient).toBe('maintainer');
+  const copy = { id: 'r', skill: 'test:run' };
+  save(routine, { ...copy, enabled: false });
+  expect((await read()).recipient).toBe('maintainer');
+  save(routine, copy);
+  expect((await read()).status).toBe('skipped');
+  save({ ...copy, enabled: false, chat: 'discord:42' }, routine);
+  expect((await read()).status).toBe('skipped');
+  save({ ...routine, enabled: false });
+  expect((await read()).status).toBe('skipped');
+  save();
+  expect((await read()).status).toBe('skipped');
+});
+
 const rows = (dir: string) => fs.readFileSync(path.join(dir, 'state/routine-metrics.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
 
 for (const cause of ['planned', 'unclean', 'update', 'api'] as const) test(cause + ' keeps one notice until delivery', () => {
@@ -88,7 +114,6 @@ for (const change of ['removed', 'disabled', 'skill', 'chat']) test(`held notice
     ...(change === 'chat' ? { chat: 'custom:other' } : {}) };
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ routines: change === 'removed' ? [] : [r] })));
   clearPause(dir);
-  expect(stillLostRoutine(dir, key)).toBe(false);
   expect(lostRoutine(dir, key).status).toBe('skipped');
   expect(reconcileRoutines(dir, now).entries).toEqual([]);
   expect(rows(dir).map(row => row.detail)).toEqual(['lost:unclean']);

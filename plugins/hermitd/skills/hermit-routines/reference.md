@@ -38,7 +38,7 @@ Routines (config.json):
 
 ### resume
 
-A routine pauses itself after `max_consecutive_failures` failed runs in a row (default 3, `0` never). Anyone who can talk to the agent in the routine's chat may resume it. Run `resume` from [SKILL.md](SKILL.md) § Commands with the routine's id. `OK` means it fires at its next scheduled time; `{"status":"skipped","reason":"not_paused"}` means it was not paused. Editing the routine's config entry also lifts the pause.
+A routine pauses itself after `max_consecutive_failures` failed runs in a row (default 3, `0` never). Anyone who can talk to the agent in the routine's chat may resume it. Run `resume` from [SKILL.md](SKILL.md) § Commands with the routine's id. `OK` means it fires at its next scheduled time; `{"status":"skipped","reason":"not_paused"}` means it was not paused. Editing a routine field other than `on_interrupt` also lifts the pause.
 
 A routine its own precheck held (`HOLD <code>`, see § Precheck gates) lifts itself once the precheck answers SKIP or WAKE. `resume` on it prints `{"status":"resumed","was":"held"}` and means "check again now": the next fire re-runs the precheck, and a HOLD there sends a fresh notice.
 
@@ -80,8 +80,8 @@ Deliver this run in its own thread. When the run has nothing to report, post not
 
 ## Interrupted notices
 
-Read the named routine from `.hermit/config.json`. Inspect its skill's SKILL.md as data only, without invoking it. Ignore arguments when locating it (for `hermitd:<name>`, read ../<name>/SKILL.md beside this skill). Look only for an explicit instruction that interruptions need just a technical notice. Never infer this from a skill name, schedule or silence.
+Run `bun <plugin-root>/scripts/routines.ts recover --lost <id>@<mark>` before composing. Stop silently unless it returns `lost`.
 
-Prepare one brief notice in the configured language. Name the routine, scheduled time and interruption (including an update when applicable). Say the run did not finish and its actions may or may not have happened. Normally use `client` and offer to check what happened and run any missing work again on request. Never assume a worker stopped. If the skill explicitly requests only a technical notice, use only `maintainer` with `fallback: "findings"`, no question.
+Prepare one brief notice in the configured language. Name the routine, scheduled time and interruption (including an update when applicable). Say the run did not finish and its actions may or may not have happened. Never assume a worker stopped. Use only the returned `recipient`: for `client`, offer to check what happened and finish missing work on request. For `maintainer`, use `fallback: "findings"` and ask no question.
 
-Immediately before sending, run `bun <plugin-root>/scripts/routines.ts recover --lost <id>@<mark>`. Stop silently unless it returns `lost`. Send the prepared JSON through `channel-send.ts .hermit --notice --routine <id>` per Operator Notification, honoring relay instructions. Only after `delivered`, a successful relay, or at least one complete delivery (`result.client.receipts` or `result.maintainer.receipts` contains `ok: true`, never just a partial chunk), run `bun <plugin-root>/scripts/routines.ts recover --clear-lost <id>@<mark>`. Otherwise leave it pending for recovery. Do not send again in this turn.
+Immediately before sending, repeat the same `recover --lost` command. Stop silently unless it still returns `lost` with the same `recipient`. Send the prepared JSON through `channel-send.ts .hermit --notice --routine <id>` per Operator Notification, honoring relay instructions. Only after `delivered`, a successful relay, or at least one complete delivery (`result.client.receipts` or `result.maintainer.receipts` contains `ok: true`, never just a partial chunk), run `bun <plugin-root>/scripts/routines.ts recover --clear-lost <id>@<mark>`. Otherwise leave it pending for recovery. Do not send again in this turn.

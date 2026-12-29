@@ -3,8 +3,6 @@ name: make-me-proactive
 description: 'Offer standing jobs when asked "make me proactive", "what could you be doing for me?", or "what could you check or remind me about?"'
 ---
 
-If this routine is interrupted, send only a technical notice to the maintainer. Leave further work to the next scheduled run.
-
 # Make me proactive
 
 For `apply [<id>]`, read [apply.md](apply.md) and follow it immediately. Skip the offer flow.

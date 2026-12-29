@@ -272,17 +272,13 @@ When routines fire together, the run takes the narrowest of these, or `operator`
 
 After an update, planned restart, crash, API outage or usage limit, the agent never repeats interrupted work automatically. It tells the routine's chat that the run did not finish, says its actions may or may not have happened, and offers to check and finish it. On an authorized yes, first check for live work and verify prior effects in the outside system. Complete only proven missing work. If the result is unclear, ask before repeating an action. See [operations](always-on-ops.md#interrupted-runs).
 
-For unattended upkeep where a missed run can wait, put this line in the routine's SKILL.md:
-
-> If this routine is interrupted, send only a technical notice to the maintainer. Leave further work to the next scheduled run.
-
-This sends only the maintainer notice, recorded in Findings if there is no technical contact. The next scheduled run does its normal work. It need not finish a missed window.
+For unattended upkeep where a missed run can wait, ask in chat for technical interruption notices only or set `"on_interrupt": "technical"` on the routine. Only the maintainer gets the notice. With no technical contact it goes to Findings. Remove the field to restore the chat offer. The next scheduled run does its normal work. It need not finish a missed window.
 
 ## Failed runs and the failure pause
 
 A run that could not do its job (the skill is missing, a credential was rejected, a source was unreachable) ends with `routines.ts finish --failed`, its status line saying why. The ledger records `failed-reported` with that line as its detail, and the operator gets a notice. A run that worked and found nothing is not a failure.
 
-Failed runs in a row, reported or contract misses, count toward `max_consecutive_failures` (default 3). The run that reaches it pauses the routine: later fires are consumed as `skipped-auto-paused` (without waking the session under the routine monitor; the CronCreate fallback wakes it to skip), and that run's one notice says the routine is paused and that a reply resumes it. A `fired` run resets the count. `routines.ts resume <id>` (or a reply asking for it in chat) lifts the pause and resets the count. Editing the routine's config entry lifts it too, though the next failure then pauses again. Interrupted runs neither count nor reset. `routines.ts health` shows `paused` per routine. Set `max_consecutive_failures: 0` for a routine that should keep firing however often it fails. Disabling and re-enabling a routine leaves the pause in place; resume it instead. A blocker the precheck can detect on its own is better handled by `HOLD` (above), which needs no resume.
+Failed runs in a row, reported or contract misses, count toward `max_consecutive_failures` (default 3). The run that reaches it pauses the routine: later fires are consumed as `skipped-auto-paused` (without waking the session under the routine monitor; the CronCreate fallback wakes it to skip), and that run's one notice says the routine is paused and that a reply resumes it. A `fired` run resets the count. `routines.ts resume <id>` (or a reply asking for it in chat) lifts the pause and resets the count. Editing a routine field other than `on_interrupt` lifts it too, though the next failure then pauses again. Interrupted runs neither count nor reset. `routines.ts health` shows `paused` per routine. Set `max_consecutive_failures: 0` for a routine that should keep firing however often it fails. Disabling and re-enabling a routine leaves the pause in place; resume it instead. A blocker the precheck can detect on its own is better handled by `HOLD` (above), which needs no resume.
 
 ## Routines that prepare the next step
 

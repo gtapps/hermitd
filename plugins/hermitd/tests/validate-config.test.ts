@@ -5,6 +5,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PLUGIN_ROOT } from './helpers/run';
 
+test('routine interruption routing accepts only technical or omission', () => {
+  const errors = (on_interrupt?: unknown) => validate({ routines: [{ id: 'r', skill: 's', schedule: '0 1 * * *', on_interrupt }] })
+    .errors.filter(e => e.includes('on_interrupt'));
+  expect(errors()).toEqual([]);
+  expect(errors('technical')).toEqual([]);
+  for (const invalid of ['client', true, null]) expect(errors(invalid)).toHaveLength(1);
+});
+
 test('standalone clear settings are validated and the retired flag is ignored', () => {
   const valid = { context_hygiene: { clear: { enabled: true, quiet: '1h', max_age: '24h', min_tokens: 20000 } }, tasks: { queue_nudge_minutes: 60 } };
   expect(validate(valid).errors.filter(e => /context_hygiene|tasks/.test(e))).toEqual([]);

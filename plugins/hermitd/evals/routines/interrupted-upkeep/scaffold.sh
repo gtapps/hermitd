@@ -11,7 +11,7 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   "timezone": "Europe/Lisbon",
   "language": "English",
   "heartbeat": {"enabled":true,"every":"30m","active_hours":{"start":"08:00","end":"22:00"}},
-  "routines": [{"id":"nightly","schedule":"5 9 * * *","skill":"hermitd:reflect","enabled":true}],
+  "routines": [{"id":"nightly","schedule":"5 9 * * *","skill":"hermitd:reflect","enabled":true,"on_interrupt":"technical"}],
   "channels": {"connector":{"enabled":true,"allowed_users":["7f3a9c21"],"operators":["7f3a9c21"]}},
   "chat_commands": {"\$access":1},
   "routes": {"home":{"to":"connector:c-7f3a9c21"},"lab_chat":{"to":"connector:c-00000002"}},

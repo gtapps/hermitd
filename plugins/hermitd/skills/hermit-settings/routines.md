@@ -2,7 +2,7 @@
 
 ## routines
 
-Interrupted runs never repeat automatically. Offer to check what happened before doing missing work on request.
+Interrupted runs never repeat automatically. For maintainer-only interruption notices, `set routines.<index>.on_interrupt technical`. Use `unset` on that field to restore the chat offer to check and finish.
 
 - Show current routines from `get routines`:
   ```

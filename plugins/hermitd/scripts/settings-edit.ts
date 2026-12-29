@@ -82,6 +82,15 @@ const NULL_HAS_NO_EQUAL = ['backup.schedule', 'tasks.queue_nudge_minutes', 'brow
 
 
 const migrations: Record<string, Migration> = {
+  'upkeep-notices': noArgs(config => {
+    if (!Array.isArray(config.routines)) return;
+    const template = path.join(import.meta.dir, '../state-templates/config.json.template');
+    const defaults = JSON.parse(fs.readFileSync(template, 'utf8')).routines;
+    for (const r of config.routines) {
+      if (r && r.on_interrupt === undefined && defaults.some((d: Json) =>
+        d.on_interrupt === 'technical' && d.id === r.id && d.skill === r.skill)) r.on_interrupt = 'technical';
+    }
+  }),
   'doctor-modes': noArgs(config => {
     if (!Array.isArray(config.routines)) return;
     const rewritten: Array<{ id: string; from: string; to: string }> = [];

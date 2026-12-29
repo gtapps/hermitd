@@ -23,9 +23,15 @@ export function recoveryTurnLive(dir: string, sessionId: string | undefined, las
     && (lastTurnCompleteAt == null || Date.parse(execution.at ?? '') > lastTurnCompleteAt);
 }
 
-function sameDestination(dir: string, entry: Unfinished): boolean {
-  const routine = readSettledConfig(dir).routines?.find((r: any) => r.id === entry.routine_id);
-  return routine?.enabled !== false && routine?.skill === entry.skill && (routine.chat ?? null) === (entry.chat ?? null);
+function noticeRecipient(dir: string, entry: Unfinished) {
+  const matches = readSettledConfig(dir).routines?.filter((r: any) => r?.id === entry.routine_id);
+  if (!matches?.length) return null;
+  const [routine] = matches;
+  if (routine.enabled === false || routine.skill !== entry.skill || (routine.chat ?? null) !== (entry.chat ?? null)) return null;
+  // channel-send routes by the first ID. Don't guess between conflicting active copies.
+  if (matches.some((r: any) => r.enabled !== false && r.on_interrupt !== routine.on_interrupt)) return null;
+  if (routine.on_interrupt === undefined) return 'client';
+  return routine.on_interrupt === 'technical' ? 'maintainer' : null;
 }
 
 function deferred(dir: string, now: number): boolean {
@@ -33,16 +39,15 @@ function deferred(dir: string, now: number): boolean {
   return isPaused(dir).paused || now - Date.parse(failure?.at ?? '') < 3600000;
 }
 
-export function stillLostRoutine(dir: string, key: string, store = readUnfinished(dir)): boolean {
-  const entry = store[key];
-  return entry?.state === 'unfinished' && sameDestination(dir, entry) && !deferred(dir, Date.now());
+function pendingRecipient(dir: string, entry: Unfinished | undefined) {
+  return entry?.state === 'unfinished' && !deferred(dir, Date.now()) && noticeRecipient(dir, entry);
 }
 
 // A missing route must not buy another model turn every idle minute.
 // The claimed turn still rechecks the destination immediately before sending.
 export function claimLostRoutine(dir: string, key: string, now: number): boolean {
   return withUnfinished(dir, store => {
-    if (!stillLostRoutine(dir, key, store) || (store[key].not_before ?? 0) > now) return false;
+    if (!pendingRecipient(dir, store[key]) || (store[key].not_before ?? 0) > now) return false;
     store[key].not_before = now + 86400000;
     return true;
   }) === true;
@@ -64,7 +69,7 @@ export function reconcileRoutines(dir: string, now: number): { entries: QueueReq
   const entries: QueueRequest[] = [];
   if (!deferred(dir, now)) {
     for (const [key, entry] of Object.entries(store)) {
-      if (entry.state !== 'unfinished' || (entry.not_before ?? 0) > now || !sameDestination(dir, entry)) continue;
+      if (entry.state !== 'unfinished' || (entry.not_before ?? 0) > now || !noticeRecipient(dir, entry)) continue;
       entries.push({ source: 'recovery', purpose: 'routine-lost:' + key,
         commands: [{ command: '/hermitd:hermit-routines', arg: 'lost ' + key + ' ' + entry.cause }] });
     }
@@ -86,10 +91,10 @@ export function pendingRecovery(dir: string) {
 
 // Only a delivery acknowledgement clears the notice. Reading it never spends it.
 export function lostRoutine(dir: string, key: string) {
-  const store = readUnfinished(dir);
-  const entry = store[key];
-  if (!stillLostRoutine(dir, key, store)) return { status: 'skipped', reason: 'nothing_lost' };
-  return { status: 'lost', routine_id: entry.routine_id, cause: entry.cause ?? '-' };
+  const entry = readUnfinished(dir)[key];
+  const recipient = pendingRecipient(dir, entry);
+  if (!recipient) return { status: 'skipped', reason: 'nothing_lost' };
+  return { status: 'lost', recipient, routine_id: entry.routine_id, cause: entry.cause ?? '-' };
 }
 
 export function clearLostRoutine(dir: string, key: string): void {
