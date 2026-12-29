@@ -71,8 +71,10 @@ describe('lines changed since the last dream', () => {
       const out = (await f.run({ agent_type: 'hermitd:dream-analyzer', tool_name: tool, tool_input: { file_path: target, ...input } })).stdout;
       return out && JSON.parse(out).hookSpecificOutput.permissionDecisionReason;
     };
+    // A worker's own addition: past the fence, then on the page.
+    const add = async (line: string) => { const content = fs.readFileSync(file, 'utf8') + line; expect(await reason('Write', { content })).toBe(''); fs.writeFileSync(file, content); };
     const revert = () => reason('Edit', { old_string: '9 days', new_string: '11 days' });
-    return { ...f, file, day, talk, begin, end, reason, revert, undo: () => inEnv(() => undoDream(f.dir)) };
+    return { ...f, file, day, talk, begin, end, reason, add, revert, undo: () => inEnv(() => undoDream(f.dir)) };
   }
   /** One quiet night with the old value, then the day someone corrects it. */
   function corrected(extra = '') {
@@ -91,11 +93,33 @@ describe('lines changed since the last dream', () => {
   });
   test('other changes to that page go through', async () => {
     const n = corrected(); n.begin(start + DAY);
-    for (const content of [page('9 days', '- Boxes: 6 days\n'), page('9 days').replace('## Flour', '## Suppliers'), page('9 days').replace('- Flour', '  -   Flour'), page('9 days (session b, 2026-11-08)').replace(' from order', '').replace('9 days', '9 days from order')]) {
+    for (const content of [page('9 days', '- Boxes: 6 days\n'), page('9 days').replace('## Flour', '## Suppliers'), page('9 days').replace('- Flour', '  -   Flour')]) {
       expect(await n.reason('Write', { content })).toBe('');
     }
     expect(await n.reason('Edit', { old_string: 'Lead times.', new_string: 'Delivery times.' })).toBe('');
     expect(await n.reason('Write', { content: page('11 days') }, path.join(n.dir, 'compiled/topic-new.md'))).toBe('');
+  });
+  test('a source added to a held line would free it, so it is refused too', async () => {
+    const n = corrected(); n.begin(start + DAY);
+    expect(await n.reason('Edit', { old_string: 'from order', new_string: 'from order (session b, 2026-11-08)' })).toContain('- Flour: 9 days from order');
+  });
+  test('a value corrected to one already under another heading is held', async () => {
+    const n = nights(), rows = (flour: string) => `## Flour\n- ${flour}\n## Rice\n- 9 days\n`;
+    n.day(start - 2 * DAY, rows('11 days')); n.talk(start - HOUR); n.end(n.begin(start));
+    n.day(start + 12 * HOUR, rows('9 days')); n.begin(start + DAY);
+    expect(await n.reason('Write', { content: rows('11 days') })).toContain('- 9 days');
+  });
+  test('a correction someone makes while the dream runs is held the next night, and the dream\'s own line is not', async () => {
+    const n = nights(); n.day(start - 2 * DAY, page('11 days')); n.talk(start - HOUR);
+    const run = n.begin(start); await n.add('- Written by the dream\n');
+    fs.writeFileSync(n.file, fs.readFileSync(n.file, 'utf8').replace('11 days', '9 days')); n.end(run);
+    n.talk(start + 12 * HOUR); n.begin(start + DAY);
+    expect(await n.revert()).toContain('- Flour: 9 days from order');
+    expect(await n.reason('Edit', { old_string: '- Written by the dream\n', new_string: '' })).toBe('');
+  });
+  test('an unreadable state refuses the write', async () => {
+    const n = corrected(); n.begin(start + DAY); fs.writeFileSync(path.join(n.dir, 'state/dream.json'), '{');
+    expect(await n.revert()).toContain('Cannot resolve dream write target');
   });
   test('a longer number is not the same line', async () => {
     const n = nights(); n.day(start - HOUR, 'Lead time: 1\n'); n.begin(start);
@@ -111,14 +135,14 @@ describe('lines changed since the last dream', () => {
   });
   test('lines are free again once the window passed them, and the dream may change its own', async () => {
     const n = corrected(); const run = n.begin(start + DAY);
-    fs.appendFileSync(n.file, '- Written by the dream\n');
+    await n.add('- Written by the dream\n');
     expect(n.end(run).status).toBe('complete');
     n.talk(start + 36 * HOUR); n.begin(start + 2 * DAY);
     expect(await n.reason('Write', { content: page('10 days') })).toBe('');
   });
   test('a run that did not finish keeps the lines held but not the ones it wrote', async () => {
     const n = corrected(); const run = n.begin(start + DAY);
-    fs.appendFileSync(n.file, '- Written by the dream\n');
+    await n.add('- Written by the dream\n');
     expect(n.end(run, false).status).toBe('partial');
     n.begin(start + 2 * DAY);
     expect(await n.revert()).toContain('- Flour: 9 days from order');

@@ -295,23 +295,31 @@ function facts(text: string): string[] {
   const body = text.replace(/^---[^]*?\n---(?:\n|$)/, '');
   return body.split('\n').map(line => line.trim().replace(/\s+/g, ' ')).filter(line => line && !line.startsWith('MOVED TO '));
 }
-/** The lines of a topic page that state something: its body without headings and rules, and its summary. */
+/**
+ * The lines of a topic page that state something: its body without headings and rules, and its summary. A repeat of
+ * a line ends in one more space each time, so the same value under two headings counts twice.
+ */
 export function pageLines(text: string): string[] {
-  const summary = parseFrontmatter(text)?.summary;
-  return [...facts(text).filter(line => !line.startsWith('#') && /[\p{L}\p{N}]/u.test(line)), ...(summary ? [`summary: ${summary}`] : [])];
+  const summary = parseFrontmatter(text)?.summary, seen = new Map<string, number>();
+  return [...facts(text).filter(line => !line.startsWith('#') && /[\p{L}\p{N}]/u.test(line)), ...(summary ? [`summary: ${summary}`] : [])].map(line => {
+    const repeat = seen.get(line) ?? 0;
+    seen.set(line, repeat + 1);
+    return line + ' '.repeat(repeat);
+  });
 }
 /**
- * Marks the lines changed since the last dream closed, which dream-fence keeps the workers from undoing. A line stays
- * marked until the window passes its change: until then a run may still read the older value in the evidence. A line
- * no closed run saw takes the page's modification time, or none when `own`, because the run now closing wrote it.
+ * Marks the lines changed outside the dream, which dream-fence keeps the workers from undoing. A line stays marked
+ * until the window passes its change: until then a run may still read the older value in the evidence. A line not
+ * seen before takes the page's modification time, or none when a worker of the closing `run` wrote it.
  */
-function markLines(value: State, compiled: string, own = false): void {
+function markLines(value: State, compiled: string, run?: string): void {
+  const written = new Set(run ? jsonLines(path.join(run, 'written.jsonl')).flatMap(row => row.lines.map((line: string) => `${row.page}\n${line}`)) : []);
   const marked: NonNullable<State['lines']> = {};
   for (const key of Object.keys(targetFiles('', compiled))) {
-    const name = path.basename(key), file = path.join(compiled, name), changed = own ? 0 : fs.statSync(file).mtimeMs;
+    const name = path.basename(key), file = path.join(compiled, name), changed = fs.statSync(file).mtimeMs;
     marked[name] = Object.fromEntries(pageLines(fs.readFileSync(file, 'utf8')).map(line => {
-      const at = value.lines?.[name]?.[line] ?? changed;
-      return [line, at > Date.parse(value.window_start) ? at : 0];
+      const at = value.lines?.[name]?.[line] ?? (written.has(`${name}\n${line}`) ? 0 : changed);
+      return [line, at >= Date.parse(value.window_start) ? at : 0];
     }));
   }
   value.lines = marked;
@@ -396,8 +404,7 @@ function closeRun(dir: string, value: State, result: Json, abandoned = false): J
   fs.rmSync(path.join(run, 'inputs'), { recursive: true, force: true });
   writeFileAtomic(path.join(run, 'finished.json'), JSON.stringify(digest) + '\n', 0o600);
   appendJsonlLine(path.join(dir, 'state/dream-log.jsonl'), JSON.stringify(digest));
-  // An abandoned run closes the next night, when its own writes and the day's edits look alike: leave both marked.
-  if (!abandoned) markLines(value, manifest.compiled_dir, true);
+  markLines(value, manifest.compiled_dir, run);
   value.running = null;
   saveState(dir, value);
   retainRuns(dir);
