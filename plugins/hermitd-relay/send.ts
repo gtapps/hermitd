@@ -21,6 +21,7 @@ try {
   const deadline = performance.now() + wait * 1000;
   const body = {
     chat_id: chatId, text, ...(thread ? { thread_id: thread } : {}),
+    ...(!reply_to && !wake && { notice: true }),
     reply_to, ...(process.env.HERMIT_FINAL === '1' ? { final: true } : {}), wake,
   };
   for (;;) {
