@@ -543,12 +543,12 @@ describe('hermitd:later-check ledger marks', () => {
 });
 
 
-test('dispatch persists unfinished occurrence with the consumed mark and configured skill', withDir(async dir => {
-  writeConfig(dir, [ROUTINE()]);
+test('dispatch saves the consumed mark, skill and chat', withDir(async dir => {
+  writeConfig(dir, [ROUTINE({ chat: 'discord:555' })]);
   writeSchedule(dir, { 'test-routine': { last_consumed_mark: '2026-07-15T08:00:00.000Z' } });
   await run(dir, '2026-07-15T09:00:00Z');
   const entries = JSON.parse(fs.readFileSync(hermit(dir, 'state/routine-unfinished.json'), 'utf8'));
-  expect(entries['test-routine@2026-07-15T09:00:00.000Z']).toMatchObject({ state: 'dispatched', skill: 'hermitd:reflect', delivery: 'monitor' });
+  expect(entries['test-routine@2026-07-15T09:00:00.000Z']).toMatchObject({ state: 'dispatched', skill: 'hermitd:reflect', delivery: 'monitor', chat: 'discord:555' });
 }));
 
 test('next due call uses a changed timezone without a restart', withDir(async (dir) => {

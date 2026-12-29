@@ -125,8 +125,12 @@ describe('routine-precheck', () => {
       { id: 'heavy', schedule: '0 9 * * *', skill: 'my-plugin:thing', enabled: true, model: 'haiku', effort: 'low', reflect_after: true, chat: 'discord:555', thread: 'per-run' },
       { id: 'plain', schedule: '0 9 * * *', skill: 'my-plugin:other', enabled: true, model: null },
     ] }));
+    fs.writeFileSync(hermit(dir, 'state/runtime.json'), JSON.stringify({ cc_session_id: 'resident' }));
     const heavy = await runScript('routines.ts', { args: ['precheck', 'heavy', 'monitor'], cwd: dir });
     expect(JSON.parse(heavy.stdout)).toEqual({ status: 'proceed', skill: 'my-plugin:thing', model: 'haiku', effort: 'low', reflect_after: true, chat: 'discord:555', thread: 'per-run' });
+    expect(Object.values(readUnfinished(hermit(dir)))[0]).toMatchObject({
+      routine_id: 'heavy', state: 'started', delivery: 'monitor', session_id: 'resident', chat: 'discord:555',
+    });
     const plain = await runScript('routines.ts', { args: ['precheck', 'plain', 'monitor'], cwd: dir });
     expect(JSON.parse(plain.stdout)).toEqual({ status: 'proceed', skill: 'my-plugin:other' });
   }));
@@ -271,4 +275,16 @@ for (const event of ['started', 'fired']) test('a finish after a later ' + event
   fs.appendFileSync(metricsPath(dir), JSON.stringify({ routine_id: 'brief', event, ts: '2026-11-14T11:00:00Z' }) + '\n');
   expect((await runScript('routines.ts', { cwd: dir, args: ['finish', 'brief'] })).exitCode).toBe(0);
   expect(Object.keys(readUnfinished(root))).toEqual(['brief@' + mark]);
+}));
+
+test('fallback precheck saves the latest scheduled fire in UTC', withDir(async dir => {
+  const routine = { id: 'brief', skill: 'test:run', schedule: '0 9 * * *', enabled: true, chat: 'discord:555' };
+  fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ timezone: 'UTC', routines: [routine] }));
+  fs.writeFileSync(hermit(dir, 'state/runtime.json'), JSON.stringify({ cc_session_id: 'resident' }));
+  expect((await run('brief', dir)).exitCode).toBe(0);
+  const [entry] = Object.values(readUnfinished(hermit(dir)));
+  const fire = new Date(entry.started_at!);
+  if (fire.getUTCHours() < 9) fire.setUTCDate(fire.getUTCDate() - 1);
+  fire.setUTCHours(9, 0, 0, 0);
+  expect(entry).toMatchObject({ state: 'started', delivery: 'cron-create', session_id: 'resident', chat: routine.chat, mark: fire.toISOString() });
 }));
