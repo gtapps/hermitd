@@ -58,6 +58,16 @@ export function stillLostRoutine(dir: string, key: string): boolean {
   return entry?.state === 'lost' && !entry.notified;
 }
 
+// A queued prompt may already own execution.json when the abort report arrives.
+export function abortStartedRoutines(dir: string, session: string, endedAt: number): void {
+  clearEntries(dir, entry => {
+    if (entry.state !== 'started' || entry.session_id !== session
+        || !(Date.parse(entry.retry_started_at ?? entry.started_at ?? '') <= endedAt)) return false;
+    logRoutineEvent(entry.routine_id, 'failed-interrupted', dir, entry.delivery, 'aborted:-');
+    return true;
+  });
+}
+
 export function reconcileRoutines(dir: string, now: number, lastTurnCompleteAt?: number | null): { entries: QueueRequest[]; pending: boolean } {
   const config = readSettledConfig(dir);
   const sessionId = readJson(path.join(dir, 'state/runtime.json'))?.cc_session_id;
@@ -79,14 +89,17 @@ export function reconcileRoutines(dir: string, now: number, lastTurnCompleteAt?:
         pending = true;
         continue;
       }
+      let updateOptOut = false;
       if (entry.state === 'interrupted') {
         const routine = config.routines?.find((r: any) => r.id === entry.routine_id);
-        const reason = entry.cause === 'planned' ? 'planned' : !enabledRoutine(config, entry) ? 'disabled'
-          : routine.retry_after_crash === false ? 'optout' : superseded(dir, entry, store, rows ??= ledger(dir)) ? 'superseded' : null;
-        if (reason) { close(reason); continue; }
+        if (entry.cause === 'planned') { close('planned'); continue; }
+        if (!enabledRoutine(config, entry)) { close('disabled'); continue; }
+        if (routine.retry_after_crash === false && entry.cause !== 'update') { close('optout'); continue; }
+        if (superseded(dir, entry, store, rows ??= ledger(dir))) { close('superseded'); continue; }
+        updateOptOut = routine.retry_after_crash === false;
       }
       const age = now - Date.parse(entry.started_at ?? entry.dispatched_at ?? entry.mark);
-      if (age > RETRY_WINDOW_MS || (entry.state === 'interrupted' && entry.attempts >= 1)) {
+      if (updateOptOut || age > RETRY_WINDOW_MS || (entry.state === 'interrupted' && entry.attempts >= 1)) {
         if (entry.state !== 'lost') logRoutineEvent(entry.routine_id, 'failed-interrupted', dir, entry.delivery, `lost:${entry.cause ?? '-'}`);
         entry.state = 'lost';
       }
@@ -163,7 +176,7 @@ export function lostRoutine(dir: string, key: string) {
     const entry = store[key];
     if (entry?.state !== 'lost' || entry.notified) return { status: 'skipped', reason: 'nothing_lost' };
     entry.notified = true;
-    return { status: 'lost', routine_id: entry.routine_id, cause: entry.cause ?? '-' };
+    return { status: 'lost', routine_id: entry.routine_id, cause: entry.cause ?? '-', repeated: entry.attempts > 0 };
   }) ?? { status: 'skipped', reason: 'nothing_lost' };
 }
 

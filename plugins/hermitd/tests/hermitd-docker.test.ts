@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { PLUGIN_ROOT, SCRIPTS_DIR, runBash } from './helpers/run';
 import { setupWorkdir, freshDirFactory, hermit, write, readJson } from './helpers/workdir';
 import { appliedSet, contextsName } from '../scripts/lib/approval';
-import { doctorPassStub, listDuplicateScopes, runInterruptedBash } from './helpers/plugin-update';
+import { seedRunningRoutine, doctorPassStub, listDuplicateScopes, runInterruptedBash } from './helpers/plugin-update';
 
 const { freshDir: freshDockerHome, cleanup: cleanupDockerHomes } = freshDirFactory('hermit-docker-home-');
 afterAll(cleanupDockerHomes);
@@ -745,6 +745,8 @@ exit 0
       const runUpdate = scenario === 'interrupted'
         ? (script: string, opts: NonNullable<Parameters<typeof runBash>[1]>) => runInterruptedBash(script, opts, `${callsFile}.ready`)
         : runBash;
+      const active = ['busy', 'plugins-only', 'full', 'cc-only'].includes(scenario);
+      if (active) seedRunningRoutine(proj);
       const r = await runUpdate(path.join(SCRIPTS_DIR, 'hermitd-docker.sh'), {
         args: ['update', ...(scenario.startsWith('plugins-only') ? ['--plugins-only'] : scenario === 'cc-only' ? ['--cc-only'] : []), '--yes'], cwd: proj,
         env: {
@@ -754,6 +756,7 @@ exit 0
           UPDATE_SCENARIO: scenario, DOCKER_STUB_CALLS: callsFile, DOCKER_STUB_LIST: path.join(stub, 'list.json'),
         },
       });
+      if (active) expect(readJson(hermit(proj, 'state/routine-unfinished.json')).weekly.state).toBe('interrupted');
       expect(r.stderr).not.toContain('project-wrapper-ran');
       if (outerState) {
         expect(fs.readFileSync(path.join(outerState.dir, 'update-history.jsonl'), 'utf8')).toBe('host log\n');
@@ -845,7 +848,7 @@ exit 0
         }
         expect(idx(' down')).toBeLessThan(idx(' up -d'));
       }
-      if (scenario === 'busy') expect(r.stdout).toContain('still busy (execution_not_idle); restarting now');
+      if (scenario === 'busy') expect(r.stdout).toContain('still busy running routine weekly (execution_not_idle); restarting now');
       if (scenario === 'cc-only') {
         expect(idx('claude plugin update ')).toBe(-1);
       } else {

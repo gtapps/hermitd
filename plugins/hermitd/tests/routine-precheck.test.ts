@@ -326,3 +326,24 @@ test('eligible retry emits an already-sent digest; forged retry emits none', wit
   const cli = await runScript('routines.ts', { cwd: dir, args: ['recover', '--context', 'retry-me'] });
   expect(JSON.parse(cli.stdout).retry).toMatchObject({ cause: 'unclean', already_sent: [] });
 }));
+
+import { abortStartedRoutines, reconcileRoutines } from '../scripts/lib/routines/recover';
+import { logMessage } from '../scripts/lib/channel-log';
+for (const delivery of ['monitor', 'cron-create']) test(`an update spends one ${delivery} retry and preserves its history`, withDir(async dir => {
+  retryFixture(dir);
+  const root = hermit(dir);
+  fs.writeFileSync(hermit(dir, 'state/runtime.json'), JSON.stringify({ cc_session_id: 'current' }));
+  fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ timezone: 'UTC', channels: { custom: { default_chat_id: 'home' } },
+    routines: [{ ...retryRoutine, chat: 'custom:owned' }] }));
+  const precheck = (args: string[]) => runScript('routines.ts', { cwd: dir, args: ['precheck', 'retry-me', ...args] });
+  await precheck([delivery]);
+  const entry = Object.values(readUnfinished(root)).find(e => e.state === 'started')!;
+  const end = Date.parse(entry.started_at!);
+  logMessage(root, { source: 'custom', chat_id: 'owned', direction: 'out', ts: entry.started_at!, text: 'First part' });
+  stampInterrupted(root, 'update', 'current');
+  const retry = await precheck(['--retry', entry.mark, '--delivery', delivery]);
+  expect(JSON.parse(retry.stdout).retry).toMatchObject({ cause: 'update', already_sent: ['First part'] });
+  abortStartedRoutines(root, 'current', end);
+  stampInterrupted(root, 'update', 'current');
+  expect(reconcileRoutines(root, Date.now()).entries.map(e => e.purpose)).toEqual([`routine-lost:retry-me@${entry.mark}`]);
+}));

@@ -6,6 +6,7 @@
 
 import { bunProblem, pathBun } from './host-bun';
 import fs from 'node:fs';
+import { stampUpdateInterruption } from './routines/unfinished';
 import path from 'node:path';
 import { readSettledConfig } from './config-read';
 import { readHermitMeta } from './plugin-siblings';
@@ -138,6 +139,7 @@ export function hostTarget(projectDir: string, options: { ccUpdate: boolean } = 
         err('[hermit] Stop failed; resident was not restarted.');
         return false;
       }
+      stampUpdateInterruption(stateDir);
       if (offline) {
         try {
           const result = await run(offline.argv, { stderr: 'pipe' });

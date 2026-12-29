@@ -254,7 +254,8 @@ if (retryEntry) {
     store[retryKey].state = 'started';
     store[retryKey].retry = true;
     store[retryKey].skill = routine.skill;
-    store[retryKey].started_at ??= new Date().toISOString();
+    store[retryKey].retry_started_at = new Date().toISOString();
+    store[retryKey].started_at ??= store[retryKey].retry_started_at;
     store[retryKey].session_id = readJson(path.join(HERMIT_ROOT, 'state/runtime.json'))?.cc_session_id;
     return true;
   });

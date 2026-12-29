@@ -1303,3 +1303,35 @@ test('bridge payloads bound escaped Unicode results before spawning the sender',
   expect(await call(wd, 'finalize', payload)).toEqual({ decision: 'ok' });
   expect(fs.readFileSync(path.join(wd.dir, 'reply.out'), 'utf8')).toEndWith('The rest of this result was cut.');
 });
+
+import { stampUpdateInterruption } from '../scripts/lib/routines/unfinished';
+for (const delivery of ['monitor', 'cron-create']) {
+  for (const scenario of ['late Esc', 'new run', 'chat during run']) test(`${delivery}: update after ${scenario}`, async () => {
+    const { wd, dir } = fixture();
+    const at = Date.now() - 1000;
+    const mark = new Date(at).toISOString();
+    const later = new Date(at + 1).toISOString();
+    const start = (time: string) => markStarted(dir, {
+      routine_id: 'r', skill: 'test:run', session_id: 'resident', delivery, mark: time, started_at: time,
+    });
+    start(mark);
+    const execution = { state: 'in_flight', cc_session_id: 'resident', at: later, source: 'channel:example' };
+    const file = path.join(dir, 'state/execution.json');
+    fs.writeFileSync(file, JSON.stringify(execution));
+    if (scenario === 'new run') start(later);
+    if (scenario !== 'chat during run') {
+      await call(wd, 'turn-end', JSON.stringify({ at, reason: 'aborted' }));
+      expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual(execution);
+      expect(readUnfinished(dir)[`r@${mark}`]).toBeUndefined();
+      expect(JSON.parse(fs.readFileSync(path.join(dir, 'state/routine-metrics.jsonl'), 'utf8'))).toMatchObject({
+        event: 'failed-interrupted', detail: 'aborted:-',
+      });
+    }
+    stampUpdateInterruption(path.join(dir, 'state'));
+    stampInterrupted(dir, 'planned');
+    if (scenario === 'late Esc') expect(readUnfinished(dir)).toEqual({});
+    else expect(Object.values(readUnfinished(dir))).toEqual([expect.objectContaining({
+      mark: scenario === 'new run' ? later : mark, state: 'interrupted', cause: 'update',
+    })]);
+  });
+}

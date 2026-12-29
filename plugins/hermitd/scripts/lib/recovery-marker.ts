@@ -14,7 +14,7 @@ function withMarker(dir: string, body: (file: string) => void): void {
 }
 
 export function markRecoveryPending(dir: string): void {
-  withMarker(dir, file => fs.writeFileSync(file, ''));
+  withMarker(dir, file => fs.writeFileSync(file, '', { flag: 'wx' }));
 }
 
 export function clearRecoveryPendingIf(dir: string, isEmpty: () => boolean): void {

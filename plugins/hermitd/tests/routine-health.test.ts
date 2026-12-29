@@ -491,12 +491,12 @@ import { classifySource } from '../scripts/lib/trigger-source';
 
 test('interrupted closures count causes without failure or orphan counts, including dispatch-only closes', () => {
   const lines: string[] = [];
-  for (const cause of ['api', 'unclean', 'planned', '-']) {
+  for (const cause of ['api', 'unclean', 'planned', 'update', '-']) {
     lines.push(row('r', 'dispatched', daysAgo(2)));
     lines.push(JSON.stringify({ routine_id: 'r', event: 'failed-interrupted', ts: daysAgo(2), detail: `lost:${cause}` }));
   }
   const e = only(lines);
-  expect(e).toMatchObject({ interrupted: { api: 1, unclean: 1, planned: 1, '-': 1 }, failure_total: 0,
+  expect(e).toMatchObject({ interrupted: { api: 1, unclean: 1, planned: 1, update: 1, '-': 1 }, failure_total: 0,
     failures: {}, orphan_terminals: 0, unhandled: 0, unhandled_open: false, open_attempt: false });
 });
 

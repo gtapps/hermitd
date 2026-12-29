@@ -11,6 +11,7 @@
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { stampUpdateInterruption } from './routines/unfinished';
 import os from 'node:os';
 import path from 'node:path';
 import { HOST_BEHIND, behindMessage, rendererCheck, liveInputsMatch } from './approval';
@@ -220,6 +221,7 @@ export function dockerTarget(projectDir: string, mode: { ccOnly: boolean; plugin
       checkRenderer();
       const down = await step(['bounce-down', filesSet, String(pluginsOnly)]);
       if (down.code !== 0) throw new UpdateExit(down.code, false, 'container_bounce_failed');
+      stampUpdateInterruption(stateDir());
       if (offline) {
         try {
           const result = await oneOff(offline.argv, { stderr: 'pipe' });

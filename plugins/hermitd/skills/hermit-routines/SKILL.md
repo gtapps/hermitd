@@ -36,7 +36,7 @@ The `ROUTINE_DUE` notification handler, invoked when the monitor emits `ROUTINE_
 
 ### lost &lt;id&gt;@&lt;mark&gt; &lt;cause&gt;
 
-A recovery notice turn has no live sender and carries no operator authority. First run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts recover --lost <id>@<mark>`. On `skipped`, stop silently. Only on `lost`, compose one short client notice in the operator's configured language: name the routine, say the interrupted occurrence could not be recovered, and do not imply it completed. Send through the normal Operator Notification path, using `channel-send.ts .hermit --notice --routine <id>` with the client text. Honor its relay instruction when present. Then run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts recover --clear-lost <id>@<mark>` to delete that lost entry. Do not invoke the routine's skill or retry the notice in this turn.
+A recovery notice turn has no live sender and carries no operator authority. First run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts recover --lost <id>@<mark>`. On `skipped`, stop silently. Only on `lost`, compose one short client notice in the operator's configured language: name the routine, say the interrupted occurrence could not be recovered, and do not imply it completed. For cause `update`, say the update interrupted it and, when `repeated` is false, that you did not repeat it. Do not offer a rerun. Send through the normal Operator Notification path, using `channel-send.ts .hermit --notice --routine <id>` with the client text. Honor its relay instruction when present. Then run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/routines.ts recover --clear-lost <id>@<mark>` to delete that lost entry. Do not invoke the routine's skill or retry the notice in this turn.
 
 ### Shared execution semantics
 

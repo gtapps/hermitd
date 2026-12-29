@@ -15,7 +15,8 @@ export type Unfinished = {
   started_at?: string;
   session_id?: string;
   state: 'dispatched' | 'started' | 'awaiting' | 'interrupted' | 'lost';
-  cause?: 'unclean' | 'planned' | 'api';
+  cause?: 'unclean' | 'planned' | 'api' | 'update';
+  retry_started_at?: string;
   attempts: number;
   retry?: boolean;
   not_before?: string;
@@ -45,7 +46,7 @@ export function withUnfinished<T>(dir: string, body: (store: UnfinishedStore) =>
       const result = body(store);
       if (JSON.stringify(store) === before) return result;
       if (Object.keys(store).length) {
-        writeFileAtomic(file, JSON.stringify(store) + '\n');
+        writeFileAtomic(file, JSON.stringify(store) + '\n', undefined, { temporary: `${file}.${crypto.randomUUID()}.tmp` });
         markRecoveryPending(dir);
       } else { try { fs.unlinkSync(file); } catch {} }
       return result;
@@ -78,10 +79,18 @@ export function clearEntries(dir: string, matches: (entry: Unfinished, key: stri
   });
 }
 
+// The update has stopped the resident. A completed run has already cleared its entry.
+// Boot only stamps open entries, so it leaves this interruption and its retry budget intact.
+export function stampUpdateInterruption(stateDir: string): void {
+  const session = readJson(path.join(stateDir, 'runtime.json'))?.cc_session_id;
+  if (session) stampInterrupted(path.dirname(stateDir), 'update', session);
+}
+
 export function stampInterrupted(dir: string, cause: Unfinished['cause'], sessionId?: string): void {
   withUnfinished(dir, store => {
     for (const entry of Object.values(store)) {
       if (!['dispatched', 'started', 'awaiting'].includes(entry.state)) continue;
+      if (cause === 'update' && (!sessionId || entry.state !== 'started')) continue;
       if (sessionId !== undefined && (entry.session_id !== sessionId || entry.state === 'dispatched')) continue;
       entry.state = 'interrupted';
       entry.cause = cause;

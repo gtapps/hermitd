@@ -210,3 +210,30 @@ test('an Esc-aborted retry closes with aborted:- even when its original cause is
   expect(reconcileRoutines(dir, now)).toEqual({ entries: [], pending: false });
   expect(rows(dir).at(-1).detail).toBe('aborted:-');
 });
+
+for (const delivery of ['monitor', 'cron-create']) {
+  for (const scenario of ['retry', 'optout', 'disabled', 'removed', 'skill', 'superseded', 'paused']) test(`update: ${delivery} ${scenario}`, () => {
+    const dir = fixture({ retry_after_crash: ['retry', 'paused'].includes(scenario) });
+    withUnfinished(dir, s => { Object.assign(s[key], { state: 'started', delivery, session_id: 'current' }); });
+    stampInterrupted(dir, 'update', 'current');
+    stampInterrupted(dir, 'planned');
+    if (scenario === 'superseded') markDispatched(dir, { routine_id: 'r', skill: 'test:run', mark: new Date(now + 60000).toISOString(), delivery });
+    if (['disabled', 'removed', 'skill'].includes(scenario)) fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({
+      routines: scenario === 'removed' ? [] : [{ id: 'r', enabled: scenario !== 'disabled', skill: scenario === 'skill' ? 'changed' : 'test:run', retry_after_crash: false }],
+    })));
+    if (scenario === 'paused') setPause(dir, { reason: 'operator', by: 'test' });
+    const result = reconcileRoutines(dir, now);
+    if (scenario === 'retry') {
+      expect(result.entries[0].commands[0].arg).toBe(`run r --retry ${mark} --delivery ${delivery}`);
+      expect(stillPendingRoutine(dir, key, now)).toBe(true);
+    } else if (scenario === 'optout') {
+      expect(result.entries.map(e => e.purpose)).toEqual([`routine-lost:${key}`]);
+      expect(lostRoutine(dir, key)).toMatchObject({ status: 'lost', cause: 'update', repeated: false });
+      expect(reconcileRoutines(dir, now).entries).toEqual([]);
+      expect(rows(dir)).toHaveLength(1);
+    } else {
+      expect(result.entries).toEqual([]);
+      expect(!!readUnfinished(dir)[key]).toBe(scenario === 'paused');
+    }
+  });
+}
