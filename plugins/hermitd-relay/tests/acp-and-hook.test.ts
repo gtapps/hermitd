@@ -814,7 +814,7 @@ test('menu discovery needs a supporting poll and translates only listed one-line
 });
 
 describe('a /name sent before the menu', () => {
-  const start = async (text: string, version = 2, waitMs?: string) => {
+  const start = async (text: string | undefined, version = 2, waitMs?: string) => {
     const a = await adapter([], version, waitMs);
     const chat_id = `acp:${a.sid}`;
     const poll = async (wait = 0, headers: Record<string, string> = { 'X-Relay-Describe': '1' }) => (await (await fetch(`http://127.0.0.1:${a.port}/events?wait=${wait}`, {
@@ -825,8 +825,10 @@ describe('a /name sent before the menu', () => {
     const prompt = (text: string) => a.write({ jsonrpc: '2.0', id: id++, method: 'session/prompt', params: { sessionId: a.sid, prompt: [{ type: 'text', text }] } });
     // A later response on the same input stream proves earlier lines were processed.
     const settle = async () => { const sync = id++; a.write({ jsonrpc: '2.0', id: sync, method: 'authenticate' }); await a.next(m => m.id === sync); };
-    prompt(text);
-    await settle();
+    if (text !== undefined) {
+      prompt(text);
+      await settle();
+    }
     return { ...a, poll, describeMenu, prompt, settle };
   };
   const menu = [{ name: 'issues', description: 'Issues' }, { name: 'recall', description: 'Search', kind: 'skill' }];
@@ -838,6 +840,20 @@ describe('a /name sent before the menu', () => {
     await a.describeMenu(menu);
     expect(await a.poll()).toEqual(['!issues open']);
     expect(await a.poll()).toEqual([]);
+    await a.close();
+  });
+
+  for (const [version, method] of [[1, 'session/load'], [2, 'session/resume']] as const) test(`${method} waits for the refreshed menu`, async () => {
+    const a = await start(undefined, version);
+    expect(await a.poll()).toEqual(['describe']);
+    await a.describeMenu([]);
+    a.write({ jsonrpc: '2.0', id: 2, method, params: { sessionId: a.sid, cwd: dir, mcpServers: [] } });
+    expect((await a.next(m => m.id === 2)).result).toBeDefined();
+    a.prompt('/issues');
+    await a.settle();
+    expect(await a.poll()).toEqual(['describe']);
+    await a.describeMenu(menu);
+    expect(await a.poll()).toEqual(['!issues']);
     await a.close();
   });
 
