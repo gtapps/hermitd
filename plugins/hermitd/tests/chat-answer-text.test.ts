@@ -4,6 +4,8 @@ import path from 'node:path';
 
 const root = path.resolve(import.meta.dir, '..');
 const ALLOWED = '.hermit/bin/hermitd-run task answer .hermit';
+// The whole command, so nothing can be chained before or after it.
+const SHAPE = /^\.hermit\/bin\/hermitd-run task answer \.hermit(?: \[?<[\w-]+>\]?)? --chat <key> --user <sender-id> --reply (?:'?<token>'?|yes)$/;
 
 // Auto mode suspends the `bun */scripts/task.ts*` allow rule and can deny an answer that arrived
 // mid-turn; the literal hermitd-run rule still applies, and settings-gate.ts checks the sender.
@@ -16,7 +18,7 @@ test('shipped skills and prompts record a chat answer only through the allowed c
     const text = fs.readFileSync(path.join(root, file), 'utf8');
     for (const [command] of text.matchAll(/[^`]*\btask(?:\.ts)?["']?\s+answer\b[^`]*--chat\b[^`]*/g)) {
       taught++;
-      if (!command.trim().startsWith(ALLOWED) || /&&|;/.test(command)) wrong.push(`${file}: ${command.trim()}`);
+      if (!SHAPE.test(command.trim())) wrong.push(`${file}: ${command.trim()}`);
     }
   }
   expect(wrong).toEqual([]);
