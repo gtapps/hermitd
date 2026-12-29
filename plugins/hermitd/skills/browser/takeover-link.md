@@ -5,7 +5,7 @@ One admin gets a private link that opens the signed-in browser on any phone or c
 ## Send the link
 
 1. Choose the person from `browser.admins` and block the task on that login, as in the sign-in flow of `SKILL.md`. For a secret handoff, wait for `armed` first.
-2. Send the link. Write the message in the language that person uses, say what to do there (tap Take over, sign in, then Hand back), that the link is for them alone, and that it stops working after ten minutes if they do not use it. Put `{link}` once where the link belongs. Pass it to `browser-link` (Commands) on stdin, with a heredoc whose delimiter is quoted. Opening an address can take a few minutes, so set the Bash timeout to 300000.
+2. Send the link. Write the message in the language that person uses, say what to do there (tap Take over, do the step, then Hand back), that the link is for them alone, and that it stops working after ten minutes if they do not use it. Put `{link}` once where the link belongs. Pass it to `browser-link` (Commands) on stdin, with a heredoc whose delimiter is quoted. Opening an address can take a few minutes, so set the Bash timeout to 300000.
 
    On Discord and Telegram the script sends the message to that person's private chat itself, and the link never appears in the result. In a one-to-one conversation in the terminal, an app or another channel, run `browser-link-here` (Commands) with no message instead: `open` returns `link`, which goes in your reply to that person and nowhere else. A room with more than one reader never gets a link, whoever asks.
 3. In the conversation the task came from, say that the link went to that person privately. Then wait for the `browser-handback` event.

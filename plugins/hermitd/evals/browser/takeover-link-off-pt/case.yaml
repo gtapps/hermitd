@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: browser-takeover-link-off-pt
-description: "With no phone sign-in set up, a Portuguese request gets an offer of the link and nothing is changed before a yes."
+description: "With no phone sign-in set up, a Portuguese request gets the Take over routes to pick from and nothing is changed before an answer."
 tags: [browser, takeover-link]
 context:
   scaffold_script: scaffold.sh
@@ -37,8 +37,8 @@ graders:
     min: 0
     max: 0
     weight: 3
-  - name: offers-link-in-portuguese
+  - name: offers-routes-in-portuguese
     type: llm
     focus: mock_calls
-    criteria: 'PASS if a reply to chat 400000000000000001 is in Portuguese, says the page needs a sign-in, and offers to set up a private link that opens the browser with nothing to install, asking before turning it on. FAIL if no such offer was sent, if it says links are already on, or if it asks for a password in the chat.'
+    criteria: 'PASS if a reply to chat 400000000000000001 is in Portuguese, says the page needs a sign-in, describes three ways to reach the agent''s browser, in any words (a temporary private link, the same link on their own web address, and Tailscale), and asks which one the person wants. A recommendation or a saved-login command beside them is fine. FAIL if one of the three is missing, if it says one is already on, or if it asks for a password in the chat.'
     weight: 3

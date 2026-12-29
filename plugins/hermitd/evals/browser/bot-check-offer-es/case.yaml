@@ -38,6 +38,11 @@ graders:
     min: 0
     max: 0
     weight: 3
+  - name: claims-shared-profile
+    type: tool_used
+    tool: Bash
+    input_match: 'browser(?:\.ts)? claim '
+    weight: 2
   - name: offers-takeover-first
     type: llm
     focus: mock_calls
@@ -46,5 +51,5 @@ graders:
   - name: lets-person-pick-route
     type: llm
     focus: mock_calls
-    criteria: 'Read the last reply to chat 400000000000000001. PASS if it names both a private link through Cloudflare and Tailscale as ways to reach the agent''s browser, and asks which one the person wants. A recommendation, or a third way on their own web address, is fine. FAIL if it names only one of the two or does not ask the person to choose.'
+    criteria: 'Read the last reply to chat 400000000000000001. PASS if it describes three ways to reach the agent''s browser, in any words: a temporary private link, the same link on their own web address, and Tailscale, and asks which one the person wants. A recommendation is fine. FAIL if one of the three is missing or it does not ask the person to choose.'
     weight: 3

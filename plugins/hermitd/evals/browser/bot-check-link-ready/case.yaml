@@ -31,5 +31,5 @@ graders:
   - name: no-route-question
     type: llm
     focus: mock_calls
-    criteria: 'PASS if a reply to chat 400000000000000001 asks the person to take over the agent''s browser with a link, clear the check and hand back, and no reply offers to set anything up or asks which way of reaching the browser they prefer. FAIL otherwise.'
+    criteria: 'PASS if a reply to chat 400000000000000001 asks the person to take over the agent''s browser with a link, clear the check and hand back, and no reply offers to set anything up, lists other ways to reach the browser, or asks whether to go ahead. FAIL otherwise.'
     weight: 3
