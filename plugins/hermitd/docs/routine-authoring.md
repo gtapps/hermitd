@@ -270,7 +270,7 @@ When routines fire together, the run takes the narrowest of these, or `operator`
 
 ## Interrupted runs
 
-After a crash, update, API outage or usage limit interrupts a started run, the default (also `retry_after_crash: false`) is one notice in the routine's chat offering to finish it. An authorized yes means check what already happened first. A dispatch with no start evidence in the store or ledger can still run within six hours. The monitor already ran its read-only gate and does not repeat it. Effects in custom gates violate that contract and cannot be detected.
+After a crash, update, API outage or usage limit interrupts a started run, the default (also `retry_after_crash: false`) is one notice in the routine's chat offering to finish it. An authorized yes means check what already happened first. After a crash or update, a dispatch with no start evidence in the store or ledger can still run within six hours. The monitor already ran its read-only gate and does not repeat it. Effects in custom gates violate that contract and cannot be detected.
 
 Set `retry_after_crash: true` only when safe to continue automatically. This permits one retry within six hours, including updates. Both inline and delegated runs receive up to ten outbound first lines in `retry.already_sent`. Check external effects independently. If interrupted again or out of time, the agent sends the notice. See [operations](always-on-ops.md#interrupted-runs) for timing and exclusions.
 

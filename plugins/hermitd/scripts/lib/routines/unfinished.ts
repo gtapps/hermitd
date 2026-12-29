@@ -88,6 +88,11 @@ export function stampUpdateInterruption(stateDir: string): void {
   if (session) stampInterrupted(path.dirname(stateDir), 'update', session);
 }
 
+const delegated = new Set(['subagent', 'workflow', 'teammate', 'cloud session', 'MCP task']);
+export function delegatedRunning(tasks: any[]): boolean {
+  return tasks.some(task => task.status === 'running' && delegated.has(task.type));
+}
+
 export function stampInterrupted(dir: string, cause: Unfinished['cause'], sessionId?: string, workerRunning = false): void {
   withUnfinished(dir, store => {
     for (const entry of Object.values(store)) {

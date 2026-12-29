@@ -2808,6 +2808,12 @@ function parseRestartFlags(args: string[]): { quiet: boolean; boot: string | nul
 
 export type UpgradeReadiness = { status: 'ready' } | { status: 'timeout'; reason: string };
 
+function upgradeBoundary(dir: string): ReturnType<typeof passesExecutionBoundary> {
+  const session = readRuntimeJson(path.join(dir, 'state'))?.cc_session_id;
+  return session && Object.values(readUnfinished(dir)).some(e => e?.session_id === session && e.state === 'awaiting')
+    ? { ok: false, reason: 'worker-running' } : passesExecutionBoundary(dir);
+}
+
 /** Wait for migrations first, then a quiet execution boundary. */
 export async function awaitUpgrade(hermitRoot: string, expected: Record<string, string> = {}, options: {
   evolveCapMs?: number;
@@ -2830,7 +2836,7 @@ export async function awaitUpgrade(hermitRoot: string, expected: Record<string, 
   }
   const quietStart = now();
   for (;;) {
-    const boundary = (options.boundary ?? passesExecutionBoundary)(hermitRoot);
+    const boundary = (options.boundary ?? upgradeBoundary)(hermitRoot);
     if (boundary.ok) return { status: 'ready' };
     const remaining = (options.quietCapMs ?? 15 * 60 * 1000) - (now() - quietStart);
     if (remaining <= 0) return { status: 'timeout', reason: boundary.reason.replaceAll('-', '_') };
@@ -2875,11 +2881,7 @@ if (import.meta.main) {
       console.log(JSON.stringify({ error: 'invalid_seconds' }));
       process.exit(1);
     }
-    console.log(JSON.stringify(await awaitUpgrade(REAL_WORLD.paths.hermitRoot, {}, { quietCapMs: seconds * 1000, boundary: dir => {
-      const session = readRuntimeJson(path.join(dir, 'state'))?.cc_session_id;
-      return session && Object.values(readUnfinished(dir)).some(e => e?.session_id === session && e.state === 'awaiting')
-        ? { ok: false, reason: 'worker-running' } : passesExecutionBoundary(dir);
-    } })));
+    console.log(JSON.stringify(await awaitUpgrade(REAL_WORLD.paths.hermitRoot, {}, { quietCapMs: seconds * 1000 })));
   } else if (subcommand === 'restart') {
     const reason = process.argv[3] ?? 'manual';
     const flags = parseRestartFlags(process.argv.slice(4));

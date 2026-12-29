@@ -1,4 +1,4 @@
-import { stampInterrupted } from './lib/routines/unfinished';
+import { delegatedRunning, stampInterrupted } from './lib/routines/unfinished';
 import { turnEnded } from './lib/turn-state';
 // stop-failure-stamp.ts — StopFailure hook
 //
@@ -63,8 +63,7 @@ async function main(payload: Json): Promise<void> {
   const file = path.join(stateDir, 'stop-failure.json');
   try {
     writeFileAtomic(file, JSON.stringify(stamp) + '\n', undefined, { temporary: `${file}.tmp` });
-    stampInterrupted(hermitDir(), 'api', sessionId(payload) ?? undefined,
-      backgroundTaskList(payload)?.some(task => task.status === 'running'));
+    stampInterrupted(hermitDir(), 'api', sessionId(payload) ?? undefined, delegatedRunning(backgroundTaskList(payload) ?? []));
   } catch { /* fail-open */ }
 }
 

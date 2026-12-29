@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { ownedTarget, briefingChats } from '../home-chat';
+import { ownedTarget } from '../home-chat';
+import { briefingChats } from '../home-chat';
 import { conversationHistory, isLoggingEnabled } from '../channel-log';
 import { clip, safeForLLM } from '../sanitize';
 import { readJson } from '../cli';
@@ -33,7 +34,9 @@ export function recoveryTurnLive(dir: string, sessionId: string | undefined, las
 
 function superseded(entry: Unfinished, store: Record<string, Unfinished>, rows: any[]): boolean {
   return Object.values(store).some(other => other.routine_id === entry.routine_id && Date.parse(other.mark) > Date.parse(entry.mark))
-    || rows.some(row => row.routine_id === entry.routine_id && row.event === 'started' && row.detail !== 'retry'
+    || rows.some(row => row.routine_id === entry.routine_id &&
+      // A start alone may belong to this very dispatch if the store write failed.
+      (entry.started_at ? row.event === 'started' && row.detail !== 'retry' : row.event === 'dispatched')
       && Date.parse(row.ts) > Date.parse(entry.started_at ?? entry.dispatched_at ?? entry.mark));
 }
 
@@ -167,7 +170,7 @@ export function lostRoutine(dir: string, key: string) {
     const entry = store[key];
     if (!stillLostRoutine(dir, key, store)) return { status: 'skipped', reason: 'nothing_lost' };
     entry.notified = true;
-    return { status: 'lost', routine_id: entry.routine_id, cause: entry.cause ?? '-', repeated: entry.attempts > 0 };
+    return { status: 'lost', routine_id: entry.routine_id, cause: entry.cause ?? '-' };
   }) ?? { status: 'skipped', reason: 'nothing_lost' };
 }
 

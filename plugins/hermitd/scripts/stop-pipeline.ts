@@ -1,4 +1,4 @@
-import { withUnfinished } from './lib/routines/unfinished';
+import { delegatedRunning, withUnfinished } from './lib/routines/unfinished';
 import { clearConversations } from './lib/channel-recovery';
 import { conversationKey, isKey } from './lib/conversation-key';
 import { parseChannelEnvelope } from './lib/channel-envelope';
@@ -77,8 +77,7 @@ async function main(): Promise<void> {
       const tasks = backgroundTasks(payload);
       turnEnded(HERMIT_DIR, { cause: 'stop', session: sessionId(payload), backgroundTasks: backgroundTaskList(payload), at: resolveHermitNowMs() });
       if (tasks.state !== 'unsupported_or_unreachable') {
-        const delegated = new Set(['subagent', 'workflow', 'teammate', 'cloud session', 'MCP task']);
-        const running = tasks.entries.some(task => task.status === 'running' && delegated.has(task.type));
+        const running = delegatedRunning(tasks.entries);
         withUnfinished(HERMIT_DIR, store => {
           for (const [key, entry] of Object.entries(store)) {
             if (!['started', 'awaiting'].includes(entry.state) || entry.session_id !== sessionId(payload)) continue;

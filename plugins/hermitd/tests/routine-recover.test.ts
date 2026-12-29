@@ -258,7 +258,7 @@ test('a pause longer than the notice window preserves an opted-out update interr
   expect(reconcileRoutines(dir, now)).toEqual({ pending: true, entries: [] });
   clearPause(dir);
   expect(reconcileRoutines(dir, now + 61 * 60000).entries.map(e => e.purpose)).toEqual([`routine-lost:${key}`]);
-  expect(lostRoutine(dir, key)).toMatchObject({ status: 'lost', cause: 'update', repeated: false });
+  expect(lostRoutine(dir, key)).toMatchObject({ status: 'lost', cause: 'update' });
 });
 
 for (const delivery of ['monitor', 'cron-create']) {
@@ -278,7 +278,7 @@ for (const delivery of ['monitor', 'cron-create']) {
       expect(stillPendingRoutine(dir, key, now)).toBe(true);
     } else if (scenario === 'optout') {
       expect(result.entries.map(e => e.purpose)).toEqual([`routine-lost:${key}`]);
-      expect(lostRoutine(dir, key)).toMatchObject({ status: 'lost', cause: 'update', repeated: false });
+      expect(lostRoutine(dir, key)).toMatchObject({ status: 'lost', cause: 'update' });
       expect(reconcileRoutines(dir, now).entries).toEqual([]);
       expect(rows(dir)).toHaveLength(1);
     } else {
@@ -344,17 +344,16 @@ test('Esc during delegated work suppresses even an opted-in replay', () => {
   expect(reconcileRoutines(dir, now).entries[0].purpose).toBe(`routine-lost:${key}`);
 });
 
-test('a same-second ledger start contradicts an apparently unstarted dispatch', () => {
+for (const delay of [0, 5000]) test(`ledger start at +${delay}ms contradicts an apparently unstarted dispatch`, () => {
   const dir = fixture();
   withUnfinished(dir, s => { s[key] = { routine_id: 'r', skill: 'test:run', delivery: 'monitor', state: 'interrupted',
     mark, dispatched_at: new Date(now + 500).toISOString(), attempts: 0 }; });
-  fs.writeFileSync(path.join(dir, 'state/routine-metrics.jsonl'), JSON.stringify({ ts: mark, routine_id: 'r', event: 'started' }));
-  expect(reconcileRoutines(dir, now + 1000).entries[0].purpose).toBe(`routine-lost:${key}`);
+  fs.writeFileSync(path.join(dir, 'state/routine-metrics.jsonl'), JSON.stringify({ ts: new Date(now + delay).toISOString(), routine_id: 'r', event: 'started' }));
+  expect(reconcileRoutines(dir, now + 10000).entries[0].purpose).toBe(`routine-lost:${key}`);
 });
 
-test('an unrelated API failure leaves a running worker alone', () => {
-  const dir = fixture();
-  withUnfinished(dir, s => { s[key].state = 'awaiting'; });
-  stampInterrupted(dir, 'api', 'previous', true);
-  expect(readUnfinished(dir)[key].state).toBe('awaiting');
+test('a pre-upgrade entry without a destination cannot authorize a chat-specific replay', () => {
+  const dir = fixture({ chat: 'custom:owned', retry_after_crash: true });
+  expect(reconcileRoutines(dir, now).entries).toEqual([]);
+  expect(readUnfinished(dir)).toEqual({});
 });
