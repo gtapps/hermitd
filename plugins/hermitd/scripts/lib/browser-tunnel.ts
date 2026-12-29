@@ -66,23 +66,33 @@ export async function namePublished(host: string, signal: AbortSignal, guarded: 
   }
   // Include discovery in the budget. Leave room for a cached negative answer to expire after 60s.
   const deadline = () => started + (resolver === system ? 72_000 : 60_000);
-  let failures = 0;
+  let answered = false, failures = 0;
   while (now() < deadline()) {
     if (resolver === system && now() < started + 5000) await sleep(started + 5000 - now());
     signal.throwIfAborted();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const addresses = await resolver.resolve4(host);
+      // A resolver can spend its timeout on each configured server.
+      const addresses = await Promise.race([
+        resolver.resolve4(host),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('address_check_failed')), deadline() - now());
+        }),
+      ]);
       if (addresses.length && now() < deadline()) return;
+      answered = true;
       failures = 0;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
-      if (code === 'ENOTFOUND' || code === 'ENODATA') failures = 0;
-      else if (resolver !== system) {
+      if (code === 'ENOTFOUND' || code === 'ENODATA') {
+        answered = true;
+        failures = 0;
+      } else if (!answered && resolver !== system && now() < deadline()) {
         // Discovery can work even where only the local resolver may send DNS queries.
         resolver = system;
         continue;
       } else if (++failures >= 3) break;
-    }
+    } finally { clearTimeout(timer); }
     await sleep(Math.min(1000, Math.max(0, deadline() - now())));
   }
   throw new Error(failures ? 'address_check_failed' : 'address_not_published');

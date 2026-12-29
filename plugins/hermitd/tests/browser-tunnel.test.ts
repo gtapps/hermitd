@@ -79,20 +79,22 @@ test.skipIf(process.platform !== 'linux')('the next start kills a leftover tunne
   } finally { ours.kill(); unrelated.kill(); }
 });
 
-function publication(answer: (ms: number) => string[], network: 'direct' | 'guarded' | 'blocked-ns' = 'direct') {
+function publication(answer: (ms: number, system: boolean) => string[], network: 'direct' | 'guarded' | 'blocked-ns' = 'direct') {
   let ms = 0;
   const queries: number[] = [];
   let discoveries = 0;
+  let created = 0;
   const resolver = () => ({
+    id: ++created,
     resolveNs: async () => { discoveries++; return ['ns.example.test']; },
     setServers: (servers: string[]) => expect(servers).toEqual(['192.0.2.1']),
-    resolve4: async (name: string) => {
+    async resolve4(name: string) {
       if (name === 'ns.example.test') {
         if (network === 'blocked-ns') throw { code: 'ENOTFOUND' };
         return ['192.0.2.1'];
       }
       queries.push(ms);
-      return answer(ms);
+      return answer(ms, this.id === 1);
     },
   });
   const run = () => namePublished('new.example.test', new AbortController().signal, network === 'guarded', resolver, () => ms, async delay => { ms += delay; });
@@ -141,4 +143,15 @@ test('a failed publication stops the registered tunnel', async () => {
     throw new Error('address_not_published');
   } })).rejects.toThrow('address_not_published');
   await gone(JSON.parse(fs.readFileSync(path.join(linkDir(f.dir), 'tunnel.json'), 'utf8')).pid);
+});
+
+test('a lost reply after direct negative answers does not switch to a shared cache', async () => {
+  const direct = publication((ms, system) => {
+    if (system) return [];
+    if (ms === 15_000) throw { code: 'ETIMEOUT' };
+    if (ms < 20_000) throw { code: 'ENOTFOUND' };
+    return ['192.0.2.2'];
+  });
+  await direct.run();
+  expect(direct.elapsed()).toBe(20_000);
 });

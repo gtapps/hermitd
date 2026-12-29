@@ -123,3 +123,18 @@ test.serial('refusals name the reason and offer Tailscale only when it is really
     } finally { f.stop(); }
   }
 });
+
+test.serial('a changed task wait closes the new link before returning it', async () => {
+  const f = fixture(); try {
+    const actions: string[] = [];
+    const result = await sendTakeoverLink(f.dir, f.id, '', { here: true, control: async body => {
+      actions.push(body.action);
+      if (body.action === 'open') {
+        mutateTask(f.dir, 'cancel', f.id, { actor: 'operator', 'reason-stdin': true }, 'Cancelled');
+      }
+      return { status: 'open', url: URL_ };
+    } });
+    expect(result).toEqual({ status: 'refused', reason: 'task_not_waiting_on_admin' });
+    expect(actions).toEqual(['open', 'close']);
+  } finally { f.stop(); }
+});
