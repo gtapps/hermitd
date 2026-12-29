@@ -57,14 +57,11 @@ is unreachable fails closed to that file and never spills into the primary chat.
    bun ${CLAUDE_PLUGIN_ROOT}/scripts/doctor-check.ts .hermit --tools-missing [<name>…]
    ```
 
-2. Parse the JSON. For each check in the report (one entry per id), emit one line using this format:
-   - `✓ <id> — <detail>` when `status: ok`
-   - `⚠ <id> — <detail>` when `status: warn`
-   - `✗ <id> — <detail>` when `status: fail`
+2. Parse the JSON. `checks` holds one row per check. A row with `status: warn` or `fail` is a problem.
 
 3. Inside an open record's turn, record the per-check summary with `task.ts note .hermit <id>`. Otherwise skip the note.
 
-4. Return the per-check lines to the caller and nothing else.
+4. Return the answer [What to return](#what-to-return) describes, and nothing else.
 
 5. **Escalation.** The script already computed this — do not recompute it, and do not write alert
    state yourself. Read the `escalation` object from the step-1 JSON:
@@ -72,10 +69,10 @@ is unreachable fails closed to that file and never spills into the primary chat.
    - `escalation.persisted: false`: the ledger could not be written. `prior_state_known: false`:
      the ledger was unreadable and had to be rebuilt, so what was already announced is unknown.
      **On either, send no notice and mark nothing**, whatever `new` holds: a notification you cannot dedup would repeat
-     every run. The per-check lines you return still carry the findings.
+     every run. The answer you return still carries the findings.
    - `escalation.new` — findings owed to the operator, each `{id, status, detail}` plus an
-     optional `tier`. Empty means everything currently failing has already been announced; say
-     nothing.
+     optional `tier`. Empty means everything currently failing has already been announced; send
+     no notice.
    - `escalation.resolved` — check ids whose finding cleared. Recorded, never announced: there is
      no "recovered" ping.
 
@@ -126,15 +123,22 @@ is unreachable fails closed to that file and never spills into the primary chat.
    For exit-code handling and the event-log fallback, follow
    `skills/channel-responder/outbound.md`.
 
-## Silence policy
+## What to return
 
-- If every check is `ok`, return only: `All checks passed.`, followed by the `backup-folder` line when
-  the report has one. Do not notify via
-  channel (Tier 0). Still append to the open task record so the run is traceable. Clearing the stale
-  `doctor:*` entries is the script's job, not yours — it happens on every run.
-- If any check is `warn` or `fail`, return the full per-check summary. Notification is
-  governed by `escalation.new` (step 5), not a blanket per-run ping: only findings not yet
-  confirmed delivered notify the selected route.
+Write in the language of the person who asked, or in the configured language when nobody did. The answer holds only
+what the case below asks for: notes, notices, escalation and reruns stay out of it. Use the first case that fits:
+
+1. **The person asked for every check:** one line per row, `✓ <id>: <detail>` for `ok`, `⚠` for `warn` and `✗` for `fail`.
+2. **Any problem:** the problems first, `fail` before `warn`, each with its next step. Then one line saying only that
+   the other N checks are fine, where N is the number of `ok` rows. The `ok` checks are never named or listed.
+3. **Every check is `ok`:** the whole answer is one line saying that every check passed and offering the full list. No
+   check is named or listed.
+
+When the report has a `backup-folder` row, add its detail with its link in each case. In a reply to a channel message,
+a problem with `tier: "maintainer"` gets only the line step 5 gives it, because a client may read that chat.
+
+Notices follow `escalation.new` (step 5), not this answer: a run where every check is `ok` sends none, and a finding
+already delivered is not sent again. Clearing stale `doctor:*` entries is the script's job and happens on every run.
 
 ## What each check looks at
 

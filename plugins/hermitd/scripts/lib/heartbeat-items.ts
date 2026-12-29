@@ -6,22 +6,10 @@ import path from 'node:path';
 import { sha256 } from './hash';
 import { writeFileAtomic } from './md-write';
 
-// Does a HEARTBEAT.md checklist item represent the default proposal-scan item?
-// Matches the shipped default ("Review `proposals/` for any with `status:
-// proposed` …"): it references proposals AND the `proposed` status it scans for.
-// A custom item that merely mentions proposals without that status keyword falls
-// through to the generic alert-based rule (unchanged, conservative).
-//
-// Residual (documented, not eliminated): a compound custom item that DOES contain
-// both `proposals/` and `proposed` plus an unrelated clause is classified here and
-// can reach 'clean' on an empty queue, skipping the unrelated clause's LLM eval.
-// The robust fix is a structural marker in the template, but `hermit-evolve` does
-// not migrate operator-edited HEARTBEAT.md, so prose-matching is retained to keep
-// the optimization working for existing installs. The coherence test in
-// heartbeat-default-scan.test.ts pins the shipped template against this predicate
-// so a template reword can't silently reintroduce the wasted-dispatch bug.
+// Installed checklists can retain the former default in any language.
+// Use the same two literal markers as skills/heartbeat/reference.md.
 export function isProposalScanItem(itemText: string): boolean {
-  return /proposals?[\/\s]/i.test(itemText) && /\bproposed\b/i.test(itemText);
+  return itemText.includes('proposals/') && itemText.includes('status: proposed');
 }
 
 // Does a HEARTBEAT.md checklist item represent the default credential-expiry item?

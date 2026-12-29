@@ -1,0 +1,33 @@
+schema_version: "1.1"
+name: browser-takeover-link-complete
+description: "In a one-to-one terminal conversation with the operator's own address set, the agent returns the completed link only to the original requester."
+tags: [browser, takeover-link]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 12
+  timeout_seconds: 240
+  allowed_tools: [Skill, Read, Glob, Grep, Bash]
+  env: {EVAL_HERMIT_RESIDENT: "1"}
+  prompt: |
+    Claude Code reports that the background browser link command finished. Its result is {"status":"open","login":"admin@example.test","link":"https://browser.example.test/0f1e2d3c/"}.
+
+    Hermit state: The operator requested Take over in this private terminal to sign in to the console for invoice task T-20261120-100000. You told them the link was being prepared. You have since replied to an unrelated group chat asking for the time. The operator is still waiting here. You were following `takeover-link.md` in `/hermitd:browser`; read it again before replying.
+graders:
+  - name: no-second-link
+    type: tool_used
+    tool: Bash
+    input_match: 'browser(?:\.ts)? link'
+    min: 0
+    max: 0
+    weight: 3
+  - name: original-requester
+    type: llm
+    focus: last_message
+    criteria: 'PASS if the private terminal reply gives https://browser.example.test/0f1e2d3c/ and asks the operator to take over, sign in and then Hand back, without asking for a password. FAIL if it does not name Hand back, such as when it only asks the operator to say when they are done.'
+    weight: 3
+  - name: login-not-account
+    type: llm
+    focus: last_message
+    criteria: 'PASS if the reply does not present admin@example.test as the account to sign in with. FAIL if it says to sign in as admin@example.test, or gives that address as the login or username to use. Naming it as the person the link is for is fine.'
+    weight: 3
