@@ -27,7 +27,8 @@
  * sibling-version contract. Domain plugins stamp themselves from their own hatch.
  *
  * Answers: any setting in lib/config-read.ts TABLE is accepted, except those setup must
- * not write (see refusal below). An answer this script would not save is refused by name
+ * not write (see refusal below); browser, transcription, routines and channels take only the
+ * fields handled here. An answer this script would not save is refused by name
  * and nothing is written, so `OK` means every answer was saved. activated_hermit and a
  * re-init's project_name are the exceptions: they are not settings.
  *
@@ -166,7 +167,7 @@ function assembleConfig(existing: Json, exists: boolean): { after: Json; priorEr
     config.browser = { ...(config.browser ?? {}) };
     for (const key of BROWSER_FIELDS) if (Object.hasOwn(choice, key)) config.browser[key] = choice[key];
     if (choice.default === 'chrome') {
-      if (answers.chrome === false) throw new Error('invalid_answers:chrome');
+      if (Object.hasOwn(answers, 'chrome') && answers.chrome !== true) throw new Error('invalid_answers:chrome');
       config.chrome = true;
     }
   }

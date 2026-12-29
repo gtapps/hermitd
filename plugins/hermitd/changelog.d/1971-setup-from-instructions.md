@@ -4,4 +4,4 @@
 
 ### Fixed
 
-- Setup reported success after dropping an answer it did not know. It now names that answer and saves nothing. Groups, grants, routes, credentials and versions are still not set this way.
+- Setup reported success after dropping an answer it did not know. It now names that answer and saves nothing. Groups, grants, routes, credentials, versions and detailed browser settings are still not set this way.
