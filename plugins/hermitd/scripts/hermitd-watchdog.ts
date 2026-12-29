@@ -6,7 +6,7 @@
  * Can't hang or leak — the OS scheduler drives recurrence.
  *
  * Decision flow (declared ids, in order):
- *   harness-outcomes → pause-abort → standalone-clear → context-compact → keep-alive → telemetry-export → state-backup
+ *   harness-outcomes → pause-abort → standalone-clear → context-compact → keep-alive → telemetry-export → state-backup → chat-retention
  *   Config/runtime gates and snapshot
  *   dead-session → auth → stall-question → queue-wedge → api-failure
  *   → pending-question-stop → heartbeat-wedge → monitor-rearm
@@ -2239,6 +2239,28 @@ async function telemetryExport({ world, config }: TickContext): Promise<Decision
   return 'continue';
 }
 
+// Keep SQLite scans off the recovery path. Allow a week on first sight because
+// a version stamp alone cannot distinguish a skipped upgrade instruction.
+function maybePruneChats({ world, config }: TickContext): void {
+  const root = world.paths.hermitRoot;
+  const version = world.files.readJson(path.join(PLUGIN_ROOT, '.claude-plugin', 'plugin.json'))?.version;
+  if (!version || config._hermit_versions.hermitd !== version) return;
+  const state = readWatchdogState(world);
+  const last = state.last_chat_prune_at;
+  const now = world.clock.nowMs();
+  if (typeof last === 'number' && now - last < 7 * 86400000) return;
+  try {
+    state.last_chat_prune_at = now;
+    writeWatchdogState(state, world);
+    if (typeof last !== 'number' || config.knowledge.channel_log_retention_days === null) return;
+    const child = spawn(process.execPath, [path.join(PLUGIN_ROOT, 'scripts', 'channel-log.ts'), root, 'scheduled'], {
+      cwd: path.dirname(root), env: { ...process.env, AGENT_DIR: root }, detached: true, stdio: 'ignore',
+    });
+    child.on('error', e => appendEvent('chat-retention', e.message, world));
+    child.unref();
+  } catch (e) { appendEvent('chat-retention', String(e), world); }
+}
+
 const MAINTENANCE: Decision<TickContext>[] = [
   { id: 'harness-outcomes', run: ({ world }) => {
     readHarnessOutcomes(world);
@@ -2262,6 +2284,10 @@ const MAINTENANCE: Decision<TickContext>[] = [
   { id: 'telemetry-export', run: telemetryExport },
   { id: 'state-backup', run: ({ config }) => {
     maybeSpawnBackup(config);
+    return 'continue';
+  } },
+  { id: 'chat-retention', run: ctx => {
+    maybePruneChats(ctx);
     return 'continue';
   } },
 ];

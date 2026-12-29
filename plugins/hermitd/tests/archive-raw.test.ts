@@ -479,3 +479,15 @@ describe('archive-raw', () => {
     expect(fs.existsSync(hermit(wd.dir, 'raw', 'cited-snap.md'))).toBe(true);
   });
 });
+
+test.each([0.01, 0, -1])('invalid archive retention %s keeps expired files', async days => {
+  const h = makeHermit();
+  try {
+    write(hermit(h.dir, 'config.json'), JSON.stringify({ knowledge: { archive_retention_days: days } }));
+    const file = raw(h.dir, '.archive', `note-${PAST}.md`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    write(file, 'old');
+    expect((await runArchive(h.dir)).purged).toBe(0);
+    expect(fs.existsSync(file)).toBe(true);
+  } finally { h.cleanup(); }
+});

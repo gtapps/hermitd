@@ -8,7 +8,7 @@ const OPEN_KEYS = [
   '_hermit_versions', 'language', 'timezone', 'model', 'effort', 'delegation',
   'tmux_session_name', 'auto_session', 'always_on', 'push_notifications', 'ask_gate', 'worktree_gate',
   'channel_mcp_gate', 'notices', 'routine_max_lateness_minutes', 'routines', 'tasks',
-  'heartbeat', 'quality_gate', 'knowledge', 'watchdog', 'budget', 'channel_recovery', 'context_hygiene',
+  'heartbeat', 'quality_gate', 'watchdog', 'budget', 'channel_recovery', 'context_hygiene',
   'skills', 'reflection', 'routine_wake_lint', 'storage_drift',
 ];
 
@@ -38,6 +38,7 @@ const EXPECTED_PATHS = {
   boot_skill: 'settings:change',
   shutdown_skill: 'settings:change',
   backup: 'settings:change',
+  'knowledge.channel_log_retention_days': 'settings:change',
   chrome: 'settings:change',
   browser: 'settings:change',
   transcription: 'settings:change',

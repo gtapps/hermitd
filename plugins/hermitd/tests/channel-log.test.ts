@@ -1,4 +1,6 @@
 import { describe, test, expect } from 'bun:test';
+import { version } from '../.claude-plugin/plugin.json';
+import { write } from './helpers/workdir';
 import { seedInbound } from './helpers/channel-log';
 import { runScript, runPinnedScript } from './helpers/run';
 import { withDir, hermit } from './helpers/workdir';
@@ -266,6 +268,32 @@ describe('channel-log', () => {
   });
 
   describe('scripts/channel-log.ts (subprocess CLI)', () => {
+    test('scheduled pruning needs a current stamp and a valid limit', withDir(async dir => {
+      const root = hermit(dir);
+      const run = (...args: string[]) => runPinnedScript('channel-log.ts', root, [root, ...args]);
+      for (const age of [200, 120, 1]) logMessage(root, { source: 'discord', chat_id: 'C1', direction: 'in',
+        text: 'word' + age, ts: new Date(Date.now() - age * 86400000).toISOString() });
+      for (const bad of ['0', '-1', '0.5', '30days']) expect((await run('prune', bad)).exitCode).toBe(1);
+      const config = (days?: unknown) => JSON.stringify({ _hermit_versions: { hermitd: version }, knowledge: { channel_log_retention_days: days } });
+      for (const raw of ['{', '{}', ...[null, 0, -1, 0.5, '365'].map(config)]) {
+        write(hermit(dir, 'config.json'), raw);
+        expect(JSON.parse((await run('scheduled')).stdout)).toEqual({ deleted: 0 });
+      }
+      for (const days of [undefined, 90]) {
+        write(hermit(dir, 'config.json'), config(days));
+        expect(JSON.parse((await run('scheduled')).stdout)).toEqual({ deleted: 1 });
+      }
+      expect(searchLog(root, ['word120'])).toEqual([]);
+      expect(channelRows(root).rows.map(r => r.text)).toEqual(['word1']);
+    }));
+
+    test('scheduled database failure leaves a watchdog event', withDir(async dir => {
+      write(hermit(dir, 'config.json'), JSON.stringify({ _hermit_versions: { hermitd: version } }));
+      write(hermit(dir, 'state', 'channel-log.sqlite'), 'broken');
+      expect((await runPinnedScript('channel-log.ts', hermit(dir), [hermit(dir), 'scheduled'])).exitCode).toBe(1);
+      expect(await Bun.file(hermit(dir, 'state', 'watchdog-events.jsonl')).json()).toMatchObject({ reason: 'prune_failed' });
+    }));
+
     test('prune: no DB -> exit 0 (not a failure)', withDir(async (dir) => {
       const r = await runPinnedScript('channel-log.ts', hermit(dir), [hermit(dir), 'prune', '90']);
       expect(r.exitCode).toBe(0);

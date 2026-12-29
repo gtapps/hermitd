@@ -125,6 +125,7 @@ function messagesFor(dotted: string, value: unknown): { errors: string[]; warnin
 const WARN_ONLY = ['heartbeat.enabled', 'watchdog.enabled', 'watchdog.scheduler_enabled', 'watchdog.stale_factor'];
 // Settings whose null means something the default does not.
 const NULLABLE_WITH_DEFAULT = [
+  'knowledge.channel_log_retention_days',
   'remote', 'model', 'auto_session', 'permission_mode', 'browser.enabled', 'browser.inactivity_timeout', 'browser.saved_logins',
   'browser.software_webgl', 'browser.default_args', 'heartbeat.enabled', 'heartbeat.active_hours.start', 'heartbeat.active_hours.end',
   'heartbeat.clean_recheck_cooldown', 'heartbeat.model', 'heartbeat.effort', 'knowledge.usage_auto_archive',

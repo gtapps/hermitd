@@ -30,7 +30,7 @@ try {
     }
     const arc = config.knowledge.archive_retention_days;
     // Guard against a hand-edited 0/negative, which would purge the whole archive.
-    if (typeof arc === 'number' && arc > 0) archiveRetentionDays = arc;
+    if (typeof arc === 'number' && Number.isInteger(arc) && arc > 0) archiveRetentionDays = arc;
   }
 } catch {}
 
