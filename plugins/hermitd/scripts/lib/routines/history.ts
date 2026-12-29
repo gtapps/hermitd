@@ -212,7 +212,8 @@ export function foldRoutineHistory(
       // A second `started` with the previous attempt still open means the first
       // one never reached `finish`. That is the signal the old subtraction was
       // reaching for, measured directly.
-      if (open.has(row.id) && inWindow) entry.incomplete += 1;
+      // Older ledgers recorded a recovered start before closing the original attempt.
+      if (open.has(row.id) && inWindow && row.detail !== 'retry') entry.incomplete += 1;
       if (inWindow) entry.starts += 1;
       open.set(row.id, row.ts);
       dispatchedOpen.delete(row.id);
@@ -382,6 +383,14 @@ const deliveryNote = (e: any) => e.event === 'chat-undelivered';
 export function lastRoutineEvent(metricsPath: string, routineId: string): string | null {
   return lastMatching(metricsPath, routineId, (e) =>
     (deliveryNote(e) ? undefined : typeof e.event === 'string' ? e.event : null));
+}
+
+// A late finish can settle an API interruption only until another attempt starts or finishes.
+export function lastAttemptInterruptedByApi(metricsPath: string, id: string): boolean {
+  return lastMatching(metricsPath, id, e => {
+    if (e.event === 'failed-interrupted') return e.detail ?? null;
+    if (e.event === 'started' || e.event === 'fired' || e.event?.startsWith('failed-')) return null;
+  }) === 'lost:api';
 }
 
 /** Whether the monitor ever dispatched the routine. Other rows do not count: the session can write them for any name. */

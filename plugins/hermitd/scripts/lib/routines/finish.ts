@@ -50,7 +50,7 @@ import { readConfigRaw } from '../config-read';
 import { logRoutineEvent } from './event';
 import { clip, safeForLLM } from '../sanitize';
 import { readRunRecord, markOutcome, statIdentity, identityChanged } from './run-record';
-import { failureStreak } from './history';
+import { failureStreak, lastAttemptInterruptedByApi } from './history';
 import { clearPause, isHold, maxConsecutiveFailures, pauseFor, readPauses, setPause } from './failure-pause';
 
 type Json = any;
@@ -104,7 +104,8 @@ export function run(args: string[], outcome = ''): void {
     } else {
       // A delegated result can arrive after the parent hit an API error before its first Stop.
       const latest = runs.sort(([, a], [, b]) => Date.parse(b.started_at ?? b.mark) - Date.parse(a.started_at ?? a.mark))[0];
-      if (latest?.[1].cause === 'api' && latest[1].started_at) delete store[latest[0]];
+      if (latest?.[1].cause === 'api' && latest[1].started_at
+          && lastAttemptInterruptedByApi(path.join(hermit, 'state/routine-metrics.jsonl'), id)) delete store[latest[0]];
     }
   });
 

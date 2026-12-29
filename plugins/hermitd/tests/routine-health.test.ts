@@ -488,6 +488,11 @@ describe('routines.ts health — cwd drift', () => {
 
 import { classifySource } from '../scripts/lib/trigger-source';
 
+test('historical retries that finished do not count as incomplete', () => {
+  const e = only([row('r', 'started', daysAgo(3)), detailRow('r', 'started', daysAgo(2), 'retry'), row('r', 'fired', daysAgo(2))]);
+  expect(e).toMatchObject({ fires: 1, incomplete: 0, open_attempt: false });
+});
+
 test('interrupted closures count causes without failure or orphan counts, including dispatch-only closes', () => {
   const lines: string[] = [];
   for (const cause of ['api', 'unclean', 'planned', 'update', '-']) {

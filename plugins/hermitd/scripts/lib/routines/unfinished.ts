@@ -89,11 +89,17 @@ export function delegatedRunning(tasks: any[]): boolean {
 export function stampInterrupted(dir: string, cause: Unfinished['cause'], sessionId?: string, workerRunning?: boolean): void {
   if (cause === 'api' && !sessionId) return;
   withUnfinished(dir, store => {
-    for (const entry of Object.values(store)) {
+    const queued = new Set<string>();
+    for (const [key, entry] of Object.entries(store).sort(([, a], [, b]) => Date.parse(b.mark) - Date.parse(a.mark))) {
       if (entry.state === 'unfinished') continue;
       // A stopped resident owns all open work, including workers that survived /clear.
       if (cause === 'api') {
         if (entry.state === 'awaiting' ? workerRunning !== false : entry.session_id !== sessionId) continue;
+      }
+      // As in markStarted, only the newest queued mark would have run.
+      if (entry.state === 'dispatched') {
+        if (queued.has(entry.routine_id)) { delete store[key]; continue; }
+        queued.add(entry.routine_id);
       }
       entry.state = 'unfinished';
       entry.cause = cause;

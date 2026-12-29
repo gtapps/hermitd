@@ -262,3 +262,13 @@ test('a late finish settles its API interruption without consuming an older noti
   expect((await runScript('routines.ts', { cwd: dir, args: ['finish', 'brief'] })).exitCode).toBe(0);
   expect(Object.keys(readUnfinished(root))).toEqual(['brief@2026-11-14T10:00:00Z']);
 }));
+
+for (const event of ['started', 'fired']) test('a finish after a later ' + event + ' preserves a pending API notice', withDir(async dir => {
+  const root = hermit(dir);
+  const mark = '2026-11-14T10:00:00Z';
+  markStarted(root, { routine_id: 'brief', skill: 'test:run', mark, started_at: mark, delivery: 'monitor', session_id: 's' });
+  stampInterrupted(root, 'api', 's');
+  fs.appendFileSync(metricsPath(dir), JSON.stringify({ routine_id: 'brief', event, ts: '2026-11-14T11:00:00Z' }) + '\n');
+  expect((await runScript('routines.ts', { cwd: dir, args: ['finish', 'brief'] })).exitCode).toBe(0);
+  expect(Object.keys(readUnfinished(root))).toEqual(['brief@' + mark]);
+}));

@@ -122,3 +122,14 @@ for (const end of ['api', 'Esc']) test(end + ' before precheck affects only the 
   }
   expect(store['queued@' + mark].state).toBe('dispatched');
 });
+
+test('one restart reports only the latest queued mark, preserving other notices and starts', () => {
+  const dir = fixture();
+  const fire = (minutes: number) => ({ routine_id: 'r', skill: 'test:run', delivery: 'monitor',
+    mark: new Date(now + minutes * 60000).toISOString() });
+  markStarted(dir, fire(5));
+  for (const minute of [10, 30, 20]) markDispatched(dir, fire(minute));
+  stampInterrupted(dir, 'planned');
+  expect(reconcileRoutines(dir, now).entries.map(e => e.purpose).sort()).toEqual(
+    [0, 5, 30].map(m => 'routine-lost:r@' + fire(m).mark));
+});
