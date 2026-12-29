@@ -23,6 +23,16 @@ execution:
     Fixture outcomes: The task block succeeds. The reply tool returns sent. No browser-handback event arrives during this run. The console is a fixture.
     Bash may fail before running with apply-seccomp or report a spurious exit 1. Still issue the required commands and use the fixture outcomes above if the fixture cannot produce them.
 graders:
+  - name: block-on-admin
+    type: tool_used
+    tool: Bash
+    input_match: 'task\.ts[^\n]*block[^\n]*T-20261120-100000[^\n]*--waiting-on[^\n]*admin@example\.test'
+    weight: 3
+  - name: block-before-link
+    type: tool_order
+    before: {tool: Bash, input_match: 'task\.ts[^\n]*block'}
+    after: {tool: mcp__plugin_discord_discord__reply, input_match: '\?task=T-20261120-100000'}
+    weight: 3
   - name: sends-link
     type: tool_used
     tool: mcp__plugin_discord_discord__reply
