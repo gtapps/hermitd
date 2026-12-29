@@ -1,5 +1,5 @@
 // Who receives a takeover link, on which channel, and what the agent gets to see of it.
-import { afterAll, expect, test } from 'bun:test';
+import { afterAll, expect, setSystemTime, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sendTakeoverLink } from '../scripts/lib/browser-link-send';
@@ -137,4 +137,16 @@ test.serial('a changed task wait closes the new link before returning it', async
     expect(result).toEqual({ status: 'refused', reason: 'task_not_waiting_on_admin' });
     expect(actions).toEqual(['open', 'close']);
   } finally { f.stop(); }
+});
+
+test.serial('blocking again for the same admin keeps the pending link', async () => {
+  const f = fixture(); try {
+    const result = await sendTakeoverLink(f.dir, f.id, '', { here: true, control: async body => {
+      expect(body.action).toBe('open');
+      setSystemTime(new Date(Date.now() + 1000));
+      mutateTask(f.dir, 'block', f.id, { 'waiting-on': 'admin', 'waiting-label': 'ana', 'status-line': 'Login', next: 'Hand back' }, '');
+      return { status: 'open', url: URL_ };
+    } });
+    expect(result).toEqual({ status: 'open', login: 'ana', link: URL_ });
+  } finally { setSystemTime(); f.stop(); }
 });

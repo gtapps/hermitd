@@ -155,3 +155,8 @@ test('a lost reply after direct negative answers does not switch to a shared cac
   await direct.run();
   expect(direct.elapsed()).toBe(20_000);
 });
+
+test('one final timeout does not erase valid negative publication answers', async () => {
+  const absent = publication(ms => { throw { code: ms === 59_000 ? 'ETIMEOUT' : 'ENOTFOUND' }; });
+  await expect(absent.run()).rejects.toThrow('address_not_published');
+});

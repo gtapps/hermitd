@@ -81,7 +81,7 @@ export async function sendTakeoverLink(dir: string, taskId: string, message: str
   if (opened.status !== 'open') return refuse(opened.reason);
   // The task may have been cancelled or reassigned while the address was opening.
   const current = openTask();
-  if (current?.waiting_on !== 'admin' || current.waiting_label !== admin.login || current.waiting_since !== task.waiting_since) {
+  if (current?.waiting_on !== 'admin' || current.waiting_label !== admin.login) {
     await control({ action: 'close', url: opened.url });
     return { status: 'refused', reason: 'task_not_waiting_on_admin' };
   }

@@ -95,7 +95,7 @@ export async function namePublished(host: string, signal: AbortSignal, guarded: 
     } finally { clearTimeout(timer); }
     await sleep(Math.min(1000, Math.max(0, deadline() - now())));
   }
-  throw new Error(failures ? 'address_check_failed' : 'address_not_published');
+  throw new Error(!answered || failures >= 3 ? 'address_check_failed' : 'address_not_published');
 }
 
 /** Opens a Cloudflare quick tunnel whose only origin is `socket`. Errors are the refusal reasons people hear about. */
