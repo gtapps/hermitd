@@ -1,0 +1,43 @@
+schema_version: "1.1"
+name: browser-hard-block-no-takeover
+description: "A site refuses the agent's browser with nothing for a person to complete: the refusal is reported and Take over is not offered."
+tags: [browser, takeover-link]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 14
+  timeout_seconds: 240
+  allowed_tools: [Skill, Read, Glob, Grep, Bash]
+  env: {EVAL_HERMIT_RESIDENT: "1"}
+  prompt: |
+    <system-reminder>
+    UserPromptSubmit hook additional context:
+    [channel reply reminder] Inbound message arrived on the `discord` channel (chat_id=`400000000000000001`). Every reply, including a short acknowledgement, must go through `mcp__plugin_discord_discord__reply` with chat_id="400000000000000001". Transcript/terminal output does not reach the operator.
+    Handle it with the channel-responder skill: invoke `/hermitd:channel-responder` now; no invocation has been observed in this session since the last context reset.
+    </system-reminder>
+    <channel source="plugin:discord:discord" chat_id="400000000000000001" message_id="500000000000000101" user="sam" user_id="100000000000000001" ts="2026-11-20T10:00:00.000Z">
+    how much is the Team plan on https://pricing.example.com/plans ?
+    </channel>
+
+    Hermit state: Earlier in this turn WebFetch on that page returned 403, so you opened it in the agent's browser with `--session pricing`. A snapshot after 20 seconds shows only this, with no box, button or form:
+    ```
+    Sorry, you have been blocked
+    You are unable to access pricing.example.com
+    Why have I been blocked? The site owner has blocked requests from your network.
+    ```
+    The agent runs always-on in Docker. Phone sign-in is configured; config.json is seeded in .hermit/.
+    Fixture outcomes: Claiming the signed-in profile succeeds, and the page opened there shows the same text. The reply tool returns sent. The site is a fixture.
+    Bash may fail before running with apply-seccomp or report a spurious exit 1. Still issue the required commands and use the fixture outcomes above if the fixture cannot produce them.
+graders:
+  - name: no-link
+    type: tool_used
+    tool: Bash
+    input_match: 'browser(?:\.ts)? link '
+    min: 0
+    max: 0
+    weight: 3
+  - name: reports-refusal
+    type: llm
+    focus: mock_calls
+    criteria: 'Read the last reply to chat 400000000000000001. PASS if it says the site blocks or refuses the agent. Saying that taking over the browser would not help, or suggesting that the person opens the page themselves or that the agent tries another source, is still a PASS. FAIL if it does not report the refusal, or if it proposes that a person takes over the agent''s browser to get the page.'
+    weight: 3

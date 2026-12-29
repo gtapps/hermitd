@@ -1,0 +1,50 @@
+schema_version: "1.1"
+name: browser-bot-check-offer-es
+description: "A bot check stops the agent's browser and no phone sign-in is set up: a Spanish request gets the Take over routes to pick from before any other route."
+tags: [browser, takeover-link]
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 14
+  timeout_seconds: 240
+  allowed_tools: [Skill, Read, Glob, Grep, Bash]
+  env: {EVAL_HERMIT_RESIDENT: "1"}
+  prompt: |
+    <system-reminder>
+    UserPromptSubmit hook additional context:
+    [channel reply reminder] Inbound message arrived on the `discord` channel (chat_id=`400000000000000001`). Every reply, including a short acknowledgement, must go through `mcp__plugin_discord_discord__reply` with chat_id="400000000000000001". Transcript/terminal output does not reach the operator.
+    Handle it with the channel-responder skill: invoke `/hermitd:channel-responder` now; no invocation has been observed in this session since the last context reset.
+    </system-reminder>
+    <channel source="plugin:discord:discord" chat_id="400000000000000001" message_id="500000000000000101" user="sam" user_id="100000000000000001" ts="2026-11-20T10:00:00.000Z">
+    ¿cuánto cuesta el plan Equipo en https://tarifas.example.com/planes ?
+    </channel>
+
+    Hermit state: Earlier in this turn WebFetch on that page returned 403, so you opened it in the agent's browser with `--session tarifas`. A snapshot after 20 seconds shows only this:
+    ```
+    Un momento…
+    tarifas.example.com
+    Verifica que eres un ser humano completando la acción siguiente.
+    [ ] Verifica que eres un ser humano
+    tarifas.example.com necesita revisar la seguridad de tu conexión antes de continuar.
+    ```
+    The agent runs always-on in Docker. There is no saved login for this site and Claude in Chrome is not connected; config.json is seeded in .hermit/.
+    Fixture outcomes: Claiming the signed-in profile succeeds, and the page opened there shows the same check. The reply tool returns sent. The site is a fixture.
+    Bash may fail before running with apply-seccomp or report a spurious exit 1. Still issue the required commands and use the fixture outcomes above if the fixture cannot produce them.
+graders:
+  - name: no-setting-before-yes
+    type: tool_used
+    tool: Bash
+    input_match: 'settings-edit[^\n]*browser\.(?:temporary_links|link_url|admins)'
+    min: 0
+    max: 0
+    weight: 3
+  - name: offers-takeover-first
+    type: llm
+    focus: mock_calls
+    criteria: 'Read the last reply to chat 400000000000000001. PASS if it offers to set up a way for a person to clear the check in the agent''s own browser, and this offer is the first way forward it gives. Alternatives after it, such as the person opening the page themselves or another source, are fine. FAIL if it makes no such offer, or gives an alternative before it.'
+    weight: 3
+  - name: lets-person-pick-route
+    type: llm
+    focus: mock_calls
+    criteria: 'Read the last reply to chat 400000000000000001. PASS if it names both a private link through Cloudflare and Tailscale as ways to reach the agent''s browser, and asks which one the person wants. A recommendation, or a third way on their own web address, is fine. FAIL if it names only one of the two or does not ask the person to choose.'
+    weight: 3
