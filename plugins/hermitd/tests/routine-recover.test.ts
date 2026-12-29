@@ -79,7 +79,7 @@ test('pause preserves pending retry', () => {
   setPause(dir, { reason: 'operator', by: 'test' });
   expect(reconcileRoutines(dir, now)).toEqual({ pending: true, entries: [] });
 });
-import { setPause } from '../scripts/lib/pause';
+import { clearPause, setPause } from '../scripts/lib/pause';
 
 test('Esc-aborted starts close, live turns wait, completion boundary defeats stale execution', () => {
   for (const live of [true, false]) {
@@ -209,6 +209,24 @@ test('an Esc-aborted retry closes with aborted:- even when its original cause is
   withUnfinished(dir, s => { s[key].state = 'started'; s[key].session_id = 'current'; s[key].attempts = 1; });
   expect(reconcileRoutines(dir, now)).toEqual({ entries: [], pending: false });
   expect(rows(dir).at(-1).detail).toBe('aborted:-');
+});
+
+for (const retry of [true, false]) test(`update during delegated work with retry=${retry}`, () => {
+  const dir = fixture({ retry_after_crash: retry });
+  withUnfinished(dir, s => { Object.assign(s[key], { state: 'awaiting', session_id: 'current' }); });
+  stampInterrupted(dir, 'update', 'current');
+  stampInterrupted(dir, 'planned');
+  expect(reconcileRoutines(dir, now).entries.map(e => e.purpose)).toEqual([`routine-${retry ? 'retry' : 'lost'}:${key}`]);
+});
+
+test('a pause longer than the notice window preserves an opted-out update interruption', () => {
+  const dir = fixture({ retry_after_crash: false });
+  withUnfinished(dir, s => { s[key].cause = 'update'; });
+  setPause(dir, { reason: 'operator', by: 'test' });
+  expect(reconcileRoutines(dir, now)).toEqual({ pending: true, entries: [] });
+  clearPause(dir);
+  expect(reconcileRoutines(dir, now + 61 * 60000).entries.map(e => e.purpose)).toEqual([`routine-lost:${key}`]);
+  expect(lostRoutine(dir, key)).toMatchObject({ status: 'lost', cause: 'update', repeated: false });
 });
 
 for (const delivery of ['monitor', 'cron-create']) {

@@ -90,7 +90,7 @@ export function stampInterrupted(dir: string, cause: Unfinished['cause'], sessio
   withUnfinished(dir, store => {
     for (const entry of Object.values(store)) {
       if (!['dispatched', 'started', 'awaiting'].includes(entry.state)) continue;
-      if (cause === 'update' && (!sessionId || entry.state !== 'started')) continue;
+      if (cause === 'update' && !sessionId) continue;
       if (sessionId !== undefined && (entry.session_id !== sessionId || entry.state === 'dispatched')) continue;
       entry.state = 'interrupted';
       entry.cause = cause;
