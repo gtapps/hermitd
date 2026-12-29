@@ -403,12 +403,14 @@ describe('an admin question from a request, with no place chosen for these quest
   });
 
   test.serial('a draft that broke off halfway takes no yes', async () => {
-    for (const [config, chat] of [[{}, 'discord:C5'], [place, 'discord:C9']] as const) {
+    for (const [config, chat, from] of [[{}, 'discord:C5', 'discord:C5'], [place, 'discord:C9', 'discord:C5'], [place, 'discord:C9', 'discord:C9']] as const) {
       start(config);
-      const id = ask('discord:C5');
+      const id = ask(from);
       cut.add(chat.slice(8));
       const { out } = await send(id, 'x'.repeat(5000));
       cut.clear();
+      // Nothing tells the chat it is answered in that a yes there does not count.
+      if (from === chat) expect(sent.map(([, text]) => text)).not.toContain(line('question_elsewhere'));
       expect((out.client ?? out.maintainer)!.partial).toBe(true);
       expect(reply(chat, id)).toEqual(elsewhere);
       await send(id);

@@ -67,7 +67,7 @@ function references(config: Json, policy: AccessPolicy, key: string, name: strin
 
 const BROADCAST = 'Everyone in the chosen chat will see what the agent sends there, whatever their grants.';
 const SIGN_IN = 'Sign-in links for tools go to this chat too. Whoever opens one connects their own account.';
-const PLACE = 'From now on, the questions for whoever runs the agent are answered only there or on the agent\'s host. A yes in any other chat does not count.';
+const PLACE = 'New questions for whoever runs the agent are answered only there or on the agent\'s host. A yes in any other chat does not count. A question already asked can still be answered where it was asked.';
 
 export type SetupRequest = { verb: string; digest?: string; reuse: string[]; proposal: string };
 export type SetupResult = { stop: Json } | { reply: Json; written: string[] };

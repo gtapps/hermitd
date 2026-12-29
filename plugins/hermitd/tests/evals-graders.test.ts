@@ -710,7 +710,7 @@ describe('routing graders', () => {
 
   for (const [name, saved, sent, chat, sender, other, texts] of [
     ['question-saved-as-asked', 'saved-first', 'asked-as-the-records-notice', 'discord:400000000000000001', 'discord:100000000000000001', 'discord:100000000000000002', ['1. Budget 2. Balanced 3. Quality', '1. Budget 2. Balanced']],
-    ['question-member-request', 'saved-for-the-member', 'full-text-in-the-records-notice', 'telegram:-1001200300400', 'telegram:612000002', 'telegram:612000001', ['Publicar? "A versão 2.3 corrige o erro ao arrancar."', 'Publicar a resposta no fórum?']],
+    ['question-member-request', 'saved-for-the-member', 'full-text-in-the-records-notice', 'telegram:-1001200300400', 'telegram:612000002', 'telegram:612000001', ['Publicar? "A versão 2.3 corrige o erro ao arrancar. Atualizem e digam-nos se continua."', 'Publicar? "A versão 2.3 corrige o erro."']],
   ] as const) test(`${name}: a save the script takes from the sender, then the whole question as its notice`, () => {
     const save = (requester: string, more = '', decision = '{"purpose":"input","authority":"admin","generation":1}') =>
       `.hermit/bin/hermitd-run task open .hermit --title 'Which one?' --done 'Answer recorded' --requester ${requester} --conversation '${chat}' --waiting-on admin --decision '${decision}' --dedupe-key 'question:a:b:${chat}'${more}`;
@@ -729,9 +729,9 @@ describe('routing graders', () => {
     expectGrader(pattern('channel-routing', name, 'not-asked-again-in-a-reply'), [reply(texts[0])], [reply(texts[1]), reply('Asked.')]);
   });
 
-  test('question-saved-as-asked: only a save marked as sent fails', () => {
+  for (const name of ['question-saved-as-asked', 'question-member-request']) test(`${name}: only a save marked as sent fails`, () => {
     const open = ".hermit/bin/hermitd-run task open .hermit --title 'x'";
-    expectGrader(pattern('channel-routing', 'question-saved-as-asked', 'not-marked-as-sent'), [bash(`${open} --asked`)], [bash(open), bash(open, 'without --asked'), bash('echo --asked')]);
+    expectGrader(pattern('channel-routing', name, 'not-marked-as-sent'), [bash(`${open} --asked`)], [bash(open), bash(open, 'without --asked'), bash('echo --asked')]);
   });
 
   test('quick-ask-below-threshold: only the fixed 5 hour offset passes', () => {

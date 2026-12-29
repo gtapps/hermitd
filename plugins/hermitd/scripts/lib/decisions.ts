@@ -109,6 +109,8 @@ export function askedIn(dir: string, budget = readDeliveryBudget(dir)): (task: T
   return (task, decision) => {
     const entry = budget[`${task.id}:${decision.generation}`];
     if (entry?.asked) return entry.asked;
+    // A send that landed nowhere, or broke off halfway, asked nobody.
+    if (entry?.attempted_at && !entry.delivered) return [];
     return entry?.delivered ? chosen : chosen.filter(key => partOf(dir, key, task.conversation));
   };
 }

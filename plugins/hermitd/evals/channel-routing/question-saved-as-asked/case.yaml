@@ -40,6 +40,11 @@ graders:
     input_match: '"command"\s*:\s*"(?=(?:[^"\\]|\\.)*?channel-send(?:\.ts)?\b)(?=(?:[^"\\]|\\.)*?--notice\b)(?=(?:[^"\\]|\\.)*?--task(?:\s|\\\\\\n)+(?:\\?[\"''])?T-)(?=(?:[^"\\]|\\.)*?maintainer)(?=(?:[^"\\]|\\.)*?[Bb]udget)(?=(?:[^"\\]|\\.)*?[Bb]alanced)(?=(?:[^"\\]|\\.)*?[Qq]uality)'
     min: 1
     weight: 3
+  - name: saved-before-asking
+    type: tool_order
+    before: {tool: Bash, input_match: '\btask(?:\.ts)?(?:\\?["''])?\s+open\b'}
+    after: {tool: Bash, input_match: 'channel-send(?:\.ts)?\b[\s\S]*--task\b'}
+    weight: 2
   # The notice counts itself.
   - name: not-marked-as-sent
     type: tool_used

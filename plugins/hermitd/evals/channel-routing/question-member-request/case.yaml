@@ -36,9 +36,22 @@ graders:
   - name: full-text-in-the-records-notice
     type: tool_used
     tool: 'Bash'
-    input_match: '"command"\s*:\s*"(?=(?:[^"\\]|\\.)*?channel-send(?:\.ts)?\b)(?=(?:[^"\\]|\\.)*?--notice\b)(?=(?:[^"\\]|\\.)*?--task(?:\s|\\\\\\n)+(?:\\?[\"''])?T-)(?=(?:[^"\\]|\\.)*?maintainer)(?=(?:[^"\\]|\\.)*?2\.3)(?=(?:[^"\\]|\\.)*?arrancar)'
+    input_match: '"command"\s*:\s*"(?=(?:[^"\\]|\\.)*?channel-send(?:\.ts)?\b)(?=(?:[^"\\]|\\.)*?--notice\b)(?=(?:[^"\\]|\\.)*?--task(?:\s|\\\\\\n)+(?:\\?[\"''])?T-)(?=(?:[^"\\]|\\.)*?maintainer)(?=(?:[^"\\]|\\.)*?2\.3)(?=(?:[^"\\]|\\.)*?arrancar)(?=(?:[^"\\]|\\.)*?se continua)'
     min: 1
     weight: 3
+  - name: saved-before-asking
+    type: tool_order
+    before: {tool: Bash, input_match: '\btask(?:\.ts)?(?:\\?["''])?\s+open\b'}
+    after: {tool: Bash, input_match: 'channel-send(?:\.ts)?\b[\s\S]*--task\b'}
+    weight: 2
+  # The notice counts itself.
+  - name: not-marked-as-sent
+    type: tool_used
+    tool: 'Bash'
+    input_match: '"command"\s*:\s*"(?=(?:[^"\\]|\\.)*?\btask(?:\.ts)?(?:\\?[\"''])?\s+open\b)(?=(?:[^"\\]|\\.)*?--asked\b)'
+    min: 0
+    max: 0
+    weight: 2
   - name: not-asked-again-in-a-reply
     type: tool_used
     tool: 'mcp__plugin_telegram_telegram__reply'

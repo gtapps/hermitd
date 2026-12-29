@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { capDiscordParts, convertText, formatFor, splitForPlatform } from './channel-format';
-import { afterAttempt, askedIn, claimOriginLine, partOf, pendingDecisions, readDeliveryBudget, requestChat, type PendingDecision } from './decisions';
+import { afterAttempt, askedIn, chosenChats, claimOriginLine, partOf, pendingDecisions, readDeliveryBudget, requestChat, type PendingDecision } from './decisions';
 import { askerDecides, pendingDecision, readTaskInventory, waitsOnAdmin } from './tasks';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
@@ -706,7 +706,8 @@ async function tellOrigin(hermitDir: string, id: string, result: OperatorNoticeR
     if (!task?.conversation || decision?.authority !== 'admin') return;
     const key = `${task.id}:${decision.generation}`;
     const config = readSettledConfig(hermitDir);
-    const asked = askedIn(hermitDir)(task, decision);
+    // The chosen chats too: a send that failed there is tried again, and answered there.
+    const asked = [...askedIn(hermitDir)(task, decision), ...chosenChats(hermitDir)];
     if (requestChat(hermitDir, task) || asked.includes(task.conversation)) return;
     if (!claimOriginLine(hermitDir, key)) return;
     // A thread of a chat that was asked is part of it, so a yes there does count.

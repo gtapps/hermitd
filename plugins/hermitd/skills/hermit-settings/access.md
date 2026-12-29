@@ -49,7 +49,7 @@ A person named in a group still has to be let in on the channel. When `access sh
 
 ### Starting points
 
-Examples to adapt with real IDs. Leave out what they do not need. With nothing set, operators hold these rights, and technical details, spending and the agent's sign-in stay on the host. An approval question that comes from someone's request is asked in their chat when someone there may answer it, and other questions wait on the host. Once `send.operator_question` names a place, a yes counts only there or on the host.
+Examples to adapt with real IDs. Leave out what they do not need. With nothing set, operators hold these rights, and technical details, spending and the agent's sign-in stay on the host. An approval question that comes from someone's request is asked in their chat when someone there may answer it, and other questions wait on the host. Once `send.operator_question` names a place, a yes to a new question counts only there or on the host.
 
 **One person runs the agent and wants everything in the home chat:**
 
