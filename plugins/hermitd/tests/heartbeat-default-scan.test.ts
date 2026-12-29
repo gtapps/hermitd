@@ -1,14 +1,3 @@
-// heartbeat-precheck default proposal-scan resolution (Phase 2 token-efficiency).
-//
-// The default HEARTBEAT.md item scans `proposals/` for review-worthy proposals.
-// Its alerts are keyed `proposal-pending:<PROP-NNN>`, which never matched the
-// generic `checklist:<hash>` key the item loop used — so the item always forced
-// an LLM EVALUATE and the 6h clean-recheck damper was the only cap on wasted
-// dispatches. heartbeat-precheck now resolves that item against real proposal
-// frontmatter. These tests pin the resolution matrix AND prove the three
-// OK-blocking invariants (self-eval tick, pending micro-proposal, generic items)
-// still run before the item loop.
-//
 // Usage: bun run test hermitd -- tests/heartbeat-default-scan.test.ts   (from the repo root)
 
 import { afterAll, describe, test, expect } from 'bun:test';
@@ -21,7 +10,7 @@ import { pendingDecisions, readDeliveryBudget, recordDecisionAttempts } from '..
 import { mutateTask } from '../scripts/lib/tasks';
 import { taskFixture } from './helpers/tasks';
 import { startHttpStub } from './helpers/http-stub';
-import { isProposalScanItem, isCredentialExpiryItem, normalizeItemKey, parseChecklistItems, canonicalChecklistKeys } from '../scripts/lib/heartbeat-items';
+import { isCredentialExpiryItem, normalizeItemKey, parseChecklistItems, canonicalChecklistKeys } from '../scripts/lib/heartbeat-items';
 import { upgraded, upgradedText } from './helpers/access';
 
 const { freshDir, cleanup } = freshDirFactory('hermit-hbscan-');
@@ -36,11 +25,10 @@ const NOW = '2026-07-03T12:00:00Z';
 // the same way so the gate is a no-op and these tests exercise the item loop.
 const TODAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'UTC' }).format(new Date());
 
-// Default checklist item (verbatim shape from HEARTBEAT.md.template): references
-// `proposals/` so the precheck classifies it as the proposal-scan item.
+// Former default retained by installed agents.
 const HEARTBEAT_DEFAULT =
   '# Heartbeat Checklist\n\n## Standing Checks\n' +
-  '- Review `proposals/` for any with `status: proposed` needing operator review.\n';
+  '- Review `proposals/` for any with `status: proposed` needing operator review. Skip `accepted` (operator-owned, implementation underway), `resolved`, `deferred`, and `dismissed`.\n';
 
 // Template line 6 verbatim. Tests 1–18 reach OK against HEARTBEAT_DEFAULT (proposal
 // scan only); adding this bullet would force EVALUATE until every declared credential
@@ -132,6 +120,26 @@ const microSuppressed = (id: string, consecutive_clean = 0) => ({
   [`micro-proposal-pending:${id}`]: { suppressed: true, consecutive_clean, count: 6 },
 });
 
+describe('proposal scan markers', () => {
+  for (const [heartbeat, expected] of [
+    [HEARTBEAT_DEFAULT, 'OK'],
+    ['- Rever `proposals/` para encontrar entradas com `status: proposed` que precisam de revisão.', 'OK'],
+    ['- Read new client proposals and warn sales when a proposed discount is above 20%.', 'EVALUATE'],
+    ['- Lê as novas propostas de clientes e avisa as vendas quando um desconto proposto passar de 20%.', 'EVALUATE'],
+    ['- Lee las nuevas propuestas de clientes y avisa a ventas cuando un descuento propuesto supere el 20%.', 'EVALUATE'],
+    ['- Scan proposals/ for status proposed', 'EVALUATE'],
+    ['- Check proposal for status: proposed', 'EVALUATE'],
+    ['- Scan Proposals/ for status: proposed', 'EVALUATE'],
+    ['- Scan proposals/ for status: Proposed', 'EVALUATE'],
+  ]) {
+    test(heartbeat.trim(), async () => {
+      const dir = build({ heartbeat });
+      expect(await verdict(dir, true)).toBe(expected);
+      expect(await verdict(dir)).toBe(expected);
+    });
+  }
+});
+
 describe('pending decision delivery budget', () => {
   const LAB = { maintainer_channel_id: 'lab' };
   function decisionFixture(authority = 'admin', extra: object = {}, conversation = 'telegram:team') {
@@ -140,7 +148,7 @@ describe('pending decision delivery budget', () => {
     fs.mkdirSync(tokenDir, { recursive: true });
     fs.writeFileSync(path.join(tokenDir, '.env'), 'TELEGRAM_BOT_TOKEN=test-token\n');
     f.put('config.json', upgraded({ operator_profile: 'non-technical', timezone: 'UTC', heartbeat: { active_hours: { start: '00:00', end: '24:00' } }, channels: { telegram: { enabled: true, default_chat_id: 'home', state_dir: tokenDir, ...extra } } }));
-    fs.writeFileSync(path.join(f.dir, 'HEARTBEAT.md'), '# Checks\n- Review proposals/ for attention\n');
+    fs.writeFileSync(path.join(f.dir, 'HEARTBEAT.md'), HEARTBEAT_DEFAULT);
     const receipt = mutateTask(f.dir, 'open', undefined, { requester: 'agent', title: 'Question', done: 'Answered',
       ...(authority === 'admin' ? { kind: 'proposal' } : { conversation }),
       'waiting-on': authority, decision: JSON.stringify({ purpose: authority === 'admin' ? 'consent' : 'input', authority, generation: 1 }),
@@ -149,7 +157,7 @@ describe('pending decision delivery budget', () => {
       stdin: JSON.stringify({ client: 'From the agent: Question. Waiting on you.', decision: { task: receipt.id, generation } }),
     });
     // A proposal-scan item resolves without an alert, so only the decision gates decide the wake.
-    const precheck = async (now: number) => (fs.writeFileSync(path.join(f.dir, 'HEARTBEAT.md'), '# Checks\n- Scan proposals/ for status proposed\n'), await runScript('heartbeat.ts', { args: ['precheck', f.dir], env: { AGENT_DIR: f.dir, HERMIT_NOW: new Date(now).toISOString() } })).stdout.trim();
+    const precheck = async (now: number) => (await runScript('heartbeat.ts', { args: ['precheck', f.dir], env: { AGENT_DIR: f.dir, HERMIT_NOW: new Date(now).toISOString() } })).stdout.trim();
     return { ...f, id: receipt.id, send, precheck };
   }
   test('a decision wakes once per attempt window, and a failed attempt still waits a day', async () => {
@@ -391,12 +399,6 @@ describe('tick credential_check carries the live probe verdict', () => {
   });
 });
 
-// Coherence guard: the whole optimization hinges on isProposalScanItem matching
-// the item shipped in HEARTBEAT.md.template. If a future template reword drops the
-// `proposed` keyword (or the `proposals/` reference), the classifier stops matching
-// the default, the item silently falls back to the generic alert path, and the
-// wasted-dispatch bug returns with only the 6h damper capping it. Pin them together
-// so a template edit that breaks the match fails here instead of shipping silently.
 describe('shipped HEARTBEAT.md.template ↔ classifier coherence', () => {
   test('the shipped default has no proposal scan; scripts own decision deliveries', () => {
     const tpl = fs.readFileSync(
