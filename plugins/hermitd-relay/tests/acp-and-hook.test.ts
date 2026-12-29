@@ -538,7 +538,7 @@ describe('send script', () => {
       return p.exited;
     };
     expect(await send('matrix:room:!a')).toBe(0);
-    expect(got).toEqual([{ chat_id: 'matrix:room:!a', text: 'watchdog: restarted', thread_id: 't1' }]);
+    expect(got).toEqual([{ chat_id: 'matrix:room:!a', text: 'watchdog: restarted', thread_id: 't1', notice: true }]);
     fs.writeFileSync(path.join(state, 'config.json'), JSON.stringify({ feeders: [{ prefixes: ['matrix:'], url: `http://127.0.0.1:${s.port}`, secret_file: 'secret' }, { prefixes: ['acp:'], url: 'http://127.0.0.1:1', secret_file: 'secret' }] }));
     expect(await send('irc:#x')).toBe(1);
   });
@@ -841,6 +841,25 @@ describe('a /name sent before the menu', () => {
     await a.close();
   });
 
+  for (const version of [1, 2]) test(`v${version} script notices before and after pickup leave the question open`, async () => {
+    const a = await start('question', version);
+    const chat_id = `acp:${a.sid}`;
+    const send = async (text: string, notice?: boolean) => {
+      expect(await (await a.api('POST', '/send', { chat_id, text, notice })).json()).toMatchObject({ ok: true });
+      await a.next(m => m.params?.update?.content?.text?.trim() === text);
+    };
+    const idle = async () => (await (await a.api('POST', '/idle', {})).json() as any).ended;
+    await send('before', true);
+    expect(await idle()).toBe(0);
+    expect(await a.poll()).toContain('question');
+    await send('after', true);
+    expect(await idle()).toBe(0);
+    await send('answer');
+    expect(await idle()).toBe(1);
+    await a.next(m => (m.result ?? m.params?.update)?.stopReason === 'end_turn');
+    await a.close();
+  });
+
   test('stays as typed when it is a skill, unknown or the menu is empty', async () => {
     for (const [text, commands] of [['/recall last week', menu], ['/unknown', menu], ['/issues', []]] as const) {
       const a = await start(text);
@@ -966,6 +985,7 @@ test('sender distinguishes idle from stale and retries only a pending wake', asy
     expect(await send({ HERMIT_REPLY_TO: 'old', HERMIT_FINAL: '1' })).toBe(1);
     expect(got[1]).toMatchObject({ reply_to: 'old', final: true });
     expect(await send({ RELAY_WAKE_TOKEN: 'abcdefgh' })).toBe(0);
+    expect(got.slice(1).every(b => !('notice' in b))).toBe(true);
     expect(got.slice(2).map(b => b.wake)).toEqual(['abcdefgh', 'abcdefgh']);
   } finally { server.stop(true); }
 });

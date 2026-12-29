@@ -519,15 +519,16 @@ const routes = {
     }
     const turn = turns.get(sid);
     if (b.reply_to != null && b.reply_to !== turn?.messageId) return { ok: false, error: "stale_reply" };
+    const notice = b.notice === true && b.reply_to == null;
     if (!turn || hasFiles) {
       if (!OUT_ROUTE) return { ok: false, error: turn ? "files_need_out_route" : "no_open_turn_and_no_out_route" };
       const r = await viaBridge(b);
       // Only a delivered reply lets the Stop hook end the turn.
-      if (r.ok && turn && turns.get(sid) === turn) turn.replied = true;
+      if (r.ok && turn && !notice && turns.get(sid) === turn) turn.replied = true;
       return r;
     }
     const receipt = await stream(sid, `m${rid()}`, b.text);
-    if (turns.get(sid) === turn) {
+    if (!notice && turns.get(sid) === turn) {
       turn.textReply = turn.replied = true;
       if (b.final === true && b.reply_to === turn.messageId) endTurn(sid, "end_turn");
     }
