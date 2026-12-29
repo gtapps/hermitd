@@ -1,4 +1,5 @@
 import { afterAll, expect, test } from 'bun:test';
+import { seedInbound } from './helpers/channel-log';
 import fs from 'node:fs';
 import path from 'node:path';
 import { markUnfinished, clearRecoveryPending, clearConversations, claimAttempt, stillUnfinished, historyFor, reconcileChannels } from '../scripts/lib/channel-recovery';
@@ -158,7 +159,7 @@ test('history CLI returns framing, sender roles, thread policy and matching task
 test('history CLI bounds row count, per-row text and serialized row bytes', async () => {
   const dir = fixture();
   markUnfinished(dir, 'custom:chat', iso(now));
-  for (let i = 0; i < 120; i++) logMessage(dir, { source: 'custom', chat_id: 'chat', direction: 'in', sender_id: 'alice', text: '界'.repeat(8192), ts: iso(now + i) });
+  seedInbound(dir, 120, { source: 'custom', chat_id: 'chat', sender_id: 'alice', text: '界'.repeat(8192) }, now);
   const result = await historyCli(dir, 'custom:chat');
   expect(result.status).toBe('ok');
   expect(result.rows.length).toBeGreaterThan(0);
