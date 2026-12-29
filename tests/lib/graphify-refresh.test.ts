@@ -24,6 +24,7 @@ test('graph refresh skips only successful, unchanged targets with intact outputs
     write('graphify', `#!/bin/bash
 if [ "$1" = --version ]; then echo "\${VERSION:-1}"; exit; fi
 echo "updated \${PWD##*/}"
+echo "\${RESULT-[graphify watch] No relevant changes; graphify-out left untouched.}"
 [ "\${FAIL:-}" != "\${PWD##*/}" ] || exit 1
 mkdir -p graphify-out
 touch graphify-out/{graph.json,graph.html,GRAPH_REPORT.md,manifest.json}
@@ -64,6 +65,17 @@ touch graphify-out/{graph.json,graph.html,GRAPH_REPORT.md,manifest.json}
     fs.unlinkSync(path.join(root, 'plugins/demo/graphify-out/.graph.html.stale'));
     expect(refresh({ NO_HTML: '1' })).toEqual(['updated demo']);
     expect(refresh()).toEqual([]);
+    // Only Graphify's own no-change lines make a target skippable. A rebuild that
+    // exits 0 may still have failed sources, so the next run has to confirm it.
+    for (const RESULT of ['[graphify watch] Rebuilt: 3 nodes, 2 edges, 1 communities', '[graphify watch] Incremental: re-extracting 1 of 3 scanned files that changed since the last build.', '']) {
+      expect(refresh({ RESULT, GRAPHIFY_FORCE: '1' })).toEqual(all);
+      expect(refresh({ RESULT })).toEqual(all);
+    }
+    expect(refresh({ RESULT: '[graphify watch] Incremental: none of the 3 scanned files differ from the last build.' })).toEqual(all);
+    expect(refresh()).toEqual([]);
+    const stamp = path.join(root, 'graphify-out/.refresh-snapshot');
+    fs.writeFileSync(stamp, fs.readFileSync(stamp, 'utf8').replace(/^.*\n/, ''));
+    expect(refresh()).toEqual(all.slice(0, 1));
     write('.graphifyignore', '*.ts');
     expect(refresh({ VERSION: '2' })).toEqual(all);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
