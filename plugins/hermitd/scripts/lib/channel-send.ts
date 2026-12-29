@@ -73,6 +73,8 @@ export interface SendResult {
 export interface SendOptions {
   replyTo?: string;
   final?: boolean;
+  /** An answer to a message whose turn is over. A relay then keeps the text until it can be shown, so never with a secret. */
+  late?: boolean;
   target?: { id: string; chat_id: string; thread?: string | null };
   timeoutMs?: number;
   sensitive?: boolean;
@@ -245,6 +247,7 @@ async function sendScript(
     if (opts.replyTo !== undefined) {
       env.HERMIT_REPLY_TO = opts.replyTo;
       if (opts.final) env.HERMIT_FINAL = '1';
+      if (opts.late) env.HERMIT_LATE = '1';
     }
     const child = Bun.spawn(argv, {
       cwd: root, env, stdin: new Blob([text]), stdout: 'ignore', stderr: 'ignore',

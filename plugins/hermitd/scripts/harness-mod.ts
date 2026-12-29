@@ -145,7 +145,7 @@ async function reply(dir: string, text: string, target: ReplyTarget, final: bool
   if (truncated) text += `\n${capNotice}`;
   const sent = await sendToChannel(dir, text, {
     capNotice,
-    replyTo: target.message_id, final,
+    replyTo: target.message_id, final: final && !target.late, late: target.late,
     target: { id: target.source, chat_id: target.chat_id, thread: target.thread }, timeoutMs: 6000,
   });
   if (sent.ok || sent.partial) return { decision: 'ok' };

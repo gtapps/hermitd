@@ -4,13 +4,16 @@
 // CHANNEL_STATE_DIR in the environment (plugins/hermitd/docs/channel-plugins.md). Exit 0
 // only when the feeder accepted the send.
 
+import { deferredReply } from './delivery';
 import { feederByPrefix, feederFetch, loadConfig } from './lib';
 
 const chatId = process.env.HERMIT_CHAT_ID ?? '';
 const text = await Bun.stdin.text();
 let exit = 1;
 try {
-  const config = loadConfig(process.env.CHANNEL_STATE_DIR || undefined);
+  // The delivery store is found through the same folder.
+  if (process.env.CHANNEL_STATE_DIR) process.env.RELAY_STATE_DIR = process.env.CHANNEL_STATE_DIR;
+  const config = loadConfig();
   const feeder = config && feederByPrefix(config, chatId);
   if (!chatId || !feeder) throw new Error(config ? `no_feeder:${chatId}` : 'not_configured');
   const thread = process.env.HERMIT_THREAD_ID;
@@ -24,6 +27,12 @@ try {
     ...(!reply_to && !wake && { notice: true }),
     reply_to, ...(process.env.HERMIT_FINAL === '1' ? { final: true } : {}), wake,
   };
+  // The prompt it answers is over, so the relay's late delivery decides. A chat without one gets it as an ordinary reply.
+  const late = process.env.HERMIT_LATE === '1' ? await deferredReply(feeder, { chat_id: chatId, text, reply_to, thread_id: thread }) : undefined;
+  if (typeof late === 'string') {
+    if (late !== 'pending' && !late.startsWith('sent')) throw new Error(late);
+    process.exit(0);
+  }
   for (;;) {
     let failure: string;
     try {

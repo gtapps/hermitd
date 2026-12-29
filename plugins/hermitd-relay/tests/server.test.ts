@@ -899,3 +899,34 @@ test('independent messages refuse unnegotiated, ambiguous and deauthorized conve
   expect([...one.calls, ...two.calls].filter(r => r.route === 'POST /publish')).toHaveLength(1);
   await c.close();
 });
+
+test('a script answers a closed prompt late, and never through another route', async () => {
+  let wait = false;
+  const f = fakeFeeder(undefined, () => Response.json(wait ? { ok: false, error: 'wait' } : { ok: true }));
+  const { state, project } = setup([{ url: f.url, prefixes: ['chat:'] }]);
+  const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+  await c.init();
+  const ev = { chat_id: 'chat:A', user_id: '@alice:x', deferred: true, text: 'request' };
+  for (const [message_id, outcome] of [['a1', 'ended'], ['a2', 'ended'], ['a3', 'cancelled']]) {
+    f.push({ ...ev, message_id });
+    f.push({ type: 'closed', chat_id: ev.chat_id, message_id, outcome });
+  }
+  f.push({ ...ev, chat_id: 'chat:B', message_id: 'b1' });
+  await c.next(m => m.params?.meta?.message_id === 'b1');
+  f.calls.length = 0;
+  const send = (reply_to: string) => Bun.spawn([process.execPath, '--no-install', path.resolve(SERVER, '../send.ts')], {
+    stdin: new TextEncoder().encode('not finished'), stderr: 'ignore',
+    env: { PATH: process.env.PATH ?? '', CHANNEL_STATE_DIR: state, HERMIT_CHAT_ID: ev.chat_id, HERMIT_REPLY_TO: reply_to, HERMIT_LATE: '1' },
+  }).exited;
+  const late = (reply_to: string) => ({ chat_id: ev.chat_id, reply_to, text: 'not finished', late: true });
+  expect(await send('a1')).toBe(0);
+  // Kept for the next message in that chat.
+  wait = true;
+  expect(await send('a2')).toBe(0);
+  expect(await send('a3')).toBe(1);
+  expect(f.calls.map(call => call.body)).toEqual([late('a1'), late('a2')]);
+  // A chat without late delivery gets it as an ordinary reply.
+  expect(await send('unknown')).toBe(0);
+  expect(f.calls.at(-1)!.body).toEqual({ chat_id: ev.chat_id, reply_to: 'unknown', text: 'not finished' });
+  await c.close();
+});

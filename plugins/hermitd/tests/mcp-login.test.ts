@@ -16,11 +16,14 @@ afterAll(() => { for (const stop of stops) stop(); cleanup(); });
 const CLAUDE = `#!${process.execPath}
 import fs from 'node:fs';
 const [, , , verb, server] = process.argv;
-if (verb === 'get') { console.log(server === 'crm' ? 'crm:\\n  Status: ! Needs authentication' : server === 'erp' ? 'erp:\\n  Status: ✔ Connected' : 'No MCP server named "' + server + '".'); process.exit(0); }
+if (verb === 'get') { console.log(['crm', 'nolink', 'broken'].includes(server) ? server + ':\\n  Status: ! Needs authentication' : server === 'erp' ? 'erp:\\n  Status: ✔ Connected' : 'No MCP server named "' + server + '".'); process.exit(0); }
 if (!process.stdout.isTTY) process.exit(1);
 fs.appendFileSync(process.env.LAB + '/starts', server + '\\n');
+if (server === 'nolink') process.exit(1);
 const listener = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch(req) {
   const url = new URL(req.url);
+  if (url.searchParams.get('state') === 'GIVEUP') { setTimeout(() => process.exit(1), 50); return new Response('stopped'); }
+  if (server === 'broken') return new Response('down', { status: 500 });
   if (url.searchParams.get('state') !== 'GOODSTATE') return new Response('bad state', { status: 400 });
   setTimeout(() => process.exit(0), 50);
   return new Response('done');
@@ -155,14 +158,17 @@ test('a second sign-in waits for the first, on both routes', async () => {
   await queued(a.dir);
 });
 
+/** An agent on a script channel, whose sends are kept as one line each. */
+function custom(exit = 0) {
+  const a = agent({ channels: { custom: { enabled: true, allowed_users: ['op'], operators: ['op'], send_script: 'send.sh' } } });
+  fs.writeFileSync(path.join(a.cwd, 'send.sh'), `#!/bin/bash\n{ echo "to=$HERMIT_CHAT_ID reply=$HERMIT_REPLY_TO final=$HERMIT_FINAL\${HERMIT_LATE:+ late=$HERMIT_LATE} $(cat | tr '\\n' ' ')"; } >> "$HERMIT_DIR/../sent"\nexit ${exit}\n`, { mode: 0o755 });
+  return { ...a, sent: () => { try { return fs.readFileSync(path.join(a.cwd, 'sent'), 'utf8').trim().split('\n'); } catch { return []; } },
+    ended: () => until(() => !fs.existsSync(path.join(a.dir, 'state/.mcp-login.lock'))),
+    ask: (server: string, message: string) => a.run('mcp-login.ts', [server, '--chat', 'custom:9', '--user', 'op', '--reply-to', message]),
+    from: (id: string, body: string) => `<channel source="custom" chat_id="9" user_id="op" message_id="${id}">${body}</channel>` };
+}
+
 test('on a script channel every send answers its message, so a relay never sends the link elsewhere', async () => {
-  const script = (exit: number) => `#!/bin/bash\n{ echo "to=$HERMIT_CHAT_ID reply=$HERMIT_REPLY_TO final=$HERMIT_FINAL $(cat | tr '\\n' ' ')"; } >> "$HERMIT_DIR/../sent"\nexit ${exit}\n`;
-  const custom = (exit: number) => {
-    const a = agent({ channels: { custom: { enabled: true, allowed_users: ['op'], operators: ['op'], send_script: 'send.sh' } } });
-    fs.writeFileSync(path.join(a.cwd, 'send.sh'), script(exit), { mode: 0o755 });
-    return { ...a, sent: () => { try { return fs.readFileSync(path.join(a.cwd, 'sent'), 'utf8').trim().split('\n'); } catch { return []; } },
-      from: (id: string, body: string) => `<channel source="custom" chat_id="9" user_id="op" message_id="${id}">${body}</channel>` };
-  };
   const a = custom(0);
   const args = ['crm', '--chat', 'custom:9', '--user', 'op'];
   expect(await a.run('mcp-login.ts', args)).toEqual({ status: 'not_started', reason: expect.stringContaining('--reply-to') });
@@ -226,4 +232,46 @@ test('a link the chat did not get ends the sign-in and is not handed to the mode
   fs.rmSync(path.join(a.cwd, '.claude.local/channels/telegram/.env'));
   expect(await a.login('crm')).toEqual({ status: 'not_started', reason: expect.stringContaining('the link did not reach the chat') });
   expect(fs.existsSync(a.waiting)).toBe(false);
+});
+
+test('a script channel message without an id starts nothing, and is told so', async () => {
+  const a = custom();
+  await a.raw('intake', '<channel source="custom" chat_id="9" user_id="op">!mcp login crm</channel>');
+  expect(await until(() => a.sent()[0])).toMatch(/^to=9 reply= final= No sign-in was started/);
+  expect(a.starts()).toBe(0);
+});
+
+test('an end without a pasted address is a late answer to the request', async () => {
+  const a = custom();
+  expect(await a.ask('crm', 'm1')).toEqual({ status: 'link_sent' });
+  await fetch(a.address('GIVEUP'));
+  await a.ended();
+  expect(a.sent().slice(1)).toEqual([expect.stringMatching(/^to=9 reply=m1 final= late=1 The sign-in to crm was not finished/)]);
+
+  // Finished in a browser on the host: the reconnect's reply is the late answer.
+  expect(await a.ask('crm', 'm2')).toEqual({ status: 'link_sent' });
+  await fetch(a.address());
+  await queued(a.dir);
+  const { id } = claim(a.dir, 'resident', '1.0.0')!;
+  await a.raw('finalize', JSON.stringify({ id, legs: [{ command: '/mcp', status: 'ok', text: 'Reconnected' }] }));
+  expect(a.sent().at(-1)).toMatch(/^to=9 reply=m2 final= late=1 .*Reconnected/);
+});
+
+test('a sign-in that ends before it gives a link is answered once, on both routes', async () => {
+  const a = custom();
+  expect(await a.ask('nolink', 'm1')).toEqual({ status: 'not_started', reason: 'Claude Code gave no sign-in link' });
+  await a.ended();
+  expect(a.sent()).toEqual([]);
+  await a.raw('intake', a.from('m2', '!mcp login nolink'));
+  await until(() => a.sent()[0]);
+  await a.ended();
+  expect(a.sent()).toEqual([expect.stringMatching(/^to=9 reply=m2 final=1 The sign-in to nolink was not finished/)]);
+});
+
+test('an address the sign-in fails on ends it with one answer', async () => {
+  const a = custom();
+  expect(await a.ask('broken', 'm1')).toEqual({ status: 'link_sent' });
+  await a.raw('sign-in-address', a.from('m2', a.address()));
+  await a.ended();
+  expect(a.sent().slice(1)).toEqual([expect.stringMatching(/^to=9 reply=m2 final=1 The sign-in to broken was not finished/)]);
 });
