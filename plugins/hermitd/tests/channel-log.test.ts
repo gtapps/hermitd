@@ -1,4 +1,5 @@
 import { describe, test, expect } from 'bun:test';
+import { seedInbound } from './helpers/channel-log';
 import { runScript, runPinnedScript } from './helpers/run';
 import { withDir, hermit } from './helpers/workdir';
 import { logMessage, searchLog, rows as channelRows, unaddressedSince, prune, dbExists } from '../scripts/lib/channel-log';
@@ -44,11 +45,11 @@ describe('channel-log', () => {
 
     test('searchLog applies scope before the candidate limit', withDir(async (dir) => {
       const hermitPath = hermit(dir);
-      for (let i = 0; i < 250; i++) {
-        expect(logMessage(hermitPath, { source: 'discord', chat_id: 'C2', direction: 'in', text: 'rankword' }).ok).toBe(true);
-      }
+      seedInbound(hermitPath, 250, { source: 'discord', chat_id: 'C2', text: 'rankword' });
       expect(logMessage(hermitPath, { source: 'discord', chat_id: 'C1', direction: 'in', text: 'rankword with extra words to rank behind forbidden rows' }).ok).toBe(true);
-      expect(searchLog(hermitPath, ['rankword']).every((row) => row.chat_id === 'C2')).toBe(true);
+      const candidates = searchLog(hermitPath, ['rankword']);
+      expect(candidates).toHaveLength(200);
+      expect(candidates.every((row) => row.chat_id === 'C2')).toBe(true);
       expect(searchLog(hermitPath, ['rankword'], { scope: { own: { source: 'discord', chat_id: 'C1' }, shared: [] } })).toHaveLength(1);
     }));
 
