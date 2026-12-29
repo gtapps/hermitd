@@ -514,7 +514,8 @@ test('claim and recover relay the replies the bridge could not send', async ($, 
   const clock = mock.clock(on);
   const relays: string[] = [];
   on('prompt.submit', ($, e) => { relays.push(e.text); return { text: e.text }; });
-  const failed = (text: string) => ({ decision: 'pass', relays: [{ text, reply_to: { source: 'telegram', chat_id: '12345' } }] });
+  const reply_to = { source: 'custom', chat_id: 'C1', message_id: 'old' };
+  const failed = (text: string) => ({ decision: 'pass', relays: [{ text, reply_to }] });
   const r = rig(on, { handlers: { recover: () => failed('/effort low: outcome unknown (worker_lost)'), claim: () => failed('/effort low: skipped (expired)') } });
   r.queue.push(entry('e', [{ command: '/effort', arg: 'low' }]));
   await boot($);
@@ -522,6 +523,8 @@ test('claim and recover relay the replies the bridge could not send', async ($, 
   expect(relays.length).toBe(2);
   expect(relays[0]).toContain('worker_lost');
   expect(relays[1]).toContain('expired');
+  expect(relays[1]).toContain(JSON.stringify(reply_to));
+  expect(r.calls).not.toContain('intake');
 });
 
 test('doctor writes the relay before running and reports a started or failed run', async ($, on) => {

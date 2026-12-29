@@ -80,7 +80,7 @@ function dbExists(hermitDir: string): boolean {
 // (user-prompt-pipeline.ts: 15s shared across all its stages, channel-hook.ts:
 // 5s in hooks.json), and
 // bun:sqlite blocks synchronously — so the hook path must fail fast rather than
-// stall past its budget and get killed. The weekly-review CLI writers aren't
+// stall past its budget and get killed. The detached cleanup writers aren't
 // timeout-bound, so they can wait out real contention.
 const HOOK_BUSY_TIMEOUT_MS = 500;
 const CLI_BUSY_TIMEOUT_MS = 5000;

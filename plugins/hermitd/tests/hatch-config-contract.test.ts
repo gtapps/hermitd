@@ -1,3 +1,4 @@
+import { chatRetentionDays } from '../scripts/lib/config-read';
 import { describe, test, expect, afterAll } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -68,6 +69,7 @@ describe('hatch-config.ts', () => {
     };
     const r = await runHatchConfig(dir, answers);
     expect(r.exitCode).toBe(0);
+    expect(chatRetentionDays(path.join(dir, '.hermit'), CORE_VERSION)).toBe(180);
 
     const template = JSON.parse(fs.readFileSync(TEMPLATE_PATH, 'utf8'));
     const expected = {

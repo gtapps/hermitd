@@ -38,19 +38,13 @@ Generates the weekly review for the current ISO week.
 
    **Failure policy:** on null or malformed JSON carry `topic_findings: []` and continue. Show `Topic pages:` in the maintainer part only when findings are non-empty.
 
-4. Prune channel-log rows by age, independently of the nightly transcript maintenance:
-   ```
-   bun ${CLAUDE_PLUGIN_ROOT}/scripts/channel-log.ts .hermit prune <knowledge.channel_log_retention_days from config.json, default 90>
-   ```
-   A genuine DB failure is fail-open: report it and continue with the review.
-
-5. Read the frontmatter needed for the channel summary from the freshly-written review file:
+4. Read the frontmatter needed for the channel summary from the freshly-written review file:
    - Read `.hermit/compiled/review-weekly-<current-week>.md` frontmatter (just written in step 1) — do not read the body; every other value the channel message needs lives in frontmatter (`proposals_accepted`, `proposals_resolved`, `open_loops_count`, `total_cost_usd`, `usage_untouched_count`, `skills_new`, `skills_often_patched`).
    - Also read the prior week's `compiled/review-weekly-*.md` frontmatter (sort by `week` descending, take the second file) for the Spend delta.
    - If no prior week file exists: omit the "vs prior week" comparison and show this week's spend only.
-   - If the current-week file is missing (script failed): skip step 6 entirely and fall back to a plain note ("Weekly review didn't generate this week — nothing to send.").
+   - If the current-week file is missing (script failed): skip step 5 entirely and fall back to a plain note ("Weekly review didn't generate this week — nothing to send.").
 
-6. **Channel voice rule:** the message below is for the person who owns this hermit, not a developer. Never emit task ids (`T-...`), raw token counts, cron strings, or file paths. Speak in plain outcomes and counts.
+5. **Channel voice rule:** the message below is for the person who owns this hermit, not a developer. Never emit task ids (`T-...`), raw token counts, cron strings, or file paths. Speak in plain outcomes and counts.
 
    Channel-send the combined weekly summary:
    - Refresh the dashboard per `${CLAUDE_PLUGIN_ROOT}/docs/artifacts.md`; if it returns a URL, note it for the message below.
@@ -78,13 +72,13 @@ Generates the weekly review for the current ISO week.
      enabled) rather than a bespoke branch here.
    - To choose where each part goes, use `/hermitd:hermit-settings access` (`send.briefing`, `send.technical`, `send.spend`).
 
-7. Archive expired raw artifacts:
+6. Archive expired raw artifacts:
    ```
    bun ${CLAUDE_PLUGIN_ROOT}/scripts/archive-raw.ts .hermit
    ```
    Report how many were archived, retained, and skipped.
 
-8. Archive superseded compiled artifacts:
+7. Archive superseded compiled artifacts:
    ```
    bun ${CLAUDE_PLUGIN_ROOT}/scripts/archive-compiled.ts .hermit
    ```
@@ -93,7 +87,7 @@ Generates the weekly review for the current ISO week.
 ## Notes
 
 - Safe to run manually at any time — re-runs overwrite the current week's review.
-- `archive-raw.ts` only moves files — it never deletes. Archived files land in `raw/.archive/` and can be restored manually.
+- `archive-raw.ts` moves files to `raw/.archive/` and purges expired entries when an archive limit is set.
 - `archive-compiled.ts` only moves files — it never deletes. Keeps the newest 2 artifacts per type; `foundational`-tagged artifacts and `topic` pages are always retained (living pages compact by merging, not archival). Archived files land in `compiled/.archive/` and can be restored manually.
 - Usage tracking (`state/usage-metrics.jsonl`, fed by `usage-track.ts` on `Read`) sees compiled/ Reads, including subagent reads. Startup injection isn't tracked, which is why `foundational` and `topic` artifacts are exempt.
 - Auto-archival is usage-evidence-based and move-only: docs with no tracked read in `knowledge.usage_stale_days` (default 30) go to `compiled/.archive/`. It is gated three ways — the ledger must itself be that old, it must hold at least one recorded compiled read (no reads at all reads as a tracking gap, not as disuse), and at most 10 docs move per run. Restoring one is moving the file back; `state/usage-archived.json` remembers every stem already archived, so a restored doc is never taken again. Set `knowledge.usage_auto_archive: false` for suggest-only, and semantic changes stay operator-approved.
