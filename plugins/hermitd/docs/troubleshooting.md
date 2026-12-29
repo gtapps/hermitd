@@ -229,6 +229,8 @@ What the pane runs behind that differs by mode: `claude setup-token` in token mo
 
 **If no chat is set, or the send fails**, the relay stamps `state/relay-unreachable.json`, you get one push notification, and it stays quiet for 24 hours instead of retrying every tick. Sign in on the box (`hermitd docker login` under Docker; otherwise run `claude` in the project folder and type `/login`), then restart it. The session stays up in the meantime, so nothing is lost, and the watchdog will not restart or nudge a session it knows can't authenticate.
 
+**`/login` is off in the agent's own session**, where it answers `Unknown command`. Claude Code would otherwise open its sign-in menu there when the login expires, and chat messages, the `reauth` reply included, would wait behind it. Sign in with one of the commands above instead. To turn it back on, set [`DISABLE_LOGIN_COMMAND`](config-reference.md#env-environment-variables) to `"0"` and restart the agent.
+
 To check or drive it yourself:
 
 ```bash
