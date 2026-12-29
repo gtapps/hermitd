@@ -18,6 +18,8 @@ import path from 'node:path';
 const args = process.argv.slice(2);
 const after = flag => args[args.indexOf(flag) + 1];
 const cases = fs.readdirSync('evals', { recursive: true }).filter(f => path.basename(f) === 'case.yaml').map(f => path.dirname(f)).sort();
+// This case runs the scaffold from a sibling that may be outside the selection.
+if (cases.includes('channel-routing/approval-rules-once')) fs.accessSync('evals/channel-routing/settings-model-change/scaffold.sh');
 fs.appendFileSync(process.env.CALLS, JSON.stringify({ args, cases, cwd: process.cwd(), effort: process.env.CLAUDE_CODE_EFFORT_LEVEL, model: process.env.ANTHROPIC_MODEL, config: process.env.CLAUDE_CONFIG_DIR }) + '\\n');
 if (process.env.CRASH) process.exit(1);
 const runs = Number(after('--runs'));
@@ -87,6 +89,13 @@ describe('evals run', () => {
     // The sandbox is gone, and every run's transcript is still there.
     expect(fs.readFileSync(path.join(r.out, 'group-1/transcripts/chat-commands_local-edit-with-1.jsonl'), 'utf-8')).toBe('chat-commands/local-edit');
     expect(fs.readdirSync(path.join(r.out, 'rerun-1/transcripts')).sort()).toEqual([1, 2, 3, 4].map(n => `chat-commands_shared-change-with-${n}.jsonl`));
+  });
+
+  test('selecting one case keeps the sibling scaffold it sources', () => {
+    const id = 'channel-routing/approval-rules-once';
+    const r = evals(['run', id, '--model', 'sonnet', '--spend', '20']);
+    expect(r.code).toBe(0);
+    expect(r.started[0].cases).toEqual([id]);
   });
 
   test('the account folder reaches every call, and the results name it', () => {
