@@ -14,7 +14,7 @@ fs.writeFileSync(secretFile, SECRET);
 const cleanup: (() => void)[] = [];
 afterAll(() => { for (const c of cleanup) c(); fs.rmSync(dir, { recursive: true, force: true }); });
 
-// Tests that send to this shared bridge or count its calls run serially.
+// Tests that send to this shared bridge, count its calls or rebind a released port run serially.
 const bridgeCalls: any[] = [];
 const bridge = Bun.serve({ port: 0, async fetch(req) {
   if (req.headers.get('authorization') !== `Bearer ${SECRET}`) return new Response(null, { status: 401 });
@@ -159,7 +159,7 @@ describe('ACP adapter', () => {
     expect(a.lines.filter((m) => m.id === 2 || m.method === 'session/update')).toEqual([]);
   });
 
-  test('a short probe releases the port before the queued turn starts timing out', async () => {
+  test.serial('a short probe releases the port before the queued turn starts timing out', async () => {
     const probe = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() });
     cleanup.push(() => probe.stop(true));
     const a = await startAdapter(['--turn-timeout-s=0.5'], probe.port);
@@ -175,7 +175,7 @@ describe('ACP adapter', () => {
     expect((await a.next((m) => m.id === 2)).result).toEqual({ stopReason: 'end_turn' });
   });
 
-  test('session/load after restart continues the original chat', async () => {
+  test.serial('session/load after restart continues the original chat', async () => {
     const first = await adapter();
     const sessionId = first.sid;
     const chat_id = `acp:${sessionId}`;
@@ -471,15 +471,18 @@ describe('ACP adapter', () => {
     const route = '--out-route=matrix:room:!bound';
     const url = `--bridge-url=http://127.0.0.1:${bridge.port}`;
     const before = bridgeCalls.length;
-    const send = async (args: string[]) => {
-      const a = await adapter(args);
+    const send = async (a: Awaited<ReturnType<typeof adapter>>) => {
       return (await a.api('POST', '/send', { chat_id: `acp:${a.sid}`, reply_to: 'old', late: true, text: 'result' })).json();
     };
     const wait = { ok: false, error: 'wait' };
-    expect(await send([route, url])).toEqual(wait);
+    expect(await send(await adapter([route, url]))).toEqual(wait);
     const enabled = [route, '--late-results=out-route'];
-    expect(await send([...enabled, '--bridge-url=http://127.0.0.1:0'])).toEqual(wait);
-    expect(await send([...enabled, url])).toMatchObject({ ok: true, via: 'gateway_send' });
+    // Keep the bridge port reserved until the adapter has bound its own.
+    const down = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() });
+    const offline = await adapter([...enabled, `--bridge-url=http://127.0.0.1:${down.port}`]);
+    await down.stop(true);
+    expect(await send(offline)).toEqual(wait);
+    expect(await send(await adapter([...enabled, url]))).toMatchObject({ ok: true, via: 'gateway_send' });
     expect(bridgeCalls.slice(before)).toEqual([{ route: '/send', body: { chat_id: 'matrix:room:!bound', text: 'result' } }]);
   });
 
