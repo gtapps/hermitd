@@ -21,7 +21,8 @@ import path from 'node:path';
 const root = process.env.TEST_RUNNER_ROOT;
 if (process.argv[2] === '-e') {
   const cores = Number(process.env.TEST_CORES ?? 12);
-  const bytes = Number(process.env.TEST_FREE ?? 4 * 1024 ** 3);
+  const later = path.join(root, 'free-after-wait');
+  const bytes = Number(fs.existsSync(later) ? fs.readFileSync(later, 'utf8') : process.env.TEST_FREE ?? 4 * 1024 ** 3);
   console.log(cores, bytes);
   process.exit(0);
 }
@@ -210,7 +211,7 @@ test('a second unfiltered run waits for the only slot; a focused run does not', 
     await until(() => waiter.stdout().includes('waiting for a test slot'));
     expect(waiter.stdout()).toContain('waiting for a test slot (1 in use)');
     expect(exists(root, 'hermitd-feed-args.json')).toBe(false);
-    for (const args of [['tests/x.test.ts'], ['-t', 'test name'], ['--changed']]) {
+    for (const args of [['tests/x.test.ts'], ['-t', 'test name'], ['-tname'], ['--changed']]) {
       const focused = run(root, env, ['hermitd-connector', '--', ...args]);
       expect(await focused.proc.exited).toBe(0);
       await focused.output;
@@ -224,6 +225,50 @@ test('a second unfiltered run waits for the only slot; a focused run does not', 
   } finally {
     await finish(waiter, root);
     await Promise.all([holder.proc.exited, holder.output, holder.stderr]);
+  }
+});
+
+test.each([
+  [['--path-ignore-patterns=tests/slow.test.ts']],
+  [['--path-ignore-patterns', 'tests/slow.test.ts']],
+])('excluding a file still queues, and memory is read again after the wait: %j', async (args) => {
+  const root = fixture();
+  const holder = run(root, {}, ['hermitd']);
+  await until(() => exists(root, 'core-started'));
+  const waiter = run(root, {}, ['hermitd', '--', ...args]);
+  try {
+    await until(() => waiter.stdout().includes('waiting for a test slot'));
+    expect(waiter.stdout()).toContain('waiting for a test slot');
+    fs.writeFileSync(path.join(root, 'free-after-wait'), String(1024 ** 3));
+    fs.writeFileSync(path.join(root, 'release-core'), '');
+    expect(await holder.proc.exited).toBe(0);
+    expect(await waiter.proc.exited).toBe(0);
+    expect(json(root, 'hermitd-args.json')).toEqual([
+      'test', '--parallel=4', '--max-concurrency=2', '--timeout=45000', ...args,
+    ]);
+  } finally {
+    fs.writeFileSync(path.join(root, 'release-core'), '');
+    await Promise.all([holder.proc.exited, holder.output, holder.stderr]);
+    await finish(waiter, root);
+  }
+});
+
+test('a waiting run takes a second slot once memory allows one', async () => {
+  const root = fixture();
+  const env = { TEST_CORES: '24', TEST_FREE: String(1024 ** 3) };
+  const holder = run(root, env, ['hermitd']);
+  await until(() => exists(root, 'core-started'));
+  const waiter = run(root, env, ['hermitd-feed']);
+  try {
+    await until(() => waiter.stdout().includes('waiting for a test slot'));
+    fs.writeFileSync(path.join(root, 'free-after-wait'), String(4 * 1024 ** 3));
+    await until(() => exists(root, 'hermitd-feed-args.json'));
+    expect(exists(root, 'hermitd-feed-args.json')).toBe(true);
+    expect(holder.proc.exitCode).toBeNull();
+  } finally {
+    fs.writeFileSync(path.join(root, 'release-core'), '');
+    await Promise.all([holder.proc.exited, holder.output, holder.stderr]);
+    await finish(waiter, root);
   }
 });
 

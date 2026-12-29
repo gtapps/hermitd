@@ -27,8 +27,9 @@ gate.
 Full runs take a host test slot even when you pass only worker, timeout or
 reporting flags after `--`. A `.test.ts` file, `-t` or `--test-name-pattern`
 filter, or `--changed` bypasses the queue. With less than 2 GiB available,
-core defaults to at most four workers running two tests each. The runner
-checks memory again after a wait. Slots live in
+core defaults to at most four workers running two tests each. macOS uses total
+memory, since its free figure leaves out reclaimable pages. A waiting run keeps
+checking memory, so its slot count and worker defaults stay current. Slots live in
 `/tmp/hermitd-test-slots-<uid>` (override with `HERMIT_TEST_SLOT_DIR`). Agents in
 separate containers with their own `/tmp` don't share slots; the container's
 CPU and memory limits bound them instead. A full or unfiltered run can outlast

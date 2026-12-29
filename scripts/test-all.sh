@@ -56,15 +56,17 @@ done
 # escapes into the integers.
 CORE_CORES_PER_RUN=10
 CORE_PEAK_RSS=$((1024 * 1024 * 1024))
+# macOS counts only idle pages as free, nearly always under the threshold below,
+# so budget by total memory there.
 read_host() {
   read -r CORES FREE_BYTES <<EOF
-$(env -u FORCE_COLOR bun -e 'const os = require("node:os"); console.log(os.availableParallelism(), os.freemem());')
+$(env -u FORCE_COLOR bun -e 'const os = require("node:os"); console.log(os.availableParallelism(), process.platform === "darwin" ? os.totalmem() : os.freemem());')
 EOF
+  SLOTS=$((CORES / CORE_CORES_PER_RUN))
+  if (( FREE_BYTES / CORE_PEAK_RSS < SLOTS )); then SLOTS=$((FREE_BYTES / CORE_PEAK_RSS)); fi
+  if (( SLOTS < 1 )); then SLOTS=1; fi
 }
 read_host
-SLOTS=$((CORES / CORE_CORES_PER_RUN))
-if (( FREE_BYTES / CORE_PEAK_RSS < SLOTS )); then SLOTS=$((FREE_BYTES / CORE_PEAK_RSS)); fi
-if (( SLOTS < 1 )); then SLOTS=1; fi
 
 # Flags every suite gets: --timeout bounds a hung test, and the concurrency
 # caps are a contention budget, since every core file runs its tests
@@ -118,12 +120,7 @@ claim_slot() {
   while :; do
     i=1
     while [ "$i" -le "$SLOTS" ]; do
-      if ln -s "$$" "$SLOT_DIR/$i" 2>/dev/null; then
-        slot="$SLOT_DIR/$i"
-        # Memory can change considerably while another suite runs.
-        if [ -n "$waiting" ]; then read_host; fi
-        return
-      fi
+      if ln -s "$$" "$SLOT_DIR/$i" 2>/dev/null; then slot="$SLOT_DIR/$i"; return; fi
       holder="$(readlink "$SLOT_DIR/$i" 2>/dev/null)"
       if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
         rm -f "$SLOT_DIR/$i"
@@ -133,6 +130,8 @@ claim_slot() {
     done
     [ -n "$waiting" ] || { echo "waiting for a test slot ($SLOTS in use)"; waiting=1; }
     sleep 2
+    # Memory, and so the slot count, can change while another suite runs.
+    read_host
   done
 }
 
@@ -148,11 +147,14 @@ trap cleanup EXIT
 # Worker, reporter and timeout flags alone still select the whole suite.
 # Keep the documented file, name and changed-file filters out of the queue.
 focused() {
-  local arg
+  local arg prev=""
   for arg in "$@"; do
     case "$arg" in
-      *.test.ts|-t|--test-name-pattern|--test-name-pattern=*|--changed|--changed=*) return 0 ;;
+      --path-ignore-patterns=*) ;;
+      *.test.ts) [ "$prev" = --path-ignore-patterns ] || return 0 ;;
+      -t*|--test-name-pattern|--test-name-pattern=*|--changed|--changed=*) return 0 ;;
     esac
+    prev="$arg"
   done
   return 1
 }
