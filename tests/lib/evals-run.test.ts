@@ -104,9 +104,21 @@ describe('evals run', () => {
     expect(r.code).toBe(1);
   });
 
-  test('a planned run without grades leaves its suite due even after graded repeats, and settles the other', () => {
+  test('a usage limit leaves its suite due without retries and settles the other suite', () => {
     const r = evals(['run', 'about-hermitd', 'chat-commands', '--model', 'sonnet', '--spend', '50'], { LIMITED: 'chat-commands/shared-change' });
+    expect(r.started.flatMap(call => call.cases).filter(c => c === 'chat-commands/shared-change')).toHaveLength(1);
     expect(r.run).toMatchObject({ complete: false, suites: ['about-hermitd'] });
+    expect(r.code).toBe(1);
+  });
+
+  test('only the graded miss repeats in a group with an ungraded case', () => {
+    const r = evals(['run', 'chat-commands', '--model', 'sonnet', '--spend', '20'], {
+      LIMITED: 'chat-commands/shared-change', MISS: 'chat-commands/local-edit',
+    });
+    expect(r.started).toHaveLength(2);
+    expect(r.started[1].cases).toEqual(['chat-commands/local-edit']);
+    expect(r.run).toMatchObject({ complete: false, suites: [] });
+    expect(r.run.spent).toBeCloseTo(0.7);
     expect(r.code).toBe(1);
   });
 

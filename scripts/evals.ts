@@ -237,7 +237,8 @@ function run(argv: string[]): void {
     const first = call(`group-${i + 1}`, group, runs);
     // Misses are what the comparison arms measure, so only the full plugin repeats them.
     if (!first || without) return;
-    const missed = group.cases.filter(c => resultOf(first.doc, c)?.arms.with.some((r: any) => !r.passed));
+    // Repeats measure a graded miss. They cannot complete an ungraded first run.
+    const missed = [...first.ok].filter(c => resultOf(first.doc, c).arms.with.some((r: any) => !r.passed));
     const repeats = missed.length ? call(`rerun-${i + 1}`, { ...group, cases: missed }, RERUNS) : null;
     for (const c of first.ok) if (!missed.includes(c) || repeats?.ok.has(c)) finished.add(c);
   });
