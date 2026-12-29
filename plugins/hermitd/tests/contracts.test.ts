@@ -3552,6 +3552,9 @@ describe('stale plugin runtime header', () => {
   const emitter = read(path.join(SCRIPTS, 'check-upgrade.sh'));
   const renderer = read(path.join(SCRIPTS, 'startup-context.ts'));
   const sessionStart = read(path.join(SKILLS, 'resident-start', 'SKILL.md'));
+  test('readiness leaves routine notifications to recovery', () => {
+    expect(sessionStart).not.toContain('routines.ts recover --report');
+  });
   const brief = read(path.join(SKILLS, 'brief', 'SKILL.md'));
 
   test('check-upgrade.sh reports the stale status; startup-context.ts renders the header', () => {

@@ -127,5 +127,5 @@ for (const state of ['started', 'awaiting'] as const) for (const type of ['monit
   markStarted(root, { routine_id: 'r', skill: 'test:run', mark: 'm', delivery: 'monitor', session_id: STOP_FAILURE_PAYLOAD.session_id });
   withUnfinished(root, store => { store['r@m'].state = state; });
   await run(dir, JSON.stringify({ ...STOP_FAILURE_PAYLOAD, background_tasks: [{ status: 'running', type }] }));
-  expect(readUnfinished(root)['r@m'].state).toBe(type === 'subagent' ? 'awaiting' : 'interrupted');
+  expect(readUnfinished(root)['r@m'].state).toBe(type === 'subagent' && state === 'awaiting' ? 'awaiting' : 'interrupted');
 }));

@@ -45,7 +45,7 @@
 import path from 'node:path';
 import { hermitDir } from '../cc-compat';
 import { clearEntries } from './unfinished';
-import { emitJson, readJson, snakeToken } from '../cli';
+import { emitJson, snakeToken } from '../cli';
 import { readConfigRaw } from '../config-read';
 import { logRoutineEvent } from './event';
 import { clip, safeForLLM } from '../sanitize';
@@ -95,9 +95,8 @@ export function run(args: string[], outcome = ''): void {
     report('verification-error', 'hermit dir unresolvable');
   }
 
-  const sessionId = readJson(path.join(hermit, 'state/runtime.json'))?.cc_session_id;
-  clearEntries(hermit, entry => entry.routine_id === id && entry.session_id === sessionId
-    && (entry.state === 'started' || entry.state === 'awaiting'));
+  // The resident session can change during delegated work. A queued fire has not started yet.
+  clearEntries(hermit, entry => entry.routine_id === id && entry.state !== 'dispatched');
 
   // Model-written, possibly from untrusted input; later turns read it back.
   const firstLine = outcome.split('\n').map(l => l.trim()).find(Boolean);

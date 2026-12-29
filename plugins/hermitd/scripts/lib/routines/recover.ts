@@ -103,6 +103,8 @@ export function reconcileRoutines(dir: string, now: number, lastTurnCompleteAt?:
         pending = true;
         continue;
       }
+      // A monitor prompt may still arrive. Only report it once its start window has closed.
+      if (entry.state === 'dispatched' && now - Date.parse(entry.dispatched_at ?? entry.mark) > RETRY_WINDOW_MS) entry.state = 'interrupted';
       if (entry.state !== 'interrupted' && entry.state !== 'lost') continue;
       if (entry.notified) { delete store[key]; continue; }
       const action = decision(dir, entry, store, now);

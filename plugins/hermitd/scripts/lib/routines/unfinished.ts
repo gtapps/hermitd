@@ -84,8 +84,7 @@ export function clearEntries(dir: string, matches: (entry: Unfinished, key: stri
 // The update has stopped the resident. A completed run has already cleared its entry.
 // Boot only stamps open entries, so it leaves this interruption and its retry budget intact.
 export function stampUpdateInterruption(stateDir: string): void {
-  const session = readJson(path.join(stateDir, 'runtime.json'))?.cc_session_id;
-  if (session) stampInterrupted(path.dirname(stateDir), 'update', session);
+  stampInterrupted(path.dirname(stateDir), 'update');
 }
 
 const delegated = new Set(['subagent', 'workflow', 'teammate', 'cloud session', 'MCP task']);
@@ -94,13 +93,17 @@ export function delegatedRunning(tasks: any[]): boolean {
 }
 
 export function stampInterrupted(dir: string, cause: Unfinished['cause'], sessionId?: string, workerRunning = false): void {
-  if ((cause === 'update' || cause === 'api') && !sessionId) return;
+  if (cause === 'api' && !sessionId) return;
   withUnfinished(dir, store => {
     for (const entry of Object.values(store)) {
       if (sessionId === undefined && entry.state === 'lost' && !entry.notified) delete entry.lost_at;
       if (!['dispatched', 'started', 'awaiting'].includes(entry.state)) continue;
-      if (sessionId !== undefined && (entry.state === 'dispatched' ? cause !== 'update' : entry.session_id !== sessionId)) continue;
-      if (workerRunning && cause === 'api') { entry.state = 'awaiting'; continue; }
+      // A stopped resident owns all open work, including workers that survived /clear.
+      if (cause === 'api') {
+        if (entry.state === 'dispatched' || entry.session_id !== sessionId) continue;
+        if (workerRunning && entry.state === 'awaiting') continue;
+        if (workerRunning) entry.ambiguous = true;
+      }
       entry.state = 'interrupted';
       entry.cause = cause;
     }

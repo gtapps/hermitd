@@ -344,3 +344,16 @@ for (const delivery of ['monitor', 'cron-create']) test(`an update spends one ${
   stampInterrupted(root, 'update', 'current');
   expect(reconcileRoutines(root, Date.now()).entries.map(e => e.purpose)).toEqual([`routine-lost:retry-me@${entry.mark}`]);
 }));
+
+for (const state of ['awaiting', 'interrupted', 'lost'] as const) test(`finish after clear settles ${state} but leaves a queued dispatch`, withDir(async dir => {
+  retryFixture(dir);
+  const root = hermit(dir);
+  const { withUnfinished } = await import('../scripts/lib/routines/unfinished');
+  withUnfinished(root, store => {
+    const entry = Object.values(store)[0];
+    store['retry-me@earlier'] = { ...entry, state, session_id: 'before-clear', cause: 'api' };
+  });
+  const result = await runScript('routines.ts', { cwd: dir, args: ['finish', 'retry-me'] });
+  expect(result.exitCode).toBe(0);
+  expect(Object.values(readUnfinished(root)).map(e => e.state)).toEqual(['dispatched']);
+}));

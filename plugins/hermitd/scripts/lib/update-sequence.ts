@@ -20,7 +20,6 @@ import path from 'node:path';
 import { ROUTINE_ID_RE } from '../validate-config';
 import { appliesTo, SCOPE_RANK } from './plugin-install';
 import { readExecution } from './turn-state';
-import { readRuntimeJson } from './runtime';
 import { readUnfinished } from './routines/unfinished';
 import { utcISOStamp } from './time';
 import { appendEvent, join, mint, parseActor, type Attempt, type ReceiptEvent } from './upgrade-attempt';
@@ -153,10 +152,8 @@ export const err = (line: string) => { fs.writeSync(2, line + '\n'); };
 function busyWork(stateDir: string): string {
   const dir = path.dirname(stateDir);
   const turn = readExecution(dir);
-  const session = readRuntimeJson(stateDir)?.cc_session_id;
-  if (!session) return '';
-  const running = Object.values(readUnfinished(dir)).filter(e => e?.session_id === session
-    && (e.state === 'awaiting' || (e.state === 'started' && turn.cc_session_id === session && turn.state === 'in_flight')));
+  const running = Object.values(readUnfinished(dir)).filter(e => e?.state === 'awaiting'
+    || (e?.state === 'started' && turn.state === 'in_flight'));
   if (running.length === 1 && typeof running[0]?.routine_id === 'string' && ROUTINE_ID_RE.test(running[0].routine_id)) return ` running routine ${running[0].routine_id}`;
   return '';
 }

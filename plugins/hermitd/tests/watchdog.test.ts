@@ -5975,7 +5975,7 @@ describe('await-upgrade', () => {
 });
 
 test('update quiet wait includes delegated work after the parent turn ends', withHermit(async h => {
-  writeState(h, 'runtime.json', { cc_session_id: 'resident' });
+  writeState(h, 'runtime.json', { cc_session_id: 'after-clear' });
   writeState(h, 'routine-unfinished.json', { r: { state: 'awaiting', session_id: 'resident' } });
   expect(await awaitQuietRestart(path.join(h.dir, '.hermit'), {}, null, { quietCapMs: 0 })).toEqual({ status: 'timeout', reason: 'worker_running' });
   const result = await runScript('hermitd-watchdog.ts', { args: ['await-quiet', '0'], cwd: h.dir });

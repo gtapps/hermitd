@@ -2809,8 +2809,7 @@ function parseRestartFlags(args: string[]): { quiet: boolean; boot: string | nul
 export type UpgradeReadiness = { status: 'ready' } | { status: 'timeout'; reason: string };
 
 function upgradeBoundary(dir: string): ReturnType<typeof passesExecutionBoundary> {
-  const session = readRuntimeJson(path.join(dir, 'state'))?.cc_session_id;
-  return session && Object.values(readUnfinished(dir)).some(e => e?.session_id === session && e.state === 'awaiting')
+  return Object.values(readUnfinished(dir)).some(e => e?.state === 'awaiting')
     ? { ok: false, reason: 'worker-running' } : passesExecutionBoundary(dir);
 }
 

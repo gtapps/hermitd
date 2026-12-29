@@ -213,7 +213,7 @@ test('an Esc-aborted retry closes with aborted:- even when its original cause is
 
 for (const retry of [true, false]) test(`update during delegated work with retry=${retry}`, () => {
   const dir = fixture({ retry_after_crash: retry });
-  withUnfinished(dir, s => { Object.assign(s[key], { state: 'awaiting', session_id: 'current' }); });
+  withUnfinished(dir, s => { Object.assign(s[key], { state: 'awaiting', session_id: 'before-clear' }); });
   stampInterrupted(dir, 'update', 'current');
   stampInterrupted(dir, 'planned');
   expect(reconcileRoutines(dir, now).entries.map(e => e.purpose)).toEqual([`routine-${retry ? 'retry' : 'lost'}:${key}`]);
@@ -366,4 +366,21 @@ test('a pre-upgrade entry without a destination cannot authorize a chat-specific
   const dir = fixture({ chat: 'custom:owned', retry_after_crash: true });
   expect(reconcileRoutines(dir, now).entries).toEqual([]);
   expect(readUnfinished(dir)).toEqual({});
+});
+
+test('API failure alongside an unidentified worker only offers a check, even with retry enabled', () => {
+  const dir = fixture({ retry_after_crash: true });
+  withUnfinished(dir, s => { s[key].state = 'started'; });
+  stampInterrupted(dir, 'api', 'previous', true);
+  expect(readUnfinished(dir)[key]).toMatchObject({ state: 'interrupted', cause: 'api', ambiguous: true });
+  expect(reconcileRoutines(dir, now).entries[0].purpose).toBe(`routine-lost:${key}`);
+});
+
+test('a live resident never repeats a queued dispatch but reports expiry once', () => {
+  const dir = fixture({ retry_after_crash: true });
+  withUnfinished(dir, s => { s[key] = { routine_id: 'r', skill: 'test:run', delivery: 'monitor', state: 'dispatched', mark, dispatched_at: mark, attempts: 0 }; });
+  expect(reconcileRoutines(dir, now).entries).toEqual([]);
+  expect(reconcileRoutines(dir, now + 7 * 3600000).entries[0].purpose).toBe(`routine-lost:${key}`);
+  expect(lostRoutine(dir, key).status).toBe('lost');
+  expect(reconcileRoutines(dir, now + 7 * 3600000).entries).toEqual([]);
 });
