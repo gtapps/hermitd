@@ -125,13 +125,14 @@ is unreachable fails closed to that file and never spills into the primary chat.
 
 ## What to return
 
-Write in the language of the person who asked, or in the configured language when nobody did. Use the first case
-that fits:
+Write in the language of the person who asked, or in the configured language when nobody did. The answer holds only
+what the case below asks for: notes, notices, escalation and reruns stay out of it. Use the first case that fits:
 
 1. **The person asked for every check:** one line per row, `✓ <id>: <detail>` for `ok`, `⚠` for `warn` and `✗` for `fail`.
-2. **Any problem:** the problems first, `fail` before `warn`, each with its next step. Then one line saying that the
-   other N checks are fine, where N is the number of `ok` rows.
-3. **Every check is `ok`:** one line saying that every check passed and offering the full list.
+2. **Any problem:** the problems first, `fail` before `warn`, each with its next step. Then one line saying only that
+   the other N checks are fine, where N is the number of `ok` rows. The `ok` checks are never named or listed.
+3. **Every check is `ok`:** the whole answer is one line saying that every check passed and offering the full list. No
+   check is named or listed.
 
 When the report has a `backup-folder` row, add its detail with its link in each case. In a reply to a channel message,
 a problem with `tier: "maintainer"` gets only the line step 5 gives it, because a client may read that chat.
