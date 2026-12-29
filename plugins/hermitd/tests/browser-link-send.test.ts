@@ -115,9 +115,11 @@ test.serial('refusals name the reason and offer Tailscale only when it is really
       expect([f.asked, f.posts]).toEqual([[], []]);
     } finally { f.stop(); }
   }
-  const f = fixture({ conversation: 'discord:4', browser: { host: 'agent.tail.test', port: 6080 } }); try {
-    f.refuse('cloudflare_limit');
-    expect(await f.send()).toEqual({ status: 'refused', reason: 'cloudflare_limit', tailscale_link: `https://agent.tail.test:6080/?task=${f.id}` });
-    expect(f.posts.map(post => post.route)).toEqual(['/users/@me/channels']);
-  } finally { f.stop(); }
+  for (const reason of ['cloudflare_limit', 'address_check_failed', 'address_not_published']) {
+    const f = fixture({ conversation: 'discord:4', browser: { host: 'agent.tail.test', port: 6080 } }); try {
+      f.refuse(reason);
+      expect(await f.send()).toEqual({ status: 'refused', reason, tailscale_link: `https://agent.tail.test:6080/?task=${f.id}` });
+      expect(f.posts.map(post => post.route)).toEqual(['/users/@me/channels']);
+    } finally { f.stop(); }
+  }
 });

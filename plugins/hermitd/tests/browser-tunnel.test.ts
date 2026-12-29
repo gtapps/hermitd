@@ -2,7 +2,7 @@ import { afterAll, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { browserSocketDir } from '../scripts/lib/browser-runtime';
-import { linkDir, startTunnel, stopStaleTunnel } from '../scripts/lib/browser-tunnel';
+import { linkDir, namePublished, startTunnel, stopStaleTunnel } from '../scripts/lib/browser-tunnel';
 import { freshDirFactory } from './helpers/workdir';
 const { freshDir, cleanup } = freshDirFactory('browser-tunnel-');
 const socketDirs: string[] = [];
@@ -77,4 +77,66 @@ test.skipIf(process.platform !== 'linux')('the next start kills a leftover tunne
     expect(ours.signalCode).toBe('SIGKILL');
     expect(fs.existsSync(record)).toBe(false);
   } finally { ours.kill(); unrelated.kill(); }
+});
+
+function publication(answer: (ms: number) => string[], guarded = false) {
+  let ms = 0;
+  const queries: number[] = [];
+  const resolver = () => ({
+    resolveNs: async () => ['ns.example.test'],
+    setServers: (servers: string[]) => expect(servers).toEqual(['192.0.2.1']),
+    resolve4: async (name: string) => {
+      if (name === 'ns.example.test') {
+        if (guarded) throw { code: 'ENOTFOUND' };
+        return ['192.0.2.1'];
+      }
+      queries.push(ms);
+      return answer(ms);
+    },
+  });
+  const run = () => namePublished('new.example.test', new AbortController().signal, resolver, () => ms, async delay => { ms += delay; });
+  return { run, queries, elapsed: () => ms };
+}
+
+test('publication requires an A record, even after the former 20 second wait', async () => {
+  const late = publication(ms => ms < 35_000 ? [] : ['192.0.2.2']);
+  await late.run();
+  expect(late.elapsed()).toBe(35_000);
+  for (const code of ['ENOTFOUND', 'ENODATA']) {
+    const absent = publication(() => { throw { code }; });
+    await expect(absent.run()).rejects.toThrow('address_not_published');
+    expect(absent.elapsed()).toBe(60_000);
+  }
+});
+
+test('guarded DNS can recover after a full negative cache lifetime from the first lookup', async () => {
+  const guarded = publication(ms => {
+    if (ms < 65_000) throw { code: 'ENOTFOUND' };
+    return ['192.0.2.2'];
+  }, true);
+  await guarded.run();
+  expect(guarded.queries[0]).toBe(5000);
+  expect(guarded.elapsed()).toBe(65_000);
+  const absent = publication(() => [], true);
+  await expect(absent.run()).rejects.toThrow('address_not_published');
+  expect(absent.elapsed()).toBe(72_000);
+});
+
+test('a failed check is distinct from an unpublished name and tolerates transient errors', async () => {
+  const unavailable = publication(() => { throw { code: 'ETIMEOUT' }; }, true);
+  await expect(unavailable.run()).rejects.toThrow('address_check_failed');
+  const transient = publication(ms => {
+    if (!ms) throw { code: 'ESERVFAIL' };
+    return ['192.0.2.2'];
+  });
+  await transient.run();
+  expect(transient.queries).toEqual([0, 1000]);
+});
+
+test('a failed publication stops the registered tunnel', async () => {
+  const f = fixture(READY);
+  await expect(startTunnel(f.dir, '/run/x.sock', { binary: f.binary, published: async () => {
+    throw new Error('address_not_published');
+  } })).rejects.toThrow('address_not_published');
+  await gone(JSON.parse(fs.readFileSync(path.join(linkDir(f.dir), 'tunnel.json'), 'utf8')).pid);
 });

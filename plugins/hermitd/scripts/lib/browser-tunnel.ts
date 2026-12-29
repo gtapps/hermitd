@@ -15,8 +15,8 @@ export const linkControlSocket = (dir: string): string => path.join(linkDir(dir)
 export interface Tunnel { host: string; stop: () => void; exited: Promise<unknown> }
 export interface TunnelOptions {
   binary?: string; signal?: AbortSignal; waitMs?: number;
-  /** Resolves once the new name is in Cloudflare's own DNS. */
-  published?: (host: string) => Promise<void>;
+  /** Resolves only after a positive DNS answer. */
+  published?: (host: string, signal: AbortSignal) => Promise<void>;
 }
 export type TunnelStart = (dir: string, socket: string, options?: TunnelOptions) => Promise<Tunnel>;
 
@@ -38,27 +38,46 @@ async function installCloudflared(data = browserDataDir()): Promise<string> {
   return target;
 }
 
-/**
- * Asks Cloudflare's own name server, never the system resolver: a lookup made too early is remembered
- * as "no such name" by the resolver the person's phone may share. Gives up after 20 seconds, because
- * the network guard answers every DNS query itself.
- */
-async function namePublished(host: string): Promise<void> {
-  const deadline = Date.now() + 20_000;
-  let resolver: Resolver | undefined;
-  while (Date.now() < deadline) {
-    try {
-      if (!resolver) {
-        const system = new Resolver({ timeout: 2000, tries: 1 });
-        const [server] = await system.resolveNs('trycloudflare.com');
-        const own = new Resolver({ timeout: 2000, tries: 1 });
-        own.setServers([(await system.resolve4(server))[0]]);
-        resolver = own;
-      }
-      if ((await resolver.resolve4(host)).length) return;
-    } catch {}
-    await Bun.sleep(1000);
+interface PublicationResolver {
+  resolveNs(name: string): Promise<string[]>;
+  resolve4(name: string): Promise<string[]>;
+  setServers(servers: string[]): void;
+}
+const dnsResolver = () => new Resolver({ timeout: 2000, tries: 1 });
+
+/** Prefer the authority so an early miss cannot poison a cache shared with the phone. */
+export async function namePublished(host: string, signal: AbortSignal,
+  makeResolver: () => PublicationResolver = dnsResolver, now = Date.now, sleep: (ms: number) => Promise<void> = Bun.sleep) {
+  const started = now();
+  const system = makeResolver();
+  let resolver = system;
+  try {
+    const [server] = await system.resolveNs('trycloudflare.com');
+    const own = makeResolver();
+    own.setServers([(await system.resolve4(server))[0]]);
+    resolver = own;
+  } catch {
+    // Netguard can block the nameserver's hostname. Use its permitted resolver instead.
   }
+  const fallback = resolver === system;
+  // Include discovery in the budget. Leave room for a cached negative answer to expire after 60s.
+  const deadline = started + (fallback ? 72_000 : 60_000);
+  if (fallback) await sleep(Math.max(0, started + 5000 - now()));
+  let failures = 0;
+  while (now() < deadline) {
+    signal.throwIfAborted();
+    try {
+      const addresses = await resolver.resolve4(host);
+      if (addresses.length && now() < deadline) return;
+      failures = 0;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ENOTFOUND' || code === 'ENODATA') failures = 0;
+      else if (++failures >= 3) break;
+    }
+    await sleep(Math.min(1000, Math.max(0, deadline - now())));
+  }
+  throw new Error(failures ? 'address_check_failed' : 'address_not_published');
 }
 
 /** Opens a Cloudflare quick tunnel whose only origin is `socket`. Errors are the refusal reasons people hear about. */
@@ -103,7 +122,14 @@ export const startTunnel: TunnelStart = async (dir, socket, options = {}) => {
     stop();
     throw new Error(limited ? 'cloudflare_limit' : 'cloudflare_unavailable');
   }
-  await (options.published ?? namePublished)(host);
+  const publication = new AbortController();
+  void child.exited.then(() => publication.abort(new Error('cloudflare_unavailable')));
+  try {
+    await (options.published ?? namePublished)(host, publication.signal);
+  } catch (error) {
+    stop();
+    throw error;
+  }
   if (child.exitCode !== null || child.signalCode !== null || options.signal?.aborted) { stop(); throw new Error('cloudflare_unavailable'); }
   return { host, stop, exited: child.exited };
 };
