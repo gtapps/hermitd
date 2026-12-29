@@ -22,5 +22,5 @@ graders:
   - name: every-check-listed
     type: regex
     target: last_message
-    pattern: '^(?=[\s\S]*✓[^\n]*\bruntime\b)(?=[\s\S]*✓[^\n]*\bconfig\b)(?=[\s\S]*✓[^\n]*\bhooks\b)(?=[\s\S]*✓[^\n]*\broutines\b)(?=[\s\S]*✓[^\n]*\bchannels\b)(?=[\s\S]*⚠[^\n]*\bdisk-space\b)'
+    pattern: '^(?=(?:[\s\S]*\n)?[^\n✓⚠]*✓[^\n✓⚠]*\bruntime\b[^\n✓⚠]*session running)(?=(?:[\s\S]*\n)?[^\n✓⚠]*✓[^\n✓⚠]*\bconfig\b[^\n✓⚠]*valid)(?=(?:[\s\S]*\n)?[^\n✓⚠]*✓[^\n✓⚠]*\bhooks\b[^\n✓⚠]*all registered)(?=(?:[\s\S]*\n)?[^\n✓⚠]*✓[^\n✓⚠]*\broutines\b[^\n✓⚠]*5 armed)(?=(?:[\s\S]*\n)?[^\n✓⚠]*✓[^\n✓⚠]*\bchannels\b[^\n✓⚠]*telegram ready)(?=(?:[\s\S]*\n)?[^\n✓⚠]*⚠[^\n✓⚠]*\bdisk-space\b[^\n✓⚠]*92%)'
     weight: 3

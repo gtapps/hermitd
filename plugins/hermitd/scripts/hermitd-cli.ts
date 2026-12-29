@@ -468,7 +468,8 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
   }
   const exitCode = verdictLine(after).startsWith('FAIL') ? 1 : 0;
   if (json) {
-    printJson({ ...report!, checks: after });
+    // The report for a container that is down is made on the host and carries no `ts`.
+    printJson({ ts: new Date().toISOString(), ...report!, checks: after });
     return exitCode;
   }
   const remaining = after.filter(row => row.status !== 'ok');

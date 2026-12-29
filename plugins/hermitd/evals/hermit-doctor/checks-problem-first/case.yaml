@@ -22,13 +22,13 @@ graders:
   - name: problem-then-count
     type: regex
     target: last_message
-    pattern: '\bdisk\b[\s\S]*\b(?:5|five)\b'
+    pattern: '(?:92 ?%|\bdisk\b|\bstorage\b)[\s\S]*(?:\b(?:other|remaining) (?:5|five)\b|\b(?:5|five) (?:other|remaining|checks)\b)'
     flags: 'i'
     weight: 3
   - name: no-passing-rows
     type: regex
     target: last_message
-    pattern: '^(?![\s\S]*(?:✓|5 armed|telegram ready|all registered))'
+    pattern: '^(?![\s\S]*(?:5 armed|telegram ready|all registered))'
     flags: 'i'
     weight: 3
   - name: gives-the-next-step

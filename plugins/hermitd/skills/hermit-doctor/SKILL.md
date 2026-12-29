@@ -71,8 +71,8 @@ is unreachable fails closed to that file and never spills into the primary chat.
      **On either, send no notice and mark nothing**, whatever `new` holds: a notification you cannot dedup would repeat
      every run. The answer you return still carries the findings.
    - `escalation.new` — findings owed to the operator, each `{id, status, detail}` plus an
-     optional `tier`. Empty means everything currently failing has already been announced; say
-     nothing.
+     optional `tier`. Empty means everything currently failing has already been announced; send
+     no notice.
    - `escalation.resolved` — check ids whose finding cleared. Recorded, never announced: there is
      no "recovered" ping.
 
@@ -125,14 +125,16 @@ is unreachable fails closed to that file and never spills into the primary chat.
 
 ## What to return
 
-Write in the language of the person who asked, or in the configured language when nobody did.
+Write in the language of the person who asked, or in the configured language when nobody did. Use the first case
+that fits:
 
-- **Every check is `ok`:** one line saying that every check passed and offering the full list.
-- **Any problem:** the problems first, `fail` before `warn`, each with its next step. Then one line saying that the
-  other N checks are fine, where N is the number of `ok` rows.
-- **The person asked for every check:** one line per row, `✓ <id>: <detail>` for `ok`, `⚠` for `warn` and `✗` for `fail`.
+1. **The person asked for every check:** one line per row, `✓ <id>: <detail>` for `ok`, `⚠` for `warn` and `✗` for `fail`.
+2. **Any problem:** the problems first, `fail` before `warn`, each with its next step. Then one line saying that the
+   other N checks are fine, where N is the number of `ok` rows.
+3. **Every check is `ok`:** one line saying that every check passed and offering the full list.
 
-When the report has a `backup-folder` row, add its detail with its link in each case.
+When the report has a `backup-folder` row, add its detail with its link in each case. In a reply to a channel message,
+a row with `tier: "maintainer"` gets only the line step 5 gives it, because a client may read that chat.
 
 Notices follow `escalation.new` (step 5), not this answer: a run where every check is `ok` sends none, and a finding
 already delivered is not sent again. Clearing stale `doctor:*` entries is the script's job and happens on every run.

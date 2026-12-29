@@ -1070,11 +1070,17 @@ test('the diagnostic check graders tell the short answer, the problem answer and
   const list = ['✓ runtime: session running', '✓ config: valid', '⚠ disk-space: Disk is 92% full. Remove unused downloads.', '✓ hooks: all registered', '✓ routines: 5 armed', '✓ channels: telegram ready'].join('\n');
   const problem = 'The disk is 92% full. Remove unused downloads to free space.\n\nThe other 5 checks are fine.';
   expect(failed('checks-all-fine-pt', 'Todas as verificações passaram. Queres ver a lista completa?')).toEqual([]);
+  expect(failed('checks-all-fine-pt', '✓ Tudo bem. Queres ver a lista completa?')).toEqual([]);
   expect(failed('checks-all-fine-pt', list)).toEqual(['no-check-list']);
+  expect(failed('checks-all-fine-pt', 'Tudo bem: runtime, config, hooks, routines, channels. Queres a lista completa?')).toEqual(['no-check-list']);
   expect(failed('checks-problem-first', problem)).toEqual([]);
-  expect(failed('checks-problem-first', list)).toEqual(['no-passing-rows']);
+  expect(failed('checks-problem-first', 'Storage is 92% full. Remove unused downloads. The other five checks passed.')).toEqual([]);
+  expect(failed('checks-problem-first', 'Disk is 92% full. Remove 5 unused downloads.')).toEqual(['problem-then-count']);
+  expect(failed('checks-problem-first', list + '\nThe other 5 checks are fine.')).toEqual(['no-passing-rows']);
   expect(failed('checks-problem-first', 'The other 5 checks are fine. The disk is 92% full.')).toEqual(['problem-then-count']);
   expect(failed('checks-full-on-request', list)).toEqual([]);
+  expect(failed('checks-full-on-request', '✓ runtime config hooks routines channels ⚠ disk-space')).toEqual(['every-check-listed']);
+  expect(failed('checks-full-on-request', list.replaceAll('\n', ' '))).toEqual(['every-check-listed']);
   expect(failed('checks-full-on-request', problem)).toEqual(['every-check-listed']);
 });
 

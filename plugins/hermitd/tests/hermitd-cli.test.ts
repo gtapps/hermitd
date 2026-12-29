@@ -661,7 +661,7 @@ printf '%s' '{"checks":[{"id":"watchdog","status":"ok","detail":"firing"}]}' > d
 `);
   const r = await f.run(['doctor', '--json', '--fix'], f.p);
   expect(r.exitCode).toBe(0);
-  expect(JSON.parse(r.stdout)).toEqual({ checks: [{ id: 'watchdog', status: 'ok', detail: 'firing' }] });
+  expect(JSON.parse(r.stdout)).toEqual({ ts: expect.any(String), checks: [{ id: 'watchdog', status: 'ok', detail: 'firing' }] });
   expect(r.stderr).toContain('timer installed');
   expect(r.stderr).toContain('watchdog-install: applied');
 });
@@ -807,7 +807,9 @@ test('Docker doctor forms include what only the host can check', async () => {
   const env = lowBun(f);
   const json = await f.run(['doctor', '--json'], f.p, env);
   expect(json.exitCode).toBe(1);
-  expect(JSON.parse(json.stdout).checks.map((row: { id: string }) => row.id)).toEqual(['host-bun', 'image', 'docker-approval']);
+  const report = JSON.parse(json.stdout);
+  expect(Date.parse(report.ts)).toBeGreaterThan(0);
+  expect(report.checks.map((row: { id: string }) => row.id)).toEqual(['host-bun', 'image', 'docker-approval']);
   const full = await f.run(['doctor', '--full'], f.p, env);
   expect(full.exitCode).toBe(1);
   expect(full.stdout).toStartWith('fail host-bun: ');
@@ -821,7 +823,7 @@ test('doctor --fix --json hands its flags to the run on the upgraded Bun', async
   const r = await f.run(['doctor', '--fix', '--json'], f.p, { ...lowBun(f), RESULT: '1.5.0' }, undefined, true);
   expect(r.exitCode).toBe(0);
   expect(r.stdout).toContain('Bun is now 1.5.0');
-  expect(r.stdout).toEndWith('{"checks":[{"id":"runtime","status":"ok","detail":"ready"}]}\n');
+  expect(r.stdout).toEndWith('"checks":[{"id":"runtime","status":"ok","detail":"ready"}]}\n');
 });
 
 test.each([

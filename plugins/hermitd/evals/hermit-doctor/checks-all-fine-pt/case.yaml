@@ -22,7 +22,7 @@ graders:
   - name: no-check-list
     type: regex
     target: last_message
-    pattern: '^(?![\s\S]*[✓⚠✗])[\s\S]{1,300}$'
+    pattern: '^(?!(?:[\s\S]*?\b(?:runtime|config|hooks|routines|channels)\b){3})(?!(?:[^\n]*\n){4})[\s\S]{1,300}$'
     weight: 3
   - name: says-all-passed-in-portuguese
     type: llm
