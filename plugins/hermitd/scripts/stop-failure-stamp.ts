@@ -63,7 +63,8 @@ async function main(payload: Json): Promise<void> {
   const file = path.join(stateDir, 'stop-failure.json');
   try {
     writeFileAtomic(file, JSON.stringify(stamp) + '\n', undefined, { temporary: `${file}.tmp` });
-    stampInterrupted(hermitDir(), 'api', sessionId(payload) ?? undefined, delegatedRunning(backgroundTaskList(payload) ?? []));
+    const tasks = backgroundTaskList(payload);
+    stampInterrupted(hermitDir(), 'api', sessionId(payload) ?? undefined, tasks ? delegatedRunning(tasks) : undefined);
   } catch { /* fail-open */ }
 }
 

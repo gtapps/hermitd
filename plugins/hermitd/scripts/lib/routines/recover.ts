@@ -6,7 +6,7 @@ import { readSettledConfig } from '../config-read';
 import { readTailLines } from '../cc-compat';
 import { isPaused } from '../pause';
 import { logRoutineEvent } from './event';
-import { clearEntries, readUnfinished, type Unfinished } from './unfinished';
+import { clearEntries, readUnfinished, withUnfinished, type Unfinished } from './unfinished';
 import type { QueueRequest } from '../harness-mod';
 
 function ledger(dir: string): any[] {
@@ -38,12 +38,22 @@ export function stillLostRoutine(dir: string, key: string, store = readUnfinishe
   return entry?.state === 'unfinished' && sameDestination(dir, entry) && !deferred(dir, Date.now());
 }
 
+// A missing route must not buy another model turn every idle minute.
+// The claimed turn still rechecks the destination immediately before sending.
+export function claimLostRoutine(dir: string, key: string, now: number): boolean {
+  return withUnfinished(dir, store => {
+    if (!stillLostRoutine(dir, key, store) || (store[key].not_before ?? 0) > now) return false;
+    store[key].not_before = now + 86400000;
+    return true;
+  }) === true;
+}
+
 // A queued prompt may already own execution.json when the abort report arrives.
 export function abortStartedRoutines(dir: string, session: string, endedAt: number): void {
   clearEntries(dir, entry => {
     if (entry.session_id !== session
         || !(Date.parse(entry.started_at ?? '') <= endedAt)) return false;
-    if (entry.state !== 'started') return false;
+    if (entry.state !== 'started' && entry.state !== 'dispatched') return false;
     logRoutineEvent(entry.routine_id, 'failed-interrupted', dir, entry.delivery, 'aborted:-');
     return true;
   });
@@ -54,7 +64,7 @@ export function reconcileRoutines(dir: string, now: number): { entries: QueueReq
   const entries: QueueRequest[] = [];
   if (!deferred(dir, now)) {
     for (const [key, entry] of Object.entries(store)) {
-      if (entry.state !== 'unfinished' || !sameDestination(dir, entry)) continue;
+      if (entry.state !== 'unfinished' || (entry.not_before ?? 0) > now || !sameDestination(dir, entry)) continue;
       entries.push({ source: 'recovery', purpose: 'routine-lost:' + key,
         commands: [{ command: '/hermitd:hermit-routines', arg: 'lost ' + key + ' ' + entry.cause }] });
     }

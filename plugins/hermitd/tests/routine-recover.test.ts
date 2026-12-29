@@ -2,7 +2,7 @@ import { afterAll, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { freshDirFactory } from './helpers/workdir';
-import { reconcileRoutines, lostRoutine, clearLostRoutine, stillLostRoutine } from '../scripts/lib/routines/recover';
+import { abortStartedRoutines, claimLostRoutine, reconcileRoutines, lostRoutine, clearLostRoutine, stillLostRoutine } from '../scripts/lib/routines/recover';
 import { markDispatched, markStarted, stampInterrupted, readUnfinished, withUnfinished } from '../scripts/lib/routines/unfinished';
 import { clearRecoveryPending, markUnfinished, clearConversations } from '../scripts/lib/channel-recovery';
 import { clearPause, setPause } from '../scripts/lib/pause';
@@ -33,7 +33,11 @@ for (const cause of ['planned', 'unclean', 'update', 'api'] as const) test(cause
       source: 'recovery', purpose: 'routine-lost:' + key,
       commands: [{ command: '/hermitd:hermit-routines', arg: 'lost ' + key + ' ' + cause }],
     }]);
+    const at = now + day * 86400000;
+    expect(claimLostRoutine(dir, key, at)).toBe(true);
     expect(lostRoutine(dir, key).status).toBe('lost');
+    expect(reconcileRoutines(dir, at + 60000)).toEqual({ pending: true, entries: [] });
+    expect(claimLostRoutine(dir, key, at + 60000)).toBe(false);
   }
   expect(rows(dir).map(row => row.detail)).toEqual(['lost:' + cause]);
   clearLostRoutine(dir, key);
@@ -100,4 +104,21 @@ test('a sequence of usage failures holds the notice until recovery', () => {
   }
   fs.unlinkSync(file);
   expect(reconcileRoutines(dir, now + 7 * 3600000).entries[0].purpose).toBe(`routine-lost:${key}`);
+});
+
+for (const end of ['api', 'Esc']) test(end + ' before precheck affects only the admitted monitor batch', async () => {
+  const dir = fixture();
+  clearLostRoutine(dir, key);
+  for (const id of ['a', 'b', 'queued']) markDispatched(dir, { routine_id: id, skill: 'test:run', mark, delivery: 'monitor' });
+  const prompt = '<task-notification><event>ROUTINE_DUE [hermit-routine:a] [hermit-routine:b]</event></task-notification>';
+  const result = await runScript('user-prompt-pipeline.ts', { env: { AGENT_DIR: dir }, stdin: JSON.stringify({ session_id: 'current', prompt }) });
+  expect(result.exitCode).toBe(0);
+  if (end === 'api') stampInterrupted(dir, 'api', 'current');
+  else abortStartedRoutines(dir, 'current', Date.now());
+  const store = readUnfinished(dir);
+  for (const id of ['a', 'b']) {
+    if (end === 'api') expect(store[id + '@' + mark].state).toBe('unfinished');
+    else expect(store[id + '@' + mark]).toBeUndefined();
+  }
+  expect(store['queued@' + mark].state).toBe('dispatched');
 });

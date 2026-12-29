@@ -214,7 +214,7 @@ describe('foldRoutineHistory — last_outcome', () => {
     expect(e.last_outcome).toEqual({ ts: daysAgo(1), detail: 'nothing new' });
   });
 
-  test('ignores interrupted closures and and rows outside the window', () => {
+  test('ignores interrupted closures and rows outside the window', () => {
     const e = only([
       row('dream', 'started', daysAgo(20)), detailRow('dream', 'fired', daysAgo(20), 'old run'),
       row('dream', 'started', daysAgo(2)), detailRow('dream', 'failed-interrupted', daysAgo(2), 'lost:api'),

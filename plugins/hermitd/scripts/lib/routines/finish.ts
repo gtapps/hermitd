@@ -44,7 +44,7 @@
 
 import path from 'node:path';
 import { hermitDir } from '../cc-compat';
-import { clearEntries } from './unfinished';
+import { withUnfinished } from './unfinished';
 import { emitJson, snakeToken } from '../cli';
 import { readConfigRaw } from '../config-read';
 import { logRoutineEvent } from './event';
@@ -96,7 +96,17 @@ export function run(args: string[], outcome = ''): void {
   }
 
   // The resident session can change during delegated work. A queued fire has not started yet.
-  clearEntries(hermit, entry => entry.routine_id === id && (entry.state === 'started' || entry.state === 'awaiting'));
+  withUnfinished(hermit, store => {
+    const runs = Object.entries(store).filter(([, e]) => e.routine_id === id && e.state !== 'dispatched');
+    const active = runs.filter(([, e]) => e.state === 'started' || e.state === 'awaiting');
+    if (active.length) {
+      for (const [key] of active) delete store[key];
+    } else {
+      // A delegated result can arrive after the parent hit an API error before its first Stop.
+      const latest = runs.sort(([, a], [, b]) => Date.parse(b.started_at ?? b.mark) - Date.parse(a.started_at ?? a.mark))[0];
+      if (latest?.[1].cause === 'api' && latest[1].started_at) delete store[latest[0]];
+    }
+  });
 
   // Model-written, possibly from untrusted input; later turns read it back.
   const firstLine = outcome.split('\n').map(l => l.trim()).find(Boolean);

@@ -252,3 +252,13 @@ test('finishing a new run under the same schedule mark preserves the previous no
   expect((await runScript('routines.ts', { cwd: dir, args: ['finish', 'brief'] })).exitCode).toBe(0);
   expect(Object.values(readUnfinished(root))).toEqual([expect.objectContaining({ state: 'unfinished', mark })]);
 }));
+
+test('a late finish settles its API interruption without consuming an older notice', withDir(async dir => {
+  const root = hermit(dir);
+  for (const mark of ['2026-11-14T10:00:00Z', '2026-11-14T11:00:00Z']) {
+    markStarted(root, { routine_id: 'brief', skill: 'test:run', mark, started_at: mark, delivery: 'monitor', session_id: 's' });
+    stampInterrupted(root, 'api', 's', true);
+  }
+  expect((await runScript('routines.ts', { cwd: dir, args: ['finish', 'brief'] })).exitCode).toBe(0);
+  expect(Object.keys(readUnfinished(root))).toEqual(['brief@2026-11-14T10:00:00Z']);
+}));

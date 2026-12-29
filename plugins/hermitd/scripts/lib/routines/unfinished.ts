@@ -16,6 +16,7 @@ export type Unfinished = {
   session_id?: string;
   state: 'dispatched' | 'started' | 'awaiting' | 'unfinished';
   cause?: 'unclean' | 'planned' | 'api' | 'update';
+  not_before?: number;
   chat?: string | null;
 };
 export type UnfinishedStore = Record<string, Unfinished>;
@@ -85,15 +86,14 @@ export function delegatedRunning(tasks: any[]): boolean {
   return tasks.some(task => task.status === 'running' && delegated.has(task.type));
 }
 
-export function stampInterrupted(dir: string, cause: Unfinished['cause'], sessionId?: string, workerRunning = false): void {
+export function stampInterrupted(dir: string, cause: Unfinished['cause'], sessionId?: string, workerRunning?: boolean): void {
   if (cause === 'api' && !sessionId) return;
   withUnfinished(dir, store => {
     for (const entry of Object.values(store)) {
       if (entry.state === 'unfinished') continue;
       // A stopped resident owns all open work, including workers that survived /clear.
       if (cause === 'api') {
-        if (entry.state === 'dispatched') continue;
-        if (entry.state === 'awaiting' ? workerRunning : entry.session_id !== sessionId) continue;
+        if (entry.state === 'awaiting' ? workerRunning !== false : entry.session_id !== sessionId) continue;
       }
       entry.state = 'unfinished';
       entry.cause = cause;

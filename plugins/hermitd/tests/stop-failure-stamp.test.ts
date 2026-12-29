@@ -132,3 +132,11 @@ for (const state of ['started', 'awaiting'] as const) for (const type of ['monit
   await run(dir, JSON.stringify({ ...STOP_FAILURE_PAYLOAD, background_tasks: [{ status: 'running', type }] }));
   expect(readUnfinished(root)['r@m'].state).toBe(type === 'subagent' && state === 'awaiting' ? 'awaiting' : 'unfinished');
 }));
+
+test('a missing task list leaves delegated work alone', withDir(async dir => {
+  const root = path.join(dir, '.hermit');
+  markStarted(root, { routine_id: 'r', skill: 'test:run', mark: 'm', delivery: 'monitor', session_id: STOP_FAILURE_PAYLOAD.session_id });
+  withUnfinished(root, store => { store['r@m'].state = 'awaiting'; });
+  await run(dir, JSON.stringify(STOP_FAILURE_PAYLOAD));
+  expect(readUnfinished(root)['r@m'].state).toBe('awaiting');
+}));

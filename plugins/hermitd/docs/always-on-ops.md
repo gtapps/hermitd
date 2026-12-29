@@ -170,9 +170,9 @@ Run `/hermitd:hermit-routines status` to inspect monitor liveness or the fallbac
 
 #### Interrupted runs
 
-Monitor and CronCreate runs use `state/routine-unfinished.json`. A restart (including planned stops and updates) interrupts open work, even a queued dispatch. API failures and usage limits interrupt started work, leaving queued prompts and running delegated work with the resident. Confirmed Esc cancellations close silently. A worker can survive `/clear` and report in the new session.
+Monitor and CronCreate runs use `state/routine-unfinished.json`. A restart (including planned stops and updates) interrupts open work, even a queued dispatch. API failures and usage limits interrupt started work, including monitor fires admitted before precheck, leaving queued prompts and running delegated work with the resident. Confirmed Esc cancellations close silently. A worker can survive `/clear` and report in the new session.
 
-Recovery never repeats a run. It offers to check and finish missing work, or sends a technical notice for upkeep. A pause or a recent API failure holds notices until resume or a healthy turn (the failure stamp delays them for at most an hour). Delivery requires the same enabled routine, skill and chat. Notices stay pending until acknowledged, even across later scheduled runs. A crash between delivery and acknowledgement can duplicate a notice. See [Interrupted runs](routine-authoring.md#interrupted-runs).
+Recovery never repeats a run. It offers to check and finish missing work, or sends a technical notice for upkeep. A pause or a recent API failure holds notices until resume or a healthy turn (the failure stamp delays them for at most an hour). Delivery requires the same enabled routine, skill and chat. Notices stay pending until acknowledged, even across later scheduled runs. After an attempt, recovery waits a day before trying again. For multiple destinations a complete delivery to one ends the notice so it does not repeat there. A crash between delivery and acknowledgement can duplicate a notice. See [Interrupted runs](routine-authoring.md#interrupted-runs).
 
 ### Relationship to heartbeat and monitors
 

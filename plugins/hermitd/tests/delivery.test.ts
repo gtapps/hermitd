@@ -80,6 +80,13 @@ describe('each kind goes where the lab sends it', () => {
     expect((await notice({ client: 'v2 is out', kind: 'deploys' })).sent).toEqual([['C8', 'v2 is out']]);
   });
 
+  test.serial('one complete interruption notice is distinguishable from a partial chunk', async () => {
+    lab({ send: { briefing: ['home', 'finance'] } });
+    refuse.add('C8');
+    const { out } = await notice({ client: 'The report did not finish.', routine: 'report' });
+    expect(out.client).toMatchObject({ partial: true, receipts: [{ route: 'home', ok: true }, { route: 'finance', ok: false }] });
+  });
+
   test.serial('a broken list, a route to nowhere and a chat that refuses never move the text to another chat', async () => {
     lab({ send: { spend: ['finance', 'typo'] } });
     expect((await notice({ maintainer: { text: '$5' }, kind: 'spend' })).sent).toEqual([]);
