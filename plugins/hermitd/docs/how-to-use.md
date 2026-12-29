@@ -81,6 +81,8 @@ Ask purchasing before you write to a supplier.
 When stuck: Rita for prices and contracts, Paulo for deliveries, IT for access.
 ```
 
+A limit here guides the agent. One that must never be crossed also needs [a saved rule](#where-a-limit-goes).
+
 Not useful:
 
 ```markdown
@@ -89,11 +91,21 @@ Not useful:
 A web app. Be careful.
 ```
 
-Code rules such as "Never modify migrations/" belong in CLAUDE.md.
-
 The first 50 lines, up to 2,000 characters, load at startup, `/clear` and after compaction. The same section also reaches the hermit's own subagents when they compact. Keep essential instructions within this limit. Edit INSTRUCTIONS.md yourself, or ask the agent: under Standard it makes the edit when you may change its instructions (the `settings:instructions` right, which operators have by default), and under Hardened it proposes a diff for you to apply.
 
-Rule of thumb: `CLAUDE.md` is read by every session in the project, helpers and subagents included; `INSTRUCTIONS.md` holds standing instructions only the resident agent needs. See [the FAQ](faq.md#instructionsmd-vs-claudemd--where-does-it-go).
+#### Where a limit goes
+
+| What you want | Where it goes | What it does |
+| --- | --- | --- |
+| Something that must never happen, such as placing an order | A saved rule: ask the agent, or use `/hermitd:hermit-settings rules`. In chat, only [someone the lab named](access-model.md#standing-rules) can save one | Enforced in auto mode only, by Claude Code's own check. Takes effect when the agent next restarts, for the agent and for local helpers it launches after that. |
+| How everyone works in this folder, such as code rules | `CLAUDE.md` | Read by every session here, helpers and subagents included. The check sees it too, but it is weaker than a saved rule for limits on actions Claude Code does not already treat as risky. |
+| The agent's role, tone and priorities | `INSTRUCTIONS.md`, with tone in the `voice` setting of `config.json` | Guides the main agent only. Not enforced: the check does not see it. |
+
+A saved rule does not stop Claude's Read and Grep tools. To block a file, also add `Read(//full/path)` to `permissions.deny` in the project's `.claude/settings.json`. On its own, that misses scripts and searches of the whole folder.
+
+A saved rule goes in one of two lists. `hard_deny` holds even when someone asks. `soft_deny` gives way when someone asks for that exact action, and a helper's task that names the action counts as asking. For what must never happen, use `hard_deny` and write the sentence without an exception: "never place an order", not "never place an order unless someone asks".
+
+A saved rule does not reach helpers sent to a [Remote Control environment](remote-endpoint.md#use-it-as-a-helper-environment), sessions opened through the Remote Control gate, or workers that are not Claude Code. Write the limit into the task you give those.
 
 ### Replacing the resident prompt
 

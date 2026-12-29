@@ -48,6 +48,7 @@ export const EN = {
   command_result_truncated: 'The rest of this result was cut.',
   task_report_truncated: 'The rest of this report is on the task.',
   question_waiting: 'This is waiting for an answer from the people who run this agent.',
+  question_elsewhere: 'An answer here does not count. This is answered on the agent\'s host, or in the chat chosen for these questions if there is one.',
   host_questions_header: 'Questions waiting for you here. No chat was asked:',
   host_questions_row: '{id} ({age}): {question} [{choices}]',
   host_questions_more: 'and {n} more: run {command} in a terminal.',

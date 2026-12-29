@@ -896,6 +896,45 @@ describe('buildClaudeCommand channel resolution', () => {
     }
   });
 
+  test('limits the lab saved reach helpers, and nothing that would loosen one does', async () => {
+    const own = '.hermit/claude-settings.json';
+    const base = { enabledPlugins: { 'discord@claude-plugins-official': false }, permissions: { denyInsteadOfPrompting: true } };
+    const config = { channels: { discord: { enabled: true, state_dir: stateDirWithEnv('discord') } } };
+    const boot = async () => {
+      await runBuildClaudeCommand(config, CLAUDE_FETCH_FAILS);
+      expect(JSON.parse(fs.readFileSync('.hermit/state/remote-control-settings.json', 'utf8'))).toEqual({ enabledPlugins: base.enabledPlugins });
+      return JSON.parse(fs.readFileSync('.hermit/state/helper-settings.json', 'utf8'));
+    };
+    const cases: [unknown, Record<string, string[]> | null][] = [
+      [{ soft_deny: ['$defaults', 'A'], hard_deny: ['$defaults', 'B'] }, { soft_deny: ['$defaults', 'A'], hard_deny: ['$defaults', 'B'] }],
+      [{ soft_deny: ['A'], hard_deny: ['B', '$defaults', '$defaults'] }, { soft_deny: ['$defaults', 'A'], hard_deny: ['$defaults', 'B'] }],
+      [{ soft_deny: ['A', 3], hard_deny: ['B'] }, { hard_deny: ['$defaults', 'B'] }],
+      [{ soft_deny: 'A', hard_deny: null }, null],
+      [{ allow: ['$defaults', 'C'], environment: ['D'], classifyAllShell: false, soft_deny: ['A'] }, { soft_deny: ['$defaults', 'A'] }],
+      [{ allow: ['C'], environment: ['D'] }, null],
+      [['A'], null],
+      ['A', null],
+      [null, null],
+    ];
+    for (const [autoMode, limits] of cases) {
+      fs.writeFileSync(own, JSON.stringify({ autoMode }));
+      expect(await boot()).toEqual(limits ? { ...base, autoMode: limits } : base);
+    }
+
+    // The lab's choice to let helpers wait and its limits are independent.
+    fs.writeFileSync(own, JSON.stringify({ permissions: { denyInsteadOfPrompting: false, allow: ['Bash(x)'] }, autoMode: { hard_deny: ['B'] } }));
+    expect(await boot()).toEqual({ enabledPlugins: base.enabledPlugins, autoMode: { hard_deny: ['$defaults', 'B'] } });
+
+    // Invalid, unreadable (a folder in its place) or removed: the file helpers get without saved limits.
+    fs.writeFileSync(own, '{"autoMode":');
+    expect(await boot()).toEqual(base);
+    fs.rmSync(own);
+    fs.mkdirSync(own);
+    expect(await boot()).toEqual(base);
+    fs.rmdirSync(own);
+    expect(await boot()).toEqual(base);
+  });
+
   test('third-party channel uses its configured plugin name', async () => {
     const stateDir = stateDirWithEnv('custom');
     const { cmd } = await runBuildClaudeCommand({ channels: { custom: {

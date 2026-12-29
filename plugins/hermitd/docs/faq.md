@@ -122,10 +122,10 @@ Only when someone who may change its instructions asks. INSTRUCTIONS.md is human
 
 ## INSTRUCTIONS.md vs CLAUDE.md — where does it go?
 
-- **INSTRUCTIONS.md** holds the agent's instructions: what it is for, who it serves, what it does in its own time, what it never does, what to ask first and who to go to when stuck. Its first 50 lines, up to 2,000 characters, load at startup, `/clear` and after compaction, including when the agent's own subagents compact. The agent edits it only when someone with the `settings:instructions` right asks.
-- **CLAUDE.md** (or **CLAUDE.local.md**) holds project-wide context and instructions using Claude Code's native memory loading.
+- **INSTRUCTIONS.md** holds the agent's instructions: what it is for, who it serves, what it does in its own time, what it never does, what to ask first and who to go to when stuck. It guides the agent and does not block anything.
+- **CLAUDE.md** (or **CLAUDE.local.md**) holds project facts and code rules.
 
-Rule of thumb: `CLAUDE.md` is read by every session in the project, helpers and subagents included; `INSTRUCTIONS.md` holds standing instructions only the resident agent needs. Project facts and code rules go in `CLAUDE.md`.
+[Where a limit goes](how-to-use.md#where-a-limit-goes) compares who reads each file and says when a limit needs a saved rule.
 
 ---
 

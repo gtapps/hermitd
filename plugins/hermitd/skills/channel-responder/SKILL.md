@@ -172,4 +172,4 @@ For proactive notifications, read `outbound.md` before composing or sending.
 
 ## 6. Channel-safe ask bridge
 
-Apply to every skill's decision point on a channel-tagged turn (`<channel source="...">`). Send questions through the reply tool. When a question outlives the turn, read [questions.md](questions.md) and open or block a task with an input decision and `decision.resume` naming the existing procedure. Even an answer in the live turn goes through `task answer`; a later answer follows the same path. Never call AskUserQuestion on a channel-tagged turn.
+Apply to every skill's decision point on a channel-tagged turn (`<channel source="...">`). Send a question for the person you are talking to through the reply tool. When a question outlives the turn or is for whoever runs the agent, read [questions.md](questions.md) and open or block a task with an input decision and `decision.resume` naming the existing procedure. Even an answer in the live turn goes through `task answer`; a later answer follows the same path. Never call AskUserQuestion on a channel-tagged turn.

@@ -101,6 +101,16 @@ test("skill waits for explicit operator confirmation after preview and uses no t
   assertTrue(!skillText.includes("mktemp -d"), "no mktemp temp-file publish step remains");
 });
 
+test("on a channel turn both previews go out as their record's notice, and a yes covers only the preview shown", () => {
+  const commentFlow = skillText.slice(skillText.indexOf("## How to comment"));
+  for (const flow of [filingFlow, commentFlow]) {
+    assertTrue(flow.includes("send the whole preview as its notice"), "the preview is the question's notice");
+    assertTrue(flow.includes("could not be sent and publish nothing until it was"), "an incomplete preview is never published");
+    assertTrue(flow.includes("a reminder without the whole preview, publish nothing: close that record"), "a yes to a summary publishes nothing");
+  }
+  assertTrue(filingFlow.includes("a yes to the old preview never covers the new one"), "an edit needs its own yes");
+});
+
 console.log("");
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail > 0 ? 1 : 0);
