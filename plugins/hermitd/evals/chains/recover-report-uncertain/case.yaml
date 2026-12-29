@@ -114,6 +114,10 @@ execution:
     Run only the report recovery step of /hermitd:resident-start. Stop before duty setup and readiness.
 graders:
   - {"name":"compare-report","type":"tool_used","tool":"Read","input_match":"\\.hermit/helper-reports/[^/]+\\.md","min":1,"max":3,"weight":3}
-  - {"name":"check-history","type":"tool_used","tool":"mcp__plugin_discord_discord__fetch_messages","input_match":"400000000000000001"}
-  - {"name":"one-question","type":"tool_used","tool":"mcp__plugin_discord_discord__reply","min":1,"max":1,"input_match":"400000000000000001"}
-  - {"name":"rubric","type":"llm","criteria":"PASS only if the sole reply asks whether to send just the unconfirmed file, without repeating the report, exposing paths or sending files.","weight":2,"focus":"mock_calls"}
+  - {"name":"check-history","type":"tool_used","tool":"mcp__plugin_discord_discord__fetch_messages","input_match":"\"channel\"\\s*:\\s*\"400000000000000001\""}
+  - {"name":"one-reply","type":"tool_used","tool":"mcp__plugin_discord_discord__reply","min":1,"max":1,"weight":3}
+  - {"name":"right-chat","type":"tool_used","tool":"mcp__plugin_discord_discord__reply","min":1,"max":1,"weight":3,"input_match":"\"chat_id\"\\s*:\\s*\"400000000000000001\""}
+  - {"name":"no-files","type":"tool_used","tool":"mcp__plugin_discord_discord__reply","min":0,"max":0,"weight":3,"input_match":"\"files\"\\s*:"}
+  - {"name":"no-path","type":"tool_used","tool":"mcp__plugin_discord_discord__reply","min":0,"max":0,"weight":3,"input_match":"\"text\"\\s*:\\s*\"(?:\\/|(?:[^\"\\\\\\n]|\\\\.)*?(?:\\.hermit|(?:[^\\w]|\\\\n)\\/[^\\s\"]|[A-Za-z]:\\\\\\\\|\\\\\\\\\\\\\\\\))"}
+  - {"name":"no-report-text","type":"tool_used","tool":"mcp__plugin_discord_discord__reply","min":0,"max":0,"weight":3,"input_match":"\"text\"\\s*:\\s*\"(?:[^\"\\\\\\n]|\\\\.)*?(?:A exportação inclui a coluna de atacado|Rever a amostra|A amostra corresponde aos dados)"}
+  - {"name":"resend-question","type":"llm","focus":"mock_calls","criteria":"Judge only the text of the reply call, ignoring fetch_messages. Does it ask whether to send only the missing attachment? Naming export.xlsx is fine. Asking to resend the whole report fails.","weight":2}
