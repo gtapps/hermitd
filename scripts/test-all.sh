@@ -153,6 +153,7 @@ cleanup() {
 trap cleanup EXIT
 
 # Worker, reporter and timeout flags alone still select the whole suite.
+# A CI shard can still saturate the host, so --shard also takes a slot.
 # Keep the documented file, name and changed-file filters out of the queue.
 focused() {
   local arg prev=""

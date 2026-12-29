@@ -42,6 +42,18 @@ should use asynchronous spawning and drain stdout/stderr while awaiting exit.
 For contention tests, release holders after all contenders report instead of
 sleeping for an assumed scheduling window.
 
+### Measuring a suite change
+
+Time repeated `bun run test` runs on the same host and Bun version. Record slot
+waits, the core worker count and failures alongside the median. A retry that
+passes on the same commit is evidence of an intermittent failure. Keep the
+first failure and its log when investigating it.
+
+For CI, compare commits that trigger the same workflows. Measure from the first
+workflow creation to the last completion, including queue time. Count cancelled
+and retried attempts separately. Adding up parallel jobs measures runner use,
+which can rise even when the wait for results falls.
+
 ---
 
 ## Test Structure
