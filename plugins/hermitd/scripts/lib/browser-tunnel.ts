@@ -4,6 +4,8 @@ import { Resolver } from 'node:dns/promises';
 import { downloadVerified } from '../browser-install';
 import { BROWSER_PINS } from './browser-pins';
 import { browserDataDir, browserSocketDir } from './browser-runtime';
+import { readSettledConfig } from './config-read';
+import { isContainer } from './container';
 import { readJson } from './cli';
 import { writeFileAtomic } from './md-write';
 
@@ -16,7 +18,7 @@ export interface Tunnel { host: string; stop: () => void; exited: Promise<unknow
 export interface TunnelOptions {
   binary?: string; signal?: AbortSignal; waitMs?: number;
   /** Resolves only after a positive DNS answer. */
-  published?: (host: string, signal: AbortSignal) => Promise<void>;
+  published?: (host: string, signal: AbortSignal, guarded: boolean) => Promise<void>;
 }
 export type TunnelStart = (dir: string, socket: string, options?: TunnelOptions) => Promise<Tunnel>;
 
@@ -46,36 +48,42 @@ interface PublicationResolver {
 const dnsResolver = () => new Resolver({ timeout: 2000, tries: 1 });
 
 /** Prefer the authority so an early miss cannot poison a cache shared with the phone. */
-export async function namePublished(host: string, signal: AbortSignal,
+export async function namePublished(host: string, signal: AbortSignal, guarded: boolean,
   makeResolver: () => PublicationResolver = dnsResolver, now = Date.now, sleep: (ms: number) => Promise<void> = Bun.sleep) {
   const started = now();
   const system = makeResolver();
+  // Both guard modes redirect port 53, even if nameserver discovery succeeds.
   let resolver = system;
-  try {
-    const [server] = await system.resolveNs('trycloudflare.com');
-    const own = makeResolver();
-    own.setServers([(await system.resolve4(server))[0]]);
-    resolver = own;
-  } catch {
-    // Netguard can block the nameserver's hostname. Use its permitted resolver instead.
+  if (!guarded) {
+    try {
+      const [server] = await system.resolveNs('trycloudflare.com');
+      const own = makeResolver();
+      own.setServers([(await system.resolve4(server))[0]]);
+      resolver = own;
+    } catch {
+      // Discovery unavailable. The system resolver still has to give a positive answer.
+    }
   }
-  const fallback = resolver === system;
   // Include discovery in the budget. Leave room for a cached negative answer to expire after 60s.
-  const deadline = started + (fallback ? 72_000 : 60_000);
-  if (fallback) await sleep(Math.max(0, started + 5000 - now()));
+  const deadline = () => started + (resolver === system ? 72_000 : 60_000);
   let failures = 0;
-  while (now() < deadline) {
+  while (now() < deadline()) {
+    if (resolver === system && now() < started + 5000) await sleep(started + 5000 - now());
     signal.throwIfAborted();
     try {
       const addresses = await resolver.resolve4(host);
-      if (addresses.length && now() < deadline) return;
+      if (addresses.length && now() < deadline()) return;
       failures = 0;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code === 'ENOTFOUND' || code === 'ENODATA') failures = 0;
-      else if (++failures >= 3) break;
+      else if (resolver !== system) {
+        // Discovery can work even where only the local resolver may send DNS queries.
+        resolver = system;
+        continue;
+      } else if (++failures >= 3) break;
     }
-    await sleep(Math.min(1000, Math.max(0, deadline - now())));
+    await sleep(Math.min(1000, Math.max(0, deadline() - now())));
   }
   throw new Error(failures ? 'address_check_failed' : 'address_not_published');
 }
@@ -125,7 +133,8 @@ export const startTunnel: TunnelStart = async (dir, socket, options = {}) => {
   const publication = new AbortController();
   void child.exited.then(() => publication.abort(new Error('cloudflare_unavailable')));
   try {
-    await (options.published ?? namePublished)(host, publication.signal);
+    const guarded = isContainer() && readSettledConfig(dir).docker?.security?.network?.enabled === true;
+    await (options.published ?? namePublished)(host, publication.signal, guarded);
   } catch (error) {
     stop();
     throw error;

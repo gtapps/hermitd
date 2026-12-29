@@ -79,23 +79,24 @@ test.skipIf(process.platform !== 'linux')('the next start kills a leftover tunne
   } finally { ours.kill(); unrelated.kill(); }
 });
 
-function publication(answer: (ms: number) => string[], guarded = false) {
+function publication(answer: (ms: number) => string[], network: 'direct' | 'guarded' | 'blocked-ns' = 'direct') {
   let ms = 0;
   const queries: number[] = [];
+  let discoveries = 0;
   const resolver = () => ({
-    resolveNs: async () => ['ns.example.test'],
+    resolveNs: async () => { discoveries++; return ['ns.example.test']; },
     setServers: (servers: string[]) => expect(servers).toEqual(['192.0.2.1']),
     resolve4: async (name: string) => {
       if (name === 'ns.example.test') {
-        if (guarded) throw { code: 'ENOTFOUND' };
+        if (network === 'blocked-ns') throw { code: 'ENOTFOUND' };
         return ['192.0.2.1'];
       }
       queries.push(ms);
       return answer(ms);
     },
   });
-  const run = () => namePublished('new.example.test', new AbortController().signal, resolver, () => ms, async delay => { ms += delay; });
-  return { run, queries, elapsed: () => ms };
+  const run = () => namePublished('new.example.test', new AbortController().signal, network === 'guarded', resolver, () => ms, async delay => { ms += delay; });
+  return { run, queries, discoveries: () => discoveries, elapsed: () => ms };
 }
 
 test('publication requires an A record, even after the former 20 second wait', async () => {
@@ -113,24 +114,25 @@ test('guarded DNS can recover after a full negative cache lifetime from the firs
   const guarded = publication(ms => {
     if (ms < 65_000) throw { code: 'ENOTFOUND' };
     return ['192.0.2.2'];
-  }, true);
+  }, 'guarded');
   await guarded.run();
+  expect(guarded.discoveries()).toBe(0);
   expect(guarded.queries[0]).toBe(5000);
   expect(guarded.elapsed()).toBe(65_000);
-  const absent = publication(() => [], true);
+  const absent = publication(() => [], 'blocked-ns');
   await expect(absent.run()).rejects.toThrow('address_not_published');
   expect(absent.elapsed()).toBe(72_000);
 });
 
 test('a failed check is distinct from an unpublished name and tolerates transient errors', async () => {
-  const unavailable = publication(() => { throw { code: 'ETIMEOUT' }; }, true);
+  const unavailable = publication(() => { throw { code: 'ETIMEOUT' }; }, 'guarded');
   await expect(unavailable.run()).rejects.toThrow('address_check_failed');
   const transient = publication(ms => {
     if (!ms) throw { code: 'ESERVFAIL' };
     return ['192.0.2.2'];
   });
   await transient.run();
-  expect(transient.queries).toEqual([0, 1000]);
+  expect(transient.queries).toEqual([0, 5000]);
 });
 
 test('a failed publication stops the registered tunnel', async () => {
