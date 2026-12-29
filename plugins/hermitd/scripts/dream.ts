@@ -20,7 +20,9 @@ import { readSettledConfig, specAt } from './lib/config-read';
 import { round4 } from './lib/format';
 
 type Json = any;
-interface State { window_start: string; running: { run_dir: string; started_at: string } | null; behind_notified_at?: string }
+interface State { window_start: string; running: { run_dir: string; started_at: string } | null; behind_notified_at?: string;
+  /** Topic page → line → when it last changed outside the dream, in ms; 0 once the window has passed that change. */
+  lines?: Record<string, Record<string, number>> }
 interface Evidence { entry: Json; session: string; agent: string | null; audience: string; prompt?: string }
 interface Manifest { memory_dir: string; compiled_dir: string; files: Record<string, string> }
 const HOUR = 3_600_000;
@@ -293,6 +295,27 @@ function facts(text: string): string[] {
   const body = text.replace(/^---[^]*?\n---(?:\n|$)/, '');
   return body.split('\n').map(line => line.trim().replace(/\s+/g, ' ')).filter(line => line && !line.startsWith('MOVED TO '));
 }
+/** The lines of a topic page that state something: its body without headings and rules, and its summary. */
+export function pageLines(text: string): string[] {
+  const summary = parseFrontmatter(text)?.summary;
+  return [...facts(text).filter(line => !line.startsWith('#') && /[\p{L}\p{N}]/u.test(line)), ...(summary ? [`summary: ${summary}`] : [])];
+}
+/**
+ * Marks the lines changed since the last dream closed, which dream-fence keeps the workers from undoing. A line stays
+ * marked until the window passes its change: until then a run may still read the older value in the evidence. A line
+ * no closed run saw takes the page's modification time, or none when `own`, because the run now closing wrote it.
+ */
+function markLines(value: State, compiled: string, own = false): void {
+  const marked: NonNullable<State['lines']> = {};
+  for (const key of Object.keys(targetFiles('', compiled))) {
+    const name = path.basename(key), file = path.join(compiled, name), changed = own ? 0 : fs.statSync(file).mtimeMs;
+    marked[name] = Object.fromEntries(pageLines(fs.readFileSync(file, 'utf8')).map(line => {
+      const at = value.lines?.[name]?.[line] ?? changed;
+      return [line, at > Date.parse(value.window_start) ? at : 0];
+    }));
+  }
+  value.lines = marked;
+}
 // A provenance swap or a fold of repeated run sections rewrites lines without losing a fact, so
 // the loss check reads lines without headings, list markers, session ids or dates.
 const FACT_NOISE = /^(?:[-*+]|\d+\.) |\(session [^)]*\)|\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}[^\s)]*)?/gi;
@@ -373,6 +396,8 @@ function closeRun(dir: string, value: State, result: Json, abandoned = false): J
   fs.rmSync(path.join(run, 'inputs'), { recursive: true, force: true });
   writeFileAtomic(path.join(run, 'finished.json'), JSON.stringify(digest) + '\n', 0o600);
   appendJsonlLine(path.join(dir, 'state/dream-log.jsonl'), JSON.stringify(digest));
+  // An abandoned run closes the next night, when its own writes and the day's edits look alike: leave both marked.
+  if (!abandoned) markLines(value, manifest.compiled_dir, true);
   value.running = null;
   saveState(dir, value);
   retainRuns(dir);
@@ -487,6 +512,7 @@ export function exportDream(dir: string, now = Date.now()): Json {
   pending ||= limited || truncated;
   const est_tokens = Math.ceil(total / 4);
   writeFileAtomic(path.join(run, 'export.json'), JSON.stringify({ window_end: windowEnd, inputs, pending, over_budget, est_tokens }) + '\n', 0o600);
+  markLines(value, compiled);
   value.running = { run_dir: run, started_at: started };
   saveState(dir, value);
   return { status: 'ready', run_dir: run, inputs, memory_dir: memory, compiled_dir: compiled, est_tokens,

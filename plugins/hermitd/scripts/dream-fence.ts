@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { hermitDir, resolvedMemoryDir } from './lib/cc-compat';
+import { readJson } from './lib/cli';
 import { readHookInput, OVERSIZE } from './lib/hook-input';
 
 function deny(reason: string): void {
@@ -23,6 +24,24 @@ function inside(file: string, root: string): boolean {
   const relative = path.relative(root, file);
   return !!relative && !relative.startsWith('..' + path.sep) && relative !== '..' && !path.isAbsolute(relative);
 }
+/**
+ * Why this call may not run: it would take a line changed outside the dream off its page. Such a line may gain text
+ * after it, such as its source, and may not lose or change any.
+ */
+async function undoes(dir: string, file: string, tool: string, input: Record<string, any>): Promise<string | null> {
+  const state = readJson(path.join(dir, 'state/dream.json'));
+  const marked = Object.entries(state?.running ? state.lines?.[path.basename(file)] ?? {} : {}).filter(([, at]) => at).map(([line]) => line);
+  if (!marked.length || !fs.existsSync(file)) return null;
+  // Loaded only here: this hook runs on every Edit and Write of every session.
+  const { pageLines } = await import('./dream');
+  const text = fs.readFileSync(file, 'utf8'), { old_string: from, new_string: to } = input;
+  // Claude Code can still match such an Edit loosely, and what that writes cannot be told from here.
+  if (tool === 'Edit' && !text.includes(from)) return 'old_string is not on the page exactly as written. Read the page again and copy it';
+  const next = tool === 'Write' ? String(input.content) : input.replace_all ? text.replaceAll(from, () => to) : text.replace(from, () => to);
+  const before = new Set(pageLines(text)), after = pageLines(next);
+  const lost = marked.filter(line => before.has(line) && !after.some(kept => kept === line || kept.startsWith(line + ' ')));
+  return lost.length ? `Changed since the last dream, so tonight these lines stay on this page exactly as they are:\n${lost.join('\n')}\nMake your other changes and leave them` : null;
+}
 async function main(): Promise<void> {
   // Uncapped: every Edit/Write in every session passes here, and agent_type is only
   // known after parsing, so a capped read would deny large writes outside the dream.
@@ -39,7 +58,11 @@ async function main(): Promise<void> {
   if (memory && inside(file, memory) && inside(real, canonical(memory))) return;
   const compiled = path.join(dir, 'compiled');
   if (path.dirname(file) === compiled && /^topic-[^/]+\.md$/.test(path.basename(file))
-    && path.dirname(real) === path.join(canonical(dir), 'compiled') && path.basename(real) === path.basename(file)) return;
+    && path.dirname(real) === path.join(canonical(dir), 'compiled') && path.basename(real) === path.basename(file)) {
+    const reason = await undoes(dir, file, payload.tool_name, payload.tool_input);
+    if (reason) deny(reason);
+    return;
+  }
   deny('Write outside dream fence');
 }
 if (import.meta.main) main().catch(() => deny('Cannot resolve dream write target')).finally(() => process.exit(0));

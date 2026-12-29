@@ -1,9 +1,10 @@
-import { afterAll, expect, test } from 'bun:test';
+import { afterAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { runScript } from './helpers/run';
 import { freshDirFactory } from './helpers/workdir';
 import { memoryDirFor } from '../scripts/lib/cc-compat';
+import { exportDream, finishDream, undoDream } from '../scripts/dream';
 const { freshDir, cleanup } = freshDirFactory('dream-fence-');
 afterAll(cleanup);
 function fixture() {
@@ -42,4 +43,103 @@ test('symlinks and dangling symlink parents cannot escape', async () => {
   for (const file of [path.join(f.memory, 'escape/out.md'), path.join(f.memory, 'dangling/out.md'), path.join(f.dir, 'compiled/topic-link.md'), path.join(f.memory, 'link.md')]) {
     expect((await f.run(f.write(file))).stdout).toContain('deny');
   }
+});
+
+describe('lines changed since the last dream', () => {
+  const HOUR = 3_600_000, DAY = 24 * HOUR, start = Date.parse('2026-11-08T03:00:00Z');
+  const page = (days: string, extra = '', summary = 'Lead times.') => `---\ntitle: Lead times\ntype: topic\naudience: shared\nsummary: ${summary}\n---\n## Flour\n- Flour: ${days} from order\n${extra}`;
+  function nights() {
+    const f = fixture(), file = path.join(f.dir, 'compiled/topic-lead.md'), transcripts = path.dirname(f.memory);
+    const env = { AGENT_DIR: f.dir, CLAUDE_CONFIG_DIR: path.join(f.root, 'cc'), CLAUDE_CODE_PROJECT_DIR_NAME: '' };
+    fs.mkdirSync(path.join(f.dir, 'state'), { recursive: true });
+    fs.writeFileSync(path.join(f.dir, 'config.json'), '{}');
+    const inEnv = (fn: () => any) => {
+      const before = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
+      Object.assign(process.env, env);
+      try { return fn(); } finally { for (const [key, value] of Object.entries(before)) if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+    };
+    // What someone writes on the page at `at`, and the conversation that goes on after it.
+    const day = (at: number, text: string) => { fs.writeFileSync(file, text); fs.utimesSync(file, at / 1000, at / 1000); talk(at + 1000); };
+    const talk = (at: number) => fs.appendFileSync(path.join(transcripts, 'one.jsonl'), JSON.stringify({ type: 'user', timestamp: new Date(at).toISOString(), message: { content: 'talk' } }) + '\n');
+    const begin = (at: number) => { const out = inEnv(() => exportDream(f.dir, at)); expect(out.status).toBe('ready'); return out; };
+    const end = (out: any, complete = true) => {
+      const types = complete ? ['dream-analyzer', 'dream-organizer', 'dream-organizer'] : ['dream-analyzer'];
+      fs.writeFileSync(path.join(out.run_dir, 'agents.jsonl'), types.map((type, i) => JSON.stringify({ agent_id: `a${i}`, agent_type: `hermitd:${type}` })).join('\n') + '\n');
+      return inEnv(() => finishDream(f.dir, {}));
+    };
+    const reason = async (tool: string, input: object, target = file) => {
+      const out = (await f.run({ agent_type: 'hermitd:dream-analyzer', tool_name: tool, tool_input: { file_path: target, ...input } })).stdout;
+      return out && JSON.parse(out).hookSpecificOutput.permissionDecisionReason;
+    };
+    const revert = () => reason('Edit', { old_string: '9 days', new_string: '11 days' });
+    return { ...f, file, day, talk, begin, end, reason, revert, undo: () => inEnv(() => undoDream(f.dir)) };
+  }
+  /** One quiet night with the old value, then the day someone corrects it. */
+  function corrected(extra = '') {
+    const n = nights();
+    n.day(start - 2 * DAY, page('11 days')); n.talk(start - HOUR); n.end(n.begin(start));
+    n.day(start + 12 * HOUR, page('9 days', extra));
+    return n;
+  }
+  test('an Edit or a whole-page Write that undoes a correction is refused and names the line', async () => {
+    const n = corrected(); n.begin(start + DAY);
+    expect(await n.revert()).toContain('- Flour: 9 days from order');
+    expect(await n.reason('Write', { content: page('11 days') })).toContain('- Flour: 9 days from order');
+    expect(await n.reason('Write', { content: 'MOVED TO [[topic-other]]' })).toContain('- Flour: 9 days from order');
+    expect(await n.reason('Edit', { old_string: 'days', new_string: 'weeks', replace_all: true })).toContain('- Flour: 9 days from order');
+    expect(await n.reason('Edit', { old_string: '9  days', new_string: '11 days' })).toContain('Read the page again');
+  });
+  test('other changes to that page go through', async () => {
+    const n = corrected(); n.begin(start + DAY);
+    for (const content of [page('9 days', '- Boxes: 6 days\n'), page('9 days').replace('## Flour', '## Suppliers'), page('9 days').replace('- Flour', '  -   Flour'), page('9 days (session b, 2026-11-08)').replace(' from order', '').replace('9 days', '9 days from order')]) {
+      expect(await n.reason('Write', { content })).toBe('');
+    }
+    expect(await n.reason('Edit', { old_string: 'Lead times.', new_string: 'Delivery times.' })).toBe('');
+    expect(await n.reason('Write', { content: page('11 days') }, path.join(n.dir, 'compiled/topic-new.md'))).toBe('');
+  });
+  test('a longer number is not the same line', async () => {
+    const n = nights(); n.day(start - HOUR, 'Lead time: 1\n'); n.begin(start);
+    expect(await n.reason('Write', { content: 'Lead time: 11\n' })).toContain('Lead time: 1');
+  });
+  test('a summary changed that day stays, and older lines beside it do not', async () => {
+    const n = corrected(); n.day(start + 13 * HOUR, page('9 days', '', 'Flour takes 9 days.')); n.begin(start + DAY);
+    expect(await n.reason('Edit', { old_string: 'takes 9 days', new_string: 'takes 11 days' })).toContain('summary: Flour takes 9 days.');
+  });
+  test('only the last value of the day is held', async () => {
+    const n = corrected(); n.day(start + 13 * HOUR, page('8 days')); n.begin(start + DAY);
+    expect(await n.reason('Edit', { old_string: '8 days', new_string: '9 days' })).toContain('- Flour: 8 days from order');
+  });
+  test('lines are free again once the window passed them, and the dream may change its own', async () => {
+    const n = corrected(); const run = n.begin(start + DAY);
+    fs.appendFileSync(n.file, '- Written by the dream\n');
+    expect(n.end(run).status).toBe('complete');
+    n.talk(start + 36 * HOUR); n.begin(start + 2 * DAY);
+    expect(await n.reason('Write', { content: page('10 days') })).toBe('');
+  });
+  test('a run that did not finish keeps the lines held but not the ones it wrote', async () => {
+    const n = corrected(); const run = n.begin(start + DAY);
+    fs.appendFileSync(n.file, '- Written by the dream\n');
+    expect(n.end(run, false).status).toBe('partial');
+    n.begin(start + 2 * DAY);
+    expect(await n.revert()).toContain('- Flour: 9 days from order');
+    expect(await n.reason('Edit', { old_string: '- Written by the dream\n', new_string: '' })).toBe('');
+  });
+  test('an edit made after a run crashed is held, though that run closes later', async () => {
+    const n = nights(); n.day(start - 2 * DAY, page('11 days')); n.talk(start - HOUR); n.begin(start);
+    n.day(start + 12 * HOUR, page('9 days')); n.begin(start + DAY);
+    expect(await n.revert()).toContain('- Flour: 9 days from order');
+  });
+  test('the first night after the update holds pages edited since the window opened', async () => {
+    const n = nights();
+    fs.writeFileSync(path.join(n.dir, 'state/dream.json'), JSON.stringify({ window_start: new Date(start - DAY).toISOString(), running: null }));
+    n.day(start - HOUR, page('9 days')); n.begin(start);
+    expect(await n.revert()).toContain('- Flour: 9 days from order');
+  });
+  test('what an undo brought back is held', async () => {
+    const n = corrected(); const run = n.begin(start + DAY);
+    fs.writeFileSync(n.file, page('11 days')); n.end(run);
+    expect(n.undo().restored).toEqual(['compiled/topic-lead.md']);
+    n.talk(start + 36 * HOUR); n.begin(start + 2 * DAY);
+    expect(await n.revert()).toContain('- Flour: 9 days from order');
+  });
 });
