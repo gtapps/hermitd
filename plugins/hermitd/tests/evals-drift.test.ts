@@ -147,11 +147,6 @@ describe('eval case copies of live text', () => {
     for (let i = 0; i < routed.length; i += 8) problems.push(...await Promise.all(routed.slice(i, i + 8).map(check)));
     expect(problems.flat()).toEqual([]);
   }, 60_000);
-
-  test('the question queue prompt stage is removed', () => {
-    expect(fs.existsSync(path.join(PLUGIN, 'scripts/lib/prompt-stages/pending-question.ts'))).toBe(false);
-    expect(fs.readFileSync(path.join(PLUGIN, 'scripts/user-prompt-pipeline.ts'), 'utf8')).not.toContain("stage('pending-question'");
-  });
 });
 
 describe('evals/areas.json', () => {

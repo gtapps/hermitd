@@ -2,7 +2,6 @@ plugins/hermitd/docs/architecture.md
 plugins/hermitd/scripts/settings-edit.ts
 plugins/hermitd/scripts/manifest-seed.ts
 plugins/hermitd/tests/settings-edit.test.ts
-plugins/hermitd/tests/resident-start.test.ts
 plugins/hermitd/tests/watchdog.test.ts
 plugins/hermitd/tests/hooks.contract.test.ts
 plugins/hermitd/tests/routine-finish.test.ts
@@ -10,7 +9,6 @@ plugins/hermitd/tests/heartbeat-tick.test.ts
 plugins/hermitd/tests/update-alert-state.test.ts
 plugins/hermitd/tests/heartbeat-monitor.test.ts
 plugins/hermitd/tests/reflect-precheck.test.ts
-plugins/hermitd/tests/apply-reflection-actions.test.ts
 plugins/hermitd/tests/brief-task-readers.test.ts
 plugins/hermitd/tests/evolve-plan.test.ts
 plugins/hermitd/tests/hatch-scaffold.test.ts

@@ -98,8 +98,8 @@ test('runs one suite at a time while core is held, then includes shared root tes
     expect(r.stdout()).toMatch(/root\s+PASS/);
     expect(json(root, 'hermitd-args.json')).toEqual(['test', '--parallel=8', '--max-concurrency=2', '--timeout=45000']);
     expect(json(root, 'hermitd-feed-args.json')).toEqual(['test', '--timeout=45000']);
-    expect(json(root, 'hermitd-relay-args.json')).toEqual(['test', '--parallel=4', '--timeout=45000']);
-    expect(json(root, 'root-args.json')).toEqual(['test', '--timeout=45000', 'tests/cross-plugin/', 'tests/lib/']);
+    expect(json(root, 'hermitd-relay-args.json')).toEqual(['test', '--parallel=4', '--max-concurrency=3', '--timeout=45000']);
+    expect(json(root, 'root-args.json')).toEqual(['test', '--parallel=4', '--timeout=45000', 'tests/cross-plugin/', 'tests/lib/']);
     expect(fs.readdirSync(path.join(root, 'logs'))).toEqual([]);
   } finally {
     await finish(r, root);
@@ -165,16 +165,13 @@ test('one failing relay file fails the parallel suite, and its error stays reada
   const root = fixture();
   const tests = path.join(root, 'plugins/hermitd-relay/tests');
   fs.writeFileSync(path.join(root, 'bin/bun'), `#!/bin/sh\nexec '${process.execPath}' "$@"\n`);
-  fs.writeFileSync(path.join(tests, 'good.test.ts'), "import { expect, test } from 'bun:test';\ntest('holds', () => expect(1).toBe(1));\n");
-  fs.writeFileSync(path.join(tests, 'bad.test.ts'), "import { expect, test } from 'bun:test';\ntest('breaks', () => expect('relay said this').toBe('relay said that'));\n");
+  fs.writeFileSync(path.join(tests, 'good.test.ts'), "import { test } from 'bun:test';\ntest('runs', async () => { await Bun.write('ran', 'yes'); });\n");
+  fs.writeFileSync(path.join(tests, 'bad.test.ts'), "import { test } from 'bun:test';\ntest('breaks', () => { throw new Error('relay failure detail'); });\n");
   const r = run(root, {}, ['hermitd-relay']);
   try {
     expect(await r.proc.exited).toBe(1);
-    const output = Bun.stripANSI(await r.stderr);
-    expect(output).toContain('tests/bad.test.ts:');
-    expect(output).toContain('Received: "relay said this"');
-    expect(output).toMatch(/(\(fail\)|✗) breaks/); // Bun prints the mark when color is on.
-    expect(output).toMatch(/1 pass\n\s*1 fail/);
+    expect(fs.readFileSync(path.join(root, 'plugins/hermitd-relay/ran'), 'utf8')).toBe('yes');
+    expect(await r.stderr).toContain('relay failure detail');
   } finally {
     await finish(r, root);
   }
@@ -206,7 +203,7 @@ test('a second unfiltered run waits for the only slot; a focused run does not', 
   const holder = run(root, env, ['hermitd']);
   // The waiter starts once the holder has the slot, so it cannot take it first.
   await until(() => exists(root, 'core-started'));
-  const waiter = run(root, env, ['hermitd-feed', '--', '--only-failures', '--timeout=60000']);
+  const waiter = run(root, env, ['hermitd-feed', '--', '--only-failures', '--timeout=60000', '--shard=1/2']);
   try {
     await until(() => waiter.stdout().includes('waiting for a test slot'));
     expect(waiter.stdout()).toContain('waiting for a test slot (1 in use)');

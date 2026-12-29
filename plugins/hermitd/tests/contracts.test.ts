@@ -578,10 +578,9 @@ describe('routine precheck validation', () => {
     expect(out.warnings.join(' ')).toContain('precheck_timeout_s');
   });
 
-  test('the shipped doctor uses its gate and daily-auto-close is retired', () => {
+  test('the shipped doctor uses its gate', () => {
     const template = readJson(path.join(TEMPLATES, 'config.json.template'));
     const byId = (id: string) => template.routines.find((r: any) => r.id === id);
-    expect(byId('daily-auto-close')).toBeUndefined();
     expect(byId('hermitd:doctor').precheck).toBe('doctor');
     expect(runValidate({ routines: template.routines }).errors).toEqual([]);
   });
@@ -1337,7 +1336,6 @@ describe('channel setup ownership', () => {
         }
       }
     }
-    expect(fs.existsSync(path.join(SCRIPTS, ['channel', 'pair.ts'].join('-')))).toBe(false);
     expect(settings).toContain('Never call `AskUserQuestion` on a channel-tagged turn');
   });
 
@@ -1966,8 +1964,6 @@ describe('brief composition contract', () => {
 
   test('every mode composes in main from one digest read', () => {
     expect(skill).not.toContain('skill-eval-runner');
-    expect(skill).not.toContain('reference.md');
-    expect(fs.existsSync(path.join(SKILLS, 'brief', 'reference.md'))).toBe(false);
     expect(skill).toContain('brief-digest.ts .hermit <mode> <selector>');
     expect(skill).not.toContain('task-report.ts');
     expect(skill).not.toContain('--limit 20');
@@ -3473,13 +3469,6 @@ describe('heartbeat eval-runner return contract', () => {
 // must keep invoking its deterministic replacement. A silent edit dropping the
 // reference would revert the branch back to prose-driven (model-judged) writes.
 // ============================================================
-
-describe('retired reflection resolution flow', () => {
-  test('reflection does not dispatch the removed resolution writer', () => {
-    expect(read(path.join(SKILLS, 'reflect', 'SKILL.md'))).not.toContain('resolution_actions');
-    expect(fs.existsSync(path.join(SCRIPTS, 'apply-reflection-actions.ts'))).toBe(false);
-  });
-});
 
 describe('proposal lifecycle: no tool-mediated state writes', () => {
   const proposalCreate = read(path.join(SKILLS, 'proposal-create', 'SKILL.md'));

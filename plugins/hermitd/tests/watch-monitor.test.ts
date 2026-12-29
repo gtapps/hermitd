@@ -384,10 +384,15 @@ test('watches that do not fit in one print follow in the next', () => fixture(as
 
 test('the event file rotates once and goes when the watch leaves config, not when it is disabled', () => fixture(async f => {
   // An id is free text, so it must not name a file outside the folder.
-  const noisy = watch('../x', "yes $(printf '%01000d' 0) | head -n 2500");
+  const noisy = watch('../x', "yes $(printf '%01000d' 0) | head -n 2500; echo done");
   configureAll(f.dir, [noisy, watch('keep', 'echo hi')]);
   const names = () => fs.existsSync(eventsDir(f.dir)) ? fs.readdirSync(eventsDir(f.dir)).sort() : [];
-  await until(() => names().length === 3 ? true : undefined);
+  // Both rotations briefly leave only the older file. Wait for the last write.
+  await until(() => {
+    if (!names().includes('keep.log')) return;
+    try { return readEvents(f.dir, '..%2Fx.log').at(-1)?.endsWith(' done') || undefined; }
+    catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err; }
+  });
   expect(names()).toEqual(['..%2Fx.log', '..%2Fx.log.1', 'keep.log']);
   for (const name of names()) expect(fs.statSync(path.join(eventsDir(f.dir), name)).size).toBeLessThan(1024 * 1024 + 2000);
   configureAll(f.dir, [{ ...noisy, enabled: false }, watch('keep', 'echo hi')]);

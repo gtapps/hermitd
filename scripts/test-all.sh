@@ -88,7 +88,7 @@ bun_flags() {
       if (( workers > CORES )); then workers=$CORES; fi
       echo "--parallel=$workers --max-concurrency=$concurrency --timeout=45000"
       ;;
-    hermitd-relay) echo "--parallel=4 --timeout=45000" ;;
+    hermitd-relay) echo "--parallel=4 --max-concurrency=3 --timeout=45000" ;;
     *) echo "--timeout=45000" ;;
   esac
 }
@@ -96,7 +96,7 @@ bun_flags() {
 run_one() {
   local slug="$1"
   if [ "$slug" = root ]; then
-    ( cd "$ROOT" && bun test --timeout=45000 tests/cross-plugin/ tests/lib/ )
+    ( cd "$ROOT" && bun test --parallel=4 --timeout=45000 tests/cross-plugin/ tests/lib/ )
   elif is_in "$slug" "${RUN_ALL_SLUGS[@]}"; then
     ( cd "$ROOT/plugins/$slug" && bash tests/run-all.sh )
   else
@@ -153,6 +153,7 @@ cleanup() {
 trap cleanup EXIT
 
 # Worker, reporter and timeout flags alone still select the whole suite.
+# A CI shard can still saturate the host, so --shard also takes a slot.
 # Keep the documented file, name and changed-file filters out of the queue.
 focused() {
   local arg prev=""

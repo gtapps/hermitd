@@ -3,20 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { freshDirFactory } from './helpers/workdir';
 import { assistantEntry } from './helpers/transcript';
-import * as ccCompat from '../scripts/lib/cc-compat';
 import { sessionId, transcriptPath, sessionCrons, backgroundTasks, extractUsage, costLogPath, ccVersion, lastAssistantModel } from '../scripts/lib/cc-compat';
 
 const { freshDir: freshModelDir, cleanup: cleanupModelDirs } = freshDirFactory('last-model-');
 afterAll(cleanupModelDirs);
 
 describe('cc-compat', () => {
-  test('cc-compat.js: exports required symbols', () => {
-    for (const k of ['sessionId', 'transcriptPath', 'sessionCrons', 'backgroundTasks',
-      'extractUsage', 'costLogPath', 'ccVersion']) {
-      expect(typeof (ccCompat as any)[k]).toBe('function');
-    }
-  });
-
   // sessionId: session_id preferred, sessionId fallback, absent → null
   test('cc-compat.js: sessionId reads session_id', () => {
     expect(sessionId({ session_id: 's1' })).toBe('s1');

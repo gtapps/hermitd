@@ -24,9 +24,10 @@ Inner loop: `bun run test hermitd -- --changed` runs the tests whose imports
 changed. It follows the import graph only, so `bun run test hermitd` is the
 gate.
 
-Full runs take a host test slot even when you pass only worker, timeout or
-reporting flags after `--`. A `.test.ts` file, `-t` or `--test-name-pattern`
-filter, or `--changed` bypasses the queue. With less than 2 GiB available,
+Full runs and CI shards (`--shard`) take a host test slot. Worker, timeout
+and reporting flags do not change that. A `.test.ts` file, a `-t` or
+`--test-name-pattern` filter, or `--changed` bypasses the queue.
+With less than 2 GiB available,
 core defaults to at most four workers running two tests each. macOS uses total
 memory, since its free figure leaves out reclaimable pages. A waiting run keeps
 checking memory, so its slot count and worker defaults stay current. Slots live in
@@ -41,6 +42,18 @@ Keep process-boundary assertions in subprocesses. Independent subprocess work
 should use asynchronous spawning and drain stdout/stderr while awaiting exit.
 For contention tests, release holders after all contenders report instead of
 sleeping for an assumed scheduling window.
+
+### Measuring a suite change
+
+Time repeated `bun run test` runs on the same host and Bun version. Record slot
+waits, the core worker count and failures alongside the median. A retry that
+passes on the same commit is evidence of an intermittent failure. Keep the
+first failure and its log when investigating it.
+
+For CI, compare commits that trigger the same workflows. Measure from the first
+workflow creation to the last completion, including queue time. Count cancelled
+and retried attempts separately. Adding up parallel jobs measures runner use,
+which can rise even when the wait for results falls.
 
 ---
 

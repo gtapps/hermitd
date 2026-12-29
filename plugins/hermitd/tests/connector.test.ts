@@ -212,7 +212,9 @@ describe('disable, render, status and the admin handshake', () => {
     const listed = JSON.stringify({ channels: { connector: { allowed_users: ['gOther'] } } });
     fs.writeFileSync(file, listed);
     try {
-      const paired: any = await f.cmd('pair', await pairingCode(gw.port), '--name', 'Ana');
+      const pairing = f.cmd('pair', await pairingCode(gw.port), '--name', 'Ana');
+      gw.drainAdmin();
+      const paired: any = await pairing;
       expect(paired).toMatchObject({ status: 'paired', label: 'Ana', note: expect.stringContaining('will not answer') });
       expect(paired.note).toEndWith(anywhere ? 'run the command.' : `from the agent's folder, ${f.project}.`);
       expect(JSON.stringify(paired)).toContain(paired.command); // Pastes as printed.
@@ -242,7 +244,11 @@ describe('disable, render, status and the admin handshake', () => {
     const file = path.join(f.project, '.hermit/config.json');
     if (text === null) fs.rmSync(file); else fs.writeFileSync(file, text);
     try {
-      const paired = await f.cmd('pair', await pairingCode(gw.port));
+      // The command publishes synchronously. Don't wait for the in-process
+      // gateway's polling timer while other tests are running shell commands.
+      const pairing = f.cmd('pair', await pairingCode(gw.port));
+      gw.drainAdmin();
+      const paired = await pairing;
       expect(paired).toMatchObject({ status: 'paired' });
       expect(Object.keys(paired)).toEqual(['status', 'id', 'label', 'requested_seconds_ago']);
       expect(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null).toBe(text);

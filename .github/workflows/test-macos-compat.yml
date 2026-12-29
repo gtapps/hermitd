@@ -1,7 +1,6 @@
 name: macOS Compat
 
-# macOS compatibility checks on one runner. Keep suites sequential and
-# bound core file workers so subprocess-heavy tests do not consume every CPU.
+# Split core across two runners. Each keeps the normal subprocess limits.
 on:
   workflow_dispatch:
   schedule:
@@ -51,9 +50,11 @@ concurrency:
 jobs:
   macos:
     runs-on: macos-latest
-    # Suites run sequentially, and 20+ core test files spawn real tmux: a wedged pane
-    # would otherwise sit on the 6h job default and the weekly run reports
-    # nothing at all. Green runs take about 2-5m; 10m still fails a hung run fast.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    # A wedged tmux pane would otherwise sit on the six-hour job default.
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,10 +67,11 @@ jobs:
       # exercising tmux rather than silently skipping.
       - name: Ensure tmux
         run: tmux -V || (brew install tmux && tmux -V)
-      # The runner keeps the suites sequential and applies the same flags as
-      # Linux CI, including the core worker bound and the 45s hang timeout.
-      - name: Plugin suites
-        run: bun run test hermitd hermitd-feed hermitd-connector hermitd-dev hermitd-scribe
+      - name: Core tests
+        run: bun run test hermitd -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - name: Other plugin suites
+        if: ${{ !cancelled() && matrix.shard == 1 }}
+        run: bun run test hermitd-feed hermitd-connector hermitd-dev hermitd-scribe
       # hermitd-laravel-forge is excluded: tests/run-all.sh shells out to composer
       # and php, neither reliably present on a macOS runner. Adding a PHP
       # toolchain here is a separate decision.

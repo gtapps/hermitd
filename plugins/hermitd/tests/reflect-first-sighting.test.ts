@@ -91,9 +91,7 @@ describe('reflect-precheck: drift capture', () => {
 
       const rows = readObservations(hermitDir);
       const driftRow = rows.find(r => typeof r.pattern === 'string' && r.pattern.startsWith('storage-drift:'));
-      expect(driftRow).toBeDefined();
       expect(typeof driftRow?.ts).toBe('string');
-      expect(typeof driftRow?.pattern).toBe('string');
       expect(typeof driftRow?.session_id).toBe('string');
       expect(driftRow?.source).toBe('startup-drift');
       expect(driftRow?.origin).toBe('own-work');
@@ -221,7 +219,6 @@ describe('reflect-precheck: drift capture', () => {
 
       const rows = readObservations(hermitDir);
       const driftRow = rows.find(r => r.pattern === 'schema-drift:spike');
-      expect(driftRow).toBeDefined();
       expect(driftRow?.source).toBe('startup-drift');
       expect(driftRow?.origin).toBe('own-work');
     } finally {

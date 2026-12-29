@@ -811,8 +811,7 @@ Rota body.
     expect(r.exitCode).toBe(0);
     expect(r.stdout).toContain('---Compaction Pointers---');
     expect(r.stdout).not.toMatch(/^task: /m);
-    expect(r.stdout).not.toContain('session_state:');
-    expect(r.stdout).not.toContain('pending micro-proposals:');
+    expect(r.stdout).toContain('Task policy: read TASKS.md before intake or confirmation.');
     expect(r.stdout).not.toContain('outbound channel:');
     // Fixture's ## Blockers is placeholder-only — no blockers: line.
     expect(r.stdout).not.toMatch(/^blockers: /m);
@@ -900,7 +899,7 @@ Rota body.
     expect(r.stdout).not.toContain('---Compaction Pointers---');
   }));
 
-  test('startup-context (source=compact, full state → task policy and task/MPs/channel pointers without lifecycle flags)', withDir(async (dir) => {
+  test('startup-context (source=compact, legacy state keeps task policy and channel pointers without old lifecycle flags)', withDir(async (dir) => {
     write(hermit(dir, 'state', 'runtime.json'),
       '{"session_state":"waiting","waiting_reason":"operator_input"}');
     write(hermit(dir, 'state', 'micro-proposals.json'),
@@ -916,9 +915,9 @@ Rota body.
     expect(r.stdout).not.toContain('session_state:');
     expect(r.stdout).not.toContain('waiting_reason:');
     expect(r.stdout).not.toMatch(/^task: /m);
-    // Only the pending entry surfaces — the resolved sibling stays out.
+    // Neither entry from the old queue belongs in the capsule.
     expect(r.stdout).not.toContain('pending micro-proposals:');
-    expect(r.stdout).not.toContain('MP-20260701-1');
+    expect(r.stdout).not.toContain('MP-20260701-');
     expect(r.stdout).toContain('outbound channel: discord (chat_id: 999888)');
   }));
 
@@ -932,9 +931,8 @@ Rota body.
     expect(r.stdout).not.toContain('Pending skill reviews');
   }));
 
-  test('startup-context (source=compact, malformed runtime/MP/config → fail-open per field)', withDir(async (dir) => {
+  test('startup-context (source=compact, malformed runtime/config → fail-open per field)', withDir(async (dir) => {
     write(hermit(dir, 'state', 'runtime.json'), 'not json');
-    write(hermit(dir, 'state', 'micro-proposals.json'), '{ broken');
     write(hermit(dir, 'config.json'), 'also not json');
     const r = await runScript('startup-context.ts', {
       cwd: dir, env: ENV, stdin: JSON.stringify({ source: 'compact', session_id: 'x' }),
@@ -942,29 +940,7 @@ Rota body.
     expect(r.exitCode).toBe(0);
     expect(r.stdout).toContain('---Compaction Pointers---');
     expect(r.stdout).not.toMatch(/^task: /m);
-    expect(r.stdout).not.toContain('session_state:');
-    // MP is the exception to silent fail-open: omitting the line entirely implies an
-    // empty queue, which is how a corrupt file buried pending questions (#764).
-    expect(r.stdout).not.toContain('pending micro-proposals:');
     expect(r.stdout).not.toContain('outbound channel:');
-  }));
-
-  test('startup-context (missing micro-proposals.json stays silent — ENOENT is not corruption)', withDir(async (dir) => {
-    fs.rmSync(hermit(dir, 'state', 'micro-proposals.json'), { force: true });
-    const r = await runScript('startup-context.ts', {
-      cwd: dir, env: ENV, stdin: JSON.stringify({ source: 'compact', session_id: 'x' }),
-    });
-    expect(r.exitCode).toBe(0);
-    expect(r.stdout).not.toContain('pending micro-proposals:');
-  }));
-
-  test('startup-context (source=compact, no state at all → task policy pointer survives)', withDir(async (dir) => {
-    const r = await runScript('startup-context.ts', {
-      cwd: dir, env: ENV, stdin: JSON.stringify({ source: 'compact', session_id: 'x' }),
-    });
-    expect(r.exitCode).toBe(0);
-    expect(r.stdout).toContain('---Compaction Pointers---');
-    expect(r.stdout).toContain('Task policy: read TASKS.md before intake or confirmation.');
   }));
 
   // ---- source-gated renderer: compact = delta capsule only; resume trims Last Report ----
@@ -1067,7 +1043,7 @@ Rota body.
     // Line-boundary truncation: every emitted pointer line is intact, not a
     // partial fragment of the field that follows it.
     for (const line of r.stdout.split('---Agent Instructions')[0].trimEnd().split('\n').slice(1)) {
-      expect(line).toMatch(/^(language for messages nobody asked for|operator_profile|channel format|page delivery|Task policy|pending micro-proposals|outbound channel|latest task|operator context|proposals dir|Full state): /);
+      expect(line).toMatch(/^(language for messages nobody asked for|operator_profile|channel format|page delivery|Task policy|outbound channel|latest task|operator context|proposals dir|Full state): /);
     }
   }));
 

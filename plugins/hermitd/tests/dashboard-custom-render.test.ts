@@ -175,10 +175,10 @@ process.exit(res.status ?? 1);
       .toBe(stampless(builtIn));
   }));
 
-  test('the other pages ignore the dashboard renderer', withHermitDir(async (hermitDir) => {
+  test('an unknown page cannot invoke the dashboard renderer', withHermitDir(async (hermitDir) => {
     writeRenderer(hermitDir, RECEIPT_RENDERER);
     const r = await runScript('artifact.ts', { args: ['render', 'proposals', hermitDir] });
     expect(r.exitCode).toBe(1);
-    expect(JSON.parse(r.stdout).error).toContain('unknown_page');
+    expect(JSON.parse(r.stdout)).toEqual({ error: 'unknown_page:proposals' });
   }));
 });
