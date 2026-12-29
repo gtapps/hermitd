@@ -24,8 +24,11 @@ Inner loop: `bun run test hermitd -- --changed` runs the tests whose imports
 changed. It follows the import graph only, so `bun run test hermitd` is the
 gate.
 
-Unfiltered runs (no args after `--`) take a host test slot, so several agents
-on one box queue instead of running their worker budgets at once. Slots live in
+Full runs take a host test slot even when you pass only worker, timeout or
+reporting flags after `--`. A `.test.ts` file, `-t` or `--test-name-pattern`
+filter, or `--changed` bypasses the queue. With less than 2 GiB available,
+core defaults to at most four workers running two tests each. The runner
+checks memory again after a wait. Slots live in
 `/tmp/hermitd-test-slots-<uid>` (override with `HERMIT_TEST_SLOT_DIR`). Agents in
 separate containers with their own `/tmp` don't share slots; the container's
 CPU and memory limits bound them instead. A full or unfiltered run can outlast
