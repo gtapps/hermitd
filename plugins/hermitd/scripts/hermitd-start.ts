@@ -625,6 +625,8 @@ function channelPluginId(channel: string, chCfg: Json): string | undefined {
 // Nobody watches a helper, so its permission prompts are refused instead of holding it, unless
 // the lab's own settings file says it waits. Sessions opened from the Claude app get their own
 // file without that: the person who opened one is there to answer.
+// Limits the lab saved for the agent hold in helpers too. `allow` and `environment` stay out: they
+// would let a helper do more. Each list keeps "$defaults", or it would replace Claude Code's own rules.
 function writeHelperSettings(config: Json): void {
   const enabledPlugins: Record<string, false> = {};
   const enabled = getEnabledChannels(config);
@@ -632,8 +634,20 @@ function writeHelperSettings(config: Json): void {
     const id = enabled.includes(channel) ? channelPluginId(channel, chCfg) : undefined;
     if (id) enabledPlugins[id] = false;
   }
-  const waits = readJson(hermitFile('claude-settings.json'))?.permissions?.denyInsteadOfPrompting === false;
-  const helper = { enabledPlugins, ...(waits ? {} : { permissions: { denyInsteadOfPrompting: true } }) };
+  const own = readJson(hermitFile('claude-settings.json'));
+  const waits = own?.permissions?.denyInsteadOfPrompting === false;
+  const autoMode: Record<string, string[]> = {};
+  for (const list of ['soft_deny', 'hard_deny']) {
+    const saved = own?.autoMode?.[list];
+    if (Array.isArray(saved) && saved.every(item => typeof item === 'string')) {
+      autoMode[list] = ['$defaults', ...saved.filter(item => item !== '$defaults')];
+    }
+  }
+  const helper = {
+    enabledPlugins,
+    ...(waits ? {} : { permissions: { denyInsteadOfPrompting: true } }),
+    ...(Object.keys(autoMode).length ? { autoMode } : {}),
+  };
   writeFileAtomic(path.resolve(STATE_DIR, 'helper-settings.json'), `${JSON.stringify(helper, null, 2)}\n`);
   writeFileAtomic(path.resolve(STATE_DIR, 'remote-control-settings.json'), `${JSON.stringify({ enabledPlugins }, null, 2)}\n`);
 }
