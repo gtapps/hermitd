@@ -3,7 +3,7 @@
 // mod takes the address they paste before the model sees it (mod/register.ts), so neither reaches the model, a transcript,
 // the channel log or a task.
 //
-// Usage: hermitd-run mcp-login <server> --chat <key> --user <id> [--hold]
+// Usage: hermitd-run mcp-login <server> --chat <key> --user <id> [--reply-to <message_id>] [--hold]
 //   Prints {"status":"link_sent"} or {"status":"not_started","reason":"<why>"}. The rest is said in the chat.
 //   --hold is the background process that waits for the address. `!mcp login` starts it directly.
 import { spawn, spawnSync } from 'node:child_process';
@@ -14,7 +14,7 @@ import { accessPolicy, may, openToWords, type Sender } from './lib/access';
 import { hermitDir } from './lib/cc-compat';
 import { parentChat } from './lib/channel-chats';
 import { parseChannelEnvelope } from './lib/channel-envelope';
-import { sendToChannel, targetOf } from './lib/channel-send';
+import { sendToChannel, targetOf, type SendOptions } from './lib/channel-send';
 import { envelopeSender } from './lib/chat-commands';
 import { exitError, printJson, readJson } from './lib/cli';
 import { readConfigOrNull, readSettledConfig } from './lib/config-read';
@@ -34,12 +34,12 @@ const waitingFile = (dir: string) => path.join(dir, 'state', 'mcp-login.json');
 const leftBy = (dir: string) => [waitingFile(dir), `${waitingFile(dir)}.taken`];
 const lockFile = (dir: string) => path.join(dir, 'state', '.mcp-login.lock');
 
-const tell = (dir: string, chat: string, key: MessageKey, values: Record<string, string> = {}, sensitive = false) =>
-  sendToChannel(dir, loadMessages(dir, readSettledConfig(dir).language).t(key, values), { target: targetOf(chat), sensitive });
+const tell = (dir: string, chat: string, key: MessageKey, values: Record<string, string>, opts: Pick<SendOptions, 'replyTo' | 'final' | 'sensitive'>) =>
+  sendToChannel(dir, loadMessages(dir, readSettledConfig(dir).language).t(key, values), { target: targetOf(chat), ...opts });
 
 /** Starts the background process. `ipc` lets it say here how the start went; without it, it says so in the chat. */
-export function holdLogin(dir: string, server: string, chat: string, user: string, ipc = false) {
-  const held = spawn(process.execPath, [import.meta.path, server, '--chat', chat, '--user', user, '--hold'],
+export function holdLogin(dir: string, server: string, chat: string, user: string, message: string | undefined, ipc = false) {
+  const held = spawn(process.execPath, [import.meta.path, server, '--chat', chat, '--user', user, ...(message ? ['--reply-to', message] : []), '--hold'],
     { cwd: path.dirname(dir), detached: true, stdio: ['ignore', 'ignore', 'ignore', ipc ? 'ipc' : 'ignore'] });
   held.unref();
   return held;
@@ -53,12 +53,14 @@ function notNow(dir: string, server: string): string | null {
   return /needs authentication/i.test(status) ? null : status || 'no answer from claude mcp get';
 }
 
-async function hold(dir: string, server: string, sender: Sender): Promise<void> {
+async function hold(dir: string, server: string, sender: Sender, message: string | undefined): Promise<void> {
   const { source, chatId, conversation: chat, verified: user } = sender;
+  // A relay sends what answers no message to its own default place. `!mcp login` has no other answer, the agent writes one too.
+  const answer = { replyTo: message, final: !process.send };
   /** To the agent's own call when it waits for the start, else to the chat. */
-  const report = async (reason: string, key?: MessageKey, values?: Record<string, string>) => {
+  const report = async (reason: string, key?: MessageKey, values: Record<string, string> = {}) => {
     if (process.send) process.send(reason);
-    else if (key) await tell(dir, chat, key, values);
+    else if (key) await tell(dir, chat, key, values, answer);
   };
   if (!acquireLock(lockFile(dir))) { await report('another sign-in is waiting, for at most 10 minutes', 'mcp_login_busy'); return; }
   // Other lock users in another process namespace, such as a sandboxed shell, take one over that is not touched for two minutes.
@@ -80,19 +82,25 @@ async function hold(dir: string, server: string, sender: Sender): Promise<void> 
     const back = url && URL.parse(URL.parse(url)?.searchParams.get('redirect_uri') ?? '');
     if (url && back && /^(?:localhost|127\.0\.0\.1|\[::1\])$/.test(back.hostname)) {
       // A link that did not arrive ends it: it is never handed to the model instead.
-      if (!(await tell(dir, chat, 'mcp_login_link', { server, url }, true)).ok) { await report('the link did not reach the chat. It can be done at the agent\'s terminal with /mcp'); return; }
+      if (!(await tell(dir, chat, 'mcp_login_link', { server, url }, { ...answer, sensitive: true })).ok) {
+        await report('the link did not reach the chat. It can be done at the agent\'s terminal with /mcp', 'mcp_login_ended', { server });
+        return;
+      }
       writeFileAtomic(waitingFile(dir), JSON.stringify({ chat, user, callback: back.origin + back.pathname, until: Date.now() + WAIT_MS } satisfies Waiting) + '\n');
       await report('');
       await Promise.race([login.exited, Bun.sleep(WAIT_MS)]);
     }
-    if (login.exitCode !== 0) { await tell(dir, chat, 'mcp_login_ended', { server }); return; }
+    // The end answers the message with the address, when there was one.
+    const pasted: string | undefined = readJson(leftBy(dir)[1]!)?.pasted ?? undefined;
+    const end = { replyTo: pasted, final: true };
+    if (login.exitCode !== 0) { await tell(dir, chat, 'mcp_login_ended', { server }, end); return; }
     // Its reply is the one line that says the tool is connected.
     let queued = false;
     try {
       queued = enqueue(dir, { source: 'chat', by: 'mcp-login', purpose: `mcp-login:${server}`, commands: [{ command: '/mcp', arg: `reconnect ${server}` }],
-        reply_to: { source, chat_id: chatId, thread: parseKey(chat).thread }, sender }).status === 'queued';
+        reply_to: { source, chat_id: chatId, thread: parseKey(chat).thread, message_id: pasted }, sender }).status === 'queued';
     } catch { /* said below */ }
-    if (!queued) await tell(dir, chat, 'mcp_login_done', { server });
+    if (!queued) await tell(dir, chat, 'mcp_login_done', { server }, end);
   } finally {
     clearInterval(alive);
     login?.kill();
@@ -120,19 +128,20 @@ export async function takeAddress(dir: string, prompt: string): Promise<void> {
     try {
       // Only one paste wins the rename.
       fs.renameSync(file, `${file}.taken`);
+      writeFileAtomic(`${file}.taken`, JSON.stringify({ ...waiting, pasted: env.messageId }) + '\n');
       const answer = await fetch(back.href + address.search, { redirect: 'manual', signal: AbortSignal.timeout(15_000) }).catch(() => null);
       taken = answer?.ok === true;
       // Claude Code refuses the address of another sign-in and keeps waiting for its own.
       if (answer?.status === 400) fs.renameSync(`${file}.taken`, file);
     } catch { /* used already, or it ended meanwhile */ }
   }
-  if (!taken) await tell(dir, sender.conversation, 'mcp_login_no_match');
+  if (!taken) await tell(dir, sender.conversation, 'mcp_login_no_match', {}, { replyTo: env.messageId ?? undefined, final: true });
 }
 
 if (import.meta.main) {
   const [server = '', ...rest] = process.argv.slice(2);
   const value = (flag: string) => { const at = rest.indexOf(flag); return at < 0 ? '' : rest[at + 1] ?? ''; };
-  const [chat, user] = [value('--chat'), value('--user')];
+  const [chat, user, message] = [value('--chat'), value('--user'), value('--reply-to') || undefined];
   if (server.startsWith('-') || !mcpArg(`login ${server}`) || !chat || !user) exitError('usage: mcp-login <server> --chat <key> --user <id>');
   const dir = hermitDir();
   const config = readConfigOrNull(dir);
@@ -140,12 +149,13 @@ if (import.meta.main) {
   // The settings gate, or the message `!mcp login` came in, showed that this person asked. Whether they may is checked here for both.
   const sender: Sender = { source, conversation: chat, chatId, parent: await parentChat(dir, config, source, chatId), user, verified: user, alone: true };
   const { allowed, who } = may(config, accessPolicy(config), sender, 'login:tools');
-  if (rest.includes('--hold')) { if (allowed) await hold(dir, server, sender); }
+  if (rest.includes('--hold')) { if (allowed) await hold(dir, server, sender, message); }
   else {
     const reason = !allowed ? `this person may not sign tools in: ${openToWords(who)}. Tell them in one line, in their language, who can ask`
+      : !message && config?.channels?.[source]?.send_script ? 'add --reply-to with the message_id of the request, so the link goes to this chat only'
       : !modLoadedForResident(dir) ? 'the core mod has not loaded, so a pasted address could not be taken' : await new Promise<string>((resolve) => {
         // An empty reason: the chat has the link.
-        holdLogin(dir, server, chat, user, true).on('message', said => resolve(String(said))).on('error', () => resolve('it did not start'))
+        holdLogin(dir, server, chat, user, message, true).on('message', said => resolve(String(said))).on('error', () => resolve('it did not start'))
           .on('exit', () => resolve('it ended before the link was sent'));
       });
     printJson(reason ? { status: 'not_started', reason } : { status: 'link_sent' });

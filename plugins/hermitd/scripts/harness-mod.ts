@@ -249,7 +249,7 @@ export async function run(verb: string, sessionId: string, payload = ''): Promis
         const config = readSettledConfig(dir);
         if (!sendsDirectly(config, decision.sender.source)) return { decision: 'refuse', reason: loadMessages(dir, config.language).t('mcp_login_no_sender'), reply_to: decision.reply_to };
         // The sign-in answers the chat itself. The same script the agent runs, with the sender this message proves.
-        (await import('./mcp-login')).holdLogin(dir, login.server, decision.sender.conversation, decision.sender.verified);
+        (await import('./mcp-login')).holdLogin(dir, login.server, decision.sender.conversation, decision.sender.verified, decision.reply_to?.message_id);
         return { decision: 'refuse', reason: '', silent: true };
       }
       // A cancel ends the running turn without pausing; it carries no command to run.

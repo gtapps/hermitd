@@ -47,7 +47,7 @@ function agent(config: object = {}) {
   const say = (body: string, user: string, room: string) => `<channel source="telegram" chat_id="${room}" user="${user}" user_id="${user}">${body}</channel>`;
   const waiting = path.join(dir, 'state/mcp-login.json');
   return {
-    cwd, dir, waiting,
+    cwd, dir, waiting, run,
     said: () => chat.requests.map(({ body }) => ({ to: String(body.chat_id), text: String(body.text) })),
     login: (server: string, user = 'op', room = '1') => run('mcp-login.ts', [server, '--chat', `telegram:${room}`, '--user', user]),
     raw: (verb: string, text: string) => run('harness-mod.ts', [verb, 'resident', text]),
@@ -153,6 +153,39 @@ test('a second sign-in waits for the first, on both routes', async () => {
   expect(a.starts()).toBe(1);
   await a.paste(a.address());
   await queued(a.dir);
+});
+
+test('on a script channel every send answers its message, so a relay never sends the link elsewhere', async () => {
+  const script = (exit: number) => `#!/bin/bash\n{ echo "to=$HERMIT_CHAT_ID reply=$HERMIT_REPLY_TO final=$HERMIT_FINAL $(cat | tr '\\n' ' ')"; } >> "$HERMIT_DIR/../sent"\nexit ${exit}\n`;
+  const custom = (exit: number) => {
+    const a = agent({ channels: { custom: { enabled: true, allowed_users: ['op'], operators: ['op'], send_script: 'send.sh' } } });
+    fs.writeFileSync(path.join(a.cwd, 'send.sh'), script(exit), { mode: 0o755 });
+    return { ...a, sent: () => { try { return fs.readFileSync(path.join(a.cwd, 'sent'), 'utf8').trim().split('\n'); } catch { return []; } },
+      from: (id: string, body: string) => `<channel source="custom" chat_id="9" user_id="op" message_id="${id}">${body}</channel>` };
+  };
+  const a = custom(0);
+  const args = ['crm', '--chat', 'custom:9', '--user', 'op'];
+  expect(await a.run('mcp-login.ts', args)).toEqual({ status: 'not_started', reason: expect.stringContaining('--reply-to') });
+  expect(await a.run('mcp-login.ts', [...args, '--reply-to', 'm0'])).toEqual({ status: 'link_sent' });
+  // The agent's own reply ends that turn.
+  expect(a.sent()).toEqual([expect.stringMatching(/^to=9 reply=m0 final= .*auth\.example/)]);
+  await a.raw('sign-in-address', a.from('m1', a.address('OTHER')));
+  expect(a.sent()[1]).toMatch(/^to=9 reply=m1 final=1 .*fits no sign-in/);
+  await a.raw('sign-in-address', a.from('m2', a.address()));
+  await queued(a.dir);
+  expect(claim(a.dir, 'resident', '1.0.0')?.reply_to).toMatchObject({ source: 'custom', chat_id: '9', message_id: 'm2' });
+
+  const b = custom(0);
+  await b.raw('intake', b.from('m3', '!mcp login crm'));
+  await until(() => fs.existsSync(b.waiting));
+  expect(b.sent()).toEqual([expect.stringMatching(/^to=9 reply=m3 final=1 .*auth\.example/)]);
+  await b.raw('sign-in-address', b.from('m4', b.address()));
+  await queued(b.dir);
+
+  // A link that was refused is followed by a line without it.
+  const c = custom(1);
+  await c.raw('intake', c.from('m5', '!mcp login crm'));
+  expect(await until(() => c.sent()[1])).toMatch(/^to=9 reply=m5 final=1 The sign-in to crm was not finished/);
 });
 
 test('what a killed sign-in left behind is not taken for the link of the next one', async () => {

@@ -37,7 +37,7 @@ test('the tool runs only at the terminal: a chat never gets its link, and a memb
 
 test('someone who may is sent to the script, and a turn nobody started to whoever runs the agent', async () => {
   const chat = (await gate(channel(), { operators: ['a'], allowed_users: ['a', 'b'] })).permissionDecisionReason;
-  expect(chat).toContain('hermitd-run mcp-login <server> --chat <key> --user <user_id>');
+  expect(chat).toContain('hermitd-run mcp-login <server> --chat <key> --user <user_id> --reply-to <message_id>');
   expect(chat).toContain('Never ask for, show or repeat');
   const nobody = (await gate(null)).permissionDecisionReason;
   for (const phrase of ['channel-send .hermit --notice', 'operator_question', 'status is delivered']) expect(nobody).toContain(phrase);

@@ -8,7 +8,7 @@ Someone in chat asks you to add or remove an MCP server or a plugin. A script ch
 
 ## Signing in to a tool
 
-When someone asks to connect or sign in to a tool that is already added, or its tools say it needs a sign-in, run `.hermit/bin/hermitd-run mcp-login <server> --chat <key> --user <user_id>` for the person who asked. It sends the link to that chat and takes the address they paste, so never ask for, show or repeat either.
+When someone asks to connect or sign in to a tool that is already added, or its tools say it needs a sign-in, run `.hermit/bin/hermitd-run mcp-login <server> --chat <key> --user <user_id> --reply-to <message_id>` with the values of the message that asked for it. It sends the link to that chat and takes the address they paste, so never ask for, show or repeat either.
 
 - `link_sent`: say that the link is in the chat and that whoever asked has to finish it. The chat hears the result by itself.
 - `not_started`: say why, in their language. Find a server's exact name with `claude mcp list`.
