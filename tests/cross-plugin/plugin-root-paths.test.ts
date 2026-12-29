@@ -22,6 +22,7 @@ const CROSS_READERS: Record<string, Record<string, ReadKind>> = {
     'task -> proposal-create/apply.md': 'commands',
     'hermit-settings -> proposal-create/apply.md': 'prose-only',
     'watch -> channel-responder/questions.md': 'prose-only',
+    'make-me-proactive -> channel-responder/outbound.md': 'prose-only',
     'watch -> browser/page-changes.md': 'prose-only',
     'hermit-routines -> browser/flows.md': 'prose-only',
     'hermit-settings -> channel-responder/questions.md': 'prose-only',

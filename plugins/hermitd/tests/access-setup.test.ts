@@ -70,8 +70,15 @@ describe('access-setup', () => {
 
   test('the chat for the agent\'s questions comes with a word about sign-in links', async () => {
     const shown = await agent(base()).setup({ send: { operator_question: ['home'] } }, 'preview');
-    expect(shown.say).toHaveLength(2);
+    expect(shown.say).toHaveLength(3);
     expect(shown.say[1]).toContain('connects their own account');
+  });
+
+  test('choosing where approvals are answered says that a yes counts only there or on the host', async () => {
+    const say = async (config: any, send: object) => (await agent(config).setup({ send }, 'preview')).say?.at(-1) ?? '';
+    for (const place of ['home', 'host']) expect(await say(base(), { operator_question: [place] })).toContain('A yes in any other chat does not count');
+    expect(await say(base(), { spend: ['home'] })).not.toContain('A yes');
+    expect(await say(base({ send: { operator_question: ['host'] } }), { operator_question: null })).not.toContain('A yes');
   });
 
   // Who may ask about costs and which chat hears about them are separate settings.

@@ -67,6 +67,7 @@ function references(config: Json, policy: AccessPolicy, key: string, name: strin
 
 const BROADCAST = 'Everyone in the chosen chat will see what the agent sends there, whatever their grants.';
 const SIGN_IN = 'Sign-in links for tools go to this chat too. Whoever opens one connects their own account.';
+const PLACE = 'From now on, the questions for whoever runs the agent are answered only there or on the agent\'s host. A yes in any other chat does not count.';
 
 export type SetupRequest = { verb: string; digest?: string; reuse: string[]; proposal: string };
 export type SetupResult = { stop: Json } | { reply: Json; written: string[] };
@@ -108,6 +109,7 @@ export function accessSetup(config: Json, { verb, digest, reuse, proposal: text 
       const lost = covers.filter(right => !list.includes('members') && agentRule(policy, right).list.includes('members'));
       return [name, { covers, ...(lost.length ? { members_lose: lost } : {}) }];
     }));
+    const say = [...(seen.size ? [BROADCAST, ...(signIn.length ? [SIGN_IN] : [])] : []), ...(changes.some(({ path, after: value }) => path === 'send.operator_question' && value !== null) ? [PLACE] : [])];
     return { stop: {
       digest: stamp, changes,
       ...(Object.keys(areas).length ? { areas } : {}),
@@ -115,7 +117,7 @@ export function accessSetup(config: Json, { verb, digest, reuse, proposal: text 
       ...(Object.keys(used).length ? { existing_groups: used } : {}),
       ...(seen.size ? { new_messages: Object.fromEntries(seen) } : {}),
       ...(closed.length ? { unreachable: closed } : {}),
-      ...(seen.size ? { say: [BROADCAST, ...(signIn.length ? [SIGN_IN] : [])] } : {}),
+      ...(say.length ? { say } : {}),
     } };
   }
   if (digest !== stamp) return refuse('stale_proposal');

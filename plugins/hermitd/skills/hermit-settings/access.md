@@ -49,7 +49,7 @@ A person named in a group still has to be let in on the channel. When `access sh
 
 ### Starting points
 
-Examples to adapt with real IDs. Leave out what they do not need. With nothing set, operators hold these rights, and technical details, spending, the agent's own questions and its sign-in stay on the host.
+Examples to adapt with real IDs. Leave out what they do not need. With nothing set, operators hold these rights, and technical details, spending and the agent's sign-in stay on the host. An approval question that comes from someone's request is asked in their chat when someone there may answer it, and other questions wait on the host. Once `send.operator_question` names a place, a yes counts only there or on the host.
 
 **One person runs the agent and wants everything in the home chat:**
 
@@ -57,7 +57,9 @@ Examples to adapt with real IDs. Leave out what they do not need. With nothing s
 {"send":{"technical":["home"],"spend":["home"],"operator_question":["home"],"maintenance":["home"]}}
 ```
 
-**A lab outside the client's chat.** It works on the host, so nothing is needed. With a chat of its own, on any channel:
+**Approvals on the host only:** `{"send":{"operator_question":["host"]}}`
+
+**A lab outside the client's chat.** It works on the host, and the client's operators approve what is asked for in their chat. With a chat of its own, on any channel:
 
 ```json
 {"groups":{"lab_team":["slack:U1"]},

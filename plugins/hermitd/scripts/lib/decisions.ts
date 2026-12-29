@@ -3,11 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
-import { MAINTAINER_NEXT, readTaskInventory, readTasks, decodeDecision, pendingDecision, type Task, type Decision } from './tasks';
-import { accessPolicy, destinationsFor, isPerson } from './access';
+import { MAINTAINER_NEXT, readTaskInventory, readTasks, answerRight, askerDecides, decodeDecision, pendingDecision, requestedIn, type Task, type Decision } from './tasks';
+import { accessPolicy, destinationsFor, heldOn, isPerson } from './access';
 import { audienceVisible, recallScope } from './channel-auth';
 import { readSettledConfig } from './config-read';
-import { cachedThreadParent } from './channel-chats';
+import { cachedChat, cachedParentChat, cachedThreadParent, directPerson } from './channel-chats';
 import { coversChat, parseKey } from './conversation-key';
 import { clip } from './sanitize';
 /** `host`: no chat gets this question, so it waits on the host and no view a chat can read names it. */
@@ -47,7 +47,7 @@ export function pendingDecisions(dir: string): { ok: true; records: PendingDecis
   if (!inventory.ok) return { ok: false };
   try {
     const budget = readDeliveryBudget(dir);
-    const onHost = hostQuestions(dir);
+    const onHost = hostQuestions(dir, budget);
     return { ok: true, records: inventory.records.filter(task => task.status === 'open' && task.waiting_on !== null && task.decision !== null).map(task => {
       const decision = decodeDecision(task.decision!);
       const entry = budget[`${task.id}:${decision.generation}`];
@@ -114,19 +114,39 @@ export function askedIn(dir: string, budget = readDeliveryBudget(dir)): (task: T
 }
 
 /** Is a conversation this chat, or a public thread of it? */
-function partOf(dir: string, chat: string, conversation: string | null): boolean {
+export function partOf(dir: string, chat: string, conversation: string | null): boolean {
   if (conversation === null) return false;
   const { source, chat: id } = parseKey(conversation);
   const parent = cachedThreadParent(dir, source, id);
   return coversChat(chat, conversation) || (parent !== null && coversChat(chat, `${source}:${parent}`));
 }
 
-/** Whether a question waits on the host alone: an admin question no chat of the lab gets. A chat that is only unreachable still counts as one. */
-export function hostQuestions(dir: string): (task: Task, decision: Decision) => boolean {
+/**
+ * The chat an admin question is asked in when the lab chose no place for these questions: the one it was requested in, when
+ * someone there may answer. One already asked in another chat was written for that chat, so it never moves here.
+ */
+export function requestChat(dir: string, task: Task, asked?: string[]): string | null {
+  const chat = requestedIn(task);
+  const config = readSettledConfig(dir);
+  const policy = accessPolicy(config);
+  if (chat === null || Object.hasOwn(policy.send, 'operator_question') || (asked && !asked.some(key => partOf(dir, key, chat)))) return null;
+  if (askerDecides(dir, task)) return chat;
+  const { source, chat: chatId } = parseKey(chat);
+  // Nobody else reads a chat that is private with the person who asked.
+  if (directPerson(dir, source, chatId) !== null || (source === 'discord' && cachedChat(dir, chatId)?.type === 1)) return null;
+  return heldOn(config, policy, { source, conversation: chat, chatId, parent: cachedParentChat(dir, source, chatId) }, [answerRight(task)]) ? chat : null;
+}
+
+/** Whether a question waits on the host alone: an admin question no chat of the lab gets and its own chat was not asked. A chat that is only unreachable still counts as one. */
+export function hostQuestions(dir: string, budget: Record<string, BudgetEntry>): (task: Task, decision: Decision) => boolean {
   const config = readSettledConfig(dir);
   const { closed } = destinationsFor(config, accessPolicy(config), 'operator_question');
   const onHost = !closed.length && !chosenChats(dir).length;
-  return (_task, decision) => decision.authority === 'admin' && onHost;
+  return (task, decision) => {
+    if (decision.authority !== 'admin' || !onHost) return false;
+    const asked = budget[`${task.id}:${decision.generation}`]?.asked;
+    return !asked || !requestChat(dir, task, asked);
+  };
 }
 
 /** A record whose title is itself the admin question, not the work a person asked for. */
@@ -181,7 +201,7 @@ export function taskView(dir: string, readers: Readers): (task: Task) => Task | 
     if (entry.seen_in) past.set(id, [...past.get(id) ?? [], entry]);
   }
   const asked = askedIn(dir, budget);
-  const onHost = hostQuestions(dir);
+  const onHost = hostQuestions(dir, budget);
   const config = readSettledConfig(dir);
   const scopes: { reader: string; scope: Record<string, any> }[] = readers === 'agent' ? []
     : readers.map(reader => ({ reader, scope: recallScope(config, parseKey(reader).source, parseKey(reader).chat, dir) }));

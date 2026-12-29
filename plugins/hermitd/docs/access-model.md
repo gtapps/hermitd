@@ -89,6 +89,25 @@ Everyone in the home chat can see offers drawn from agent-wide reminders and dut
 
 If someone cannot decide, check what holds in that chat with `.hermit/bin/hermitd-run access .hermit show <conversation key>`, and add a right and a person to get one answer: `show slack:C7 answer:questions slack:U2`. `/hermitd:hermit-doctor` warns when paired people cannot answer the agent's questions. Terminal answers use `task answer <id> --local --reply yes` ([when it is accepted](task-records.md#proposals-and-durable-questions)).
 
+### Where a yes counts
+
+An approval question, such as "publish this text?", can be answered by whoever holds `answer:questions` (operators by default), and only where it was asked or on the host.
+
+The **place** is where the lab told the agent to send these questions, in `send.operator_question`: one or more chats, or the host. It is not the home chat unless the lab chose that. With several chats, each question appears in all of them. The host means the terminal, or the agent's own session in the Claude app.
+
+| Place | Where the question goes | What the chat that asked hears |
+|---|---|---|
+| Nothing set | The chat where the work was asked for, when someone there may answer. Otherwise the host. | The question itself, or that an answer is awaited |
+| One or more chats | Those chats | That an answer is awaited. Someone who may answer hears that a yes here does not count. |
+| `["host"]` | The host | The same |
+
+- **Nothing set, and a member asks.** The question is asked in that chat too, and a yes from a member does not count. "Someone there may answer" goes by who holds the right on that channel, not by who is in the chat. A private chat with a person who may not answer is left out on Discord and Telegram, where the agent can tell. On other channels it cannot, and the question then waits there until someone answers it on the host.
+- **Work the agent starts itself** has nobody asking, so its questions wait on the host until a place is set.
+- **Changing the place** covers new questions. One already asked can still be answered where it was asked, and is never moved into the chat of the person who asked for the work.
+- **A shared account counts as one person.** When a relay's front end sends everyone under one user id and that id is an operator, anyone there can answer.
+
+To keep approvals on the host, tell the agent, or run `hermitd run settings-edit .hermit/config.json set send.operator_question '["host"]'`.
+
 ### Chat instructions
 
 `channels.<name>.instructions` says how the agent works in each chat. People set, change and remove the instructions of the chat they write in, at once, with the `chat:instructions` right, by default every member. In a Discord thread that includes its channel's. Another chat's take `chat:instructions-any`, by default the channel's `operators`, and a write that touches several chats takes the right for each.

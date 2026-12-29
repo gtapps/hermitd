@@ -34,4 +34,4 @@ If the owner command errors or its permission prompt is denied or still pending,
 --decision '{"purpose":"consent","authority":"admin","generation":<next>}' --waiting-on admin --status-line '<what failed>' --next 'A new yes retries it'
 ```
 
-Use the next generation from the task's current decision. The renewal preserves `resume`. Tell the operator setup is incomplete and a new yes retries it. Wait for that answer before retrying.
+Use the next generation from the task's current decision. The renewal preserves `resume`. Send that setup is incomplete and a new yes retries it as the record's notice ([outbound.md](../channel-responder/outbound.md), `--task <id>`), since a yes counts only where that was asked. Wait for that answer before retrying.

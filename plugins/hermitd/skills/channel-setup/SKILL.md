@@ -115,9 +115,9 @@ After access in the agent's own managed session, skip the later questions and pr
 
 ### 6d. Where the agent's own messages go
 
-Skip this when `send` in `config.json` already names a chat. Ask one `AskUserQuestion` (header: "Messages"): "Where do technical details, spending and the agent's own questions go? Everyone in that chat sees them." Options: **Stay on the host (Recommended)**: `hermitd status` and the terminal show them; **The home chat**; **Another chat**: paste its link or id with Other. Leave out the home chat when none is saved.
+Skip this when `send` in `config.json` already has an entry. Ask one `AskUserQuestion` (header: "Messages"): "Where do approval questions, technical details and spending go? Everyone in that chat sees them. Once you choose a place for approvals, a yes counts only there or on the host." Options: **Approvals where they are asked (Recommended)**: in the chat of whoever asked for the work, when someone there may approve; the rest stays on the host; **Everything on the host**: `hermitd status` and the terminal show it; **The home chat**; **Another chat**: paste its link or id with Other. Leave out the home chat when none is saved.
 
-Staying on the host writes nothing. For a chat, follow [Change it](../hermit-settings/access.md#change-it) from the preview on, starting from the matching example there. That includes the test message to the route. A send that fails means **the bot is not in that chat or may not write there**: inviting it fixes that, and running `/<channel>:access` does not, because the message goes out with the bot token and never through `access.json`. Record the result in the summary.
+The recommended option writes nothing. For the others, follow [Change it](../hermit-settings/access.md#change-it) from the preview on, starting from the matching example there. For a chat, that includes the test message to the route. A send that fails means **the bot is not in that chat or may not write there**: inviting it fixes that, and running `/<channel>:access` does not, because the message goes out with the bot token and never through `access.json`. Record the result in the summary.
 
 ### 6e. Primary channel
 

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { capDiscordParts, convertText, formatFor, splitForPlatform } from './channel-format';
-import { afterAttempt, claimOriginLine, pendingDecisions, readDeliveryBudget, type PendingDecision } from './decisions';
-import { pendingDecision, readTaskInventory, waitsOnAdmin } from './tasks';
+import { afterAttempt, askedIn, claimOriginLine, partOf, pendingDecisions, readDeliveryBudget, requestChat, type PendingDecision } from './decisions';
+import { askerDecides, pendingDecision, readTaskInventory, waitsOnAdmin } from './tasks';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
 // channel-send.ts — the first script-owned (non-model) channel send.
@@ -430,6 +430,8 @@ export interface OperatorNoticeResult {
   // delivers the client text (the detail, when it came alone) through this chat's reply
   // tool, and through each of `also`.
   relay?: { channel: string; chat_id: string; also?: { channel: string; chat_id: string }[] };
+  // The one line for the chat a question came up in, when only the caller's reply tool reaches it.
+  origin?: { chat: string; text: string };
 }
 
 /**
@@ -605,7 +607,7 @@ async function deliverOperatorNotice(hermitDir: string, notice: OperatorNotice, 
         ...(parts[0] === 'client' && !both ? { discordCapNotice: notice.discordCapNotice } : {}),
       });
     }
-    if (result.ok || result.partial) landed.push(key);
+    if (result.ok) landed.push(key); // a question cut off halfway was not asked
     // With no send path the calling model can deliver the text itself. Its reply enters the channel log,
     // so sensitive text is only handed to a chat other chats cannot search.
     const relayed: Part | null = notice.relay && result.error === 'no_send_path' && !(secret && (!both || notice.sensitive) && searchable(config, key))
@@ -693,21 +695,26 @@ export async function sendOperatorNotice(hermitDir: string, notice: OperatorNoti
 
 /**
  * The chat an admin question came up in hears once, in one fixed line, that an answer is awaited: never the question,
- * who is asked or how to answer. Nothing when the question itself went there.
+ * nor who is asked. Someone who may answer hears that it does not count here. Nothing when the question itself went there.
  */
 async function tellOrigin(hermitDir: string, id: string, result: OperatorNoticeResult): Promise<void> {
   try {
-    if (!result.maintainer) return; // refused before any send
+    if (!result.maintainer && !result.relay) return; // refused before any send
     const inventory = readTaskInventory(hermitDir);
     const task = inventory.ok ? inventory.records.find(record => record.id === id) : undefined;
     const decision = task && pendingDecision(task);
     if (!task?.conversation || decision?.authority !== 'admin') return;
     const key = `${task.id}:${decision.generation}`;
     const config = readSettledConfig(hermitDir);
-    if (destinationsFor(config, accessPolicy(config), 'operator_question').chats.some(chat => chat.key === task.conversation)) return;
+    const asked = askedIn(hermitDir)(task, decision);
+    if (requestChat(hermitDir, task) || asked.includes(task.conversation)) return;
     if (!claimOriginLine(hermitDir, key)) return;
-    const sent = await sendToOwnedChat(hermitDir, task.conversation, loadMessages(hermitDir, config?.language).t('question_waiting'), { config, timeoutMs: 8000 });
-    if (!sent.ok) claimOriginLine(hermitDir, key, false);
+    // A thread of a chat that was asked is part of it, so a yes there does count.
+    const elsewhere = askerDecides(hermitDir, task) && !asked.some(chat => partOf(hermitDir, chat, task.conversation));
+    const line = loadMessages(hermitDir, config?.language).t(elsewhere ? 'question_elsewhere' : 'question_waiting');
+    const sent = await sendToOwnedChat(hermitDir, task.conversation, line, { config, timeoutMs: 8000 });
+    if (sent.error === 'no_send_path') result.origin = { chat: task.conversation, text: line };
+    else if (!sent.ok) claimOriginLine(hermitDir, key, false);
   } catch { /* the question itself is out; this line is a courtesy */ }
 }
 
@@ -749,9 +756,10 @@ async function askWithinBudget(hermitDir: string, decision: { task: string; gene
 
 function sendDecisionNotice(hermitDir: string, notice: OperatorNotice, decision: { task: string; generation: number }): Promise<OperatorNoticeResult> {
   return askWithinBudget(hermitDir, decision, async pending => {
-    const admin = pending.decision.authority === 'admin';
+    const own = requestChat(hermitDir, pending.task, readDeliveryBudget(hermitDir)[`${pending.task.id}:${pending.decision.generation}`]?.asked);
+    const admin = pending.decision.authority === 'admin' && !own;
     // An admin ask goes where the lab sends its operating questions. Any other goes to a chat the client reads, so it carries only the client text.
-    const text = admin ? (notice.maintainer?.text ?? notice.client) : notice.client;
+    const text = admin || own ? (notice.maintainer?.text ?? notice.client) : notice.client;
     if (!text || (!admin && !pending.task.conversation)) return { result: { client: { ok: false, error: 'decision_destination_missing' } }, landed: false };
     const landed: string[] = [];
     // A chat-decided ask may go to the caller's reply tool; so may an admin's from a task notice; that hand-off spends a delivery.
@@ -762,7 +770,10 @@ function sendDecisionNotice(hermitDir: string, notice: OperatorNotice, decision:
       kind: admin ? 'operator_question' : undefined,
     }, admin ? null : pending.task.conversation, landed);
     if (result.relay) landed.push(...[result.relay, ...result.relay.also ?? []].map(chat => `${chat.channel}:${chat.chat_id}`));
-    return { result, landed: admin ? landed.length > 0 : reachedAny(result.client) || !!result.relay, ...(admin && { asked: landed }) };
+    // A thread that refused it sent it to its parent, so that is where it is answered.
+    const parent = own && result.client?.route === 'parent' ? cachedChat(hermitDir, parseKey(own).chat)?.parent_id : null;
+    const asked = parent ? [conversationKey('discord', parent)] : landed;
+    return { result, landed: admin || own ? landed.length > 0 : reachedAny(result.client) || !!result.relay, ...((admin || own) && { asked }) };
   });
 }
 

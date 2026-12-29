@@ -395,6 +395,8 @@ The refusal tells the agent to save one question, which names the right the chan
 
 When it is asked elsewhere, the chat the work belongs to gets one plain line that it is waiting, not the question. A yes from someone without the right leaves the question open. After a yes, that person's own turn makes the change, and the gate checks their right again on the real change. Nothing carries a yes over to another turn. The next wake that wants the same change is told it was already asked, or that someone said no. For a right nobody in chat holds, the question says that the change is made on the host. A subagent does not ask: it reports back, and an upgrade records the step as deferred.
 
+An approval question that a person's request raises follows the same order ([where a yes counts](access-model.md#where-a-yes-counts)).
+
 The rule needs proof, from the origin Claude Code records for the turn. A turn whose origin is missing or unreadable counts as nobody's. Prompts from `permissions.ask` rules are not part of this gate.
 
 ### Script pins

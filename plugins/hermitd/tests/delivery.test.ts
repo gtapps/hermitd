@@ -26,11 +26,14 @@ const wd = setupWorkdir();
 const dir = path.join(wd.dir, '.hermit');
 const sent: [chat: string, text: string][] = [];
 const refuse = new Set<string>();
+/** Chats that take the first message and refuse the next. */
+const cut = new Set<string>();
 const server = Bun.serve({ port: 0, async fetch(req) {
   const [, , chat] = new URL(req.url).pathname.split('/');
   if (req.method === 'GET') return Response.json(CHATS[chat] ?? {}, { status: CHATS[chat] ? 200 : 404 });
   sent.push([chat, (await req.json() as any).content]);
-  return Response.json({ code: refuse.has(chat) ? 10003 : 0 }, { status: refuse.has(chat) ? 404 : 200 });
+  const no = refuse.has(chat) || (cut.has(chat) && sent.filter(([to]) => to === chat).length > 1);
+  return Response.json({ code: no ? 10003 : 0 }, { status: no ? 404 : 200 });
 } });
 /** C1 home, C8 finance, C9 lab, T1 a public thread of the team chat C5, T9 a public thread of the lab chat. D1 is the admin's own chat, D2 another person's, D3 a group. */
 const CHATS: Record<string, object> = { C1: { type: 0 }, C5: { type: 0 }, C8: { type: 0 }, C9: { type: 0 }, T1: { type: 11, parent_id: 'C5' }, T9: { type: 11, parent_id: 'C9' },
@@ -353,6 +356,108 @@ describe('what a question may show, and where it is answered', () => {
     sent.length = 0;
     await Promise.all([1, 2].map(() => sendOperatorNotice(dir, { client: 'May I?', task: id })));
     expect(sent.filter(([chat]) => chat === 'C5')).toHaveLength(1);
+  });
+});
+
+describe('an admin question from a request, with no place chosen for these questions', () => {
+  const place = { send: { operator_question: ['lab'] } };
+  const known = () => fs.writeFileSync(path.join(dir, 'state/channel-chats.json'), JSON.stringify({ discord: { chats: CHATS } }));
+  const start = (extra: any = {}) => { const config = lab(extra); known(); return config; };
+  const ask = (conversation: string, requester = 'discord:BOSS') => task(conversation, { requester, title: 'Publish it?', 'waiting-on': 'admin', decision: '{"purpose":"input","authority":"admin","generation":1}' });
+  const send = async (id: string, text = 'THE DRAFT') => await notice({ maintainer: { text, fallback: 'primary' }, task: id });
+  const reply = (chat: string, id?: string, user = 'BOSS', extra = {}) => mutateTask(dir, 'answer', id, { chat, user, reply: 'yes', ...extra }, '') as any;
+  const line = (key: 'question_waiting' | 'question_elsewhere') => loadMessages(dir, 'en').t(key);
+  const elsewhere = { status: 'refused', reason: 'asked_elsewhere' };
+
+  for (const requester of ['discord:BOSS', 'discord:MEM']) test.serial(`it is asked where ${requester} asked, and only someone with the right answers it`, async () => {
+    start();
+    const id = ask('discord:C5', requester);
+    expect(waitingOnHost(dir)).toHaveLength(1);
+    expect(reply('discord:C5', id)).toEqual(elsewhere);
+    expect((await send(id)).sent).toEqual([['C5', 'THE DRAFT']]);
+    expect(waitingOnHost(dir)).toEqual([]);
+    expect(reply('discord:C5', id, 'MEM')).toMatchObject({ status: 'refused', reason: 'not_decider' });
+    expect(() => mutateTask(dir, 'close', id, { chat: 'discord:C5', user: 'MEM', by: 'confirmed', reason: 'x' }, '')).toThrow();
+    expect(reply('discord:C1', id)).toEqual(elsewhere);
+    expect(reply('discord:C5')).toMatchObject({ status: 'match', id });
+  });
+
+  test.serial('it stays on the host for a chat where nobody may answer, a private one, and work the agent began', async () => {
+    for (const [config, chat, requester] of [[{ chat_grants: { 'discord:C5': { 'answer:questions': [] } } }, 'discord:C5', 'discord:MEM'], [{}, 'discord:D2', 'discord:someone'], [{}, 'discord:C5', 'agent'], [{ send: { operator_question: ['host'] } }, 'discord:C5', 'discord:BOSS']] as const) {
+      start(config);
+      const id = ask(chat, requester);
+      expect((await send(id)).sent.map(([, text]) => text)).not.toContain('THE DRAFT');
+      expect(waitingOnHost(dir).map(row => row.id)).toContain(id);
+      expect(reply(chat, id).status).toBe('refused');
+    }
+  });
+
+  test.serial('a chosen place wins, and the chat it came up in hears whether a yes counts there', async () => {
+    start(place);
+    expect((await send(ask('discord:C5'))).sent).toEqual([['C5', line('question_elsewhere')], ['C9', 'THE DRAFT']]);
+    expect((await send(ask('discord:C5', 'discord:MEM'))).sent).toEqual([['C5', line('question_waiting')], ['C9', 'THE DRAFT']]);
+    // A public thread of the chosen chat is part of it.
+    const id = ask('discord:T9');
+    expect((await send(id)).sent).toEqual([['C9', 'THE DRAFT'], ['T9', line('question_waiting')]]);
+    expect(mutateTask(dir, 'answer', id, { chat: 'discord:T9', user: 'BOSS', reply: 'yes' }, '', true, 'C9')).toMatchObject({ status: 'match' });
+  });
+
+  test.serial('a draft that broke off halfway takes no yes', async () => {
+    for (const [config, chat] of [[{}, 'discord:C5'], [place, 'discord:C9']] as const) {
+      start(config);
+      const id = ask('discord:C5');
+      cut.add(chat.slice(8));
+      const { out } = await send(id, 'x'.repeat(5000));
+      cut.clear();
+      expect((out.client ?? out.maintainer)!.partial).toBe(true);
+      expect(reply(chat, id)).toEqual(elsewhere);
+      await send(id);
+      expect(reply(chat, id)).toMatchObject({ status: 'match' });
+    }
+  });
+
+  test.serial('changing the place while it waits moves no question into another chat', async () => {
+    start(place);
+    const written = ask('discord:C5');
+    await send(written);
+    start();
+    expect((await send(written)).sent).toEqual([]);
+    expect(reply('discord:C5', written)).toEqual(elsewhere);
+    expect(waitingOnHost(dir).map(row => row.id)).toEqual([written]);
+    expect(reply('discord:C9', written)).toMatchObject({ status: 'match' });
+    // Asked here first, then a place is chosen: it is repeated there, and a yes here still counts, so nothing says otherwise.
+    const here = ask('discord:C5');
+    await send(here);
+    start(place);
+    expect((await send(here)).sent).toEqual([['C9', 'THE DRAFT']]);
+    expect(reply('discord:C5', here)).toMatchObject({ status: 'match' });
+  });
+
+  test.serial('an edited draft is a new question, and a yes that names the old one is refused', async () => {
+    start();
+    const id = ask('discord:C5');
+    await send(id);
+    mutateTask(dir, 'block', id, { 'status-line': 'Publish the new text?', next: 'Publish', 'waiting-on': 'admin', decision: '{"purpose":"input","authority":"admin","generation":1}' }, '');
+    expect(reply('discord:C5', id)).toEqual(elsewhere);
+    expect((await send(id, 'NEW DRAFT')).sent).toEqual([['C5', 'NEW DRAFT']]);
+    expect(reply('discord:C5', id, 'BOSS', { generation: '1' })).toEqual({ status: 'stale' });
+    expect(reply('discord:C5', id, 'BOSS', { generation: '2' })).toMatchObject({ status: 'match' });
+  });
+
+  test.serial('an archived thread is asked in its parent chat, and answered there', async () => {
+    start();
+    const id = ask('discord:T1');
+    refuse.add('T1');
+    expect((await send(id)).sent.map(([chat]) => chat)).toEqual(['C5', 'T1']);
+    refuse.delete('T1');
+    expect(reply('discord:C5', id)).toMatchObject({ status: 'match' });
+  });
+
+  test.serial('a chat only the reply tool reaches gets its line from the caller', async () => {
+    start({ ...place, channels: { slack: { enabled: true, operators: ['BOSS'] } } });
+    const { out, sent } = await notice({ maintainer: { text: 'THE DRAFT', fallback: 'primary' }, task: ask('slack:S', 'slack:BOSS'), relay: true });
+    expect(sent).toEqual([['C9', 'THE DRAFT']]);
+    expect(out.origin).toEqual({ chat: 'slack:S', text: line('question_elsewhere') });
   });
 });
 
