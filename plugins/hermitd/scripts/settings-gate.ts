@@ -1172,7 +1172,7 @@ function readRefusal(command: string, origin: () => RoutineOrigin): string | nul
     const rights = name === 'cost-report' ? ['detail:costs']
       : name === 'doctor-check' ? ['detail:technical', 'agent:doctor']
       : name === 'settings-edit' ? (verb === 'access-setup' ? ['grants:manage', 'settings:routes'] : verb === 'show' || (verb === 'get' && !/^[\w-]/.test(target ?? '')) ? ['detail:technical'] : null)
-      : name === 'access' ? (verb === 'show' || verb === 'routes' ? ['detail:technical'] : null)
+      : name === 'access' ? (verb === 'show' || verb === 'routes' || verb === 'people' ? ['detail:technical'] : null)
       : name === 'skills' ? (args.some(arg => /^(?:pin|unpin|rollback)$/.test(arg)) ? ['settings:learned-skills'] : null)
       : name === 'search' ? [] : null;
     if (!rights) continue;

@@ -103,6 +103,8 @@ describe('who may be shown what', () => {
     ['detail:technical', edit('show'), 'the settings'],
     ['detail:technical', edit('get'), 'the whole config'],
     ['detail:technical', '.hermit/bin/hermitd-run access .hermit show slack:C1', 'the rules of a chat'],
+    ['detail:technical', '.hermit/bin/hermitd-run access .hermit people', 'everyone the settings name'],
+    ['detail:technical', '.hermit/bin/hermitd-run access .hermit people --table >> page.md', 'the table of people, sent to a file'],
     ['detail:technical', 'bun /p/scripts/doctor-check.ts .hermit', 'the health check'],
     ['settings:learned-skills', '.hermit/bin/hermitd-run skills rollback deploy', 'a learned skill'],
   ];

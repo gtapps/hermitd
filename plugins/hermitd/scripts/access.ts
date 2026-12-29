@@ -3,6 +3,7 @@
 //   access <hermit-dir> show <conversation>   each rule in force there, where it comes from, and who a list names but the channel does not admit
 //   access <hermit-dir> show <conversation> <right|!command> [<channel>:<user id>]   whether that person may, or who may, and which rule says so
 //   access <hermit-dir> routes                each kind of message and the chats it reaches
+//   access <hermit-dir> people [--table]      everyone the settings name, each list they are on, and what could not be read
 //   access <hermit-dir> run <action> [args]   the reviewed script the lab registered for one of its own actions
 // `lib/access.ts` decides. `run` takes no identity: settings-gate.ts checks who asked before the call starts.
 
@@ -13,6 +14,7 @@ import { ACTIONS, accessPolicy, admitted, commandAction, commandRight, hostRules
 import { parentChat } from './lib/channel-chats';
 import { pinStateDirOrExit } from './lib/cc-compat';
 import { failJson, isHelp, printJson, printUsage } from './lib/cli';
+import { peopleTable, readPeople } from './lib/access-people';
 import { chatCommands, enabledAddedCommands } from './lib/chat-commands';
 import { readSettledConfig } from './lib/config-read';
 import { parseKey } from './lib/conversation-key';
@@ -115,6 +117,7 @@ const USAGE = [
   'access <hermit-dir> show <conversation>   each rule in force in that chat and where it comes from',
   'access <hermit-dir> show <conversation> <right|!command> [<channel>:<user id>]   whether that person may, or who may, and which rule says so',
   'access <hermit-dir> routes   where each kind of message goes',
+  'access <hermit-dir> people [--table]   everyone the settings name and each list they are on, as JSON or a Markdown table',
   'access <hermit-dir> run <action> [args]   run the reviewed script of a lab action',
 ];
 
@@ -124,7 +127,10 @@ if (import.meta.main) {
   try {
     if (dir && verb === 'show' && key && rest.length <= 2) printJson(await show(dir, key, ...rest));
     else if (dir && verb === 'routes') printJson(routes(dir));
-    else if (dir && verb === 'run' && key) run(pinStateDirOrExit(dir), key, rest);
+    else if (dir && verb === 'people' && !rest.length && (key === undefined || key === '--table')) {
+      const people = readPeople(dir);
+      if (key) console.log(peopleTable(people)); else printJson(people);
+    } else if (dir && verb === 'run' && key) run(pinStateDirOrExit(dir), key, rest);
     else throw new Error('usage');
   } catch (error) { failJson(error); }
 }

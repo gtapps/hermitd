@@ -54,3 +54,48 @@ Until you choose a chat for them, technical alerts, spending, the agent's questi
 - **It is over budget:** set a [`budget`](config-reference.md#budget). The `telemetry_export` reports carry its spending.
 - **It noticed something itself:** [`push_notifications`](config-reference.md#top-level-keys) can reach your phone when no channel is enabled, but not while the agent is signed out.
 - **What it did, step by step:** Claude Code exports its own telemetry to a collector you run. See [OpenTelemetry](opentelemetry.md) for an agent, and Claude Code's [monitoring docs](https://code.claude.com/docs/en/monitoring-usage).
+
+## What the client's IT will ask
+
+Before it accepts an agent, a company's IT asks what it can reach, with whose accounts, who controls it, how to stop it and how to remove someone. The agent writes that page and you check it. It also works for your own agent, when you want to see who can use it.
+
+Open the running agent with `hermitd attach` or in the Claude app and send this. A second session in the same folder may have other tools.
+
+```text
+Write a one-page access summary of this agent for [who will read it, such as our client's IT], in [language], as .claude.local/access-summary.md. They have never used hermitd: say "the agent" and explain each term.
+
+Read the real settings. Run `.hermit/bin/hermitd-run access .hermit people` for who is named and what is not known, `access .hermit show <channel>:<chat id>` for the rights in a chat, and `access .hermit routes` for where approval questions go. For connected tools use your own tool list, never `claude mcp list` or `claude mcp get`, which can print keys.
+
+Cover, in this order:
+1. Date, and what the agent is for.
+2. What it can reach: connected tools you see in this session, command-line tools, browser logins, folders, and whether the network is limited.
+3. Whose account each one uses. Write "not known, ask whoever set it up" unless a setting or a person told you.
+4. Who controls it, in four separate lines: who can ask for work, whose messages it only reads, what starts work without a request (routines, watches), and who can approve. Someone who cannot write to the agent may still approve tool use.
+5. Limits. Say "enforced" only for a rule that blocks the action: a permission rule, a right, a network limit. A saved auto mode rule is "enforced in auto mode only". A line in INSTRUCTIONS.md, a skill or a chat is "only instructed".
+6. How to stop it and how to remove someone, from the section "What the client's IT will ask" in package-for-a-lab.md.
+
+Name a key or password only by what it is for. Write "not known" for anything you could not read, never "none". Mention only rights that differ from the defaults.
+
+When the text is finished, run `.hermit/bin/hermitd-run access .hermit people --table >> .claude.local/access-summary.md` and leave that table as it is. Then tell me which lines I should check. Do not send the page to a chat.
+```
+
+Read the page before you send it. The agent cannot see everything, so add these yourself:
+
+- the account behind each tool, and what that account may do;
+- each key you put in `.env`, by what it is for;
+- tools that only a helper or a script uses.
+
+The table names people by their id in each channel. Make a new page after a change: this one describes a single day.
+
+**Stop the agent**
+
+1. `!pause` in chat, from someone who may, stops new work. `hermitd stop` on the host stops the agent.
+2. To make sure it cannot act even if someone starts it, sign its Claude account out or revoke its key, then revoke each tool's account or key at that tool.
+
+**Remove someone**
+
+1. Take them out of the chat or the company's chat account.
+2. Ask the agent to remove them from every list the table shows for them: `allowed_users`, `operators`, groups, rights and `browser.admins`.
+3. If the table says they can approve tool use, ask the agent to unpair them too. This is a separate list: someone who can no longer write to the agent can still approve.
+4. If they used the connector, run `hermitd connector list` and `hermitd connector revoke <id>` on the host. If they had access to the host, remove that as well.
+5. Run `hermitd run access .hermit people --table` again. They should be gone.

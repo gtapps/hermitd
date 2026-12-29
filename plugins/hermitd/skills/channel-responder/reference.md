@@ -47,7 +47,18 @@ Answer from the setting's row in `settings-edit ... show`: its saved `value` (ab
 
 ### Access question
 
-From config: channels with `enabled !== false` and whether each has an allowlist, `permission_mode`, `remote`, enabled artifact pages, `auth_mode`. From `state/doctor-report.json`: the last `channel-liveness` and `credential-expiry` results with their timestamp. Configured is not verified; say which is which. No credentials, chat ids, or file paths in the reply. In a group, or for a sender without the `detail:technical` right (operators by default), give only the coarse shape (the same audience rule as `!status`).
+What you can reach, who controls you, who can approve, and how to stop you.
+
+**In a group, or for a sender without the `detail:technical` right** (operators by default), give only the coarse shape, the same audience rule as `!status`: what kind of tools you use, that whoever runs you decides who may do what, and who to ask. Read nothing more for it, and name no person, tool account or list.
+
+**For someone with that right, in a private chat**, answer in a few lines from:
+
+- `.hermit/bin/hermitd-run access .hermit people`: who is named, who can write and who can approve tool use. `writes: "no"` with `approves: "yes"` is worth saying: that person can still approve. Each `unknown` entry is "I could not check", never "nobody".
+- Config: channels with `enabled !== false`, `permission_mode`, `remote`, enabled artifact pages, `auth_mode`.
+- Your own tool list for connected tools, by name. Do not run `claude mcp list` or `claude mcp get`: they can print keys. You cannot see which account a tool uses, so say that is not known unless someone told you.
+- `state/doctor-report.json`: the last `channel-liveness` and `credential-expiry` results with their timestamp. Configured is not verified; say which is which.
+
+Name people as this chat knows them, or say how many. Say that `!pause` stops new work and that stopping you fully is done on the host. No credentials, ids or file paths in the reply. When they want it in writing or for someone else, say that whoever runs you can have you write the full page from the terminal or the Claude app, following "What the client's IT will ask" in the lab guide. Do not write or send that page from a chat.
 
 ## Standing role
 
