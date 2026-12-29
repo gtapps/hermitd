@@ -1,10 +1,14 @@
-name: Docs Lint
+name: Shared Checks
+# All seven plugin suites use the same root tsconfig. Check the full checkout
+# once alongside the prose lint. The sparse checkout still needs its own check.
 on:
   push:
     branches: [main]
     paths:
       - 'plugins/**'
-      - '.github/workflows/test-docs-lint.yml'
+      - 'tests/**'
+      - '.claude-plugin/marketplace.json'
+      - '.github/workflows/test-*.yml'
       - 'scripts/test-all.sh'
       - 'package.json'
       - 'bun.lock'
@@ -12,7 +16,9 @@ on:
   pull_request:
     paths:
       - 'plugins/**'
-      - '.github/workflows/test-docs-lint.yml'
+      - 'tests/**'
+      - '.claude-plugin/marketplace.json'
+      - '.github/workflows/test-*.yml'
       - 'scripts/test-all.sh'
       - 'package.json'
       - 'bun.lock'
@@ -23,7 +29,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  docs-lint:
+  typecheck:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,4 +37,7 @@ jobs:
         with:
           bun-version: '1.5.0'
       - run: bun install --frozen-lockfile
-      - run: bun run test hermitd -- tests/env-example-refs.test.ts
+      - run: bun check
+      - name: Check documentation references
+        if: ${{ !cancelled() }}
+        run: bun run test hermitd -- tests/env-example-refs.test.ts
