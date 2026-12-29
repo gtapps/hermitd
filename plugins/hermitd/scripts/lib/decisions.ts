@@ -139,15 +139,16 @@ export function requestChat(dir: string, task: Task, asked?: string[]): string |
   return heldOn(config, policy, { source, conversation: chat, chatId, parent: cachedParentChat(dir, source, chatId) }, [answerRight(task)]) ? chat : null;
 }
 
-/** Whether a question waits on the host alone: an admin question no chat of the lab gets and its own chat was not asked. A chat that is only unreachable still counts as one. */
+/** Whether a question waits on the host alone: an admin question no chat of the lab gets, its own included. A chat that is only unreachable still counts as one. */
 export function hostQuestions(dir: string, budget: Record<string, BudgetEntry>): (task: Task, decision: Decision) => boolean {
   const config = readSettledConfig(dir);
   const { closed } = destinationsFor(config, accessPolicy(config), 'operator_question');
   const onHost = !closed.length && !chosenChats(dir).length;
   return (task, decision) => {
     if (decision.authority !== 'admin' || !onHost) return false;
-    const asked = budget[`${task.id}:${decision.generation}`]?.asked;
-    return !asked || !requestChat(dir, task, asked);
+    const entry = budget[`${task.id}:${decision.generation}`];
+    // A send to its own chat that failed is tried again there. One whose chat was told that it waits (`told`) went to the host.
+    return !(entry?.asked || (entry?.attempted_at && !entry.told)) || !requestChat(dir, task, entry.asked);
   };
 }
 

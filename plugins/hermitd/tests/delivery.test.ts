@@ -418,6 +418,23 @@ describe('an admin question from a request, with no place chosen for these quest
     }
   });
 
+  test.serial('a failed send to the chat that asked is tried again after a day, and one that waited on the host stays there', async () => {
+    start();
+    const row = () => { const all = pendingDecisions(dir); return all.ok ? all.records.map(({ task, host }) => ({ id: task.id, host, due: deliveryDue(all.records.find(r => r.task.id === task.id)!, Date.now() + 25 * 3600000) })) : []; };
+    const id = ask('discord:C5');
+    refuse.add('C5');
+    await send(id);
+    refuse.delete('C5');
+    expect(row()).toEqual([{ id, host: false, due: true }]);
+    expect((await send(id)).sent).toEqual([['C5', 'THE DRAFT']]);
+    // Asked while the host was the place, so its chat heard only that it waits.
+    start({ send: { operator_question: ['host'] } });
+    const old = ask('discord:C5');
+    await send(old);
+    start();
+    expect(row().find(entry => entry.id === old)).toMatchObject({ host: true, due: false });
+  });
+
   test.serial('changing the place while it waits moves no question into another chat', async () => {
     start(place);
     const written = ask('discord:C5');

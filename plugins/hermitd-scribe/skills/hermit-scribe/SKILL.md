@@ -117,16 +117,16 @@ Present the post-translation, post-sanitization content to the operator as a **s
 4. If Step 1c used a form: the form's name and the option proposed for each dropdown, with a one-line reason each. The operator may change any of them to another of that dropdown's `options`.
 5. If Step 1c found templates but used no form (informational, no operator editing): `Note: this repo defines issue templates under .github/ISSUE_TEMPLATE/ ({filenames}); this body does not follow them.` Omit this item entirely when Step 1c found nothing.
 
-On a channel turn the notice splits a long preview by itself. Unless it reports `delivered`, or you relayed all of it, say the preview could not be sent, cancel the question record and publish nothing.
+On a channel turn the notice splits a long preview by itself. Unless it reports `delivered`, or you relayed all of it, say the preview could not be sent and publish nothing until it was.
 
 Stop here and wait for the operator's confirmation (publish, edit, change a dropdown option, or cancel). Do not invoke `--publish` until the operator explicitly confirms.
 
-- On a channel turn, follow core's durable question route (`questions.md`): open a separate admin question record (`authority: "admin"`, `closes_on: ["no"]`) with the whole preview on stdin (`--body-stdin`), so it survives restarts and compaction, then send the whole preview as its notice, not in a reply. Never `task block` an open source proposal record for a publish preview, because that collides with its `consent` decision.
-- If the operator requests edits or changes a dropdown option, regenerate and show the complete updated preview, then wait again. On a channel turn, cancel the question record, then open and send a new one, so a yes to the old preview never covers the new one.
+- On a channel turn, follow core's durable question route (`questions.md`): open a separate admin question record (`authority: "admin"`, `closes_on: ["no"]`) with the whole preview on stdin (`--body-stdin`), so it survives restarts and compaction, then send the whole preview as its notice, not in a reply. On `thread_busy`, give it a thread of its own, as the task skill describes for a busy thread, instead of blocking the task there. Never `task block` an open source proposal record for a publish preview, because that collides with its `consent` decision.
+- If the operator requests edits or changes a dropdown option, regenerate and show the complete updated preview, then wait again. On a channel turn, cancel the question record with the `--chat` and `--user` of whoever asked for the edit, then open and send a new one, so a yes to the old preview never covers the new one. When the cancel is refused, leave the old preview waiting and say who may change it.
 
 **Step 5: publish on the operator's confirmation turn.**
 
-On a channel turn, publish only after `task answer` returns a `match` from an admin on Step 4's question record. When the message they answered was a reminder without the whole preview, send the preview and ask again.
+On a channel turn, publish only after `task answer` returns a `match` from an admin on Step 4's question record. When the message they answered was a reminder without the whole preview, publish nothing: close that record, then open and send a new question with the preview.
 
 Run one Bash call passing the cleaned title on line 1, a blank line, and the cleaned body in a single-quoted heredoc on stdin. Pick a delimiter tag that does not appear on any line of the title or body (for example `HERMIT_SCRIBE_EOF_<random>`), and verify it is absent before running the call. Append the `labels` from Step 1 `classify` and the form's `labels` from Step 1c as trailing arguments. Omit `hermit-filed`; the script always adds it.
 
@@ -202,15 +202,15 @@ Present the post-sanitization content as a **single message** containing, in ord
 1. Target: `Issue #NNN`
 2. Complete comment body — everything that will be posted
 
-On a channel turn the notice splits a long preview by itself. Unless it reports `delivered`, or you relayed all of it, say the preview could not be sent, cancel the question record and publish nothing.
+On a channel turn the notice splits a long preview by itself. Unless it reports `delivered`, or you relayed all of it, say the preview could not be sent and publish nothing until it was.
 
 Stop here and wait for the operator's confirmation (post, edit, or cancel). Do not invoke `--comment` until the operator explicitly confirms. On a channel turn, open a separate admin question record (`authority: "admin"`, `closes_on: ["no"]`) per `questions.md`, with the whole preview on stdin (`--body-stdin`), send the whole preview as its notice, and close it once posted.
 
-If the operator requests edits, regenerate and show the complete preview, then wait again. On a channel turn, renew the question as for an issue.
+If the operator requests edits, regenerate and show the complete preview, then wait again. On a channel turn, replace the question record as for an issue, which also covers `thread_busy`.
 
 **Step 4: post on the operator's confirmation turn.**
 
-On a channel turn, post only after `task answer` returns a `match` from an admin on Step 3's question record. When the message they answered was a reminder without the whole preview, send the preview and ask again.
+On a channel turn, post only after `task answer` returns a `match` from an admin on Step 3's question record. When the message they answered was a reminder without the whole preview, publish nothing: close that record, then open and send a new question with the preview.
 
 Run one Bash call passing the cleaned comment body in a single-quoted heredoc on stdin, using a delimiter tag that does not appear on any line of the body:
 
