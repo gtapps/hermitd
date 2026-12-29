@@ -91,6 +91,36 @@ describe('lines changed since the last dream', () => {
     expect(await n.reason('Edit', { old_string: 'days', new_string: 'weeks', replace_all: true })).toContain('- Flour: 9 days from order');
     expect(await n.reason('Edit', { old_string: '9  days', new_string: '11 days' })).toContain('Read the page again');
   });
+  const started = (n: ReturnType<typeof nights>, agent = 'dream-analyzer') => n.run({ hook_event_name: 'SubagentStart', agent_type: `hermitd:${agent}` }).then(result => result.stdout);
+  test('both workers start with the changed shared lines, and only those', async () => {
+    const n = corrected();
+    fs.writeFileSync(path.join(n.dir, 'compiled/topic-private.md'), '---\naudience: discord:9\n---\nPrivate: 5 days\n');
+    expect(await started(n)).toBe('');
+    n.begin(start + DAY);
+    for (const agent of ['dream-analyzer', 'dream-organizer']) {
+      const { hookEventName, additionalContext } = JSON.parse(await started(n, agent)).hookSpecificOutput;
+      expect(hookEventName).toBe('SubagentStart');
+      expect(additionalContext).toContain('topic-lead.md\n');
+      expect(additionalContext).toContain('## Flour\n- Flour: 9 days from order');
+      expect(additionalContext).not.toContain('Private');
+      expect(additionalContext).not.toContain('Lead times.');
+    }
+    const hooks = JSON.parse(fs.readFileSync(path.join(import.meta.dir, '../hooks/hooks.json'), 'utf8')).hooks.SubagentStart;
+    expect(hooks.some((hook: any) => new RegExp(hook.matcher).test('hermitd:dream-organizer') && hook.hooks[0].args.at(-1).endsWith('/dream-fence.ts'))).toBe(true);
+  });
+  test('a night with no changed line adds nothing to the workers', async () => {
+    const n = corrected(); n.end(n.begin(start + DAY)); n.talk(start + 36 * HOUR); n.begin(start + 2 * DAY);
+    expect(await started(n)).toBe('');
+  });
+  test('the refusal and both prompts make the changed line the later correction', async () => {
+    const n = corrected(); n.begin(start + DAY);
+    expect(await n.revert()).toContain('put no older value or CONFLICT line beside them');
+    for (const agent of ['analyzer', 'organizer']) {
+      const text = fs.readFileSync(path.join(import.meta.dir, `../agents/dream-${agent}.md`), 'utf8');
+      expect(text).toContain('changed on a shared page since the last dream is the plainly later correction');
+      expect(text).toContain('do not move or copy it to a chat\'s page');
+    }
+  });
   test('other changes to that page go through', async () => {
     const n = corrected(); n.begin(start + DAY);
     for (const content of [page('9 days', '- Boxes: 6 days\n'), page('9 days').replace('- Flour', '  -   Flour')]) {

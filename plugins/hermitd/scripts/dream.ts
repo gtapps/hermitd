@@ -327,10 +327,19 @@ function markLines(value: State, compiled: string, run?: string): void {
 }
 // A provenance swap or a fold of repeated run sections rewrites lines without losing a fact, so
 // the loss check reads lines without headings, list markers, session ids or dates.
-const FACT_NOISE = /^(?:[-*+]|\d+\.) |\(session [^)]*\)|\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}[^\s)]*)?/gi;
+const FACT_NOISE = /^(?:[-*+]|\d+\.) |\(session [^)]*\)|\b[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\b|\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}[^\s)]*)?/gi;
 function factKeys(text: string): string[] {
   return facts(text).filter(line => !line.startsWith('#'))
     .map(line => line.replace(FACT_NOISE, '').replace(/\s+/g, ' ').trim().toLowerCase()).filter(Boolean);
+}
+const WORDS = new Intl.Segmenter(undefined, { granularity: 'word' });
+function words(line: string): Set<string> {
+  return new Set([...WORDS.segment(line)].filter(part => part.isWordLike).map(part => part.segment));
+}
+/** Whether a line the run wrote rewords `line`: it keeps every number and most of the words. */
+function reworded(line: string, written: Set<string>[]): boolean {
+  const old = [...words(line)];
+  return written.some(now => old.every(word => now.has(word) || !/^[\p{N}.,]+$/u.test(word)) && old.filter(word => now.has(word)).length > old.length / 2);
 }
 function validation(run: string, manifest: Manifest, changes: Change[]): string[] {
   const failures: string[] = [];
@@ -340,7 +349,8 @@ function validation(run: string, manifest: Manifest, changes: Change[]): string[
   const allFacts = new Set([...current.values()].flatMap(factKeys));
   // A fold keeps a restated line inside the line it folded into; a short line would match by accident.
   const corpus = [...allFacts].join('\n');
-  const lost = [...oldFacts].filter(line => !allFacts.has(line) && !(line.length >= 20 && corpus.includes(line)));
+  const written = [...allFacts].filter(line => !oldFacts.has(line)).map(words);
+  const lost = [...oldFacts].filter(line => !allFacts.has(line) && !(line.length >= 20 && corpus.includes(line)) && !reworded(line, written));
   if (oldFacts.size && lost.length / oldFacts.size > 0.25) failures.push('fact_loss');
   for (const change of changes) {
     if (path.basename(change.file).startsWith('feedback_role_')) failures.push('role_file');

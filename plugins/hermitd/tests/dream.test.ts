@@ -388,6 +388,25 @@ describe('dream finish and undo', () => {
       { agent_id: 'o1', agent_type: 'hermitd:dream-organizer' }, { agent_id: 'o2', agent_type: 'hermitd:dream-organizer' }].map(r => JSON.stringify(r)).join('\n') + '\n');
     expect(finishDream(f.dir, {})).toMatchObject({ status: 'complete', failures: [] });
   });
+  // Pages as small as one chat's: a few reworded lines are more than a quarter of the store.
+  const reworking = (before: string, after: string) => {
+    const f = fixture(), file = path.join(f.dir, 'compiled/topic-chat.md');
+    fs.writeFileSync(file, before); f.lines('one.jsonl', [user('evidence'), agent('reply')]); f.run();
+    fs.writeFileSync(file, after);
+    return finishDream(f.dir, {}).failures;
+  };
+  const chat = '- Flour takes 11 days from order (session a, 2026-11-01)\n- Ana prefers answers in Portuguese (session a, 2026-11-01)\n- Next order planned for Friday (session a, 2026-11-01)\n';
+  test('a small page reworded with every fact kept is not a loss', () => {
+    expect(reworking(chat, '- Flour took 11 days from order, replaced: see [[topic-lead]] (session b, 2026-11-08)\n- Ana prefers to get answers in Portuguese (session b, 2026-11-08)\n- Next order is planned for Friday (session b, 2026-11-08)\n')).toEqual([]);
+    expect(reworking('面粉从下单到交货需要11天\n', '面粉以前从下单到交货需要11天，已更改\n')).toEqual([]);
+    const source = (id: string) => `- Boxes: 6 days. Source: ${id}, 2026-11-01\n`;
+    expect(reworking(source('0b1d9f5e-1111-4222-8333-444455556666'), source('7c2e8a4d-9999-4888-8777-666655554444'))).toEqual([]);
+  });
+  test('a dropped number, a dropped line and a different fact are still losses', () => {
+    expect(reworking(chat, chat.replace('11 days', '9 days').replace(/- Next.*\n/, ''))).toEqual(['fact_loss']);
+    expect(reworking('Flour comes from Ana\nRice comes from Rui\n', 'Rice comes from Rui\n')).toEqual(['fact_loss']);
+    expect(reworking(chat, '- Rice arrives on Monday\n')).toEqual(['fact_loss']);
+  });
   test('missing stop keeps the window and changes despite self-reported completion', () => {
     const f = prepare(); const start = f.readState().window_start;
     fs.appendFileSync(path.join(f.memory, 'fact.md'), 'Additional fact\n'); f.stops(0);
