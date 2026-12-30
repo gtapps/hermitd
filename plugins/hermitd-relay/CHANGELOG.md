@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.0.11] - 2026-12-30
+
+### Added
+
+- A script can answer a message whose turn is already over (`HERMIT_LATE=1`): the relay delivers it like a late reply, or keeps it for the next message in that chat.
+
+### Fixed
+
+- Script notices no longer finish an open ACP prompt before its answer arrives.
+
 ## [0.0.10] - 2026-12-28
 
 ### Changed
