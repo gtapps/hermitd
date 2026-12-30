@@ -37,7 +37,7 @@ export function ownPaths(root: string): string[] {
 }
 
 /** Claude Code's own state file, which holds its sign-in and the keys of MCP servers, and the copies it makes of it. */
-const CLAUDE_STATE_RE = /^\.claude\.json/;
+const CLAUDE_STATE_RE = /^\.claude\.json(?![a-z])/i;
 
 // Refusal screen, not a secret boundary — see docs/backup.md. Filename shapes
 // only: `*TOKEN*`-style content globs were removed from deny-patterns.json as
@@ -94,15 +94,19 @@ function claudeFiles(root: string): Record<string, string> {
   const out: Record<string, string> = {};
   try {
     const dir = inside(fs.realpathSync(defaultConfigDir()));
-    if (dir) Object.assign(out, { [`${dir}/projects`]: 'chat-history', [`${dir}/history.jsonl`]: 'chat-history', [`${dir}/backups`]: 'claude-state' });
-  } catch { /* no config folder */ }
-  try {
-    const dir = fs.realpathSync(path.dirname(claudeStateFile()));
-    for (const name of fs.readdirSync(dir)) {
-      const rel = CLAUDE_STATE_RE.test(name) && inside(path.join(dir, name));
-      if (rel) out[rel] = 'claude-state';
-    }
-  } catch { /* no such folder */ }
+    if (dir) Object.assign(out, { [`${dir}/projects`]: 'chat-history', [`${dir}/history.jsonl`]: 'chat-history' });
+    // As a whole, so that copies Claude Code has since deleted go too. One that is a link may point at ordinary files.
+    if (dir && fs.lstatSync(path.join(root, dir, 'backups')).isDirectory()) out[`${dir}/backups`] = 'claude-state';
+  } catch { /* no config folder, or no copies in it */ }
+  for (const folder of [path.dirname(claudeStateFile()), path.join(defaultConfigDir(), 'backups')]) {
+    try {
+      const dir = fs.realpathSync(folder);
+      for (const name of fs.readdirSync(dir)) {
+        const rel = CLAUDE_STATE_RE.test(name) && inside(path.join(dir, name));
+        if (rel) out[rel] = 'claude-state';
+      }
+    } catch { /* no such folder */ }
+  }
   return out;
 }
 

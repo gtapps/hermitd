@@ -54,7 +54,7 @@ Some paths are never committed, whatever `.gitignore` says:
 | `secret-filename` | `.env` and every suffixed variant of it, `*.pem`, `*.key`, `*.p12` and other key stores, SSH keys, `credentials.json`, `token.json`, `client_secret*.json`, service account files, `.npmrc`, `.netrc`, `.pypirc`, `.git-credentials`, `.claude.json` and its copies, anything under `.claude.local/` |
 | `local-settings` | `.claude/settings.local.json` and `.hermit/claude-settings.json`, which can hold `env` values |
 | `chat-history` | Claude Code's transcripts and prompt history, when its config folder is inside the agent's folder |
-| `claude-state` | Claude Code's `.claude.json` and its `backups/`, when its config folder is inside the agent's folder. It holds sign-in details and the keys of MCP servers |
+| `claude-state` | Claude Code's `.claude.json` and its `backups/`, when its config folder or the home folder is inside the agent's folder. It holds sign-in details and the keys of MCP servers |
 | `worktree` | `.claude/worktrees/`, the checkouts of helper sessions |
 | `report-attachment` | `.hermit/helper-reports/<id>.files/`, the copies of files a helper attached, which may come from anywhere on the host |
 | `credential-marker` | A file whose text contains a private key or a recognizable token shape (Anthropic, AWS, GitHub, GitLab, Google, OpenAI, Slack, Stripe, Telegram) |
