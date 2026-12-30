@@ -31,7 +31,7 @@ const WAKE = user('<task-notification>\n<task-id>b1</task-id>\n<event>HEARTBEAT_
 const START = user(LAUNCH, 'human', { timestamp: '2026-12-01T10:00:05.000Z' });
 const TYPED = user('change it', 'human', { timestamp: '2026-12-01T11:00:00.000Z' });
 
-type Call = string | { tool: 'Edit' | 'Write'; file: string; input?: object } | { command: string; background: true };
+type Call = string | { tool: 'Edit' | 'Write' | 'Read'; file: string; input?: object } | { command: string; background: true };
 const edit = (rest: string) => `.hermit/bin/hermitd-run settings-edit .hermit/config.json ${rest}`;
 const json = (value: unknown) => `'${JSON.stringify(value)}'`;
 
@@ -429,4 +429,12 @@ describe('someone without the right opens the turn and another person asks in it
     for (const turn of [[from('member'), joining('op')], [from('op'), joining('member')]]) expect(decide(call, turn, { config })).toContain(RESEND);
     expect(decide(call, [from('op'), queued('task-notification', 'wake')], { config })).toContain('does not show one person asking');
   });
+});
+
+test('file reads of browser credentials are denied, without denying the browser command', () => {
+  for (const file of ['.claude.local/browser/vault.key', '.agent-browser/auth/shop.json', '.claude/browser/vault/shop.json']) {
+    expect(decide({ tool: 'Read', file }, [TYPED])).toContain('browser-list-logins');
+  }
+  expect(decide({ tool: 'Read', file: 'browser.md' }, [TYPED])).toBeNull();
+  expect(decide(edit('set browser.chrome_save_passwords true'), [from('op')])).toContain('security:credentials');
 });

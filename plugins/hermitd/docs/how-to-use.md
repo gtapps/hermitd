@@ -276,7 +276,11 @@ Anonymous public work uses up to three independent headless sessions. Signed-in 
 
 A routine that reads the same page each run saves the request behind the data as a flow, then reruns it in one call on later runs and goes back to the page when the site changes. Delete a flow's file under the browser data folder's `flows/` to remove it; `"capture": []` in `browser.options` turns flows off. `/hermitd:hermit-audit` lists flows that keep failing, with the cause agent-browser reported.
 
-For an account that belongs to the agent, save a login once at the host terminal. The command asks for the password twice, hides typing and saves only when both entries match. On Linux or WSL2 always-on tmux and on Docker, the agent checks saved logins in its signed-in profile before asking for takeover. A second step such as a code, passkey, SSO or CAPTCHA still needs a person. Set `browser.saved_logins: false` to turn off saving and send every sign-in through takeover once the browser next starts.
+For an account that belongs to the agent, tap **Take over**, leave only the HTTPS sign-in tab open, then choose **Save for next time** in the tools menu. Check the site before entering anything. Use the same login name, username and site to update a password. Saving does not submit the sign-in form. Sign in, then tap **Hand back**.
+
+The viewer needs both `browser:control` and `browser:save-logins`. A forwarded private link carries those permissions. Only send it to the intended person. The agent can read saved passwords. Cloudflare sees traffic through its tunnels. Passwords pasted in chat stay in its history.
+
+Alternatively, save a login at the host terminal. The command asks for the password twice, hides typing and saves only when both entries match. On Linux or WSL2 always-on tmux and on Docker, the agent checks saved logins in its signed-in profile before asking for takeover. A second step such as a code, passkey, SSO or CAPTCHA still needs a person. Set `browser.saved_logins: false` to turn off saving and send every sign-in through takeover once the browser next starts.
 
 ```bash
 hermitd run browser-agent save-login <name> --url '<login-url>' --username '<user>'

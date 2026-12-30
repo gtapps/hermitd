@@ -11,7 +11,7 @@ import { freshDirFactory } from './helpers/workdir';
 const { freshDir, cleanup } = freshDirFactory('browser-viewer-');
 afterAll(cleanup);
 
-function fixture(resetViewport?: (dir: string) => Promise<number>, display: DisplayDriver | null = null) {
+function fixture(resetViewport?: (dir: string) => Promise<number>, display: DisplayDriver | null = null, options: Parameters<typeof startBrowserViewer>[0] = {}) {
   const dir = freshDir();
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ browser: {}, chat_commands: { $access: 1 }, grants: { 'browser:control': ['tailscale:admin', 'tailscale:other'] } }));
   const novncRoot = path.join(dir, 'novnc');
@@ -24,7 +24,7 @@ function fixture(resetViewport?: (dir: string) => Promise<number>, display: Disp
   const vncSocket = path.join(dir, 'vnc.sock');
   const vnc = Bun.listen({ unix: vncSocket, socket: { data(socket, data) { socket.write(data); } } });
   let alive = true;
-  const viewer = startBrowserViewer({ dir, port: 0, hostname: '127.0.0.1', novncRoot, vncSocket, chromeAlive: () => alive, container: () => true, resetViewport, display });
+  const viewer = startBrowserViewer({ dir, port: 0, hostname: '127.0.0.1', novncRoot, vncSocket, chromeAlive: () => alive, container: () => true, resetViewport, display, ...options });
   const base = viewer.server.url.origin;
   const config = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'));
   config.browser.host = '127.0.0.1'; config.browser.port = viewer.server.port;
@@ -269,7 +269,7 @@ test('viewer separates pinch, rotation and keyboard resizing and pans to a curre
     const tools = button('tools'), plus = button('plus'), minus = button('minus'), reset = button('fit'), value = button('value');
     const header = { style: { transform: '' } };
     const menu = { style: { right: '' }, hidden: true, offsetWidth: 244 };
-    const nodes: Record<string, unknown> = { header, '#menu': menu, '#tools': tools, '#phone': button('phone'),
+    const nodes: Record<string, unknown> = { header, '#login': new EventTarget(), '#menu': menu, '#tools': tools, '#phone': button('phone'),
       '#plus': plus, '#minus': minus, '#fit': reset, '#value': value, '#type': { setAttribute() {} }, '#app': app, '#view': view, '#screen': screen, '#keyboard': keyboard };
     const layout = { clientHeight: 844, clientWidth: 390 };
     const doc = { documentElement: layout, activeElement: null as EventTarget | null,
@@ -673,4 +673,58 @@ esac
   `], { cwd: dir, env: { ...process.env, PATH: dir } });
   expect(result.stdout.toString().trim()).toBe('browser_resize_failed');
   expect(fs.readFileSync(path.join(dir, 'attached'), 'utf8').trim()).toBe('VNC-0 1440x900');
+});
+
+test('only the connected controller can open and save for the current secure site', async () => {
+  let site = 'https://login.example.test', writes = 0, revoked = false;
+  const f = fixture(undefined, null, {
+    loginOrigin: async () => site,
+    save: async (args, _binary, _alive, opts) => {
+      const request = opts!.viewer!;
+      expect(args).toEqual(['save-login', 'shop', '--url', site, '--username', 'ana']);
+      expect(request.password).toBe('fake-password');
+      if (revoked) configure(false);
+      if (await request.authorized()) { writes++; request.result = 'saved'; }
+      return 0;
+    },
+  });
+  const file = path.join(f.dir, 'config.json');
+  const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const configure = (grant: boolean, enabled = true) => {
+    config.grants['browser:save-logins'] = grant ? ['tailscale:admin'] : [];
+    config.browser.saved_logins = enabled;
+    fs.writeFileSync(file, JSON.stringify(config));
+  };
+  const origin = f.base.replace('http:', 'https:');
+  const post = (route: string, token = '', data?: object) => f.request(route, {
+    method: 'POST', headers: { Origin: origin, 'X-Controller': token }, body: JSON.stringify(data),
+  });
+  const body = { name: 'shop', username: 'ana', password: 'fake-password', address: site };
+  try {
+    expect((await (await post('/takeover')).json() as any).saveToken).toBeUndefined();
+    configure(true, false);
+    expect((await (await post('/takeover')).json() as any).saveToken).toBeUndefined();
+    configure(true);
+    const { epoch, saveToken } = await (await post('/takeover')).json() as any;
+    expect(saveToken).toHaveLength(64);
+    expect((await post('/login-site', saveToken)).status).toBe(403);
+    const ws = openSocket(f, epoch);
+    await opened(ws);
+    expect(await (await post('/login-site', saveToken)).json()).toEqual({ origin: site });
+    await expect((await f.request('/status')).text()).resolves.not.toContain(saveToken);
+    expect((await post('/login-site')).status).toBe(403);
+    expect((await post('/save-login', 'other', body)).status).toBe(403);
+    expect((await post('/save-login', saveToken, { ...body, password: 'a\nb' })).status).toBe(403);
+    site = 'https://other.example.test';
+    expect((await post('/save-login', saveToken, body)).status).toBe(403);
+    site = body.address;
+    expect(await (await post('/save-login', saveToken, body)).json()).toEqual({ status: 'saved' });
+    revoked = true;
+    expect((await post('/save-login', saveToken, body)).status).toBe(403);
+    configure(true);
+    await post('/takeover');
+    expect((await post('/login-site', saveToken)).status).toBe(403);
+    expect(writes).toBe(1);
+    ws.close();
+  } finally { f.stop(); }
 });
