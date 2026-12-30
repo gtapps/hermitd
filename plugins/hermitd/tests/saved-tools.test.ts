@@ -44,13 +44,13 @@ function agent(folder: string | undefined = 'agent') {
       const made = a.copies().find(name => !before.has(name))!;
       if (daysAgo) {
         const old = new Date(Date.now() - daysAgo * 86_400_000).toISOString().replace(/[-:]|\.\d+/g, '');
-        fs.renameSync(path.join(snapshotsDir(configDir, root), made), path.join(snapshotsDir(configDir, root), old));
+        fs.renameSync(path.join(snapshotsDir(a.configDir, root), made), path.join(snapshotsDir(a.configDir, root), old));
       }
       return out;
     },
-    copies: (): string[] => { try { return fs.readdirSync(snapshotsDir(configDir, root)).sort(); } catch { return []; } },
+    copies: (): string[] => { try { return fs.readdirSync(snapshotsDir(a.configDir, root)).sort(); } catch { return []; } },
     list: () => JSON.parse(fs.readFileSync(path.join(hermit, 'added-tools.json'), 'utf8')),
-    saved: () => fs.readdirSync(path.join(latestSnapshot(configDir, root)!, '.claude.local/claude-tools')).sort(),
+    saved: () => fs.readdirSync(path.join(latestSnapshot(a.configDir, root)!, '.claude.local/claude-tools')).sort(),
     async lost() {
       const { stdout } = await a.run('doctor-check.ts', [hermit, '--report-only']);
       return { row: JSON.parse(stdout).checks.find((c: any) => c.id === 'lost-tools'), stdout };
@@ -99,10 +99,10 @@ describe('keys', () => {
   test('in a name or a host are left out too', () => {
     const file = path.join(freshDir(), '.claude.json');
     const key = 'k9f3a7b2c1d4e5f6a7';
-    fs.writeFileSync(file, JSON.stringify({ firstStartTime: 'x', mcpServers: { [key]: http(`${key}.example.com`), 'unnamed-66f78494': http('one.example'), A1bcdefghijklmnopq: http('two.example'), cap: http('AbCdEfGhIjKlMnOpQrStUv.example.com'), 'eu-1': http('mcp.eu-central-1.example.com') } }));
+    fs.writeFileSync(file, JSON.stringify({ firstStartTime: 'x', mcpServers: { [key]: http(`${key}.example.com`), 'unnamed-66f78494': http('one.example'), A1bcdefghijklmnopq: http('two.example'), cap: http('AbCdEfGhIjKlMnOpQrStUv.example.com'), uuid: http('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.example.com'), 'eu-1': http('mcp.eu-central-1.example.com') } }));
     const list = toolList(null, '/a', file)!;
     expect(JSON.stringify(list)).not.toContain(key);
-    expect(Object.values(list.servers).map(tool => tool.host)).toEqual([undefined, 'one.example', 'two.example', undefined, 'mcp.eu-central-1.example.com']);
+    expect(Object.values(list.servers).map(tool => tool.host)).toEqual([undefined, 'one.example', 'two.example', undefined, undefined, 'mcp.eu-central-1.example.com']);
     expect(Object.keys(list.servers)[0]).toMatch(/^unnamed-[0-9a-f]{8}$/);
   });
 
@@ -152,15 +152,15 @@ describe('a lost tool', () => {
     expect(Object.keys(a.list().servers)).toEqual(['crm']);
   });
 
-  test('is not forgotten when the list is broken by an edit', async () => {
+  test.each(['{ "servers": {,} }', '{ "servers": { "crm": null } }'])('is not forgotten when an edit breaks the list (%s)', async (broken) => {
     const a = agent();
     a.tools({ crm: http('crm.example') });
     await a.night();
     a.tools({}, {}, NEW_PLACE);
     const file = path.join(a.hermit, 'added-tools.json');
-    fs.writeFileSync(file, '{ "servers": {,} }');
+    fs.writeFileSync(file, broken);
     await a.night();
-    expect(fs.readFileSync(file, 'utf8')).toContain('{,}');
+    expect(fs.readFileSync(file, 'utf8')).toBe(broken);
     expect(a.saved()).toEqual(['crm.json']);
     expect((await a.lost()).row).toMatchObject({ status: 'warn', detail: expect.stringContaining('not valid') });
   });
@@ -185,7 +185,7 @@ describe('a lost tool', () => {
 
 test.each([
   ['absent', null], ['half-written', '{"firstStartTime":"x","mcpSer'], ['not started yet', '{"hasCompletedOnboarding":true}'],
-  ['with a broken entry', '{"firstStartTime":"x","mcpServers":{"crm":null}}'], ['of another shape', '{"firstStartTime":"x","mcpServers":[]}'], ['with an odd project', '{"firstStartTime":"x","projects":[]}'],
+  ['with a broken entry', '{"firstStartTime":"x","mcpServers":{"crm":null}}'], ['with an empty entry', '{"firstStartTime":"x","mcpServers":{"crm":{}}}'], ['with no servers at all', '{"firstStartTime":"x","mcpServers":null}'], ['of another shape', '{"firstStartTime":"x","mcpServers":[]}'], ['with an odd project', '{"firstStartTime":"x","projects":[]}'],
 ])('a file that is %s empties nothing and loses nothing', async (_, body) => {
   const a = agent();
   a.tools({ crm: http('crm.example') });
@@ -218,8 +218,12 @@ test('a copy put back whole, before there is a repository, commits no key and lo
   expect(JSON.parse(fs.readFileSync(path.join(copy, '.hermit/added-tools.json'), 'utf8')).servers.stock.host).toBe('stock.example');
   for (const name of fs.readdirSync(a.root)) fs.rmSync(path.join(a.root, name), { recursive: true });
   for (const name of fs.readdirSync(copy).filter(name => name !== 'claude-memory')) fs.cpSync(path.join(copy, name), path.join(a.root, name), { recursive: true });
+  // As on another machine that got the copy: no earlier copies beside it.
+  a.configDir = freshDir();
+  a.stateFile = path.join(a.configDir, '.claude.json');
   a.tools({}, {}, NEW_PLACE);
   await a.run('backup.ts', ['adopt']);
+  await a.night();
   expect(a.git('ls-files')).toContain('.hermit/added-tools.json');
   expect(a.git('log', '--all', '-p')).not.toContain('marmalade');
   expect((await a.lost()).row.detail).toContain('stock (stock.example/mcp)');

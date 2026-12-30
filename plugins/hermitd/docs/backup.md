@@ -50,6 +50,8 @@ A save with paths leaves everything else as it is, also what you have staged. Th
 
 Claude Code keeps the MCP servers added with `claude mcp add` in its own `.claude.json`, outside the agent's folder. `.hermit/added-tools.json` lists the ones this agent uses, its own (`local`) and those of the whole user account (`user`): name, type and host, and the path when it is plainly `/mcp` or `/sse`. `left_out` names what else the entry has, such as `path`, `env` or `headers`, never a value. A host that looks like a key is left out, and such a name is replaced by `unnamed-` and a code. A short plain word cannot be recognized as a key, so do not put one in a name or a host.
 
+In a folder that is [not the agent's own](#whose-folder-it-is) there is no list: only the private copy has the tools, for 7 days once one is gone.
+
 A tool you remove leaves the list the next night. One that is gone because Claude Code's file is new, or because the folder has moved, is marked `missing` and stays until it is [back or not needed](#tools-that-were-lost). When the file is absent or cannot be read, the list stays as it was and is marked `skipped`.
 
 A project's `.mcp.json` is in Git like any other file. Plugins installed for the whole user account are not listed.

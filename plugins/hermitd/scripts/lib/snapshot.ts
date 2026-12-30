@@ -155,10 +155,14 @@ export function takeSnapshot(
       fs.mkdirSync(dest, { recursive: true, mode: 0o700 });
       for (const [id, body] of tools.files) fs.writeFileSync(path.join(dest, `${id}.json`), body, { mode: 0o600 });
       // A lost tool may be nowhere else by the time someone asks for it, so the newest copy always has it.
-      const from = previous && path.join(previous, TOOLS);
-      if (from && fs.existsSync(from)) for (const file of fs.readdirSync(from)) {
-        const id = file.replace(/\.json$/, '');
-        if (!tools.files.has(id) && tools.keep(id)) fs.copyFileSync(path.join(from, file), path.join(dest, file));
+      // The agent's own folder has one only after a whole copy was put back.
+      for (const from of [root, ...(previous ? [previous] : [])].map(dir => path.join(dir, TOOLS)).filter(dir => fs.existsSync(dir))) {
+        for (const file of fs.readdirSync(from)) {
+          const id = file.replace(/\.json$/, '');
+          if (tools.files.has(id) || !tools.keep(id)) continue;
+          fs.copyFileSync(path.join(from, file), path.join(dest, file));
+          fs.chmodSync(path.join(dest, file), 0o600);
+        }
       }
     }
     fs.renameSync(tmp, path.join(dir, name));
