@@ -16,7 +16,7 @@ claude mcp add --scope <mcp_scope> weather --env 'WEATHER_API_KEY=${WEATHER_API_
 claude mcp add --scope <mcp_scope> --transport http crm https://crm.example.com/mcp --header 'Authorization: Bearer ${CRM_API_KEY}'
 ```
 
-Say which variable is missing: someone with access to the host puts `CRM_API_KEY=...` in the `.env` file of your folder and runs `hermitd restart` there. Until then the server gets no key and its tools fail.
+Say which variable is missing: someone with access to the host puts `CRM_API_KEY='...'` in the `.env` file of your folder, with the key in single quotes, and runs `hermitd restart` there. Until then the server gets no key and its tools fail.
 
 ## Signing in to a tool
 
