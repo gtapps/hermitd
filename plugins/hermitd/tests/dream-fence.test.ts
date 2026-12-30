@@ -100,6 +100,7 @@ describe('lines changed since the last dream', () => {
     for (const agent of ['dream-analyzer', 'dream-organizer']) {
       const { hookEventName, additionalContext } = JSON.parse(await started(n, agent)).hookSpecificOutput;
       expect(hookEventName).toBe('SubagentStart');
+      expect(additionalContext.slice(0, 2000)).toContain('read the file it was saved to in full');
       expect(additionalContext).toContain('topic-lead.md\n');
       expect(additionalContext).toContain('## Flour\n- Flour: 9 days from order');
       expect(additionalContext).not.toContain('Private');
@@ -118,6 +119,7 @@ describe('lines changed since the last dream', () => {
     for (const agent of ['analyzer', 'organizer']) {
       const text = fs.readFileSync(path.join(import.meta.dir, `../agents/dream-${agent}.md`), 'utf8');
       expect(text).toContain('changed on a shared page since the last dream is the plainly later correction');
+      expect(text).toContain('Whatever the other rules say about one chat\'s facts or noting replaced values');
       expect(text).toContain('do not move or copy it to a chat\'s page');
     }
   });
@@ -151,6 +153,7 @@ describe('lines changed since the last dream', () => {
   test('an unreadable state refuses the write', async () => {
     const n = corrected(); n.begin(start + DAY); fs.writeFileSync(path.join(n.dir, 'state/dream.json'), '{');
     expect(await n.revert()).toContain('Cannot resolve dream write target');
+    expect(await started(n)).toBe('');
   });
   test('a longer number is not the same line', async () => {
     const n = nights(); n.day(start - HOUR, 'Lead time: 1\n'); n.begin(start);

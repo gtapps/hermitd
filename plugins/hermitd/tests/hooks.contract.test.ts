@@ -1477,7 +1477,7 @@ describe('doctor-check', () => {
       .map((entry: any) => entry.matcher);
     expect(skillLintMatchers).toEqual(['Bash|Edit|Write']);
     expect(names.sort()).toEqual([
-      'skill-guard', 'skill-lint', 'dream-fence', 'mcp-auth-gate', 'mcp-auth-gate',
+      'skill-guard', 'skill-lint', 'dream-fence', 'dream-fence', 'mcp-auth-gate', 'mcp-auth-gate',
       'elicitation-gate', 'elicitation-gate', 'elicitation-gate', 'elicitation-gate', 'elicitation-gate',
       'tool-grant-gate', 'cache-edit-guard', 'settings-gate', 'settings-gate', 'evolve-handback-gate', 'artifact-backend-guard', 'channel-hook',
       'channel-responder-invoked', 'permission-gate', 'model-switch-gate',
