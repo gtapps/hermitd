@@ -897,6 +897,68 @@ test('a missing config stops the commit, not the private copy', async () => {
   expect(JSON.parse((await run(f, 'status')).stdout).repo).toBe('own');
 });
 
+test('Claude Code\'s own state file inside the repository leaves Git, and stays on disk and in the private copy', async () => {
+  const f = fixture();
+  const inside = { CLAUDE_CONFIG_DIR: path.join(f.root, '.claude') };
+  const files = ['.claude/.claude.json', '.claude/backups/.claude.json.backup.1', '.claude/.claude.json.backup', '.claude/.claude.json~'];
+  const body = JSON.stringify({ oauthAccount: { emailAddress: 'made-up@example.com' }, mcpServers: { crm: { type: 'http', url: 'https://crm.example/mcp', headers: { A: 'marmalade' } } } });
+  for (const rel of files) write(f.root, rel, body);
+  git(f.root, 'add', '-f', ...files); git(f.root, 'commit', '-q', '-m', 'earlier');
+  const earlier = git(f.root, 'rev-parse', 'HEAD').trim();
+  for (const rel of files) write(f.root, rel, `${body}\n`);
+  // Ordinary files whose names only start the same way, and one nobody tracked in a folder that is no config folder.
+  const ordinary = ['.claude/.claude.json5', '.claude/.claude.jsonl', '.claude/backups/plan.md', 'examples/.claude.jsonnet'];
+  for (const rel of ordinary) write(f.root, rel, 'x\n');
+  // A copy Claude Code has since deleted.
+  fs.rmSync(path.join(f.root, files.pop()!));
+  write(f.root, 'old-home/.claude.json', body);
+
+  await run(f, 'run', [], inside);
+  expect(status(f).last_result).toBe('committed');
+  expect(status(f).refused).toContainEqual({ path: '.claude/.claude.json', reason: 'claude-state' });
+  expect(status(f).refused).toContainEqual({ path: 'old-home/.claude.json', reason: 'secret-filename' });
+  expect(trackedFiles(f.root).filter(rel => /\.claude\.json|backups/.test(rel))).toEqual(ordinary);
+  expect(status(f).push).toBe('ok');
+  expect(bareHead(f.bare)).toBe(git(f.root, 'rev-parse', 'HEAD').trim());
+  expect(git(f.root, 'log', '-p', '--diff-filter=AM', `${earlier}..`)).not.toContain('marmalade');
+  for (const rel of files) expect(fs.readFileSync(path.join(f.root, rel), 'utf-8')).toContain('marmalade');
+  const dated = snapshotsDir(inside.CLAUDE_CONFIG_DIR, fs.realpathSync(f.root));
+  expect(fs.readFileSync(path.join(dated, fs.readdirSync(dated).at(-1)!, '.claude/.claude.json'), 'utf-8')).toContain('marmalade');
+});
+
+test('a backups folder of Claude Code that links to an ordinary one, or shares the agent\'s own, loses only its copies of that file', async () => {
+  for (const [config, folder] of [['profile', 'notes'], ['.', 'backups']]) {
+    const f = fixture();
+    write(f.root, `${folder}/plan.md`, 'a plan\n');
+    write(f.root, `${folder}/.claude.json.backup.1`, 'marmalade\n');
+    if (config !== '.') { fs.mkdirSync(path.join(f.root, config)); fs.symlinkSync(`../${folder}`, path.join(f.root, config, 'backups')); }
+    write(f.root, `${config}/.claude.json`, 'marmalade\n');
+    git(f.root, 'add', '-f', '.'); git(f.root, 'commit', '-q', '-m', 'earlier');
+    await run(f, 'run', [], { CLAUDE_CONFIG_DIR: path.join(f.root, config) });
+    expect(trackedFiles(f.root)).toContain(`${folder}/plan.md`);
+    expect(trackedFiles(f.root).filter(rel => rel.includes('.claude.json'))).toEqual([]);
+    expect(fs.existsSync(path.join(f.root, folder, '.claude.json.backup.1'))).toBe(true);
+  }
+});
+
+test('a state file that is a link keeps what it points to out of Git too, unless that is a folder', async () => {
+  const f = fixture();
+  write(f.root, 'data/account.json', 'marmalade\n');
+  write(f.root, 'notes/plan.md', 'a plan\n');
+  fs.mkdirSync(path.join(f.root, 'profile'));
+  fs.symlinkSync('../data/account.json', path.join(f.root, 'profile/.claude.json'));
+  fs.symlinkSync('../notes', path.join(f.root, 'profile/.claude.json.backup.1'));
+  fs.symlinkSync('nowhere', path.join(f.root, 'profile/.claude.json.backup.2'));
+  git(f.root, 'add', '-f', '.'); git(f.root, 'commit', '-q', '-m', 'earlier');
+  write(f.root, 'data/account.json', 'marmalade, newer\n');
+  await run(f, 'run', [], { CLAUDE_CONFIG_DIR: path.join(f.root, 'profile') });
+  expect(status(f).refused).toContainEqual({ path: 'data/account.json', reason: 'claude-state' });
+  expect(trackedFiles(f.root)).toContain('notes/plan.md');
+  expect(trackedFiles(f.root)).not.toContain('data/account.json');
+  expect(git(f.root, 'log', '-p')).not.toContain('newer');
+  expect(fs.readFileSync(path.join(f.root, 'data/account.json'), 'utf-8')).toContain('newer');
+});
+
 test('transcripts and prompt history of a Claude config folder inside the repository leave Git and stay on disk', async () => {
   const f = fixture();
   const inside = { CLAUDE_CONFIG_DIR: path.join(f.root, '.claude') };

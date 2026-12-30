@@ -51,9 +51,10 @@ Some paths are never committed, whatever `.gitignore` says:
 | Reason | What it covers |
 |---|---|
 | `live-state` | `.hermit/state/`. An old copy of it would replace the running agent's own |
-| `secret-filename` | `.env` and every suffixed variant of it, `*.pem`, `*.key`, `*.p12` and other key stores, SSH keys, `credentials.json`, `token.json`, `client_secret*.json`, service account files, `.npmrc`, `.netrc`, `.pypirc`, `.git-credentials`, anything under `.claude.local/` |
+| `secret-filename` | `.env` and every suffixed variant of it, `*.pem`, `*.key`, `*.p12` and other key stores, SSH keys, `credentials.json`, `token.json`, `client_secret*.json`, service account files, `.npmrc`, `.netrc`, `.pypirc`, `.git-credentials`, `.claude.json` and its copies, anything under `.claude.local/` |
 | `local-settings` | `.claude/settings.local.json` and `.hermit/claude-settings.json`, which can hold `env` values |
 | `chat-history` | Claude Code's transcripts and prompt history, when its config folder is inside the agent's folder |
+| `claude-state` | Claude Code's `.claude.json` and the copies it makes of it, when its config folder or the home folder is inside the agent's folder. It holds sign-in details and the keys of MCP servers |
 | `worktree` | `.claude/worktrees/`, the checkouts of helper sessions |
 | `report-attachment` | `.hermit/helper-reports/<id>.files/`, the copies of files a helper attached, which may come from anywhere on the host |
 | `credential-marker` | A file whose text contains a private key or a recognizable token shape (Anthropic, AWS, GitHub, GitLab, Google, OpenAI, Slack, Stripe, Telegram) |
@@ -63,7 +64,7 @@ Some paths are never committed, whatever `.gitignore` says:
 | `dependencies` | Installs and caches, such as `node_modules` and `.venv`, at any depth |
 | `transient` | Lock and temporary files, such as `*.tmp`, `*.swp` and `*.pyc` |
 
-**This is a screen, not a boundary.** It catches the obvious shapes and nothing else. A credential in a file with an ordinary name, or in a format the patterns don't know, will be committed. It is also not retroactive: a refused file that is already tracked stays at its last committed version, and anything already in history stays in history. `live-state`, `local-settings`, `chat-history` and `worktree` paths stop being tracked and stay on disk, but earlier commits still contain them.
+**This is a screen, not a boundary.** It catches the obvious shapes and nothing else. A credential in a file with an ordinary name, or in a format the patterns don't know, will be committed. It is also not retroactive: a refused file that is already tracked stays at its last committed version, and anything already in history stays in history. `live-state`, `local-settings`, `chat-history`, `claude-state` and `worktree` paths stop being tracked and stay on disk, but earlier commits still contain them.
 
 `config.env` is free-form and is committed with `config.json`. Credentials belong in `.env`.
 
