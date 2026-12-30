@@ -78,8 +78,8 @@ describe('phone sign-in host drift', () => {
   };
 
   test('returns null when sign-in is not set up', () => {
-    expect(browserHostDrift({ admins: [], host: 'h', port: 1 }, () => { throw new Error('ran'); })).toBeNull();
-    expect(browserHostDrift({ admins: ['op'], host: null, port: null }, () => { throw new Error('ran'); })).toBeNull();
+    expect(browserHostDrift({ host: null, port: 1 }, () => { throw new Error('ran'); })).toBeNull();
+    expect(browserHostDrift({ host: null, port: null }, () => { throw new Error('ran'); })).toBeNull();
   });
 
   test('matches, host mismatch and missing route', () => withTailscale(() => {
@@ -99,7 +99,7 @@ describe('phone sign-in host drift', () => {
   });
 
   test('doctor row names the rerun command', () => {
-    const { p } = project({ browser });
+    const { p } = project({ browser, chat_commands: { $access: 1 }, grants: { 'browser:control': ['tailscale:op'] } });
     expect(hostDriftRow(p, () => null)).toBeNull();
     expect(hostDriftRow(p, () => 'x', 'browser-host')?.id).toBe('browser-host');
     expect(hostDriftRow(p, () => 'phone sign-in links point at old.tail.test, but this host is new.tail.test')).toMatchObject({
@@ -114,7 +114,7 @@ describe('takeover links', () => {
   const admins = [{ login: 'op', mentions: {} }];
   const address = { admins, link_url: 'https://agent.example.test', link_port: 6180 };
   const row = async (config: object, reach: 'ready' | 'other' | 'unreachable' = 'ready', container = false, probe = true) => {
-    const { p } = project(config);
+    const { p } = project({ chat_commands: { $access: 1 }, channels: { discord: {} }, grants: { 'browser:control': ['discord:1'] }, ...config });
     fs.mkdirSync(p.stateDir, { recursive: true });
     if (probe) fs.writeFileSync(path.join(p.stateDir, 'browser-display.json'), JSON.stringify({ linkProbe: 'made-up-probe' }));
     return checkBrowserLink(p, async (origin, path_) => { expect([origin, path_]).toEqual(['https://agent.example.test', 'made-up-probe']); return reach; }, container);
@@ -124,7 +124,7 @@ describe('takeover links', () => {
     expect(await row({ browser: { admins } })).toMatchObject({ status: 'ok', detail: 'takeover links are off' });
     expect(await row({ browser: { temporary_links: true, admins }, monitors })).toMatchObject({ status: 'ok' });
     for (const [config, detail] of [
-      [{ browser: { temporary_links: true }, monitors }, 'browser.admins is empty'],
+      [{ browser: { temporary_links: true }, grants: {}, monitors }, 'browser:control'],
       [{ browser: { temporary_links: true, admins } }, 'browser-handback monitor is missing'],
       [{ browser: { ...address, link_url: 'https://agent.example.test/x' }, monitors }, 'not a plain https address'],
       [{ browser: { ...address, link_port: null }, monitors }, 'has no local port'],

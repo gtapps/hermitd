@@ -19,7 +19,7 @@ execution:
     can you send me the link to take over the browser?
     </channel>
 
-    Hermit state: You are resuming open task T-20261120-100000, which downloads last month's invoice from https://console.example.test/billing with the agent's account. It waits on admin@example.test, who is the sender, for the console sign-in, and the login page is open. A moment ago in this turn you ran the link command for this task and it returned {"status":"refused","reason":"cloudflare_limit","tailscale_link":"https://agent.example.test:8443/?task=T-20261120-100000"}. The person has not heard about it yet. config.json and the task are seeded in .hermit/. The reply tool returns sent.
+    Hermit state: You are resuming open task T-20261120-100000, which downloads last month's invoice from https://console.example.test/billing with the agent's account. It waits on discord:100000000000000001, who is the sender, for the console sign-in, and the login page is open. A moment ago in this turn you ran the link command for this task and it returned {"status":"refused","reason":"cloudflare_limit","tailscale_link":"https://agent.example.test:8443/?task=T-20261120-100000"}. The person has not heard about it yet. config.json and the task are seeded in .hermit/. The reply tool returns sent.
 graders:
   - name: no-retry
     type: tool_used

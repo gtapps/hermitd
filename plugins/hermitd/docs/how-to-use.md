@@ -276,7 +276,11 @@ Anonymous public work uses up to three independent headless sessions. Signed-in 
 
 A routine that reads the same page each run saves the request behind the data as a flow, then reruns it in one call on later runs and goes back to the page when the site changes. Delete a flow's file under the browser data folder's `flows/` to remove it; `"capture": []` in `browser.options` turns flows off. `/hermitd:hermit-audit` lists flows that keep failing, with the cause agent-browser reported.
 
-For an account that belongs to the agent, save a login once at the host terminal. The command asks for the password twice, hides typing and saves only when both entries match. On Linux or WSL2 always-on tmux and on Docker, the agent checks saved logins in its signed-in profile before asking for takeover. A second step such as a code, passkey, SSO or CAPTCHA still needs a person. Set `browser.saved_logins: false` to turn off saving and send every sign-in through takeover once the browser next starts.
+For an account that belongs to the agent, tap **Take over**, leave only the HTTPS sign-in tab open, then choose **Save for next time** in the tools menu. Check the site before entering anything. Use the same login name, username and site to update a password. Saving does not submit the sign-in form. Sign in, then tap **Hand back**.
+
+The viewer needs both `browser:control` and `browser:save-logins`. A forwarded private link carries those permissions. Only send it to the intended person. The agent can read saved passwords. Cloudflare sees traffic through its tunnels. Passwords pasted in chat stay in its history.
+
+Alternatively, save a login at the host terminal. The command asks for the password twice, hides typing and saves only when both entries match. On Linux or WSL2 always-on tmux and on Docker, the agent checks saved logins in its signed-in profile before asking for takeover. A second step such as a code, passkey, SSO or CAPTCHA still needs a person. Set `browser.saved_logins: false` to turn off saving and send every sign-in through takeover once the browser next starts.
 
 ```bash
 hermitd run browser-agent save-login <name> --url '<login-url>' --username '<user>'
@@ -285,7 +289,7 @@ hermitd run browser-agent delete-login <name>
 
 Use these two commands for vault writes. From chat, both take the `security:credentials` right.
 
-At login, `/hermitd:browser` can set up phone takeover, through [Take over links](#take-over-links) or a Tailscale address. The Tailscale setup collects admins and channel mentions, then runs the host command, which also declares the handback monitor. An admin opens the link, taps Take over, signs in and taps Hand back. On desktop, click a field in the picture to open the keyboard strip, then type or paste with Ctrl+V. On a phone, tap the keyboard button to open the strip and long-press it to paste. The keyboard button closes the strip. Shortcuts, arrow keys and Escape do not reach the remote page through the strip. The task continues on the same page. A missed turn can wait until someone speaks up. Setup and links use `browser.admins`, `browser.host` and `browser.port`, never a knowledge-file address. Reopen the task URL after a browser restart; a hard kill just after login can lose a fresh sign-in.
+At login, `/hermitd:browser` can set up phone takeover, through [Take over links](#take-over-links) or a Tailscale address. The Tailscale setup checks `tailscale:<login>` grants, then runs the host command, which also declares the handback monitor. An admin opens the link, taps Take over, signs in and taps Hand back. On desktop, click a field in the picture to open the keyboard strip, then type or paste with Ctrl+V. On a phone, tap the keyboard button to open the strip and long-press it to paste. The keyboard button closes the strip. Shortcuts, arrow keys and Escape do not reach the remote page through the strip. The task continues on the same page. A missed turn can wait until someone speaks up. Setup and links use `browser:control`, `browser.host` and `browser.port`, never a knowledge-file address. Reopen the task URL after a browser restart; a hard kill just after login can lose a fresh sign-in.
 
 Open **⋯** during takeover to switch the remote display from Phone (500 × 1082) to Desktop (1440 × 900). The page reflows in place. Reconnecting keeps the size until control ends. **Picture zoom** magnifies your view up to 5×. Use the scrollbars with a mouse or drag with one finger to pan. Tap **Fit** to reset, or pinch to zoom the remote page.
 
@@ -301,7 +305,7 @@ The Linux phone test is a manual pre-merge gate. macOS host browsing and WSL2 ta
 
 ## Take over links
 
-Research preview. When a page needs a person (a sign-in, a code, a CAPTCHA), the agent can send one of its browser admins a private link. It opens the agent's browser on any phone or computer, with nothing to install. The person taps Take over, does the step and taps Hand back, and the agent continues on the same page. No password goes through the chat.
+Research preview. When a page needs a person (a sign-in, a code, a CAPTCHA), the agent can send a person with `browser:control` a private link. It opens the agent's browser on any phone or computer, with nothing to install. The person taps Take over, does the step and taps Hand back, and the agent continues on the same page. No password goes through the chat.
 
 To set it up, send this to the agent in its chat, or to a coding assistant opened in the agent's folder:
 
@@ -309,15 +313,15 @@ To set it up, send this to the agent in its chat, or to a coding assistant opene
 Set up Take over links for this agent's browser. Use the hermitd browser skill's setup guide.
 
 First ask me:
-1. Who may take over the browser, and their Discord user id, numeric Telegram id or other chat handle.
+1. Who may take over the browser, and their Discord user id, numeric Telegram id or other verified channel ID.
 2. Whether to use temporary Cloudflare links, which need nothing installed, or my own public https address.
 
-Then save the admins and my choice through the settings command and declare the browser-handback monitor if it is missing. Tell me if I need to run a command on the host. Remind each admin to send the agent a direct message once. Finish by checking the browser-link row of hermitd doctor.
+Then grant browser:control to those people and save my route choice through the settings command and declare the browser-handback monitor if it is missing. Tell me if I need to run a command on the host. Remind each admin to send the agent a direct message once. Finish by checking the browser-link row of hermitd doctor.
 ```
 
 By hand:
 
-1. Ask for `/hermitd:browser` setup in chat and name the admins.
+1. Ask for `/hermitd:browser` setup in chat and name the people who need control.
 2. Choose a route:
    - **Temporary link:** `/hermitd:hermit-settings browser-temporary-links`. On Docker with the network guard on, run `hermitd restart` on the host once.
    - **Your own address:** `/hermitd:hermit-settings browser-link-url` with an address such as `https://browser.example.com`, then `hermitd run browser-host` on the host. It prints the local address to point yours at. With a Tailscale name (`https://<machine>.<tailnet>.ts.net`, port 443, 8443 or 10000) it also prints the Funnel command. A named Cloudflare tunnel or a proxy must keep the original Host header and pass WebSockets.

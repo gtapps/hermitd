@@ -81,7 +81,7 @@ const ROWS: readonly SettingRow[] = [
     label: 'Browser page size', hint: "page size for the agent's signed-in browser as WIDTHxHEIGHT, such as 1280x900, or 'none' for phone width; Take over still shows phone width",
     applies: "next command in the agent's browser" },
   { arg: 'browser-temporary-links', path: 'browser.temporary_links', group: 'Operational',
-    label: 'Temporary Take over links', hint: 'send browser admins a private link through Cloudflare that opens the signed-in browser with nothing to install (research preview); off closes any open link',
+    label: 'Temporary Take over links', hint: 'send people with browser:control a private link through Cloudflare that opens the signed-in browser with nothing to install (research preview); off closes any open link',
     applies: 'next sign-in request; on Docker with the network guard, after the next hermitd restart' },
   { arg: 'browser-link-url', path: 'browser.link_url', group: 'Operational',
     label: 'Take over link address', hint: "your own public https address for Take over links, such as https://agent.example.com, or 'none' (research preview)",

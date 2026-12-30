@@ -2,19 +2,34 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Server, ServerWebSocket, Socket } from 'bun';
+import { runBrowserAgent, type ViewerLogin } from './browser-agent';
 import { hermitDir } from './lib/cc-compat';
 import { browserLease, humanGeneration, persistentChromeAlive } from './lib/browser-lease';
-import { cookieValue, linkHost, linkListener, linkRoute, newSecret, recordLink, sameSecret, LINK_DISCONNECTED_MS, LINK_MAX_MS, LINK_UNCLAIMED_MS, type Link } from './lib/browser-link';
+import { browserRight, cookieValue, linkHost, linkListener, linkRoute, newSecret, recordLink, sameSecret, LINK_DISCONNECTED_MS, LINK_MAX_MS, LINK_UNCLAIMED_MS, type Link } from './lib/browser-link';
 import { displayDriver, type DisplayDriver, type Mode } from './lib/browser-size';
 import { linkControlSocket, linkDir, startTunnel, stopStaleTunnel, type TunnelStart } from './lib/browser-tunnel';
 import { isContainer } from './lib/container';
-import { browserSocketDir, browserViewerPaths, phoneViewport, viewportOverrideMarker } from './lib/browser-runtime';
+import { browserProfile, browserSocketDir, browserViewerPaths, phoneViewport, viewportOverrideMarker } from './lib/browser-runtime';
 import { readSettledConfig } from './lib/config-read';
 import { readJson } from './lib/cli';
 import { writeFileAtomic } from './lib/md-write';
 
 interface ViewerSocket { generation: number; login: string; link?: Link; bridge?: Socket; closed: boolean }
+// The automation target can differ from the visible tab. Only a single page is unambiguous.
+export async function loginOrigin(dir: string) {
+  const port = fs.readFileSync(path.join(browserProfile(dir), 'DevToolsActivePort'), 'utf8').split('\n')[0];
+  if (!/^\d+$/.test(port)) throw new Error('invalid_port');
+  const response = await fetch('http://127.0.0.1:' + port + '/json/list', { redirect: 'error', signal: AbortSignal.timeout(2000) });
+  const targets = await response.json() as { type: string; url: string }[];
+  const pages = targets.filter(target => target.type === 'page');
+  if (pages.length !== 1) return null;
+  const site = new URL(pages[0].url);
+  return site.protocol === 'https:' && !site.username && !site.password ? site.origin : null;
+}
+
 interface ViewerOptions {
+  loginOrigin?: typeof loginOrigin;
+  save?: typeof runBrowserAgent;
   display?: DisplayDriver | null;
   dir?: string; port?: number; hostname?: string; novncRoot?: string; vncSocket?: string;
   chromeAlive?: () => boolean;
@@ -66,9 +81,10 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
   if (Number.isInteger(orphaned)) release(orphaned);
   fs.rmSync(claimFile, { force: true });
   lease('restart');
-  const admins = (): string[] => readSettledConfig(dir).browser.admins.map((admin: { login: string } | null) => admin?.login);
-  const isAdmin = (login: string | null): login is string => !!login && admins().includes(login);
+  const isAdmin = (login: string | null): login is string => !!login && browserRight(dir, login);
   let active: Link | undefined;
+  let controller: { generation: number; token: string } | undefined;
+  const maySave = (login: string) => isAdmin(login) && readSettledConfig(dir).browser.saved_logins && browserRight(dir, login, 'browser:save-logins');
   // Control an ended link still holds. A busy lease refuses the release, so the sweep tries again.
   let owed: number | null = null;
   function releaseOwed() {
@@ -92,8 +108,8 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
     const age = now() - link.created;
     const browser = readSettledConfig(dir).browser;
     const human = lease('inspect').human;
-    if (!isAdmin(link.login)) endLink(link, 'recipient_removed');
-    else if (linkRoute(browser) !== link.route || (link.route === 'address' && linkHost(browser.link_url) !== link.host)) endLink(link, 'turned_off');
+    if (linkRoute(browser) !== link.route || (link.route === 'address' && linkHost(browser.link_url) !== link.host)) endLink(link, 'turned_off');
+    else if (!isAdmin(link.login)) endLink(link, 'recipient_removed');
     else if (age >= LINK_MAX_MS) endLink(link, 'max_time');
     else if (link.generation === null) { if (human) endLink(link, 'control_ended'); else if (age >= LINK_UNCLAIMED_MS) endLink(link, 'not_used'); }
     else if (human?.generation !== link.generation) endLink(link, 'control_ended');
@@ -101,6 +117,7 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
   }
   const closeStale = () => {
     const current = lease('inspect');
+    if (current.human && !isAdmin(current.human.login)) { release(current.human.generation); current.human = null; }
     for (const ws of clients) if (current.human?.generation !== ws.data.generation || !isAdmin(ws.data.login) || (ws.data.link && ws.data.link !== active)) ws.close(1000, 'Control changed');
     return current;
   };
@@ -121,9 +138,9 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
     tail = change.then(() => {}, () => {});
     return change;
   }
-  const base = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+  const base = { 'Content-Security-Policy': "frame-ancestors 'none'", 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
   const tailnetFetch: Handler = async (req, server) => {
-    const login = req.headers.get('Tailscale-User-Login');
+    const login = 'tailscale:' + (req.headers.get('Tailscale-User-Login') ?? '');
     const refuse = (error: string) => Response.json({ error }, { status: 403, headers: base });
     if (!isAdmin(login)) return refuse('browser_identity_refused');
     const browser = readSettledConfig(dir).browser;
@@ -179,6 +196,29 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
       }
       if (link && !holds(caller)) { link.refused++; return reply({ error: 'in_use' }, 409); }
     }
+    if (req.method === 'POST' && ['/login-site', '/save-login'].includes(url.pathname)) {
+      const current = () => {
+        if (link) sweepLink();
+        const human = lease('inspect').human;
+        return controller && human?.generation === controller.generation && human.login === login && human.disconnected_at === null
+          && (!link || link === active) && sameSecret(req.headers.get('x-controller') ?? undefined, controller.token) && maySave(login);
+      };
+      const refused = () => reply({ error: 'login_unavailable' }, 403);
+      if (!req.headers.get('origin')?.startsWith('https://') || !current()) return refused();
+      try {
+        const site = options.loginOrigin ?? loginOrigin;
+        const origin = await site(dir);
+        if (!origin || !current()) return refused();
+        if (url.pathname === '/login-site') return reply({ origin });
+        const { name, username, password, update, address } = await req.json() as Record<string, unknown>;
+        if (origin !== address || !current() || typeof name !== 'string' || !/^[\w][\w-]{0,99}$/.test(name)
+          || typeof username !== 'string' || !username.trim() || /^-|[\0\r\n]/.test(username)
+          || typeof password !== 'string' || !password || /[\0\r\n]/.test(password)) return refused();
+        const viewer: ViewerLogin = { password, update: update === true, authorized: async () => await site(dir) === origin && !!current() };
+        await (options.save ?? runBrowserAgent)(['save-login', name, '--url', origin, '--username', username], undefined, undefined, { viewer });
+        return viewer.result && current() ? reply({ status: viewer.result }) : refused();
+      } catch { return refused(); }
+    }
     if (upgrade && url.pathname === '/socket') {
       const current = closeStale();
       const generation = Number(url.searchParams.get('generation'));
@@ -204,7 +244,7 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
       const task = link?.task ?? url.searchParams.get('task') ?? undefined;
       if (!chromeAlive()) {
         // The refused attempt records the loss, so a task waiting on this link still wakes.
-        if (task) lease('takeover', task, { login, admins: admins() });
+        if (task) lease('takeover', task, { login, eligible: (label: string) => link ? label === login : isAdmin(label) });
         closeStale();
         if (link) endLink(link, 'browser_lost');
         return reply({ status: 'recovery', error: 'browser_lost' }, 409);
@@ -218,7 +258,8 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
       }
       // The link can end while the page resizes; control must not start after that.
       if (link) { sweepLink(); if (link !== active) return reply({ error: 'link_ended' }, 409); }
-      const result = lease('takeover', task, { login, admins: admins() });
+      if (!isAdmin(login)) return reply({ error: 'browser_identity_refused' }, 403);
+      const result = lease('takeover', task, { login, eligible: (label: string) => link ? label === login : isAdmin(label) });
       if (result.status === 'closing') return reply({ status: 'closing', error: 'browser_closing' }, 409);
       if (link) {
         link.generation = result.epoch!;
@@ -229,7 +270,11 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
       lease('disconnect', undefined, { generation: result.epoch });
       closeStale();
       await resize(result.epoch!, 'phone').catch(() => {});
-      return reply(link ? { generation: result.epoch, switchable } : { ...result, switchable });
+      if (!isAdmin(login)) { release(result.epoch!); return reply({ error: 'browser_identity_refused' }, 403); }
+      if (humanGeneration(dir) !== result.epoch) return reply({ error: 'stale_generation' }, 409);
+      controller = { generation: result.epoch!, token: newSecret() };
+      const saveToken = maySave(login) && req.headers.get('origin')?.startsWith('https://') ? controller.token : undefined;
+      return reply({ ...link ? { generation: result.epoch } : result, switchable, saveToken });
     }
     if (req.method === 'POST' && url.pathname === '/hand-back') {
       const current = lease('inspect');
@@ -279,8 +324,9 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
       } catch { ws.close(1011, 'Display connection failed'); }
     },
     message(ws, message) {
-      // Runs on every input frame; the timer below owns expiry, browser loss and revoked admins.
-      if (humanGeneration(dir) !== ws.data.generation || typeof message === 'string') { ws.close(1008, 'Control refused'); return; }
+      // Recheck on input, including between idle sweeps.
+      const link = ws.data.link;
+      if ((link && (link !== active || now() - link.created >= LINK_MAX_MS)) || !isAdmin(ws.data.login) || humanGeneration(dir) !== ws.data.generation || typeof message === 'string') { ws.close(1008, 'Control refused'); return; }
       ws.data.bridge?.write(message);
     },
     close(ws) {
@@ -294,7 +340,7 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
   function sweep() { try { releaseOwed(); sweepLink(); if (!closeStale().human && display) void resize(null, 'phone'); } catch {} }
   const timer = setInterval(sweep, 2000);
   const servers: Server<ViewerSocket>[] = [];
-  const serveLink = { fetch: linkFetch, websocket, maxRequestBodySize: 1024, idleTimeout: 60 };
+  const serveLink = { fetch: linkFetch, websocket, maxRequestBodySize: 8192, idleTimeout: 60 };
   let addressServer: Server<ViewerSocket> | undefined;
   // A taken port must not stop the Tailscale viewer that shares this process.
   if (options.address) try { servers.push(addressServer = Bun.serve<ViewerSocket>({ ...options.address, ...serveLink })); }
@@ -348,7 +394,7 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
     closeLink(url: string, reason: string) { if (active && sameSecret(new URL(url).pathname.slice(1, -1), active.secret)) endLink(active, reason, 0); },
     sweep,
     serveTailnet(listen: { hostname: string; port: number }) {
-      const server = Bun.serve<ViewerSocket>({ ...listen, fetch: tailnetFetch, websocket });
+      const server = Bun.serve<ViewerSocket>({ ...listen, maxRequestBodySize: 8192, fetch: tailnetFetch, websocket });
       servers.push(server);
       return server;
     },
