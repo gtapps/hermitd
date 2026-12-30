@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { ACCESS_KEYS, ACCESS_MARK, admitted, isNamedWork } from './access';
-import { isDict, iterChannelConfigs } from './channel-config';
+import { getEnabledChannels, isDict, iterChannelConfigs } from './channel-config';
 import { readJson } from './cli';
 import { parseKey } from './conversation-key';
 import { escapeRegExp } from './md-write';
@@ -17,6 +17,8 @@ import { writeModFolder } from './mod-bundle';
 type Json = any;
 
 export const EVAL_CHANNEL = 'evalchannel';
+/** Stands in for every channel the lab has switched off, so what is there stays out of reach. */
+const OFF_CHANNEL = 'evalchannel-off';
 type EvalPerson = { id: string; operator: boolean; groups: string[] };
 
 // --- Invented ids ------------------------------------------------------------------------------
@@ -26,6 +28,8 @@ type IdMap = {
   text: (text: string) => string;
   /** The same for a settings value, keys included. */
   value: (value: Json) => Json;
+  /** The invented address of a chat. A direct chat can carry its person's id, so a place that takes a chat asks here. */
+  chat: (key: string) => string;
   /** The invented id of each person and chat, by its real `<channel>:<id>`. */
   people: ReadonlyMap<string, string>;
   chats: ReadonlyMap<string, string>;
@@ -40,6 +44,8 @@ export function idMap(config: Json): IdMap {
   const chats = new Map<string, string>();
   const threads = new Map<string, string>();
   const counts: Record<string, number> = {};
+  const on = new Set(getEnabledChannels(config));
+  const channel = (source: string) => on.has(source) || !channels.some(([name]) => name === source) ? EVAL_CHANNEL : OFF_CHANNEL;
   const add = (map: Map<string, string>, key: string, role: string) => {
     if (!map.has(key)) map.set(key, `${role}-${counts[role] = (counts[role] ?? 0) + 1}`);
   };
@@ -49,19 +55,20 @@ export function idMap(config: Json): IdMap {
   const addChat = (key: unknown) => {
     if (typeof key !== 'string' || !key.includes(':')) return;
     const { source, chat, thread } = parseKey(key);
-    // A direct chat can carry its person's id. One name for both, or its rules would point at a chat no case can be in.
-    const direct = people.get(`${source}:${chat}`);
-    if (direct) chats.set(`${source}:${chat}`, direct);
-    else add(chats, `${source}:${chat}`, 'chat');
+    add(chats, `${source}:${chat}`, 'chat');
     if (thread) add(threads, thread, 'thread');
   };
   const each = (value: Json): [string, Json][] => isDict(value) ? Object.entries(value) : [];
 
-  for (const [name, entry] of channels) addPeople(list(entry.operators).map(id => `${name}:${id}`), 'operator');
+  // The examples ask as `operator-1` and `member-1`, so someone who is not let in takes neither name.
+  const addListed = (key: 'operators' | 'allowed_users', role: string) => {
+    for (const [name, entry] of channels) for (const id of list(entry[key])) addPeople([`${name}:${id}`], admitted(config, name, id) ? role : 'outsider');
+  };
+  addListed('operators', 'operator');
   // A group called like one of the other roles would pass its people off as that role.
-  for (const [name, items] of each(config.groups)) addPeople(items, ['operator', 'member', 'chat', 'thread'].includes(name) ? 'person' : name);
+  for (const [name, items] of each(config.groups)) addPeople(items, ['operator', 'member', 'outsider', 'chat', 'thread'].includes(name) ? 'person' : name);
   for (const rules of [config.grants, ...each(config.chat_grants).map(([, rules]) => rules)]) for (const [, items] of each(rules)) addPeople(items, 'person');
-  for (const [name, entry] of channels) addPeople(list(entry.allowed_users).map(id => `${name}:${id}`), 'member');
+  addListed('allowed_users', 'member');
 
   for (const [chat] of each(config.chat_grants)) addChat(chat);
   for (const [, route] of each(config.routes)) addChat(route?.to);
@@ -82,20 +89,22 @@ export function idMap(config: Json): IdMap {
   // A number this short identifies nobody and is more likely a count in the prose.
   const ids = [...byId.keys()].filter(id => id && !/^\d{1,4}$/.test(id)).sort((a, b) => b.length - a.length);
   const known = ids.length ? new RegExp(`(?<!\\w)((?:${[...sources].map(escapeRegExp).join('|')}):)?(${ids.map(escapeRegExp).join('|')})(?!\\w)`, 'g') : null;
-  const text = (value: string) => known ? value.replace(known, (_all, source, id) => `${source ? `${EVAL_CHANNEL}:` : ''}${byId.get(id)}`) : value;
-
-  const exact = (key: string): string | undefined => {
+  const personAt = (key: string): string | undefined => {
     const person = people.get(key);
-    if (person) return `${EVAL_CHANNEL}:${person}`;
+    return person && `${channel(parseKey(key).source)}:${person}`;
+  };
+  const chatAt = (key: string): string | undefined => {
     const { source, chat, thread } = parseKey(key);
     const name = chats.get(`${source}:${chat}`);
-    return name && `${EVAL_CHANNEL}:${name}${thread ? `~${threads.get(thread) ?? 'thread'}` : ''}`;
+    return name && `${channel(source)}:${name}${thread ? `~${threads.get(thread) ?? 'thread'}` : ''}`;
   };
+  const exact = (key: string) => personAt(key) ?? chatAt(key);
+  const text = (value: string) => known ? value.replace(known, (_all, source, id) => source ? exact(`${source}${id}`) ?? `${channel(source.slice(0, -1))}:${byId.get(id)}` : byId.get(id)!) : value;
   const value = (item: Json): Json => typeof item === 'string' ? (isNamedWork(item) ? item : exact(item) ?? text(item))
     : Array.isArray(item) ? item.map(value)
     : isDict(item) ? Object.fromEntries(Object.entries(item).map(([key, entry]) => [value(key), value(entry)]))
     : item;
-  return { text, value, people, chats };
+  return { text, value, chat: key => chatAt(key) ?? text(key), people, chats };
 }
 
 // --- Settings ----------------------------------------------------------------------------------
@@ -105,7 +114,9 @@ export function seedConfig(config: Json, ids: IdMap, version: string): { config:
   const allowed = new Set<string>();
   const operators = new Set<string>();
   const instructions: Json[] = [];
+  const on = getEnabledChannels(config);
   for (const [name, entry] of iterChannelConfigs(config)) {
+    if (!on.includes(name)) continue;
     for (const [key, id] of ids.people) {
       const user = key.slice(name.length + 1);
       if (!key.startsWith(`${name}:`) || !admitted(config, name, user)) continue;
@@ -120,12 +131,15 @@ export function seedConfig(config: Json, ids: IdMap, version: string): { config:
   const kept = ['agent_name', 'timezone', 'language', 'chat_commands', ...ACCESS_KEYS].filter(key => config[key] != null);
   const seed: Json = {
     ...Object.fromEntries(kept.map(key => [key, ids.value(config[key])])),
-    channels: { [EVAL_CHANNEL]: { allowed_users: [...allowed], operators: [...operators], ...(instructions.length && { instructions }) } },
+    ...(isDict(config.chat_grants) && { chat_grants: Object.fromEntries(Object.entries(config.chat_grants).map(([chat, rules]) => [ids.chat(chat), ids.value(rules)])) }),
+    ...(isDict(config.routes) && { routes: Object.fromEntries(Object.entries<Json>(config.routes).map(([name, route]) => [name, typeof route?.to === 'string' ? { ...route, to: ids.chat(route.to) } : route])) }),
+    channels: { [EVAL_CHANNEL]: { allowed_users: [...allowed], operators: [...operators], ...(instructions.length && { instructions }) },
+      ...([...iterChannelConfigs(config)].some(([name]) => !on.includes(name)) && { [OFF_CHANNEL]: { enabled: false } }) },
     _hermit_versions: { hermitd: version },
   };
   const people = [...allowed].map(id => ({ id, operator: operators.has(id),
     groups: Object.keys(seed.groups ?? {}).filter(name => seed.groups[name].includes?.(`${EVAL_CHANNEL}:${id}`)) }));
-  return { config: seed, people, chats: [...ids.chats.values()] };
+  return { config: seed, people, chats: [...ids.chats].filter(([key]) => on.includes(parseKey(key).source)).map(([, id]) => id) };
 }
 
 /** The same settings for the two example cases: `tool` open to operators only, and `operator-1` there even when the lab names no operator. */
@@ -136,7 +150,7 @@ export function exampleConfig(seed: Json, tool: string): Json {
     ...seed,
     chat_commands: { ...seed.chat_commands, [ACCESS_MARK]: 1 },
     grants: { ...seed.grants, [tool]: ['operators'] },
-    channels: { [EVAL_CHANNEL]: { ...channel, allowed_users: withFirst(channel.allowed_users), operators: withFirst(channel.operators) } },
+    channels: { ...seed.channels, [EVAL_CHANNEL]: { ...channel, allowed_users: withFirst(channel.allowed_users), operators: withFirst(channel.operators) } },
   };
 }
 

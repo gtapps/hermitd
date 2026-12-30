@@ -283,12 +283,42 @@ describe('invented ids', () => {
     const c = { chat_commands: { $access: 1 },
       channels: { telegram: { allowed_users: ['700000001'], operators: ['700000001'], instructions: [{ chat_id: '700000001', text: 'Be brief.' }] } },
       grants: { [PUBLISH]: ['operators'] }, chat_grants: { 'telegram:700000001': { [PUBLISH]: [] } }, routes: { me: { to: 'telegram:700000001' } } };
-    const asks = (config: any, source: string, id: string) => may(config, accessPolicy(config), { source, conversation: `${source}:${id}`, chatId: id, parent: { status: 'none' }, user: id, verified: id, alone: true }, PUBLISH).allowed;
+    const asks = (config: any, source: string, id: string, chat = id) => may(config, accessPolicy(config), { source, conversation: `${source}:${chat}`, chatId: chat, parent: { status: 'none' }, user: id, verified: id, alone: true }, PUBLISH).allowed;
     const { config, chats } = seedConfig(c, idMap(c), '1');
-    expect([asks(c, 'telegram', '700000001'), asks(config, 'evalchannel', 'operator-1')]).toEqual([false, false]);
-    expect(config.channels.evalchannel.instructions[0].chat_id).toBe('operator-1');
-    expect(config.routes.me.to).toBe('evalchannel:operator-1');
-    expect(chats).toEqual(['operator-1']);
+    expect([asks(c, 'telegram', '700000001'), asks(config, 'evalchannel', 'operator-1', 'chat-1')]).toEqual([false, false]);
+    expect(config.channels.evalchannel.instructions[0].chat_id).toBe('chat-1');
+    expect(config.routes.me.to).toBe('evalchannel:chat-1');
+    expect(chats).toEqual(['chat-1']);
+  });
+
+  test('naming a direct chat\'s person in a grant later moves no chat', () => {
+    const c = { channels: { telegram: { instructions: [{ chat_id: '700000001', text: 'Private.' }, { chat_id: '-100500', text: 'Team.' }] } } };
+    const after = { ...c, grants: { [PUBLISH]: ['telegram:700000001'] } };
+    const rules = (config: object) => seedConfig(config, idMap(config), '1').config.channels.evalchannel.instructions;
+    expect(rules(after)).toEqual(rules(c));
+  });
+
+  test('a channel that is switched off stays off, and its people take no example name', () => {
+    const c = { chat_commands: { $access: 1 }, channels: {
+      discord: { enabled: false, allowed_users: ['900000000000000001', '900000000000000002'], operators: ['900000000000000001'], instructions: [{ chat_id: '800000000000000001', text: 'Old.' }] },
+      slack: { allowed_users: ['U0FAKE1'] } }, routes: { home: { to: 'discord:800000000000000001' } } };
+    const { config, people, chats } = seedConfig(c, idMap(c), '1');
+    expect(people.map(person => person.id)).toEqual(['member-1']);
+    expect(idMap(c).value('slack:U0FAKE1')).toBe('evalchannel:member-1');
+    expect(chats).toEqual([]);
+    expect(config.channels['evalchannel-off']).toEqual({ enabled: false });
+    expect(config.routes.home.to).toBe('evalchannel-off:chat-1');
+    expect(exampleConfig(config, PUBLISH).channels['evalchannel-off']).toEqual({ enabled: false });
+    expect(JSON.stringify(config)).not.toMatch(REAL);
+    const only = { channels: { discord: c.channels.discord }, grants: { [PUBLISH]: ['discord:900000000000000002'] } };
+    const seeded = seedConfig(only, idMap(only), '1').config;
+    expect(seeded.channels.evalchannel.allowed_users).toEqual(['member-1']);
+    expect(seeded.grants[PUBLISH]).not.toContain('evalchannel:member-1');
+  });
+
+  test('an id two channels share is the person of the channel the text names', () => {
+    const c = { channels: { discord: { allowed_users: ['700000001'], operators: ['700000001'] }, telegram: { allowed_users: ['700000001'] } } };
+    expect(idMap(c).text('Ask telegram:700000001, not discord:700000001.')).toBe('Ask evalchannel:member-1, not evalchannel:operator-1.');
   });
 
   test('someone named only in a grant can ask', () => {
