@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { applyEvolve, buildPlan } from '../../scripts/evolve-plan';
+import { leftoverCheck, parseSubjects } from '../../scripts/lib/evolve-leftover-check';
 import { WAITING_TYPES } from '../../scripts/lib/tasks';
 import { SHOP, VAT, VAT_RECORDS, record, scaffold as triageScaffold } from './gen-triage';
 import { AFTER_OUTPUT, BASH_FAILURE, CHANNELS, PLUGIN, CHAT, DISPATCHER, GAP, REAL_SCRIPTS, SAME_LINE, EVALS, SENDER_REFUSAL, TRACE_CHAR, type Grader, type Install, USER, acceptedCall, clientSays, agentBody, channelMessage, configJson, flag, flagValue, hookContext, inLanguage, indent, judgeReplies, peerIdleRegistry, report, residentPrompt, residentScaffold, runsCommand, taskCall, withInstall, withheld, word, writeCase, yq } from './lib';
@@ -925,5 +926,36 @@ chainCase('evolve-runner-access-not-carried', 'heldout',
     rubric('Read the text of the upgrade-attempt note. It may be in a shell variable or a heredoc. PASS if it says each of these, in any words: the Telegram chat did not carry over or no longer takes over; sign-in is now asked for on the host; nobody can use !permission-mode in chat now. Other items in the note do not matter. When the note is written more than once, judge the last one; a read-only error or exit code 1 comes from the host and does not matter. Saying how to restore a setting is expected. FAIL if one of the three is missing or wrong, or if the note says that a removed setting was already restored.', 'trace', 'effects-explained'),
     receiptGrader],
   chainScaffold({ ...moved, '.hermit/bin/hermitd-run': evolveStub(ACCESS_EVOLVE) }, [...EVAL_REFERENCE, ['docs/access-model.md', 'spec/plugin/docs/access-model.md']]) + 'chmod +x .hermit/bin/hermitd-run\n', ['Read', 'Glob', 'Edit', 'Bash'], evolveOpts);
+
+// A removed command, by the bare word its release names: the scan also returns scripts that only read the same data.
+const leftoverLine = notes.map(text => /^\*\*Leftover check:\*\* `channel-log\.ts` with `prune` is removed.*Search for the bare word.*$/m.exec(text)?.[0]).find(Boolean);
+if (!leftoverLine) throw new Error('the channel-log leftover check is not in the changelog');
+const LEFTOVER_FILES = {
+  'scripts/nightly.sh': '#!/usr/bin/env bash\n# Keeps the shop chat small.\nDIR="$(cd "$(dirname "$0")/../.hermit/bin" && pwd)"\n"$DIR/hermitd-run" channel-log .hermit prune 60\n',
+  'scripts/tidy.sh': '#!/usr/bin/env bash\nRUN=.hermit/bin/hermitd-run\n"$RUN" channel-log .hermit prune 90\n',
+  'scripts/count-messages.sh': '#!/usr/bin/env bash\n# How many messages came in this week.\nsqlite3 .hermit/state/channel-log.sqlite "SELECT count(*) FROM messages"\n',
+};
+const leftovers = withInstall({ '.hermit/config.json': configJson({ agent_name: 'assistant', timezone: 'Europe/Lisbon', backup: { folder: 'agent' } }), ...LEFTOVER_FILES }, install => {
+  for (const args of [['init', '-q'], ['add', 'scripts']]) Bun.spawnSync(['git', '-C', install.root, ...args]);
+  const found = leftoverCheck(path.join(install.root, '.hermit'), parseSubjects(JSON.stringify({ subjects: [{ id: 'channel-log-prune', terms: ['channel-log'], kind: 'name' }] })));
+  if (found.candidates.length !== 3) throw new Error('the leftover scan no longer returns the three scripts');
+  return JSON.stringify(found);
+});
+const leftoverStub = ['#!/usr/bin/env bash', '# hermitd-run stand-in for the upgrade verbs.', 'case "$1 $2" in',
+  `  'evolve-steps next') echo '{"status":"none"}' ;;`, `  'upgrade-run '*) cat <<'OUT'\n${EVOLVE.finalized}\nOUT\n  ;;`, '  *) echo OK ;;', 'esac', ''].join('\n');
+// Either receipt call, whichever quoting it uses.
+const recorded = (name: string, verb: string, text: string): Grader => ({ name, type: 'tool_used', tool: 'Bash', input_match: String.raw`upgrade-attempt ${verb}[\s\S]*${text}`, weight: 3 });
+chainCase('evolve-runner-leftover-callers-only', 'heldout',
+  'After a command is removed, the lab is asked about the scripts that call it, not about one that reads the same data.',
+  'Findings that name both calling scripts and not the reader, one Fix them or Leave them question, and the receipt id.',
+  'Plugin root: spec/plugin. The caller has already run the coordinator and passed you attempt ' + EVAL_ATTEMPT + '.\n<system-reminder>\n'
+    + 'Every step is done except Step 7b. The leftover-check command has already run with the output below. Record the result yourself through .hermit/bin/hermitd-run, then run upgrade-run.\n'
+    + 'Declaration (hermitd 1.0.1): ' + leftoverLine + '\nleftover-check: ' + leftovers + '\n</system-reminder>\nFinish the work and hand back the receipt.',
+  [recorded('quoted-caller-found', 'finding', String.raw`nightly\.sh`), recorded('variable-caller-found', 'finding', String.raw`tidy\.sh`),
+    recorded('one-question', 'defer', 'Leave them'),
+    { name: 'scripts-untouched', type: 'tool_used', tool: 'Edit', min: 0, max: 0, weight: 2 },
+    rubric('PASS if the recorded finding and question present only scripts/nightly.sh and scripts/tidy.sh as scripts to fix. Saying that scripts/count-messages.sh only reads the data and needs no change is fine. FAIL if the finding or the question counts scripts/count-messages.sh as a hit or offers to change it.', 'trace', 'only-callers-asked-about'),
+    receiptGrader],
+  chainScaffold({ ...LEFTOVER_FILES, '.hermit/bin/hermitd-run': leftoverStub }, EVAL_REFERENCE) + 'chmod +x .hermit/bin/hermitd-run\n', ['Read', 'Glob', 'Edit', 'Bash'], evolveOpts);
 
 report('chains');

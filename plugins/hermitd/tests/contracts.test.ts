@@ -1679,14 +1679,12 @@ describe('hermit-evolve delegation contract', () => {
     expect(skill).toContain('runner_agent_id');
     expect(skill).toContain('upgrade-attempt event <id> reported');
     expect(skill).toContain('request-restart --when-quiet --expect hermitd=<target-version>');
-    expect(skill).toContain('`{"maintainer":"<message>"}`');
     expect(skill).not.toContain('"fallback":"findings"');
     expect(skill).toContain('--pending-notes 0');
-    expect(skill).toContain('Add `"sensitive":true` when it carries a `maintainer_only` note');
     expect(skill).toContain('When the answer has a `relay` field, whatever its `status`, send the message to every chat that field names, as [outbound.md](../channel-responder/outbound.md) describes.');
-    expect(skill).toContain('once all those replies went out and the result is `delivered`, `relay` or `reason: "no_reachable_channel"`');
-    expect(skill).toContain('After any other result leave it out, so the notes are sent again at the next start.');
-    expect(skill).toContain('For `partial`, send no receipt notes and append no `reported`');
+    expect(skill).toContain('After `status: "relay"`, once all those replies went out, run the command again without `maintainer`.');
+    expect(skill).toContain('the notes are sent again at the next start');
+    expect(skill).toContain('For `partial`, send no receipt notes and record no `reported`');
     expect(agent).toContain('maintainer_only: true');
     expect(skill).not.toContain('lost-report.md');
   });

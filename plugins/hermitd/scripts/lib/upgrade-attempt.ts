@@ -11,7 +11,7 @@ import { readTasks } from './tasks';
 export const EVENTS = [
   'attempt_started', 'stage', 'plan', 'no_work', 'blocked', 'cancelled', 'failed', 'apply',
   'render', 'note', 'deferred', 'finding', 'step', 'step_started',
-  'finalize_started', 'finalized', 'deploy_pending', 'handback_denied', 'report_started', 'reported',
+  'finalize_started', 'finalized', 'deploy_pending', 'handback_denied', 'report_started', 'relayed', 'reported',
   'resume_queued', 'restart_requested', 'restart_dropped', 'health', 'restored',
 ] as const;
 export const STAGES = [

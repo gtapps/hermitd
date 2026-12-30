@@ -86,6 +86,21 @@ test('qualified skill calls and routine markers retain old-name hits', () => fix
   expect(out.counts).toEqual({ brief: 2, boot: 1, reflect: 0 });
   expect(out.candidates.map((c: any) => c.line)).toEqual([1, 2, 3]);
 }));
+test('the words of a command match however they are quoted, spaced or listed, and a migrated call never does', () => fixture(false, (root, write) => {
+  const check = (terms: string[], lines: string[], to?: string) => {
+    write('CLAUDE.md', lines.join('\n'));
+    return JSON.parse(run(root, JSON.stringify({ subjects: [{ id: 's', terms, kind: 'name', ...(to && { to }) }] })).stdout.toString()).candidates.map((c: any) => lines[c.line - 1]);
+  };
+  const calls = ['.hermit/bin/hermitd-run channel-log .hermit prune 60', '"$DIR/hermitd-run" channel-log .hermit prune 60', "'hermitd-run'  'channel-log' .hermit",
+    'hermitd-run\tchannel-log .hermit', 'run([".hermit/bin/hermitd-run", "channel-log", ".hermit"])'];
+  const others = ['sqlite3 .hermit/state/channel-log.sqlite', 'hermitd-run channel-logs', 'my-hermitd-run channel-log', 'hermitd-run task list; channel-log', 'hermitd-runchannel-log'];
+  expect(check(['hermitd-run channel-log'], [...calls, ...others])).toEqual(calls);
+  // The bare word also finds a path in a variable, a call over two lines and the host command; the reader is left to judgment.
+  const hidden = ['"$RUN" channel-log .hermit prune 60', '  channel-log .hermit prune 60', 'hermitd run channel-log .hermit prune 60'];
+  expect(check(['channel-log'], [...hidden, others[0], 'channel-logs'])).toEqual([...hidden, others[0]]);
+  const moved = '"$DIR/hermitd-run"  "rc-server" cleanup';
+  expect(check(['hermitd-run rc-server'], [moved, '"$DIR/hermitd-run" rc-server stop'], 'hermitd-run rc-server cleanup')).toEqual(['"$DIR/hermitd-run" rc-server stop']);
+}));
 // The sibling hatches' reflect wrappers, as the routine-id migration leaves them.
 const wrapperRows = [
   { id: 'hermitd-fitness:weekly-coaching-patterns', schedule: '5 9 * * 1', skill: 'hermitd:reflect --check-id weekly-coaching-patterns --check hermitd-fitness:weekly-coaching-patterns', enabled: true, precheck: '.hermit/bin/fitness-weekly-patterns-gate', precheck_timeout_s: 60 },
