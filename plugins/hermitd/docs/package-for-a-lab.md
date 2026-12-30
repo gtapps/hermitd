@@ -76,10 +76,10 @@ Cover, in this order:
 
 Name a key or password only by what it is for. Write "not known" for anything you could not read, never "none". Mention only rights that differ from the defaults.
 
-When the text is finished, run `.hermit/bin/hermitd-run access .hermit people --table >> .claude.local/access-summary.md` and leave that table as it is. If `artifacts.delivery` in the config is `link`, also publish the finished file as a page and give me the link. Then tell me which lines I should check. Do not send the page to a chat.
+When the text is finished, run `.hermit/bin/hermitd-run access .hermit people --table >> .claude.local/access-summary.md` and leave that table as it is. If `artifacts.delivery` in the config is `link`, also publish the finished file with the configured `artifacts.backend`, always as a new page and never over an earlier one, and give me the link. If that fails, keep only the file. Then tell me which lines I should check. Do not send the page to a chat.
 ```
 
-The page is a file in the agent's folder. With [page delivery](config-reference.md#artifacts) set to `link` it is also a private artifact, which opens only for the holder of the agent's Claude account until they share it; with another `backend`, that server decides who can open it.
+The page is a file in the agent's folder. With [page delivery](config-reference.md#artifacts) set to `link` it is also a new private artifact, which opens only for the holder of the agent's Claude account until they share it; with another `backend`, that server decides who can open it.
 
 Read the page before you send it. The agent cannot see everything, so add these yourself:
 
