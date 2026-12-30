@@ -273,18 +273,24 @@ export function hostRepoRemotes(root: string): Set<string> {
 
 export interface GitResult { ok: boolean; stdout: string; stderr: string; }
 
-/** Never throws. safe.directory covers the Docker bind-mount uid mismatch. */
-export function git(repoDir: string, args: string[], opts: { env?: NodeJS.ProcessEnv; timeoutMs?: number; killSignal?: NodeJS.Signals; input?: string } = {}): GitResult {
+/**
+ * Never throws. safe.directory covers the Docker bind-mount uid mismatch. `killGroup` is for
+ * calls that hold no lock: at the timeout, Git and every filter or hook it started are killed.
+ */
+export function git(repoDir: string, args: string[], opts: { env?: NodeJS.ProcessEnv; timeoutMs?: number; killGroup?: boolean; input?: string } = {}): GitResult {
   try {
     const res = spawnSync('git', ['-C', repoDir, '-c', `safe.directory=${repoDir}`, ...args], {
       encoding: 'utf-8',
       timeout: opts.timeoutMs ?? 60_000,
-      killSignal: opts.killSignal,
+      ...(opts.killGroup ? { killSignal: 'SIGKILL', detached: true } : {}),
       env: opts.env,
       input: opts.input,
       // The default stops at 1 MB, less than the status of a large folder.
       maxBuffer: Infinity,
     });
+    if (opts.killGroup && (res.error as NodeJS.ErrnoException)?.code === 'ETIMEDOUT' && res.pid > 0) {
+      try { process.kill(-res.pid, 'SIGKILL'); } catch { /* nothing it started is left */ }
+    }
     return { ok: res.status === 0, stdout: res.stdout ?? '', stderr: res.stderr ?? '' };
   } catch (e: any) {
     return { ok: false, stdout: '', stderr: String(e?.message ?? e) };

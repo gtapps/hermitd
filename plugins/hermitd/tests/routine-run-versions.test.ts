@@ -69,6 +69,17 @@ describe('versions on a started row', () => {
     expect(await start(dir)).toMatchObject({ commit, dirty: true });
   }));
 
+  test('a new file in a submodule sets dirty, also when the repository ignores submodules', withDir(async (dir) => {
+    const sub = path.join(dir, 'sub');
+    git(dir, 'init', '-q', 'sub');
+    git(sub, 'commit', '-q', '--allow-empty', '-m', 'one');
+    const commit = repository(dir);
+    git(dir, 'config', 'diff.ignoreSubmodules', 'all');
+    expect(await start(dir)).toMatchObject({ commit, dirty: false });
+    fs.writeFileSync(path.join(sub, 'new'), '');
+    expect(await start(dir)).toMatchObject({ commit, dirty: true });
+  }));
+
   test('no Git leaves out the Git fields, and no commit yet only the commit', withDir(async (dir) => {
     session(dir);
     const rest = { hermitd: HERMITD, claude_code: '2.1.358', session_id: SESSION };
@@ -86,11 +97,14 @@ describe('versions on a started row', () => {
     expect(await start(agent)).toEqual({ hermitd: HERMITD, session_id: SESSION });
   }));
 
-  // Each call alone fits in the limit, and status ignores SIGTERM: only one shared, enforced limit stops it.
+  // Each call alone fits in the limit, so only a shared one stops status, which ignores SIGTERM.
+  // Its child would leave the mark, as a clean filter could, unless it is killed as well.
   test('a slow Git leaves dirty unknown once the shared limit is spent', withDir(async (dir) => {
     const commit = repository(dir);
-    expect(await start(dir, undefined, fakeGit(dir, "*rev-parse*) sleep 0.8;; *status*) trap '' TERM; sleep 1.7;;")))
+    expect(await start(dir, undefined, fakeGit(dir, "*rev-parse*) sleep 0.8;; *status*) trap '' TERM; sh -c 'sleep 1.7; touch bin/ran';;")))
       .toEqual({ hermitd: HERMITD, commit, session_id: SESSION });
+    await Bun.sleep(1500);
+    expect(fs.existsSync(path.join(dir, 'bin', 'ran'))).toBe(false);
   }));
 
   test("the repository's file watcher hook does not run", withDir(async (dir) => {

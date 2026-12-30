@@ -25,10 +25,10 @@ function folderVersion(root: string): Pick<RunVersions, 'commit' | 'dirty'> {
   // Loaded only for a start: hooks that write no `started` row import event.ts too.
   const { git } = require('../backup') as typeof import('../backup');
   const deadline = performance.now() + GIT_BUDGET_MS;
-  // `timeoutMs: 0` would mean no limit. These calls only read and hold no lock, so SIGKILL is
-  // safe, and Git cannot outlast it. A file watcher hook could, so it is off.
+  // `timeoutMs: 0` would mean no limit. These calls only read and hold no lock, so they can be
+  // killed. A file watcher hook may start its own daemon, so it is off.
   const run = (args: string[]) => git(root, ['--no-optional-locks', '-c', 'core.fsmonitor=false', ...args],
-    { timeoutMs: Math.max(1, Math.ceil(deadline - performance.now())), killSignal: 'SIGKILL' });
+    { timeoutMs: Math.max(1, Math.ceil(deadline - performance.now())), killGroup: true });
   // Before the first commit this fails on HEAD and still prints the folder. `--` keeps a file
   // named HEAD from passing as the commit.
   const head = run(['rev-parse', '--show-toplevel', 'HEAD', '--']);
@@ -39,8 +39,8 @@ function folderVersion(root: string): Pick<RunVersions, 'commit' | 'dirty'> {
   } catch {
     return {};
   }
-  // The repository's own setting can hide untracked files.
-  const status = run(['status', '--porcelain', '--untracked-files=normal']);
+  // The repository's own settings can hide untracked files and changes in submodules.
+  const status = run(['status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none']);
   // Git also exits 0 when it could not read a folder, and only warns: no output is then no proof.
   const known = status.ok && (status.stdout !== '' || status.stderr === '');
   return { ...(head.ok ? { commit } : {}), ...(known ? { dirty: status.stdout !== '' } : {}) };
