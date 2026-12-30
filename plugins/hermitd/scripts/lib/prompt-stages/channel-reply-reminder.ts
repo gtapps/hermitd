@@ -13,6 +13,7 @@ import { logMessage, isLoggingEnabled, unaddressedSince, historyBeforeReset } fr
 import path from 'node:path';
 import { readJson } from '../cli';
 import { isPaused } from '../pause';
+import { markIgnored } from '../connector-ignored';
 import { accessPolicy, admitted, standingOf, type Sender } from '../access';
 import { isAllowedSender, allowedUserIds, channelBotIdentity, chatInstructions, isPassiveChat, isPassiveChatSync, isSelfMentioned } from '../channel-auth';
 import { escapeRegExp } from '../md-write';
@@ -205,6 +206,7 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
   }
 
   if (willBlock) {
+    markIgnored(envelope);
     return { block: 'passive chat: recorded, not addressed' };
   }
 
@@ -213,6 +215,7 @@ export async function run(ctx: StageContext): Promise<StageResult | void> {
   const sender = { source: sourceKey, user: envelope.userId, verified: envelope.verifiedUserId };
   const check = senderCheckLine(ctx.config(), sender, envelope.messageId);
   if (!admitted(ctx.config(), sourceKey, envelope.userId)) {
+    markIgnored(envelope);
     // A reply instruction or skill nudge would contradict the verdict.
     ctx.suppressResponderInvoke = true;
     return { context: check };

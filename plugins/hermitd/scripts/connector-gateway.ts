@@ -9,7 +9,7 @@
  * Two listeners. Public TCP (the operator's tunnel points here): OAuth discovery,
  * registration, authorize, token, and `/mcp` with the two tools a person's AI app calls.
  * Unix socket `<store>/bridge/connector.sock` (the agent's channel dials it):
- * `GET /events`, `POST /files`, `POST /replies`, `GET /status`. The public listener serves
+ * `GET /events`, `POST /files`, `POST /replies`, `POST /ignored`, `GET /status`. The public listener serves
  * none of the socket routes; it serves each delivered file at `/files/<token>` until the link expires.
  *
  * Self-contained: Bun built-ins only, because the host lifecycle copies this file
@@ -1079,6 +1079,17 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
     return json({ file_id: id });
   }
 
+  async function ignored(req: Request): Promise<Response> {
+    let body: any;
+    try { body = await req.json(); } catch { return json({ error: 'invalid_body' }, 400); }
+    const grant = chatGrant(body?.chat_id);
+    if (!grant) return json({ error: 'unknown_chat' }, 404);
+    const id = typeof body.message_id === 'string' ? Number(/^e-(\d+)$/.exec(body.message_id)?.[1]) : NaN;
+    if (!Number.isSafeInteger(id)) return json({ error: 'invalid_message' }, 400);
+    db.run("UPDATE events SET status = 'ignored', text = NULL WHERE grant_id = ? AND id = ? AND status = 'sent'", [grant, id]);
+    return json({ status: 'ok' });
+  }
+
   async function replies(req: Request): Promise<Response> {
     let body: any;
     try { body = await req.json(); } catch { return json({ error: 'invalid_body' }, 400); }
@@ -1179,6 +1190,7 @@ export function startGateway(store: string, options: GatewayOptions = {}) {
     if (req.method === 'GET' && p === '/events') return events(req);
     if (req.method === 'POST' && p === '/files') return upload(req);
     if (req.method === 'POST' && p === '/replies') return replies(req);
+    if (req.method === 'POST' && p === '/ignored') return ignored(req);
     if (req.method === 'POST' && p === '/task-events') return taskEvent(req);
     if (req.method === 'GET' && p === '/status') return status();
     return new Response('Not found', { status: 404 });
