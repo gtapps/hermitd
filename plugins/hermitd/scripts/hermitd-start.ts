@@ -909,11 +909,12 @@ export function reconcileEnvKeys(seen: unknown, current: string[], forwarded: st
 }
 
 /**
- * Claude Code opens its own /login menu when a claude.ai login has expired. Messages from chat then
- * queue behind it unread, the `reauth` reply and the code included, so the agent's session starts
- * with the command off. `config.env` can set it to "0".
+ * Claude Code opens its own /login menu when a claude.ai login has expired, and asks before it
+ * continues a conversation that started on another account. Messages from chat then queue behind
+ * either one unread, the `reauth` reply and the code included, so the agent's session starts with
+ * both off. `config.env` can set each to "0".
  */
-const LOGIN_MENU_ENV_VAR = 'DISABLE_LOGIN_COMMAND';
+const DIALOG_OFF_ENV_VARS = ['DISABLE_LOGIN_COMMAND', 'CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG'];
 
 const UPGRADE_ENV_VARS = ['HERMIT_UPGRADE_ATTEMPT', 'HERMIT_UPGRADE_ACTOR'];
 
@@ -932,7 +933,7 @@ export function tmuxClientEnv(env: NodeJS.ProcessEnv, mode: AuthMode, configKeys
   if (mode === 'login') delete copy[TOKEN_ENV_VAR];
   for (const key of UPGRADE_ENV_VARS) delete copy[key];
   if (copy.HERMIT_RESIDENT) {
-    for (const key of [TOKEN_ENV_VAR, 'AGENT_HOOK_PROFILE', 'HERMIT_CONNECTOR_SOCKET', 'HERMIT_MANAGED', 'HERMIT_RESIDENT', LOGIN_MENU_ENV_VAR, ...configKeys]) delete copy[key];
+    for (const key of [TOKEN_ENV_VAR, 'AGENT_HOOK_PROFILE', 'HERMIT_CONNECTOR_SOCKET', 'HERMIT_MANAGED', 'HERMIT_RESIDENT', ...DIALOG_OFF_ENV_VARS, ...configKeys]) delete copy[key];
   }
   return copy;
 }
@@ -958,7 +959,7 @@ export function buildLaunchEnv(stale: string[], forwarded: string[], env: NodeJS
   // and is correctly treated as attended.
   content += `export HERMIT_MANAGED=1\nexport HERMIT_RESIDENT=1\n`;
   // Before the forwarded values, so one from `config.env` wins.
-  content += `export ${LOGIN_MENU_ENV_VAR}=1\n`;
+  for (const key of DIALOG_OFF_ENV_VARS) content += `export ${key}=1\n`;
   for (const v of forwarded) {
     const val = env[v];
     if (val !== undefined) content += `export ${v}=${shlexQuote(val)}\n`;
@@ -1550,8 +1551,8 @@ async function main(): Promise<void> {
   const shellSettings = Object.keys(project.defaults).filter(name => !(name in projectDefaults));
   if (!launcherEnv.HERMIT_RESIDENT) for (const name of shellSettings) clientEnv[name] = launcherEnv[name];
   const authMode = resolveAuthMode(config, defaultConfigDir());
-  // Inside the agent this is the last launch's default, which would win over `config.env`.
-  if (launcherEnv.HERMIT_RESIDENT) delete process.env[LOGIN_MENU_ENV_VAR];
+  // Inside the agent these are the last launch's defaults, which would win over `config.env`.
+  if (launcherEnv.HERMIT_RESIDENT) for (const key of DIALOG_OFF_ENV_VARS) delete process.env[key];
   const configKeys = Object.keys(resolveHermitEnv(config));
   const priorRuntime = readRuntimeJson();
   const envKeysSeen = priorRuntime?.env_keys_seen;

@@ -88,13 +88,14 @@ Claude Code can ask a question before a session begins, for example to approve a
 
 Claude Code can open a question that only its own terminal can answer, and chat messages wait until someone does. The agent's watchdog sends one alert, but Claude Code does not tell it which question is open. Run `hermitd attach` in a terminal on that computer, answer what is on screen, then detach with `Ctrl+B, D`.
 
-One cause is a changed account: the computer is now signed in to a different Claude account than the one the conversation started with. Choose what happens to the conversation:
-
-- **Keep it:** attach and choose to continue. This shares the conversation's history with the new account.
-- **Go back:** sign in to the original account on that computer, then run `hermitd restart`.
-- **Start over:** run `hermitd restart --fresh` for a new conversation on the new account.
-
 No chat gets the alert unless [`send.technical`](config-reference.md#access-and-delivery) names one. The watchdog always records `stall-question-detected` in `.hermit/state/watchdog-events.jsonl`. Choose a chat whose people can reach the computer.
+
+## Agent Continues After an Account Change
+
+When the computer is signed in to a different Claude account than the one the conversation started with, the agent continues the conversation by default. The new account then gets the old conversation's history. A sign-in through the agent's own `reauth` flow that switches accounts is different: the agent restarts with a new conversation.
+
+- **Start over:** run `hermitd restart --fresh` for a new conversation on the new account.
+- **Be asked first:** set [`CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG`](config-reference.md#env-environment-variables) to `"0"` and restart the agent before the account changes. Claude Code then asks on that computer, and chat messages wait until someone answers.
 
 ## Agent Runs in Auto Mode Instead of Bypass Mode
 
