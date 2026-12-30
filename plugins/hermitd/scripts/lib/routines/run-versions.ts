@@ -25,18 +25,22 @@ function folderVersion(root: string): Pick<RunVersions, 'commit' | 'dirty'> {
   // Loaded only for a start: hooks that write no `started` row import event.ts too.
   const { git } = require('../backup') as typeof import('../backup');
   const deadline = performance.now() + GIT_BUDGET_MS;
-  // `timeoutMs: 0` would mean no limit.
-  const run = (args: string[]) => git(root, ['--no-optional-locks', ...args], { timeoutMs: Math.max(1, Math.ceil(deadline - performance.now())) });
+  // `timeoutMs: 0` would mean no limit. These calls only read and hold no lock, so SIGKILL is
+  // safe, and Git cannot outlast it.
+  const run = (args: string[]) => git(root, ['--no-optional-locks', ...args],
+    { timeoutMs: Math.max(1, Math.ceil(deadline - performance.now())), killSignal: 'SIGKILL' });
+  // Before the first commit this fails on HEAD and still prints the folder.
   const head = run(['rev-parse', '--show-toplevel', 'HEAD']);
-  if (!head.ok) return {};
   const [top, commit] = head.stdout.trim().split('\n');
+  if (!top) return {};
   try {
     if (fs.realpathSync(top) !== fs.realpathSync(root)) return {};
   } catch {
     return {};
   }
-  const status = run(['status', '--porcelain']);
-  return { commit, ...(status.ok ? { dirty: status.stdout !== '' } : {}) };
+  // The repository's own setting can hide untracked files.
+  const status = run(['status', '--porcelain', '--untracked-files=normal']);
+  return { ...(head.ok ? { commit } : {}), ...(status.ok ? { dirty: status.stdout !== '' } : {}) };
 }
 
 export function runVersions(hermitRoot: string): RunVersions {

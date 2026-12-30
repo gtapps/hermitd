@@ -54,18 +54,19 @@ describe('versions on a started row', () => {
     expect(Object.keys(rows(dir).at(-1)).sort()).toEqual(['delivery', 'event', 'routine_id', 'ts']);
   }));
 
-  test('a new file sets dirty', withDir(async (dir) => {
+  test('a new file sets dirty, also when the repository hides untracked files', withDir(async (dir) => {
     const commit = repository(dir);
+    git(dir, 'config', 'status.showUntrackedFiles', 'no');
     fs.writeFileSync(path.join(dir, 'new-skill.md'), 'x');
     expect(await start(dir)).toMatchObject({ commit, dirty: true });
   }));
 
-  test('no Git, or a repository with no commit, leaves out only the Git fields', withDir(async (dir) => {
+  test('no Git leaves out the Git fields, and no commit yet only the commit', withDir(async (dir) => {
     session(dir);
     const rest = { hermitd: HERMITD, claude_code: '2.1.358', session_id: SESSION };
     expect(await start(dir)).toEqual(rest);
     git(dir, 'init', '-q');
-    expect(await start(dir)).toEqual(rest);
+    expect(await start(dir)).toEqual({ ...rest, dirty: true });
   }));
 
   test('a folder inside a larger repository does not claim its commit', withDir(async (dir) => {
@@ -80,8 +81,10 @@ describe('versions on a started row', () => {
     const commit = repository(dir);
     const bin = path.join(dir, 'bin');
     fs.mkdirSync(bin);
-    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$*" in *status*) exec sleep 30;; esac\nexec "${Bun.which('git')}" "$@"\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$*" in *status*) trap '' TERM; sleep 20;; esac\nexec "${Bun.which('git')}" "$@"\n`, { mode: 0o755 });
+    const began = performance.now();
     expect(await start(dir, undefined, { PATH: `${bin}:${process.env.PATH}` })).toEqual({ hermitd: HERMITD, commit, session_id: SESSION });
+    expect(performance.now() - began).toBeLessThan(15_000);
   }));
 
   test("another session's file, or none, leaves out the Claude Code version", withDir(async (dir) => {

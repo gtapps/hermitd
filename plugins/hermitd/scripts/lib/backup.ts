@@ -274,11 +274,12 @@ export function hostRepoRemotes(root: string): Set<string> {
 export interface GitResult { ok: boolean; stdout: string; stderr: string; }
 
 /** Never throws. safe.directory covers the Docker bind-mount uid mismatch. */
-export function git(repoDir: string, args: string[], opts: { env?: NodeJS.ProcessEnv; timeoutMs?: number; input?: string } = {}): GitResult {
+export function git(repoDir: string, args: string[], opts: { env?: NodeJS.ProcessEnv; timeoutMs?: number; killSignal?: NodeJS.Signals; input?: string } = {}): GitResult {
   try {
     const res = spawnSync('git', ['-C', repoDir, '-c', `safe.directory=${repoDir}`, ...args], {
       encoding: 'utf-8',
       timeout: opts.timeoutMs ?? 60_000,
+      killSignal: opts.killSignal,
       env: opts.env,
       input: opts.input,
       // The default stops at 1 MB, less than the status of a large folder.
