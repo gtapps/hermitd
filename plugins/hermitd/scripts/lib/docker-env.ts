@@ -1,7 +1,7 @@
 // One assignment. A quoted value may span lines, so text inside it is never taken for another one.
-const ASSIGNMENT = /^[ \t]*(?:export[ \t]+)?([A-Za-z_]\w*)[ \t]*[=:][ \t]*('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|[^\r\n]*)/gms;
+const ASSIGNMENT = /^[ \t]*(?:export[ \t]+)?([A-Za-z_][\w.-]*)[ \t]*[=:][ \t]*('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|[^\r\n]*)/gms;
 
-const ESCAPES: Record<string, string> = { n: '\n', r: '\r', t: '\t' };
+const ESCAPES: Record<string, string> = { a: '\x07', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v' };
 
 /**
  * The lines of `.env` whose value reached a Docker agent without part of its text, because Compose
@@ -23,9 +23,11 @@ export function shortenedLines(text: string, delivered: Record<string, string>):
     // Unquoted text has no escapes, so its backslashes are doubled to stay as they are.
     const value = quoted ? raw.slice(1, -1) : raw.replace(/\s+#.*$/, '').trimEnd().replaceAll('\\', '\\\\');
     let shortened = false;
-    const read = value.replace(/\\([nrt"$\\])|\$(?:(\$)|\{(\w+)\}|([A-Za-z_]\w*))/g, (_, escape, escaped, braced, plain) => {
+    const read = value.replace(/\\([abfnrtv"$\\])|\$(?:(\$)|\{(\w+)(?:(:?)-([^{}$\\]*))?\}|([A-Za-z_]\w*))/g, (_, escape, escaped, braced, colon, fallback, plain) => {
       if (escape) return ESCAPES[escape] ?? escape;
-      if (!escaped && assignments.has(braced ?? plain)) return delivered[braced ?? plain] ?? '';
+      const known = !escaped && assignments.has(braced ?? plain) ? delivered[braced ?? plain] ?? '' : undefined;
+      if (fallback !== undefined && (known === undefined || (colon && !known))) return fallback;
+      if (known !== undefined) return known;
       shortened = true;
       return escaped ? '$' : '';
     });

@@ -25,6 +25,8 @@ describe('shortenedLines', () => {
     ['X=y$constructor', 'y'],
     ['X="q\\"r$ABSENT"', 'q"r'],
     ['X="t\\tn\\nr\\r$ABSENT"', 't\tn\nr\r'],
+    ['X="\\a\\b\\f\\v$ABSENT"', '\x07\b\f\v'],
+    ['X=${ABSENT:-http://a.test}/p$ABSENT', 'http://a.test/p'],
     ['X="b\\\\$ABSENT"', 'b\\'],
     ['X="o\\q$ABSENT"', 'o\\q'],
     ['X=t\\t$ABSENT', 't\\t'],
@@ -34,6 +36,17 @@ describe('shortenedLines', () => {
 
   test('reports a name that only the image defines, which Compose does not know', () => {
     expect(shortenedLines('X=a$FROM_IMAGE', { X: 'a', FROM_IMAGE: '/opt' })).toEqual([1]);
+  });
+
+  test('reads a default as Compose does when the name is empty or set', () => {
+    expect(shortenedLines('B=\nX=${B-d}/$ABSENT', { B: '', X: '/' })).toEqual([2]);
+    expect(shortenedLines('B=\nX=${B:-d}/$ABSENT', { B: '', X: 'd/' })).toEqual([2]);
+    expect(shortenedLines('B=v\nX=${B:-d}/$ABSENT', { B: 'v', X: 'v/' })).toEqual([2]);
+  });
+
+  test('reads names with dots and dashes', () => {
+    expect(shortenedLines('app.key=p$ABSENT', { 'app.key': 'p' })).toEqual([1]);
+    expect(shortenedLines("X=p\nAPP-NOTES='\nX=p$OTHER\n'", { X: 'p', 'APP-NOTES': '\nX=p$OTHER\n' })).toEqual([]);
   });
 
   test('counts lines past a value that spans several', () => {
@@ -49,6 +62,7 @@ describe('shortenedLines', () => {
     ['text inside a quoted value', "X=p\nY='\nX=p$OTHER\n'", { X: 'p', Y: '\nX=p$OTHER\n' }],
     ['an empty value before another line', 'X=\nB=a', { X: '', B: 'a' }],
     ['a default', 'X=${ABSENT:-ok}', { X: 'ok' }],
+    ['a default next to a name from the host shell', 'X=${ABSENT:-ok}$SHELL_NAME', { X: 'okhost' }],
     ['an escaped dollar', 'X="a\\$b"', { X: 'a$b' }],
     ['an escaped dollar after an escaped backslash', 'X="d\\\\\\$b"', { X: 'd\\$b' }],
     ['GH_TOKEN, which the Compose file sets', 'GH_TOKEN=$SHELL_NAME', { GH_TOKEN: '' }],
