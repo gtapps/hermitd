@@ -202,6 +202,11 @@ for (const channel of ['telegram', 'custom'] as const) test(`where the agent onl
     expect(await inThread(chat)).toBe(1);
     seedTask(a.dir, 'note', id, ['--muted', 'true']);
     expect(await inThread(chat)).toBe(0);
+    // A question of the agent's that waits there does not unmute it.
+    const question = seedTask(a.dir, 'open', undefined, ['--title', 'Which one?', '--requester', 'agent', '--done', 'Answered', '--conversation', `${channel}:${chat}~7`,
+      '--waiting-on', 'chat', '--decision', JSON.stringify({ purpose: 'input', authority: 'chat', generation: 1 })]).id;
+    expect(await inThread(chat)).toBe(0);
+    fs.rmSync(file(question));
     seedTask(a.dir, 'cancel', id, ['--actor', 'host'], 'over');
     expect(await inThread(chat)).toBe(0);
     seedTask(a.dir, 'cancel', open(`${channel}:${chat}~7`), ['--actor', 'host'], 'over');

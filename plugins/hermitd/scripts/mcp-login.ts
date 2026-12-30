@@ -25,7 +25,7 @@ import { enqueue, modLoadedForResident } from './lib/harness-mod';
 import { acquireLock, releaseLock } from './lib/lockfile';
 import { writeFileAtomic } from './lib/md-write';
 import { loadMessages, type MessageKey } from './lib/messages';
-import { conversationRecords, type Task } from './lib/tasks';
+import { agentQuestion, conversationRecords, type Task } from './lib/tasks';
 
 /** How long a link can be answered. `claude mcp login` gives up 5 minutes after it starts (probed on 2.1.358) and has no setting for it. */
 export const SIGN_IN_MINUTES = 4;
@@ -135,8 +135,9 @@ async function overheard(dir: string, config: any, env: ChannelEnvelope, chat: s
   const open = here.filter(task => task.status === 'open');
   let quiet: boolean;
   if (here.length && await classifyChat(dir, config, env.sourceKey, env.chatId, env.thread) === 'thread') {
-    // A task's own thread stays the agent's after the task closes.
-    quiet = open.length ? open.every(task => task.muted) : here.sort((a, b) => a.closed_at!.localeCompare(b.closed_at!)).at(-1)!.muted;
+    // Its work decides before a question does, and it stays the agent's after the task closes.
+    const work = open.filter(task => !agentQuestion(task));
+    quiet = open.length ? work.length < 2 && (work[0] ?? open[0]!).muted : here.sort((a, b) => a.closed_at!.localeCompare(b.closed_at!)).at(-1)!.muted;
   } else quiet = !open.some(task => task.kind !== 'proposal') && await isPassiveChat(dir, config, env.sourceKey, env.chatId);
   return quiet && !await isSelfMentioned(dir, config, env.sourceKey, env.chatId, env.body, env);
 }
