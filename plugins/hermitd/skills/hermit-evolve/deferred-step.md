@@ -4,7 +4,7 @@
 
 Upgrade resolution closes the linked tasks with their outcomes. This procedure replaces the general question-only close step. Do not run `task close` after resume or record.
 
-Read the saved decision through `.hermit/bin/hermitd-run evolve-steps resume <step-id> --attempt <attempt-id>`. If the command returns `done`, `reverted` or `skipped`, report the saved outcome without applying or recording the step again. For `decision_close_failed:<step-id> <attempt-id>`, rerun resume with those identifiers to retry task closure only. If the task remains open, review the decision history.
+Read the saved decision through `.hermit/bin/hermitd-run evolve-steps resume <step-id> --attempt <attempt-id>`. If the command returns `done`, `reverted` or `skipped`, report the saved outcome without applying or recording the step again, and say what its `note` says when it has one. For `decision_close_failed:<step-id> <attempt-id>`, rerun resume with those identifiers to retry task closure only. If the task remains open, review the decision history.
 
 Proceed when the output includes the recorded answer for this step's decision generation. Apply that branch, keeping existing settings and file approval rules, then record its outcome using `evolve-steps record`. An older instruction that names `.hermit/OPERATOR.md` means `.hermit/INSTRUCTIONS.md` once the old file is gone. If the task still waits for an answer, leave the instruction pending.
 
@@ -12,4 +12,4 @@ If `evolve-steps record` returns `failed` after Retry, run `.hermit/bin/hermitd-
 
 If `evolve-steps record <step-id> <outcome> --attempt <attempt-id>` returns `unlisted_files`, name each `file` in your reply, say it changed while this step was open and the step did not list it, and offer to put it back. `copy` is the file as the step found it, and `null` means the file is new. Put a file back only when asked, because someone else may have made the change.
 
-When the step is recorded and the upgrade is still blocked, continue it with `.hermit/bin/hermitd-run upgrade-run --attempt <attempt-id> --context full`.
+When the step is recorded and the upgrade is still blocked, continue it with `.hermit/bin/hermitd-run upgrade-run --attempt <attempt-id> --context full`. Handle its result as in [Execution routing](SKILL.md#execution-routing) step 3: more prose work goes to the runner, and a finished or blocked upgrade goes to Step 10.

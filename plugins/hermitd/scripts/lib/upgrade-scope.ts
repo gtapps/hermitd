@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { sha256 } from './hash';
 import { writeFileAtomic } from './md-write';
-import { appendEvent, attemptDir, join, readReceipt, withLock } from './upgrade-attempt';
-import { latestLedgerRows, recordLedgerRow } from './upgrade-ledger';
+import { appendEvent, attemptDir, join, listAttempts, readReceipt, withLock } from './upgrade-attempt';
+import { latestLedgerRows, readLedger, recordLedgerRow } from './upgrade-ledger';
 import { OPERATOR_OWNED_FILES } from './upgrade-steps';
 
 const REFRESH_MS = 30_000;
@@ -95,26 +95,42 @@ function stateEqual(a: FileState | null, b: FileState | null): boolean {
   return a?.hash === b?.hash && a?.mode === b?.mode;
 }
 
-const stepFile = (stepId: string) => path.join('steps', sha256(stepId).slice(0, 20) + '.json');
+// One record for each run of a step: every recorded outcome adds a ledger row, so a record a crash left behind is not used again.
+const stepFile = (dir: string, stepId: string) => path.join('steps',
+  `${sha256(stepId).slice(0, 20)}-${readLedger(dir).filter(row => row.step_id === stepId).length}.json`);
 
 /** Records the operator's files as a step finds them, so it answers only for later changes. A step picked up again keeps its first record. */
 export function startStep(dir: string, id: string, stepId: string, interrupted = false): void {
   withLock(dir, 'step_start', () => {
     snapshotOperatorFiles(dir, id);
     const folder = attemptDir(dir, id);
-    if (interrupted || readHashes(path.join(folder, stepFile(stepId)))) return;
-    const start: FileHashes = {};
-    for (const [file, data] of scan(path.dirname(dir))) {
-      start[file] = data.state;
-      // Named by content, so a retried step never replaces an earlier copy.
-      if (!savedCopy(folder, file, data.state)) save(folder, path.join('copies', data.state.hash), data.bytes);
+    const name = stepFile(dir, stepId);
+    if (readHashes(path.join(folder, name))) return;
+    // Named by content, so a retried step never replaces an earlier copy.
+    const keep = (file: string, state: FileState, bytes: () => Buffer | undefined) => {
+      const data = savedCopy(folder, file, state) ? undefined : bytes();
+      if (data) save(folder, path.join('copies', state.hash), data);
+    };
+    let start: FileHashes = {};
+    if (interrupted) {
+      const from = listAttempts(dir).map(attempt => attemptDir(dir, attempt.attempt_id)).find(other => readHashes(path.join(other, name)));
+      // Started by a version that kept no record.
+      if (!from) return;
+      start = readHashes(path.join(from, name))!;
+      for (const [file, state] of Object.entries(start)) {
+        keep(file, state, () => {
+          const copy = savedCopy(from, file, state);
+          return copy ? capture(from, copy)?.bytes : undefined;
+        });
+      }
+    } else {
+      for (const [file, data] of scan(path.dirname(dir))) {
+        start[file] = data.state;
+        keep(file, data.state, () => data.bytes);
+      }
     }
-    save(folder, stepFile(stepId), JSON.stringify(start) + '\n');
+    save(folder, name, JSON.stringify(start) + '\n');
   }, { attemptId: id, refreshMs: REFRESH_MS });
-}
-
-export function endStep(dir: string, id: string, stepId: string): void {
-  fs.rmSync(path.join(attemptDir(dir, id), stepFile(stepId)), { force: true });
 }
 
 // `last/` holds copies in attempts begun by an earlier version.
@@ -129,7 +145,7 @@ export function auditScope(dir: string, id: string, stepId: string, touches: str
     const folder = attemptDir(dir, id);
     const baseline = readHashes(path.join(folder, 'hashes.json'));
     if (!baseline) throw new Error('missing_upgrade_snapshot');
-    const record = readHashes(path.join(folder, stepFile(stepId)));
+    const record = readHashes(path.join(folder, stepFile(dir, stepId)));
     const start = record ?? baseline;
     const live = scan(path.dirname(dir));
     const changes = [...new Set([...Object.keys(start), ...live.keys()])].flatMap(file => {
@@ -139,9 +155,9 @@ export function auditScope(dir: string, id: string, stepId: string, touches: str
     });
     const allowed = touches.map(pattern => new Bun.Glob(pattern));
     const outside = kind === 'script' ? [] : changes.filter(change => !allowed.some(glob => glob.match(change.file)));
-    // Undo takes back only what the upgrade changed: a file someone else changed first stays out, and so does
-    // everything when no record shows how the step found the files.
-    const own = record ? changes.filter(({ file, before }) => stateEqual(baseline[file] ?? null, before)) : [];
+    // Undo takes back only what the upgrade alone changed. A file someone else changed first stays out, and so does an
+    // unlisted one, which someone else may have changed meanwhile, and everything when no record shows how the step found the files.
+    const own = record ? changes.filter(change => !outside.includes(change) && stateEqual(baseline[change.file] ?? null, change.before)) : [];
     for (const { file, after } of own) {
       if (after) baseline[file] = after;
       else delete baseline[file];
@@ -178,13 +194,13 @@ export function restoreUpgradeFiles(dir: string, id: string) {
     const skipped: string[] = [];
     const operator_edits: { file: string; source: string | null }[] = [];
     const latest = latestLedgerRows(dir);
-    const stepped = new Set([...latest.values()].filter(row => row.attempt_id === id).flatMap(row => row.touched));
+    const stepped = new Set(readLedger(dir).filter(row => row.attempt_id === id).flatMap(row => row.touched));
     for (const file of new Set([...Object.keys(before), ...Object.keys(last), ...stepped])) {
       if (file === CONFIG || !OPERATOR_OWNED_FILES.some(pattern => new Bun.Glob(pattern).match(file))) continue;
       const original = before[file] ?? null;
       const final = last[file] ?? null;
       if (stateEqual(original, final)) {
-        // Someone else changed it before a step did: left alone, but named.
+        // Not the upgrade's alone: left as it is, but named.
         if (stepped.has(file) && !stateEqual(original, capture(root, file)?.state ?? null)) skipped.push(file);
         continue;
       }

@@ -257,9 +257,58 @@ test('an unlisted edit is reported with the exact path of its earlier copy, and 
   expect(fs.readFileSync(path.join(cwd, unlisted[0].copy!), 'utf8')).toBe('lab edit before the step');
   expect(notes(dir, id)).toMatchObject([{ step_id: step.id, maintainer_only: true, operator_action: false }]);
   expect(notes(dir, id)[0].text).toContain(`.hermit/HEARTBEAT.md (as it was: ${unlisted[0].copy}), .hermit/knowledge-schema.md (new)`);
-  // Undo takes back the step's own file, and names the one the lab had changed first.
-  expect(restoreUpgradeFiles(dir, id)).toMatchObject({ files: ['.hermit/knowledge-schema.md'], skipped: ['.hermit/HEARTBEAT.md'] });
+  // Someone else may have made an unlisted change, so undo names it and leaves it.
+  expect(restoreUpgradeFiles(dir, id)).toMatchObject({ files: [], skipped: ['.hermit/HEARTBEAT.md', '.hermit/knowledge-schema.md'] });
   expect(fs.readFileSync(file, 'utf8')).toBe('changed by the step');
+  expect(fs.readFileSync(hermit(cwd, 'knowledge-schema.md'), 'utf8')).toBe('made by the step');
+}));
+
+test('undo takes back what only the upgrade changed, and names a shared file that a retry did not touch again', withDir(cwd => {
+  const { dir, id, step } = fixture(cwd);
+  const shared = hermit(cwd, 'HEARTBEAT.md');
+  const own = hermit(cwd, 'knowledge-schema.md');
+  const listed = { ...proseOf(step), touches: ['.hermit/*.md'] };
+  fs.writeFileSync(own, 'original');
+  snapshotOperatorFiles(dir, id);
+  fs.writeFileSync(shared, 'lab file');
+  nextStep(dir, id, [listed]);
+  fs.writeFileSync(shared, 'lab file and step');
+  fs.writeFileSync(own, 'changed by the step');
+  recordStep(dir, id, listed, 'failed');
+  nextStep(dir, id, [listed]);
+  recordStep(dir, id, listed, 'done');
+  expect(notes(dir, id)).toEqual([]);
+  expect(restoreUpgradeFiles(dir, id)).toMatchObject({ files: ['.hermit/knowledge-schema.md'], skipped: ['.hermit/HEARTBEAT.md'] });
+  expect(fs.readFileSync(own, 'utf8')).toBe('original');
+  expect(fs.readFileSync(shared, 'utf8')).toBe('lab file and step');
+}));
+
+test('a start record left behind by a crash is not used for the next try', withDir(cwd => {
+  const { dir, id, step } = fixture(cwd);
+  const file = hermit(cwd, 'HEARTBEAT.md');
+  nextStep(dir, id, [proseOf(step)]);
+  // The crash came after the outcome was saved and before its receipt.
+  recordLedgerRow(dir, { step_id: step.id, kind: 'prose', status: 'failed', hash: step.hash, attempt_id: id, touched: [], at: new Date().toISOString() });
+  fs.writeFileSync(file, 'lab file');
+  nextStep(dir, id, [proseOf(step)]);
+  recordStep(dir, id, proseOf(step), 'done');
+  expect(notes(dir, id)).toEqual([]);
+}));
+
+test('a step picked up by a later attempt is checked against its first start', withDir(cwd => {
+  const { dir, id, step } = fixture(cwd);
+  const file = hermit(cwd, 'HEARTBEAT.md');
+  snapshotOperatorFiles(dir, id);
+  fs.writeFileSync(file, 'lab file');
+  nextStep(dir, id, [proseOf(step)]);
+  fs.writeFileSync(file, 'made by the step');
+  const later = mint(dir, { source: 'evolve' }).attempt_id;
+  expect(later).not.toBe(id);
+  nextStep(dir, later, [{ ...proseOf(step), interrupted: true }]);
+  recordStep(dir, later, proseOf(step), 'done');
+  const [{ copy }] = readReceipt(dir, later).at(-1)!.unlisted_files as { copy: string }[];
+  expect(copy).toContain(later);
+  expect(fs.readFileSync(path.join(cwd, copy), 'utf8')).toBe('lab file');
 }));
 
 test('a change made before a step starts is not put down to it', withDir(async cwd => {

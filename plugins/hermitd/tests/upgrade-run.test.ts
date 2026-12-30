@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { buildPlan } from '../scripts/evolve-plan';
-import { nextStep, pendingStepWork, recordStep, runScriptStep } from '../scripts/evolve-steps';
+import { nextStep, pendingStepWork, recordStep, runScriptStep, resumeStep } from '../scripts/evolve-steps';
 import { upgradeRun } from '../scripts/upgrade-run';
 import { appendEvent, join, mint, readReceipt } from '../scripts/lib/upgrade-attempt';
 import { readLedger, recordLedgerRow } from '../scripts/lib/upgrade-ledger';
@@ -111,8 +111,8 @@ test('an upgrade step that meets a running backup asks to retry, and the retry s
 }));
 
 test('the next upgrade closes an old keep or revert question, changes no file and says so', withDir(async cwd => {
-  for (const reply of [null, 'Revert changes']) {
-    const at = path.join(cwd, reply ? 'answered' : 'open');
+  for (const [name, reply] of [['open', null], ['answered', 'Revert changes'], ['crashed', null], ['resumed', 'Revert changes']] as const) {
+    const at = path.join(cwd, name);
     fs.mkdirSync(path.join(at, '.hermit/state'), { recursive: true });
     const { dir, id: old, root, list } = fixture(at, '1. Tell the operator.\n\n');
     fs.writeFileSync(path.join(dir, 'HEARTBEAT.md'), 'as it was');
@@ -131,11 +131,13 @@ test('the next upgrade closes an old keep or revert question, changes no file an
     appendEvent(dir, old, 'deferred', { source: 'hermitd@1.0.1', step_id: step.id, instruction, options, task_id, generation: 1, decision_kind: 'scope' });
     const row = { step_id: step.id, kind: step.kind, status: 'failed' as const, hash: step.hash, touched: [] };
     recordLedgerRow(dir, { ...row, attempt_id: old, at: new Date().toISOString() });
-    appendEvent(dir, old, 'step', { ...row, scope_task_id: null });
+    if (name !== 'crashed') appendEvent(dir, old, 'step', { ...row, scope_task_id: null });
     appendEvent(dir, old, 'blocked', { reason: 'steps_failed' });
     if (reply) mutateTask(dir, 'answer', task_id, { local: true, reply }, '');
 
-    const { attempt_id: id } = mint(dir, { source: 'evolve' });
+    const id = name === 'resumed' ? old : mint(dir, { source: 'evolve' }).attempt_id;
+    // An answer that reaches the agent before the next upgrade closes the question too, and never says to revert.
+    if (name === 'resumed') expect(resumeStep(dir, id, step.id)).toEqual({ id: step.id, task_id, status: 'done', note: expect.stringContaining('no file was changed') });
     expect(await upgradeRun(dir, id, 'full', root, list)).toMatchObject({ state: 'finalized' });
     expect(fs.readFileSync(path.join(dir, 'HEARTBEAT.md'), 'utf8')).toBe('changed');
     expect(readTasks(dir).filter(task => task.status === 'open')).toEqual([]);

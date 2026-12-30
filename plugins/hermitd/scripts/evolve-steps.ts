@@ -11,7 +11,7 @@ import {
 } from './lib/upgrade-attempt';
 import { STEP_STATUSES, askedAfter, stepDeferral, stepReceipt, rowDecision, latestLedgerRows, readLedger, recordLedgerRow, recordedAnswer, type LedgerRow, type PendingStep, type StepStatus } from './lib/upgrade-ledger';
 import { stepArgv } from './lib/upgrade-steps';
-import { auditScope, endStep, startStep, type UnlistedFile } from './lib/upgrade-scope';
+import { auditScope, startStep, type UnlistedFile } from './lib/upgrade-scope';
 import { sha256 } from './lib/hash';
 
 const ownRoot = path.resolve(import.meta.dir, '..');
@@ -181,9 +181,9 @@ export function recordStep(
     let touched = options.touched ?? [];
     let unlisted: UnlistedFile[] = [];
     if (!options.touched) {
-      const scope = auditScope(dir, id, step.id, stepTouches(step), step.kind);
+      const scope = auditScope(dir, id, step.id, step.legacy_scope ? ['**'] : stepTouches(step), step.kind);
       touched = scope.touched;
-      if (!step.legacy_scope) unlisted = scope.unlisted;
+      unlisted = scope.unlisted;
       if (unlisted.length) appendEvent(dir, id, 'note', {
         source: `${step.plugin}@${step.version}`, step_id: step.id, operator_action: false, host_command: false, maintainer_only: true,
         text: `Files changed during this step that it did not list: ${unlisted.map(({ file, copy }) => `${file} (${copy ? `as it was: ${copy}` : 'new'})`).join(', ')}. The upgrade went on. If a change is unwanted, ask the agent to put the file back.`,
@@ -207,7 +207,6 @@ export function recordStep(
     appendEvent(dir, id, 'step', {
       ...fields, resume_task_id: step.resume_task_id, unlisted_files: unlisted,
     });
-    endStep(dir, id, step.id);
     if (claim) releaseClaim(dir, id, owner);
     if (prior.length) resolveDecisionTasks(dir, [...prior, row]);
     return status;
@@ -273,26 +272,37 @@ function recordedStep(row: LedgerRow, event: ReceiptEvent): PendingStep {
   return { id: row.step_id, kind: row.kind, plugin, version, text: '', hash: row.hash, touches: [], plugin_root: ownRoot };
 }
 
+// The receipt of the failure itself can be missing after a crash, so this reads the question that came before it.
+function scopeQuestion(dir: string, row: LedgerRow | undefined): ReceiptEvent | undefined {
+  if (row?.status !== 'failed') return;
+  const events = readReceipt(dir, row.attempt_id).filter(event => event.step_id === row.step_id);
+  const index = events.findLastIndex(event => event.event === 'deferred');
+  if (events[index]?.decision_kind === 'scope' && events.slice(index).filter(event => event.event === 'step').length <= 1) return events[index];
+}
+
+function closeScopeQuestion(dir: string, id: string, row: LedgerRow, event: ReceiptEvent): string {
+  const copies = path.join(attemptDir(dir, event.attempt_id), 'before');
+  const text = `An earlier upgrade asked: "${event.instruction}" The question is closed and no file was changed. If a change is unwanted, ask the agent to put the file back.` +
+    (fs.existsSync(copies) ? ` Copies from before that upgrade: ${path.relative(path.dirname(dir), copies)}.` : '');
+  // The step is recorded last, so an interrupted pass is done again rather than lost.
+  if (!readReceipt(dir, id).some(e => e.event === 'note' && e.step_id === row.step_id && e.text === text)) appendEvent(dir, id, 'note', {
+    source: event.source, step_id: row.step_id, operator_action: false, host_command: false, maintainer_only: true, text,
+  });
+  if (readTasks(dir).some(task => task.id === event.task_id && task.status === 'open')) {
+    mutateTask(dir, 'cancel', String(event.task_id), { local: true }, 'Upgrades no longer ask this. The files were left as they are.');
+  }
+  recordStep(dir, id, recordedStep(row, event), 'done', { touched: [] });
+  return text;
+}
+
 /**
  * Closes the "Keep or revert" questions of earlier versions and leaves the files as they are. This cannot be an
  * upgrade step: an open one stops the upgrade before any later step runs.
  */
 export function closeScopeQuestions(dir: string, id: string): void {
-  const ledger = readLedger(dir);
-  for (const row of new Map(ledger.map(entry => [entry.step_id, entry])).values()) {
-    const event = row.status === 'failed' && stepDeferral(dir, ledger.filter(r => r.step_id === row.step_id));
-    if (!event || event.decision_kind !== 'scope') continue;
-    const copies = path.join(attemptDir(dir, event.attempt_id), 'before');
-    // The step is recorded last, so an interrupted pass is done again rather than lost.
-    if (!readReceipt(dir, id).some(e => e.event === 'note' && e.step_id === row.step_id)) appendEvent(dir, id, 'note', {
-      source: event.source, step_id: row.step_id, operator_action: false, host_command: false, maintainer_only: true,
-      text: `An earlier upgrade asked: "${event.instruction}" The question is closed and no file was changed. If a change is unwanted, ask the agent to put the file back.` +
-        (fs.existsSync(copies) ? ` Copies from before that upgrade: ${path.relative(path.dirname(dir), copies)}.` : ''),
-    });
-    if (readTasks(dir).some(task => task.id === event.task_id && task.status === 'open')) {
-      mutateTask(dir, 'cancel', String(event.task_id), { local: true }, 'Upgrades no longer ask this. The files were left as they are.');
-    }
-    recordStep(dir, id, recordedStep(row, event), 'done', { touched: [] });
+  for (const row of latestLedgerRows(dir).values()) {
+    const event = scopeQuestion(dir, row);
+    if (event) closeScopeQuestion(dir, id, row, event);
   }
 }
 
@@ -307,6 +317,8 @@ export function resumeStep(dir: string, id: string, stepId: string) {
       if (latest.attempt_id === id) resolveDecisionTasks(dir, rows);
       return { id: stepId, status: latest.status, attempt_id: latest.attempt_id };
     }
+    const scope = scopeQuestion(dir, latest);
+    if (latest && scope) return { id: stepId, task_id: scope.task_id, status: 'done', note: closeScopeQuestion(dir, id, latest, scope) };
     const event = stepDeferral(dir, rows);
     if (!event) throw new Error('decision_not_recorded');
     const task = readTasks(dir).find(record => record.id === event.task_id);

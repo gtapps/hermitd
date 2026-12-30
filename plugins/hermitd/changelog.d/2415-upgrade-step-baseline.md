@@ -6,5 +6,5 @@
 ### Fixed
 
 - Upgrade steps no longer get the blame for file changes made before they started, such as the settings change when the agent restarts during `hermitd update`.
-- Undoing an upgrade leaves files that someone else also changed, and names them.
+- Undoing an upgrade leaves files that someone else may also have changed, and names them.
 - Upgrades that finish after an answer no longer show as blocked.
