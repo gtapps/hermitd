@@ -133,6 +133,16 @@ What stays as the upgrade left it:
 - The commit `Stop keeping live state in Git`. If 1.4.68 saved the folder in Git each night (`backup.mode` is `workspace`), it tracks `.hermit/state/` again at its next save. With the new `.gitignore` in place, that save fails with `hermit state is gitignored`. Do not revert the commit: that overwrites the live state.
 - The release the marketplace points at. `hermitd update` finds nothing newer until you repeat step 2 with `gtapps/hermitd` in place of `gtapps/hermitd#hermitd--v1.4.68`.
 
+**From 1.5.1 back to 1.5.0.** In a trial, steps 1 to 4 and 8 worked for this pair, with these differences:
+
+- In step 1, take the newest private copy whose `.hermit/config.json` says 1.5.0. Copy that `.hermit/config.json` to `.claude.local/rollback/` too. There is no `OPERATOR.md` to look for.
+- In step 2, use `gtapps/hermitd#hermitd--v1.5.0`.
+- In step 4, put back the `config.json` from step 1. `config-before-access-upgrade.json` is from the upgrade to 1.5.0 and holds the settings of the version before it.
+- Skip step 5: 1.5.0 reads `INSTRUCTIONS.md`.
+- Do step 6. A saved question that names a right new in 1.5.1 (`browser:control` or `browser:save-logins`) hides every task on 1.5.0, also once it is answered. The command also lists questions that 1.5.0 can read: move only the files that name one of those two rights, to `.claude.local/tasks-from-1.5.1/`.
+- Step 7 was not needed, because the core on the host stayed at 1.5.1.
+- Before step 8, check the tools in `.mcp.json`. One added from chat on 1.5.1 can be there without approval in the 1.5.0 settings. `hermitd start` then reports a normal start, but Claude Code asks about the tool in the terminal ("New MCP server found") and nobody in chat gets an answer until someone answers there. After 10 minutes the agent sends a notice where technical details go. Take that tool's entry out of `.mcp.json` before you start the agent, or start it, run `hermitd attach` and answer the question. A tool needs nothing when it is not in `.mcp.json`, or when the settings you put back name it in `enabledMcpjsonServers` or `disabledMcpjsonServers`, or set `enableAllProjectMcpServers` to `true`.
+
 For another pair of versions, read in the changelog what the upgrades between them changed. The version under `_hermit_versions` always needs the edit by hand.
 
 **`INSTRUCTIONS.md` in Git.** The upgrade from 1.4.68 or older renames `OPERATOR.md` to `INSTRUCTIONS.md` and leaves your ignore files alone. Where `OPERATOR.md` was ignored, `git status` can now list the new file. In a shared or public repository, check what is in it before you commit.
