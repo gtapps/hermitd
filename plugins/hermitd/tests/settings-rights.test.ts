@@ -309,6 +309,10 @@ describe('a right closed to everyone is handed on only by someone who holds it',
     for (const [name, call, config] of cases) {
       const lab = { ...config, grants: { 'grants:manage': ['discord:op'], 'settings:change': ['discord:op'], 'access:allowed-users': ['discord:op'], ...(config as any)?.grants } };
       const refusal = decide(call, [from('op')], { config: lab });
+      if (right === 'browser:save-logins' && (name === 'in one chat' || name.includes('narrower rule'))) {
+        expect(refusal, name).toBeNull(); // Chat overrides give and remove no browser rights.
+        continue;
+      }
       expect(refusal, name).toContain(held);
       expect(refusal, name).toContain(right);
       expect(decide(call, [TYPED], { config: lab }), name).toBeNull();

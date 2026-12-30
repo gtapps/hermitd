@@ -1127,14 +1127,14 @@ function channelAccessChanges(command: string, settingsText: string): Change[] {
 /** Quoting cannot hide a task decision or a tool's sign-in that names, or could be fed, a sender. */
 function claimsSender(text: string): boolean {
   const plain = text.replace(/['"\\]/g, '');
-  return /\btask(?:\.ts)?\s+(?:answer|close|cancel|note)\b|\bmcp-login(?:\.ts)?\s/.test(plain) && /--user\b|--chat\b|\bxargs\b/.test(plain);
+  return /\btask(?:\.ts)?\s+(?:answer|close|cancel|note)\b|\b(?:mcp-login|browser)(?:\.ts)?\s/.test(plain) && /--user\b|--chat\b|\bxargs\b/.test(plain);
 }
 
 function taskSenderClaims(command: string): SenderClaim[] | null {
   if (!claimsSender(command)) return [];
   const commands = command.match(SHELL_COMMAND_PARTS) ?? [];
   // Only expansions that can reach a task invocation or a --user flag are opaque; piped text such as `echo "$5"` is not.
-  if (commands.some(part => /\b(?:task|mcp-login)(?:\.ts)?\b|--user\b/.test(part.replace(/['"\\]/g, ''))
+  if (commands.some(part => /\b(?:task|mcp-login|browser)(?:\.ts)?\b|--user\b/.test(part.replace(/['"\\]/g, ''))
     && SHELL_EXPANDS.test(part.replace(/'[^']*'/g, '')))) return null;
   const claims: SenderClaim[] = [];
   for (const part of commands) {
@@ -1143,7 +1143,7 @@ function taskSenderClaims(command: string): SenderClaim[] | null {
     // A quoted heredoc delimiter (`<<'EOF'`) is a redirection, not a spliced word.
     if (raw.some(token => !/^(?:'[^']*'|"[^"]*"|[^\s'"\\]+|\d*<<-?(?:'\w+'|"\w+"))$/.test(token))) return null;
     const tokens = raw.map(stripQuotes);
-    const taskIndexes = tokens.flatMap((token, index) => /(?:^|\/)(?:task|mcp-login)(?:\.ts)?$/.test(token) ? [index] : []);
+    const taskIndexes = tokens.flatMap((token, index) => /(?:^|\/)(?:task|mcp-login|browser)(?:\.ts)?$/.test(token) ? [index] : []);
     if (!taskIndexes.length) return null;
     // xargs, or a --chat with no visible --user, can hand task.ts a sender this text never shows.
     if (tokens.slice(0, taskIndexes[0]).some(token => /(?:^|\/)xargs$/.test(token))) return null;
@@ -1554,7 +1554,7 @@ function main(payload: any): void {
     // Quoted heredoc bodies are stdin data: a note that mentions a decision call answers nothing.
     // Only a command that could reach task.ts pays for the scan (quotes cannot hide the name).
     // A substitution left after blanking can splice a blanked body back in as arguments, so it keeps the raw command.
-    const blanked = /\b(?:task|mcp-login)(?:\.ts)?\b/.test(command.replace(/['"\\]/g, '')) ? literalShellText(command) : '';
+    const blanked = /\b(?:task|mcp-login|browser)(?:\.ts)?\b/.test(command.replace(/['"\\]/g, '')) ? literalShellText(command) : '';
     const taskText = COMMAND_SUBSTITUTION.test(blanked) ? command : blanked;
     const settingsText = settingsScriptText(command, blanked);
     if (/\btask(?:\.ts)?\s+decide\b/.test(command.replace(/['"\\]/g, ''))) {
@@ -1574,6 +1574,15 @@ function main(payload: any): void {
     if (!claims) {
       deny('The --chat/--user claim could not be read; rerun it as one plain command with literal values.');
       return;
+    }
+    const plainLink = blanked.replace(/['"\\]/g, '');
+    const here = /\bbrowser(?:\.ts)?\s+link\s/.test(plainLink) && plainLink.includes('--here');
+    if (here) {
+      const o = origin();
+      if (!(o.kind === 'terminal' && o.proven) && !(o.kind === 'channel' && o.proven && !o.wake && o.sender?.verified
+        && claims.length === 1 && claims[0].key === o.key && claims[0].user === o.sender.verified && /--here\s+--chat\s+/.test(blanked))) {
+        deny('Only the verified recipient can ask here.');
+      }
     }
     const senders = claims.length ? turnChannelSenders(payload) : [];
     if (!senders || claims.some(claim =>

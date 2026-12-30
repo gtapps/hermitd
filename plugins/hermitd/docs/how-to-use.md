@@ -285,7 +285,7 @@ hermitd run browser-agent delete-login <name>
 
 Use these two commands for vault writes. From chat, both take the `security:credentials` right.
 
-At login, `/hermitd:browser` can set up phone takeover, through [Take over links](#take-over-links) or a Tailscale address. The Tailscale setup collects admins and channel mentions, then runs the host command, which also declares the handback monitor. An admin opens the link, taps Take over, signs in and taps Hand back. On desktop, click a field in the picture to open the keyboard strip, then type or paste with Ctrl+V. On a phone, tap the keyboard button to open the strip and long-press it to paste. The keyboard button closes the strip. Shortcuts, arrow keys and Escape do not reach the remote page through the strip. The task continues on the same page. A missed turn can wait until someone speaks up. Setup and links use `browser.admins`, `browser.host` and `browser.port`, never a knowledge-file address. Reopen the task URL after a browser restart; a hard kill just after login can lose a fresh sign-in.
+At login, `/hermitd:browser` can set up phone takeover, through [Take over links](#take-over-links) or a Tailscale address. The Tailscale setup checks `tailscale:<login>` grants, then runs the host command, which also declares the handback monitor. An admin opens the link, taps Take over, signs in and taps Hand back. On desktop, click a field in the picture to open the keyboard strip, then type or paste with Ctrl+V. On a phone, tap the keyboard button to open the strip and long-press it to paste. The keyboard button closes the strip. Shortcuts, arrow keys and Escape do not reach the remote page through the strip. The task continues on the same page. A missed turn can wait until someone speaks up. Setup and links use `browser:control`, `browser.host` and `browser.port`, never a knowledge-file address. Reopen the task URL after a browser restart; a hard kill just after login can lose a fresh sign-in.
 
 Open **⋯** during takeover to switch the remote display from Phone (500 × 1082) to Desktop (1440 × 900). The page reflows in place. Reconnecting keeps the size until control ends. **Picture zoom** magnifies your view up to 5×. Use the scrollbars with a mouse or drag with one finger to pan. Tap **Fit** to reset, or pinch to zoom the remote page.
 
@@ -309,10 +309,10 @@ To set it up, send this to the agent in its chat, or to a coding assistant opene
 Set up Take over links for this agent's browser. Use the hermitd browser skill's setup guide.
 
 First ask me:
-1. Who may take over the browser, and their Discord user id, numeric Telegram id or other chat handle.
+1. Who may take over the browser, and their Discord user id, numeric Telegram id or other verified channel ID.
 2. Whether to use temporary Cloudflare links, which need nothing installed, or my own public https address.
 
-Then save the admins and my choice through the settings command and declare the browser-handback monitor if it is missing. Tell me if I need to run a command on the host. Remind each admin to send the agent a direct message once. Finish by checking the browser-link row of hermitd doctor.
+Then grant browser:control to those people and save my route choice through the settings command and declare the browser-handback monitor if it is missing. Tell me if I need to run a command on the host. Remind each admin to send the agent a direct message once. Finish by checking the browser-link row of hermitd doctor.
 ```
 
 By hand:

@@ -1,3 +1,26 @@
+import { accessPolicy, agentRule, isPerson, may } from './access';
+import { readConfigOrNull } from './config-read';
+
+export function browserRight(dir: string, person: string, action = 'browser:control') {
+  const config = readConfigOrNull(dir);
+  if (!config || !config.browser.enabled || !isPerson(person)) return false;
+  const source = person.split(':')[0], user = person.slice(source.length + 1);
+  return may(config, accessPolicy(config), { source, user, verified: user, alone: true,
+    conversation: '', chatId: '', parent: { status: 'none' } }, action).allowed;
+}
+
+export function hasController(dir: string, tailnet: boolean) {
+  const config = readConfigOrNull(dir);
+  if (!config) return false;
+  const policy = accessPolicy(config);
+  return agentRule(policy, 'browser:control').list.some(name => {
+    if (name === 'members') return !tailnet;
+    const people = name === 'operators' ? Object.entries(policy.operators).flatMap(([source, ids]) => ids.map(id => source + ':' + id))
+      : isPerson(name) ? [name] : policy.groups[name] ?? [];
+    return people.some(person => person.startsWith('tailscale:') === tailnet && browserRight(dir, person));
+  });
+}
+
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import { appendJsonlLine, pruneJsonlIfHeadStale } from './append-jsonl';

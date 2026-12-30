@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { Server, ServerWebSocket, Socket } from 'bun';
 import { hermitDir } from './lib/cc-compat';
 import { browserLease, humanGeneration, persistentChromeAlive } from './lib/browser-lease';
-import { cookieValue, linkHost, linkListener, linkRoute, newSecret, recordLink, sameSecret, LINK_DISCONNECTED_MS, LINK_MAX_MS, LINK_UNCLAIMED_MS, type Link } from './lib/browser-link';
+import { browserRight, cookieValue, linkHost, linkListener, linkRoute, newSecret, recordLink, sameSecret, LINK_DISCONNECTED_MS, LINK_MAX_MS, LINK_UNCLAIMED_MS, type Link } from './lib/browser-link';
 import { displayDriver, type DisplayDriver, type Mode } from './lib/browser-size';
 import { linkControlSocket, linkDir, startTunnel, stopStaleTunnel, type TunnelStart } from './lib/browser-tunnel';
 import { isContainer } from './lib/container';
@@ -66,8 +66,7 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
   if (Number.isInteger(orphaned)) release(orphaned);
   fs.rmSync(claimFile, { force: true });
   lease('restart');
-  const admins = (): string[] => readSettledConfig(dir).browser.admins.map((admin: { login: string } | null) => admin?.login);
-  const isAdmin = (login: string | null): login is string => !!login && admins().includes(login);
+  const isAdmin = (login: string | null): login is string => !!login && browserRight(dir, login);
   let active: Link | undefined;
   // Control an ended link still holds. A busy lease refuses the release, so the sweep tries again.
   let owed: number | null = null;
@@ -92,8 +91,8 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
     const age = now() - link.created;
     const browser = readSettledConfig(dir).browser;
     const human = lease('inspect').human;
-    if (!isAdmin(link.login)) endLink(link, 'recipient_removed');
-    else if (linkRoute(browser) !== link.route || (link.route === 'address' && linkHost(browser.link_url) !== link.host)) endLink(link, 'turned_off');
+    if (linkRoute(browser) !== link.route || (link.route === 'address' && linkHost(browser.link_url) !== link.host)) endLink(link, 'turned_off');
+    else if (!isAdmin(link.login)) endLink(link, 'recipient_removed');
     else if (age >= LINK_MAX_MS) endLink(link, 'max_time');
     else if (link.generation === null) { if (human) endLink(link, 'control_ended'); else if (age >= LINK_UNCLAIMED_MS) endLink(link, 'not_used'); }
     else if (human?.generation !== link.generation) endLink(link, 'control_ended');
@@ -101,6 +100,7 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
   }
   const closeStale = () => {
     const current = lease('inspect');
+    if (current.human && !isAdmin(current.human.login)) release(current.human.generation);
     for (const ws of clients) if (current.human?.generation !== ws.data.generation || !isAdmin(ws.data.login) || (ws.data.link && ws.data.link !== active)) ws.close(1000, 'Control changed');
     return current;
   };
@@ -123,7 +123,7 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
   }
   const base = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
   const tailnetFetch: Handler = async (req, server) => {
-    const login = req.headers.get('Tailscale-User-Login');
+    const login = 'tailscale:' + (req.headers.get('Tailscale-User-Login') ?? '');
     const refuse = (error: string) => Response.json({ error }, { status: 403, headers: base });
     if (!isAdmin(login)) return refuse('browser_identity_refused');
     const browser = readSettledConfig(dir).browser;
@@ -204,7 +204,7 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
       const task = link?.task ?? url.searchParams.get('task') ?? undefined;
       if (!chromeAlive()) {
         // The refused attempt records the loss, so a task waiting on this link still wakes.
-        if (task) lease('takeover', task, { login, admins: admins() });
+        if (task) lease('takeover', task, { login, eligible: (label: string) => link ? label === login : isAdmin(label) });
         closeStale();
         if (link) endLink(link, 'browser_lost');
         return reply({ status: 'recovery', error: 'browser_lost' }, 409);
@@ -218,7 +218,8 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
       }
       // The link can end while the page resizes; control must not start after that.
       if (link) { sweepLink(); if (link !== active) return reply({ error: 'link_ended' }, 409); }
-      const result = lease('takeover', task, { login, admins: admins() });
+      if (!isAdmin(login)) return reply({ error: 'browser_identity_refused' }, 403);
+      const result = lease('takeover', task, { login, eligible: (label: string) => link ? label === login : isAdmin(label) });
       if (result.status === 'closing') return reply({ status: 'closing', error: 'browser_closing' }, 409);
       if (link) {
         link.generation = result.epoch!;
@@ -229,6 +230,7 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
       lease('disconnect', undefined, { generation: result.epoch });
       closeStale();
       await resize(result.epoch!, 'phone').catch(() => {});
+      if (!isAdmin(login)) { release(result.epoch!); return reply({ error: 'browser_identity_refused' }, 403); }
       return reply(link ? { generation: result.epoch, switchable } : { ...result, switchable });
     }
     if (req.method === 'POST' && url.pathname === '/hand-back') {
@@ -279,8 +281,8 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
       } catch { ws.close(1011, 'Display connection failed'); }
     },
     message(ws, message) {
-      // Runs on every input frame; the timer below owns expiry, browser loss and revoked admins.
-      if (humanGeneration(dir) !== ws.data.generation || typeof message === 'string') { ws.close(1008, 'Control refused'); return; }
+      // Recheck on input, including between idle sweeps.
+      if (!isAdmin(ws.data.login) || humanGeneration(dir) !== ws.data.generation || typeof message === 'string') { ws.close(1008, 'Control refused'); return; }
       ws.data.bridge?.write(message);
     },
     close(ws) {

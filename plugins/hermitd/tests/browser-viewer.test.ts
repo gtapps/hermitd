@@ -13,7 +13,7 @@ afterAll(cleanup);
 
 function fixture(resetViewport?: (dir: string) => Promise<number>, display: DisplayDriver | null = null) {
   const dir = freshDir();
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ browser: { admins: [{ login: 'admin' }, { login: 'other' }] } }));
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ browser: {}, chat_commands: { $access: 1 }, grants: { 'browser:control': ['tailscale:admin', 'tailscale:other'] } }));
   const novncRoot = path.join(dir, 'novnc');
   fs.mkdirSync(path.join(novncRoot, 'core'), { recursive: true });
   fs.mkdirSync(path.join(novncRoot, 'vendor'), { recursive: true });
@@ -60,7 +60,7 @@ const closed = (ws: WebSocket) => new Promise<void>(resolve => { ws.onclose = ()
 test('only the current generation connects and bridges binary; takeover closes older input', async () => {
   const f = fixture(); try {
     const task = mutateTask(f.dir, 'open', undefined, { title: 'Login', requester: 'discord:user', done: 'signed in' }, '') as { id: string };
-    mutateTask(f.dir, 'block', task.id, { 'waiting-on': 'admin', 'waiting-label': 'admin', 'status-line': 'Login', next: 'Hand back' }, '');
+    mutateTask(f.dir, 'block', task.id, { 'waiting-on': 'admin', 'waiting-label': 'tailscale:admin', 'status-line': 'Login', next: 'Hand back' }, '');
     const before = readTasks(f.dir)[0].waiting_since;
     const take: any = await (await f.request(`/takeover?task=${task.id}`, { method: 'POST' })).json();
     expect(take.human).toMatchObject({ task: task.id, waiting_since: before });
@@ -106,7 +106,7 @@ test('only a sign-in wait is woken, and a stale link falls through to the holder
   const f = fixture(); try {
     const open = (title: string, waitingOn: string) => {
       const { id } = mutateTask(f.dir, 'open', undefined, { title, requester: 'discord:user', done: 'signed in' }, '') as { id: string };
-      mutateTask(f.dir, 'block', id, { 'waiting-on': waitingOn, ...(waitingOn === 'admin' ? { 'waiting-label': 'admin' } : {}), 'status-line': 'Login', next: 'Hand back' }, '');
+      mutateTask(f.dir, 'block', id, { 'waiting-on': waitingOn, ...(waitingOn === 'admin' ? { 'waiting-label': 'tailscale:admin' } : {}), 'status-line': 'Login', next: 'Hand back' }, '');
       return readTasks(f.dir).find(record => record.id === id)!;
     };
     const confirm = open('confirmation', 'requester');
@@ -148,7 +148,7 @@ test('browser loss refuses a new takeover as recovery rather than sign-in succes
 test('browser loss at a task link still wakes the waiting task', async () => {
   const f = fixture(); try {
     const task = mutateTask(f.dir, 'open', undefined, { title: 'Login', requester: 'discord:user', done: 'signed in' }, '') as { id: string };
-    mutateTask(f.dir, 'block', task.id, { 'waiting-on': 'admin', 'waiting-label': 'admin', 'status-line': 'Login', next: 'Hand back' }, '');
+    mutateTask(f.dir, 'block', task.id, { 'waiting-on': 'admin', 'waiting-label': 'tailscale:admin', 'status-line': 'Login', next: 'Hand back' }, '');
     f.loseBrowser();
     expect((await f.request(`/takeover?task=${task.id}`, { method: 'POST' })).status).toBe(409);
     const state = browserLease('inspect', undefined, f.dir, Date.now(), { chromeAlive: () => false });
@@ -194,7 +194,7 @@ test('Host check follows identity refusal and protects HTTP and websocket reques
     for (const headers of [{ Host: 'wrong.example:123' }, { Host: 'wrong.example:123', Upgrade: 'websocket' }] as Record<string, string>[]) {
       expect((await f.request('/status', { headers })).status).toBe(403);
     }
-    fs.writeFileSync(path.join(f.dir, 'config.json'), '{"browser":{"admins":[{"login":"admin"}],"host":null}}');
+    fs.writeFileSync(path.join(f.dir, 'config.json'), '{"chat_commands":{"$access":1},"grants":{"browser:control":["tailscale:admin"]},"browser":{"host":null}}');
     expect((await f.request('/')).status).toBe(403);
   } finally { f.stop(); }
 });

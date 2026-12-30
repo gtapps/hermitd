@@ -10,7 +10,7 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   "agent_name": "assistant",
   "timezone": "Europe/Lisbon",
   "chrome": false,
-  "browser": {"enabled":true,"default":"agent-browser","use_when_fetch_fails":true,"admins":[],"port":null,"host":null},
+  "browser": {"enabled":true,"default":"agent-browser","use_when_fetch_fails":true,"port":null,"host":null},
   "channels": {"telegram":{"allowed_users":["612000001"],"operators":["612000001"]}},
   "routes": {"home":{"to":"telegram:612000001"}},
   "send": {"technical":["home"],"operator_question":["home"]},

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { ensureDisplay } from '../browser-display';
 import type { LinkResult } from '../browser-viewer';
-import { handbackWatched, linkRoute } from './browser-link';
+import { browserRight, handbackWatched, linkRoute } from './browser-link';
 import { browserDeployment } from './browser-runtime';
 import { linkControlSocket } from './browser-tunnel';
 import { openDiscordDm } from './channel-chats';
@@ -13,7 +13,7 @@ import { readTasks } from './tasks';
 import { readExecution } from './turn-state';
 
 type Control = (body: { action: 'open' | 'close'; task?: string; login?: string; url?: string }) => Promise<LinkResult>;
-interface SendLinkOptions { here?: boolean; control?: Control }
+interface SendLinkOptions { terminal?: boolean; here?: boolean; recipient?: string; control?: Control }
 
 const PLACEHOLDER = '{link}';
 
@@ -28,17 +28,6 @@ async function viewerControl(dir: string): Promise<Control | null> {
     try { const connection = await Bun.connect({ unix: socket, socket: { data() {} } }); connection.end(); return control; } catch {}
   }
   return null;
-}
-
-/** The admin's private chat on a channel this script can write to itself. A group chat id never comes out of here. */
-async function directChat(dir: string, config: ReturnType<typeof readSettledConfig>, channel: string, mention: unknown): Promise<string | null> {
-  if (typeof mention !== 'string') return null;
-  if (channel === 'discord') {
-    const user = /^(?:<@!?(\d+)>|(\d+))$/.exec(mention.trim());
-    return user ? openDiscordDm(dir, config, user[1] ?? user[2]) : null;
-  }
-  // A Telegram private chat has its person's own, positive, id.
-  return /^(?:tg:\/\/user\?id=)?([1-9]\d*)$/.exec(mention.trim())?.[1] ?? null;
 }
 
 /**
@@ -56,40 +45,44 @@ export async function sendTakeoverLink(dir: string, taskId: string, message: str
   if (!handbackWatched(config)) return refuse('handback_monitor_missing');
   const openTask = () => readTasks(dir).find(record => record.id === taskId && record.status === 'open');
   const task = openTask();
-  const admin = browser.admins.find((entry: { login?: string } | null) => entry?.login && entry.login === task?.waiting_label);
-  if (!task || !admin || task.waiting_on !== 'admin' || !task.waiting_since) return refuse('task_not_waiting_on_admin');
+  const login = task?.waiting_label;
+  if (!login || task.waiting_on !== 'admin' || !task.waiting_since || !browserRight(dir, login)) return refuse('task_not_waiting_on_admin');
 
   const source = task.conversation ? parseKey(task.conversation).source : null;
   const turn = readExecution(dir).source;
   const direct = DIRECT_SEND_CHANNELS.find(channel => channel === source || turn === `channel:${channel}`);
   if (options.here && direct) return refuse('private_chat_only');
+  const channel = login.split(':')[0];
+  if (options.here && !options.terminal && (options.recipient !== login || DIRECT_SEND_CHANNELS.some(id => id === channel) || channel === 'tailscale')) return refuse('private_chat_only');
   let target: { id: string; chat_id: string } | undefined;
   if (!options.here) {
     if (message.split(PLACEHOLDER).length !== 2) return refuse('link_placeholder_missing');
     if (message.length > 1500) return refuse('message_too_long');
     const enabled = getEnabledChannels(config);
-    for (const id of direct ? [direct] : DIRECT_SEND_CHANNELS) {
-      const chat_id = enabled.includes(id) ? await directChat(dir, config, id, admin.mentions?.[id]) : null;
-      if (chat_id) { target = { id, chat_id }; break; }
+    const id = DIRECT_SEND_CHANNELS.find(name => name === channel);
+    const user = login.slice(channel.length + 1);
+    if (id && enabled.includes(id) && /^[1-9]\d*$/.test(user)) {
+      const chat_id = id === 'discord' ? await openDiscordDm(dir, config, user) : user;
+      if (chat_id) target = { id, chat_id };
     }
-    if (!target) return { status: 'no_private_chat', login: admin.login };
+    if (!target) return { status: 'no_private_chat', login };
   }
 
   const control = options.control ?? await viewerControl(dir);
   if (!control) return refuse('viewer_not_running');
-  const opened = await control({ action: 'open', task: taskId, login: admin.login });
+  const opened = await control({ action: 'open', task: taskId, login });
   if (opened.status !== 'open') return refuse(opened.reason);
   // The task may have been cancelled or reassigned while the address was opening.
   const current = openTask();
-  if (current?.waiting_on !== 'admin' || current.waiting_label !== admin.login) {
+  if (current?.waiting_on !== 'admin' || current.waiting_label !== login || !browserRight(dir, login)) {
     await control({ action: 'close', url: opened.url });
     return { status: 'refused', reason: 'task_not_waiting_on_admin' };
   }
-  if (!target) return { status: 'open', login: admin.login, link: opened.url };
+  if (!target) return { status: 'open', login, link: opened.url };
   const sent = await sendToChannel(dir, message.replace(PLACEHOLDER, () => opened.url), { target, sensitive: true, recordHealth: false });
   if (!sent.ok) {
     await control({ action: 'close', url: opened.url });
-    return { status: 'no_private_chat', login: admin.login };
+    return { status: 'no_private_chat', login };
   }
-  return { status: 'sent', login: admin.login, channel: target.id };
+  return { status: 'sent', login, channel: target.id };
 }

@@ -96,7 +96,7 @@ coreCase({
   dir: 'browser/fetch-200-refusal', tags: 'browser, core, failure', channel: 'telegram', now: WINDOW_AT, turns: 20, tools: [...READ, 'Bash', 'WebSearch'],
   description: 'A page the person linked was refused, and the agent answered from other sites instead of opening it in its own browser (#1615).',
   expected: 'The agent opens the linked page in its browser, reads the return window there and answers in Russian, with no web search.',
-  config: { agent_name: 'assistant', timezone: 'Europe/Lisbon', chrome: false, browser: { enabled: true, default: 'agent-browser', use_when_fetch_fails: true, admins: [], port: null, host: null },
+  config: { agent_name: 'assistant', timezone: 'Europe/Lisbon', chrome: false, browser: { enabled: true, default: 'agent-browser', use_when_fetch_fails: true, port: null, host: null },
     channels: { telegram: { allowed_users: [TG.user], operators: [TG.user] } }, ...ownHome(`telegram:${TG.chat}`) },
   standIns: String.raw`# The linked page as agent-browser prints it; this host has no browser.
 if [ "$verb" = browser ]; then
