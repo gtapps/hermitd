@@ -87,7 +87,7 @@ A listed offer takes the `answer:proposals` right in the chat that decides it. B
 
 Everyone in the home chat can see offers drawn from agent-wide reminders and duties, even if only a few can decide. A yes to a chat offer authorizes only the listed procedure. Native tool permissions still apply.
 
-If someone cannot decide, check what holds in that chat with `.hermit/bin/hermitd-run access .hermit show <conversation key>`, and add a right and a person to get one answer: `show slack:C7 answer:questions slack:U2`. `/hermitd:hermit-doctor` warns when paired people cannot answer the agent's questions. Terminal answers use `task answer <id> --local --reply yes` ([when it is accepted](task-records.md#proposals-and-durable-questions)).
+If someone cannot decide, check what holds in that chat with `.hermit/bin/hermitd-run access .hermit show <conversation key>`, and add a right and a person to get one answer: `show slack:C7 answer:questions slack:U2`. `/hermitd:hermit-doctor` warns when paired people cannot answer the agent's questions, and names those who can still approve tool use after they left `allowed_users`. Terminal answers use `task answer <id> --local --reply yes` ([when it is accepted](task-records.md#proposals-and-durable-questions)).
 
 ### Where a yes counts
 

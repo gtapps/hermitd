@@ -2032,12 +2032,26 @@ function checkChatAccess(p: DoctorPaths = PATHS) {
   try {
     const config = readConfigOrNull(p.hermitDir) ?? {};
     const policy = accessPolicy(config);
+    // A pairing holds whatever state the access settings are in.
+    const paired = new Map<string, string[]>();
+    const leftover: string[] = [];
+    const unchecked: string[] = [];
+    for (const [name, channel] of Object.entries<Json>(config.channels ?? {})) {
+      if (!channel || typeof channel !== 'object') continue;
+      if (channel.enabled === false) { unchecked.push(`${name} (off)`); continue; }
+      let users: string[];
+      try { users = [...new Set(readAccess(path.join(channelStateDir(p.hermitDir, name, channel), 'access.json')).allowFrom ?? [])]; } catch { unchecked.push(`${name} (its access list cannot be read)`); continue; }
+      paired.set(name, users);
+      const left = users.filter(user => !admitted(config, name, user));
+      if (left.length) leftover.push(`paired and not in the channel's allowed_users, so they can still approve tool use but the agent does not answer them: ${left.map(user => `${name}:${user}`).join(', ')}; unpair them if they left, or add them back to allowed_users`);
+    }
+    const note = unchecked.length ? [`not checked who can approve tool use on ${unchecked.join(', ')}`] : [];
     // As written: settling drops an old command list, which shows the upgrade is still to come.
     const written = readConfigRaw(p.hermitDir) ?? {};
     const inactive = inactiveAccessWarning(written) ?? accessMarkError(written);
-    if (inactive) return { id, tier, status: 'warn', detail: inactive };
-    if (policy.state !== 'configured') return { id, tier, status: 'warn', detail: 'the upgrade has not moved the access settings yet, so only member rights work in chat and the agent\'s own messages stay on the host; finish the upgrade on the host' };
-    const warnings: string[] = [];
+    if (inactive) return { id, tier, status: 'warn', detail: [inactive, ...leftover, ...note].join('; ') };
+    if (policy.state !== 'configured') return { id, tier, status: 'warn', detail: ['the upgrade has not moved the access settings yet, so only member rights work in chat and the agent\'s own messages stay on the host; finish the upgrade on the host', ...leftover, ...note].join('; ') };
+    const warnings = [...leftover];
     for (const kind of new Set([...SEND_KINDS.keys(), ...Object.keys(policy.send)])) {
       // No home chat yet is how every agent starts.
       const closed = destinationsFor(config, policy, kind).closed.filter(name => name !== 'home' || Object.hasOwn(policy.routes, name));
@@ -2054,13 +2068,11 @@ function checkChatAccess(p: DoctorPaths = PATHS) {
       const place = { source: name, conversation: chat, chatId, parent: { status: 'none' as const } };
       const holds = (item: string) => item === 'members' || item.includes(':') || (item === 'operators' ? policy.operators[name] : policy.groups[item])?.length;
       if (!ruleFor(config, policy, place, 'answer:questions').lists.every(list => list.some(holds))) continue;
-      let paired: string[] = [];
-      try { paired = readAccess(path.join(channelStateDir(p.hermitDir, name, channel), 'access.json')).allowFrom ?? []; } catch { continue; }
       // The same rule `task answer` decides with.
-      const missing = paired.filter(user => !may(config, policy, { ...place, user, verified: user, alone: true }, 'answer:questions').allowed);
+      const missing = (paired.get(name) ?? []).filter(user => admitted(config, name, user) && !may(config, policy, { ...place, user, verified: user, alone: true }, 'answer:questions').allowed);
       if (missing.length) warnings.push(`${name}: ${missing.length} paired ${missing.length === 1 ? 'person' : 'people'} can approve tool use but cannot answer the agent's questions; give them the answer:questions right if they should`);
     }
-    return { id, tier, status: warnings.length ? 'warn' : 'ok', detail: warnings.join('; ') || 'who may do what and where messages go work as set' };
+    return { id, tier, status: warnings.length ? 'warn' : 'ok', detail: [...(warnings.length ? warnings : ['who may do what and where messages go work as set']), ...note].join('; ') };
   } catch {
     return { id, tier, status: 'warn', detail: 'could not check who may do what. See it with /hermitd:channel-access' };
   }
