@@ -104,7 +104,7 @@ In task threads, apply `/hermitd:task`’s intake rules.
   - For workers, standup or all open work, invoke `/hermitd:task` before listing tasks.
 
 - **Standing work** (inspection or change of what you do on your own: "what are you keeping an eye on", "anything I need to deal with", "why are you on this model", "what can you access", "pause the evening check", "disable the Friday digest", "stop watching the deploy log")
-  - Inventories: routines, watches, and the `[role` lines in this turn's context. `Read` `reference.md` beside this file, § Standing work (access or control: § Access question). It has the bounded reads and each change's owner.
+  - Inventories: routines, watches and this turn's `[role` lines. `Read` `reference.md` beside this file, § Standing work (access, control: § Access question). It has the bounded reads and each change's owner.
 
 - **Spend request** ("how much have I spent", "why is my bill high", "cost breakdown", "what's my spend", or any variant asking about spend/cost/billing, in any language)
   - Invoke `/hermitd:cost-reflect`; a channel turn reads its `--plain` data. Do not run the raw token-category breakdown here. When its script is refused for this sender, give no figures. Whenever you give none, say in their language who handles that: whom the refusal names, or else whoever runs the agent. Saying only that you can't share it leaves them with nobody to ask. Then offer other help.
