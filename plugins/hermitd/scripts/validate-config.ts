@@ -748,7 +748,7 @@ function main() {
 }
 
 // Allow tests to import individual functions
-export { parseCronField, validateCronSchedule, validate, accessMarkError, inactiveAccessWarning, isLoopbackUrl, ROUTINE_ID_RE, ENV_VAR_RE };
+export { parseCronField, validateCronSchedule, validate, rowProblem, accessMarkError, inactiveAccessWarning, isLoopbackUrl, ROUTINE_ID_RE, ENV_VAR_RE };
 
 if (import.meta.main) {
   main();
