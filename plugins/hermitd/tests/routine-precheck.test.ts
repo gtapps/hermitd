@@ -36,7 +36,7 @@ function withDir(fn: (dir: string) => Promise<void> | void) {
 }
 
 const run = (id: string, dir: string) =>
-  runScript('routines.ts', { args: ['precheck', id], cwd: dir });
+  runScript('routines.ts', { args: ['precheck', id], cwd: dir, env: { CLAUDE_CODE_SESSION_ID: 'session-one' } });
 
 describe('routine-precheck', () => {
   test('unpaused → PROCEED + one started row', withDir(async (dir) => {
@@ -105,10 +105,10 @@ describe('routine-precheck', () => {
     expect(rows[0]).toMatchObject({ routine_id: 'nested-routine', event: 'started' });
   }));
 
-  test('row schema is exactly (ts, routine_id, event, delivery)', withDir(async (dir) => {
+  test('row schema is exactly (ts, routine_id, event, delivery) plus the versions that can be read', withDir(async (dir) => {
     await run('schema-check', dir);
     const rows = readMetricsRows(dir);
-    expect(Object.keys(rows[0]).sort()).toEqual(['delivery', 'event', 'routine_id', 'ts']);
+    expect(Object.keys(rows[0]).sort()).toEqual(['delivery', 'event', 'hermitd', 'routine_id', 'session_id', 'ts']);
   }));
 
   test('explicit delivery arg "monitor" serializes delivery: monitor', withDir(async (dir) => {
@@ -186,7 +186,7 @@ describe('routine-precheck', () => {
     expect(r.exitCode).toBe(0);
     const rows = readMetricsRows(dir);
     expect(rows[0]).toMatchObject({ event: 'started', delivery: 'cron-create' });
-    expect(Object.keys(rows[0]).sort()).toEqual(['delivery', 'event', 'routine_id', 'ts']);
+    expect(Object.keys(rows[0]).sort()).toEqual(['delivery', 'event', 'hermitd', 'routine_id', 'session_id', 'ts']);
   }));
 });
 

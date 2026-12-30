@@ -2,7 +2,7 @@ import path from 'node:path';
 import { refreshDockerSnapshots } from './render-docker-templates';
 import { applyEvolve, buildPlan, recordPlan, reconcileFinalize } from './evolve-plan';
 import { finalize } from './evolve-finalize';
-import { execute, pendingStepWork, recordStep, runScriptStep } from './evolve-steps';
+import { closeScopeQuestions, execute, pendingStepWork, recordStep, runScriptStep } from './evolve-steps';
 import { hermitDir } from './lib/cc-compat';
 import { emitJson, exitError, failJson } from './lib/cli';
 import { appendEvent, join, readReceipt, runnerEnd, summary, withLock } from './lib/upgrade-attempt';
@@ -25,6 +25,7 @@ export function upgradeRun(dir: string, id: string, context: UpgradeContext, plu
     const end = runnerEnd(receipt);
     if (end === 'finalized' || end === 'no_work') return result(0, false, 'finalized');
 
+    if (context !== 'pre-build') closeScopeQuestions(dir, id);
     const plan = buildPlan({ hermitDir: dir, pluginRoot, pluginListJsonPath });
     // A private copy on each side of the upgrade, and a commit in the agent's own folder, so an operator can see what it changed. Never blocks it.
     const save = async (message: string) => {
@@ -110,7 +111,7 @@ export function upgradeRun(dir: string, id: string, context: UpgradeContext, plu
           source: `${step.plugin}@${step.version}`, text: step.text,
           operator_action: true, host_command: /\b(?:hermitd (?:update|restart|approve)|claude update)\b/.test(step.text),
         });
-        recordStep(dir, id, step, 'done');
+        recordStep(dir, id, step, 'done', { touched: [] });
         continue;
       }
       if (step.kind !== 'script') return result(steps.length - index, true, 'migrating');

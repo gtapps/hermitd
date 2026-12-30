@@ -481,6 +481,14 @@ test('an interrupted offline report retries once across boots without running mi
   }
   expect(current(dir)?.state).toBe('finalized');
   expect(readReceipt(dir, id).filter(row => row.event === 'report_started')).toHaveLength(2);
+
+  // A step finished later adds a note, which gets its own tries.
+  appendEvent(dir, id, 'reported');
+  appendEvent(dir, id, 'note', { text: 'late' });
+  fs.writeFileSync(path.join(dir, 'state/.boot-id'), 'fourth');
+  await call(wd, 'loaded');
+  recover(dir, VERSION);
+  expect(claim(dir, 'resident', VERSION)?.purpose).toBe(`upgrade-report:${id}`);
 });
 
 test('offline report pages include every outstanding note and stop after acknowledgment', async () => {

@@ -111,13 +111,13 @@ test('undoing the upgrade keeps the file and offers the saved copy', withDir(asy
   expect(p.read(NEW)).toBe(TEXT);
 }));
 
-test('a step from before the rename is still held to its scope on the old file', withDir(async cwd => {
+test('a step from before the rename is still checked on the old file', withDir(async cwd => {
   const p = project(cwd);
   snapshotOperatorFiles(p.dir, p.id);
   p.put(OLD, 'Edited by the step.');
-  expect(auditScope(p.dir, p.id, 'hermitd@1.4.61#1', [OLD], 'prose')).toMatchObject({ files: [], touched: [OLD] });
+  expect(auditScope(p.dir, p.id, 'hermitd@1.4.61#1', [OLD], 'prose')).toMatchObject({ unlisted: [], touched: [OLD] });
   p.put(OLD, 'Edited again.');
-  expect(auditScope(p.dir, p.id, 'hermitd@1.4.62#1', [], 'prose')).toMatchObject({ files: [OLD] });
+  expect(auditScope(p.dir, p.id, 'hermitd@1.4.62#1', [], 'prose')).toMatchObject({ unlisted: [{ file: OLD }] });
 }));
 
 test('starting a session never renames the file', withDir(async cwd => {

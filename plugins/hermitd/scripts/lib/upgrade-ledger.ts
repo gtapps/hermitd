@@ -28,7 +28,8 @@ export type StepSource = { plugin: string; from: string; to: string | null; root
 
 export const ledgerPath = (dir: string) => path.join(upgradeRoot(dir), 'ledger.jsonl');
 
-function readRows(dir: string): LedgerRow[] {
+/** Every row ever written, also those `readLedger` leaves out after going back to an older version. */
+export function readRows(dir: string): LedgerRow[] {
   let text: string;
   try { text = fs.readFileSync(ledgerPath(dir), 'utf8'); }
   catch (error) {
@@ -207,6 +208,11 @@ function interruptedSteps(receipts: ReceiptEvent[][], latest: Map<string, Ledger
   return interrupted;
 }
 
+export function isInterrupted(dir: string, stepId: string): boolean {
+  return interruptedSteps(listAttempts(dir).map(attempt => readReceipt(dir, attempt.attempt_id)),
+    new Map(readRows(dir).map(row => [row.step_id, row]))).has(stepId);
+}
+
 export function planLedger(dir: string, sources: StepSource[]) {
   const ledger = readLedger(dir);
   const latest = new Map(ledger.map(row => [row.step_id, row]));
@@ -257,9 +263,7 @@ export function planLedger(dir: string, sources: StepSource[]) {
   return { steps, hashDrift };
 }
 
-type StepDecisionKind = 'scope' | 'failure';
-
-export function openStepDecision(dir: string, id: string, stepId: string, kind: StepDecisionKind, question: string, options: string[]): string {
+export function openStepDecision(dir: string, id: string, stepId: string, kind: 'failure', question: string, options: string[]): string {
   const result = mutateTask(dir, 'open', undefined, {
     title: question, done: 'Answer recorded and upgrade instruction resolved', requester: 'agent',
     'waiting-on': 'admin', 'dedupe-key': `upgrade:${id}:${stepId}:${kind}`,

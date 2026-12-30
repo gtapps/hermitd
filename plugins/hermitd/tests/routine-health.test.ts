@@ -298,6 +298,32 @@ describe('foldRoutineHistory — dispatched / unhandled', () => {
   });
 });
 
+describe('last_run: when the newest run started and ended, and on what', () => {
+  const versions = { hermitd: '1.5.1', claude_code: '2.1.358', commit: 'abc', dirty: false, session_id: 's1' };
+  const started = (ts: string, extra: object = {}) =>
+    JSON.stringify({ ts, routine_id: 'brief', event: 'started', delivery: 'monitor', ...extra });
+  const at = (minute: number) => daysAgo(1 - minute / 1440);
+
+  test.each(['fired', 'failed-reported', 'failed-interrupted'])('%s ends the open run, and a later row does not move it', (end) => {
+    const e = only([started(at(0), versions), row('brief', end, at(5)), row('brief', 'fired', at(9))]);
+    expect(e.last_run).toEqual({ started: at(0), ended: at(5), ...versions });
+  });
+
+  test('a new start replaces the last run and is open, also with a monitor row in between', () => {
+    const e = only([started(at(0), versions), row('brief', 'fired', at(5)), started(at(6), { ...versions, hermitd: '1.6.0' }), row('brief', 'dispatched', at(7))]);
+    expect(e.last_run).toMatchObject({ started: at(6), ended: null, hermitd: '1.6.0' });
+  });
+
+  test('an old row has times and no versions', () => {
+    const e = only([started(at(0)), row('brief', 'fired', at(5))]);
+    expect(JSON.parse(JSON.stringify(e.last_run))).toEqual({ started: at(0), ended: at(5) });
+  });
+
+  test('a start before the window is not the last run in it', () => {
+    expect(only([started(daysAgo(20), versions), row('brief', 'fired', at(5))]).last_run).toBeNull();
+  });
+});
+
 describe('readRoutineHistory / lastRoutineFire — source states', () => {
   test('missing ledger reports source: missing, not an empty-but-healthy report', withDir((dir) => {
     const h = readRoutineHistory(path.join(hermitOf(dir), 'state', 'nope.jsonl'), 14, new Date(NOW));

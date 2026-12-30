@@ -255,9 +255,70 @@ See [Routine Authoring](routine-authoring.md) for plugin routine ids and hatch m
 
 ### Hook patterns
 
-Follow core's `scripts/` directory as reference. Profile-gate safety hooks to `strict`, quality hooks to `standard,strict`. Fail open (exit 0 on parse errors). Drain stdin. No npm dependencies.
+Follow core's `scripts/` directory as reference. Profile-gate safety hooks to `strict`, quality hooks to `standard,strict`. Fail open (exit 0 on parse errors), except in a hook that [enforces a limit](#limit-how-often-a-tool-may-be-called), which refuses when it fails. Drain stdin. No npm dependencies.
 
 **Where a "done" check belongs.** Keep the check with the work it proves: a step in the skill that runs a script, or a task's `--check` command, which closes the task when it exits 0 unless someone still has to confirm the result ([evidence commands](task-records.md#evidence-commands)). A [`Stop` hook](https://code.claude.com/docs/en/hooks#stop) runs each time the agent finishes responding, and in an always-on agent that includes chat replies, heartbeats and routines. Use one only for something that must be true after every turn.
+
+### Limit how often a tool may be called
+
+A [grant](security.md#connected-tools) says who may have the agent use a tool. To also say "at most 20 reminders until I renew it, ending 31 March", ship a hook in your plugin. If a wrong date makes every invoice look overdue, the mistake stops at 20.
+
+`hooks/hooks.json`, with the exact tool name, the total, the first moment it is no longer allowed, and a folder for the count:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [{
+      "matcher": "^mcp__erp__send_reminder$",
+      "hooks": [{
+        "type": "command",
+        "command": "bun",
+        "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/call-limit.ts",
+          "20", "2027-04-01T00:00:00+01:00", "/home/ana/limits/reminders"],
+        "timeout": 10,
+        "onFailure": "block"
+      }]
+    }]
+  }
+}
+```
+
+`scripts/call-limit.ts`:
+
+```ts
+import { writeFileSync } from 'node:fs';
+
+const refuse = (why: string) => {
+  console.error(`${why} This call was not made. Do not try another way. Say so: only the owner can renew it, on the host.`);
+  process.exit(2);
+};
+const [max, ends, folder] = process.argv.slice(2);
+try {
+  await Bun.stdin.text();
+  if (!/T.*(Z|[+-]\d\d:\d\d)$/.test(ends) || !(Date.now() < Date.parse(ends))) refuse(`The approval ended at ${ends}.`);
+  for (let n = 1; n <= Number(max); n++) {
+    try {
+      writeFileSync(`${folder}/${n}`, new Date().toISOString(), { flag: 'wx' }); // Fails if another call took this number.
+      process.exit(0);
+    } catch (error: any) { if (error.code !== 'EEXIST') throw error; }
+  }
+  refuse(`All ${max} approved attempts are used.`);
+} catch { refuse('The limit could not be checked.'); }
+```
+
+Without a plugin, put the same entry in the project's `.claude/settings.json`, with the script at `${CLAUDE_PROJECT_DIR}/.claude/hooks/call-limit.ts`. Either way, restart the agent before the first call.
+
+- **Start:** the owner creates the count folder on the host, outside the agent's folder (`mkdir -p /home/ana/limits/reminders`). In Docker it must be on a volume that survives a rebuild. Without the folder every call is refused.
+- **Renew:** the owner checks what was sent, renames the folder and creates an empty one. For a new end date, edit it and reload the plugin.
+- **`onFailure: "block"`** refuses the call when Bun is missing or the hook times out. Match only the limited tool: on `^mcp__` it would also stop the agent's chat replies.
+
+What it does not do:
+
+- It counts attempts, not deliveries. A call it lets through uses one even if it then fails or is blocked, because a timeout may still have sent something. A call it refuses uses none.
+- A bulk call counts once, however many people it reaches. Cap those in the tool's own server, or close the bulk tool.
+- It covers one tool by name. A renamed tool, a second tool, a shell command, a script, or a session without your plugin is not counted.
+- Nobody can lift it from chat, and no question is sent. The agent reads why it was refused and is told to say so.
+- It is not a wall. On a plain host the agent runs as the same user and could change the count or the hook. For money, also set the cap in the service itself.
 
 ### Helper-script output
 
@@ -278,7 +339,7 @@ Declare renamed or removed names and changed output with one `**Leftover check:*
 **Leftover check:** The operator's own files may still invoke the removed skill `old-status`. Find those invocations, ask once before changing anything, and replace each with `/my-plugin:status`.
 ```
 
-Use prose for work that needs the operator's judgment or interpretation of their files. Declare its writable operator files on an indented `touches:` line, as project-relative paths or globs separated by spaces or commas. A prose step without `touches:` leaves operator files unchanged. An entry with no `touches:` line and no `[script]` item is treated as written before this grammar: its prose steps record the operator files they change without a scope check.
+Use prose for work that needs the operator's judgment or interpretation of their files. Declare its writable operator files on an indented `touches:` line, as project-relative paths or globs separated by spaces or commas. A prose step without `touches:` leaves operator files unchanged. If other operator files change during the step, the upgrade goes on and tells the maintainer which files, with the path of each earlier copy. An entry with no `touches:` line and no `[script]` item is treated as written before this grammar: its prose steps record the operator files they change without a scope check.
 
 A deterministic core migration uses an unindented numbered or bulleted `[script]` item with one `run:` and one `verify:` line. Both commands take literal arguments and run without a shell or a model. The verbs are `settings-edit`, `state-tmp-sweep`, `manifest-seed`, `messages`, `task`, `script-save`, `mod-install`, `instructions-rename` and `backup`. Make the effect idempotent and make verification distinguish a completed step from a pending one. Recovery checks `verify:` before repeating an interrupted effect. To tell the operator something, print it as a `note` string in the JSON output of `run:`: it reaches the upgrade report once, and no other field does. A write covered by the settings ask list runs as prose. A sibling plugin's tagged item also runs as prose.
 

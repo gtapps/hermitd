@@ -49,16 +49,16 @@ for (const kind of installKinds) {
   }));
 }
 
-test('the matrix flags an out-of-scope edit and keeps the bytes for an operator decision', withDir(async project => {
+test('the matrix reports an unlisted edit and goes on', withDir(async project => {
   const { dir, root, list, operator } = installFixture(project, 'customized prompts');
   const id = mint(dir, { source: 'evolve' }).attempt_id;
   await upgradeRun(dir, id, 'offline', root, list);
   const steps = pendingStepWork(dir, buildPlan({ hermitDir: dir, pluginRoot: root, pluginListJsonPath: list }), root);
   const next = nextStep(dir, id, steps)!;
   fs.appendFileSync(operator, 'Unexpected edit.\n');
-  expect(recordStep(dir, id, steps.find(step => step.id === next.id)!, 'done')).toBe('failed');
+  expect(recordStep(dir, id, steps.find(step => step.id === next.id)!, 'done')).toBe('done');
   expect(fs.readFileSync(operator, 'utf8')).toContain('Unexpected edit.');
   expect(readReceipt(dir, id)).toContainEqual(expect.objectContaining({
-    event: 'deferred', decision_kind: 'scope', task_id: expect.any(String),
+    event: 'note', maintainer_only: true, text: expect.stringContaining('as it was: '),
   }));
 }));

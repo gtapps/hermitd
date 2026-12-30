@@ -32,7 +32,7 @@
 // crosses the threshold. A replayed fire keeps the bare shape.
 //
 // The failure reason is encoded in the event string (failed-artifact-missing, …)
-// rather than a separate column: routine-metrics.jsonl rows keep four keys plus
+// rather than a separate column: its routine-metrics.jsonl rows keep four keys plus
 // an optional `detail`. lib/routines/history.ts folds these into typed per-reason
 // failure counts, so a contract miss reads as its own outcome rather than as an
 // unexplained gap.
