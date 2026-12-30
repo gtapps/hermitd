@@ -1541,7 +1541,7 @@ export function bootstrapPrompt(opts: {
 function settleMemory(config: Json, firstStart: boolean): void {
   const dir = path.resolve(path.dirname(CONFIG_PATH));
   const notSaved = memoryNotSaved(memoryLocation(dir));
-  if (notSaved && config.backup?.enabled === true) console.log(`[hermit] Memory: ${notSaved} (docs/backup.md)`);
+  if (notSaved && config.backup?.enabled === true) console.log(`[hermit] Memory: ${notSaved} (https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/backup.md#memory-in-another-folder)`);
   if (!firstStart) return;
   try {
     if (restoreMemoryMirror(dir, defaultConfigDir(), config)) console.log('[hermit] Memory: restored from .hermit/memory-mirror/');
