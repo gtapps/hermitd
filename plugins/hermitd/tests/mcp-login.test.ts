@@ -168,7 +168,7 @@ test('a second sign-in waits for the first, on both routes', async () => {
 /** An agent on a script channel, whose sends are kept as one line each. */
 function custom(exit = 0) {
   const a = agent({ channels: { custom: { enabled: true, allowed_users: ['op'], operators: ['op'], send_script: 'send.sh' } } });
-  fs.writeFileSync(path.join(a.cwd, 'send.sh'), `#!/bin/bash\n{ echo "to=$HERMIT_CHAT_ID reply=$HERMIT_REPLY_TO final=$HERMIT_FINAL\${HERMIT_LATE:+ late=$HERMIT_LATE} $(cat | tr '\\n' ' ')"; } >> "$HERMIT_DIR/../sent"\nexit ${exit}\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(a.cwd, 'send.sh'), `#!/bin/bash\n{ echo "to=$HERMIT_CHAT_ID reply=$HERMIT_REPLY_TO final=$HERMIT_FINAL late=$HERMIT_LATE $(cat | tr '\\n' ' ')"; } >> "$HERMIT_DIR/../sent"\nexit ${exit}\n`, { mode: 0o755 });
   return { ...a, sent: () => { try { return fs.readFileSync(path.join(a.cwd, 'sent'), 'utf8').trim().split('\n'); } catch { return []; } },
     ended: () => until(() => !fs.existsSync(path.join(a.dir, 'state/.mcp-login.lock'))),
     ask: (server: string, message: string) => a.run('mcp-login.ts', [server, '--chat', 'custom:9', '--user', 'op', '--reply-to', message]),
@@ -181,9 +181,9 @@ test('on a script channel every send answers its message, so a relay never sends
   expect(await a.run('mcp-login.ts', args)).toEqual({ status: 'not_started', reason: expect.stringContaining('--reply-to') });
   expect(await a.run('mcp-login.ts', [...args, '--reply-to', 'm0'])).toEqual({ status: 'link_sent' });
   // The agent's own reply ends that turn.
-  expect(a.sent()).toEqual([expect.stringMatching(/^to=9 reply=m0 final= .*auth\.example/)]);
+  expect(a.sent()).toEqual([expect.stringMatching(/^to=9 reply=m0 final= late=0 .*auth\.example/)]);
   await a.raw('sign-in-address', a.from('m1', a.address('OTHER')));
-  expect(a.sent()[1]).toMatch(/^to=9 reply=m1 final=1 .*fits no sign-in/);
+  expect(a.sent()[1]).toMatch(/^to=9 reply=m1 final=1 late=0 .*fits no sign-in/);
   await a.raw('sign-in-address', a.from('m2', a.address()));
   await queued(a.dir);
   expect(claim(a.dir, 'resident', '1.0.0')?.reply_to).toMatchObject({ source: 'custom', chat_id: '9', message_id: 'm2' });
@@ -191,14 +191,14 @@ test('on a script channel every send answers its message, so a relay never sends
   const b = custom(0);
   await b.raw('intake', b.from('m3', '!mcp login crm'));
   await until(() => fs.existsSync(b.waiting));
-  expect(b.sent()).toEqual([expect.stringMatching(/^to=9 reply=m3 final=1 .*auth\.example/)]);
+  expect(b.sent()).toEqual([expect.stringMatching(/^to=9 reply=m3 final=1 late=0 .*auth\.example/)]);
   await b.raw('sign-in-address', b.from('m4', b.address()));
   await queued(b.dir);
 
   // A link that was refused is followed by a line without it.
   const c = custom(1);
   await c.raw('intake', c.from('m5', '!mcp login crm'));
-  expect(await until(() => c.sent()[1])).toMatch(/^to=9 reply=m5 final=1 The sign-in to crm was not finished/);
+  expect(await until(() => c.sent()[1])).toMatch(/^to=9 reply=m5 final=1 late=0 The sign-in to crm was not finished/);
 });
 
 test('what a killed sign-in left behind is not taken for the link of the next one', async () => {
@@ -244,7 +244,7 @@ test('a link the chat did not get ends the sign-in and is not handed to the mode
 test('a script channel message without an id starts nothing, and is told so', async () => {
   const a = custom();
   await a.raw('intake', '<channel source="custom" chat_id="9" user_id="op">!mcp login crm</channel>');
-  expect(await until(() => a.sent()[0])).toMatch(/^to=9 reply= final= No sign-in was started/);
+  expect(await until(() => a.sent()[0])).toMatch(/^to=9 reply= final= late=0 No sign-in was started/);
   expect(a.starts()).toBe(0);
 });
 
@@ -272,7 +272,7 @@ test('a sign-in that ends before it gives a link is answered once, on both route
   await a.raw('intake', a.from('m2', '!mcp login nolink'));
   await until(() => a.sent()[0]);
   await a.ended();
-  expect(a.sent()).toEqual([expect.stringMatching(/^to=9 reply=m2 final=1 The sign-in to nolink was not finished/)]);
+  expect(a.sent()).toEqual([expect.stringMatching(/^to=9 reply=m2 final=1 late=0 The sign-in to nolink was not finished/)]);
 });
 
 test('an address the sign-in fails on ends it with one answer', async () => {
@@ -280,7 +280,7 @@ test('an address the sign-in fails on ends it with one answer', async () => {
   expect(await a.ask('broken', 'm1')).toEqual({ status: 'link_sent' });
   await a.raw('sign-in-address', a.from('m2', a.address()));
   await a.ended();
-  expect(a.sent().slice(1)).toEqual([expect.stringMatching(/^to=9 reply=m2 final=1 The sign-in to broken was not finished/)]);
+  expect(a.sent().slice(1)).toEqual([expect.stringMatching(/^to=9 reply=m2 final=1 late=0 The sign-in to broken was not finished/)]);
 });
 
 test('a sign-in stopped by a signal ends at once', async () => {

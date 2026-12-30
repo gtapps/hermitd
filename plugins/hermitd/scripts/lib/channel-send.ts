@@ -243,11 +243,12 @@ async function sendScript(
       HERMIT_CHAT_ID: target.chat_id,
       CHANNEL_STATE_DIR: path.resolve(channelStateDir(hermitDir, channelId, channel)),
     };
+    // Always set: a wrapper's own Bun would else take it from the project's `.env`, and a relay stores a late text.
+    env.HERMIT_LATE = opts.late ? '1' : '0';
     if (target.thread != null) env.HERMIT_THREAD_ID = target.thread;
     if (opts.replyTo !== undefined) {
       env.HERMIT_REPLY_TO = opts.replyTo;
       if (opts.final) env.HERMIT_FINAL = '1';
-      if (opts.late) env.HERMIT_LATE = '1';
     }
     const child = Bun.spawn(argv, {
       cwd: root, env, stdin: new Blob([text]), stdout: 'ignore', stderr: 'ignore',
