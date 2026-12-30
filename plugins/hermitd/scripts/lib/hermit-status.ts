@@ -102,8 +102,8 @@ function loginState(dir: string, docker: boolean) {
 /** The open questions about the failed steps that stopped this upgrade. An earlier attempt may have asked them. */
 function blockingQuestions(attempt: Attempt, events: ReceiptEvent[], records: Task[]) {
   const stop = attempt.state === 'blocked' ? events.findLast(event => event.event === 'blocked') : undefined;
-  const errors = Array.isArray(stop?.errors) ? stop.errors as { code: string; message: string }[] : [];
-  const steps = errors.filter(error => error.code === 'steps_failed').flatMap(error => error.message.split(', '));
+  const errors: any[] = Array.isArray(stop?.errors) ? stop.errors : [];
+  const steps = errors.flatMap(error => error?.code === 'steps_failed' && typeof error.message === 'string' ? error.message.split(', ') : []);
   return records.filter(task => task.status === 'open' && task.decision && task.dedupe_key?.startsWith('upgrade:') &&
     steps.some(step => task.dedupe_key!.endsWith(`:${step}:failure`))).map(task => ({
     task_id: task.id, question: task.title, answered: recordedAnswer(task, decodeDecision(task.decision!).generation) !== null,

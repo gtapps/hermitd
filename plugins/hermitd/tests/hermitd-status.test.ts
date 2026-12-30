@@ -189,4 +189,7 @@ test('upgrade JSON names the open question behind a failed step, also one an ear
 
   appendEvent(dir, second, 'blocked', { reason: 'host_behind' });
   expect(upgrade()).toMatchObject({ reason: 'host_behind', blocking_questions: [] });
+  // `upgrade-attempt event` takes any JSON, so a malformed stop must not break status.
+  appendEvent(dir, second, 'blocked', { errors: [null, { code: 'steps_failed' }, { code: 'steps_failed', message: 4 }] });
+  expect(upgrade()?.blocking_questions).toEqual([]);
 });
