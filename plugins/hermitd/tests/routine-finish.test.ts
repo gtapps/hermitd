@@ -301,9 +301,10 @@ describe('routines.ts finish — run record', () => {
     expect(record.baseline).toMatchObject({ size: 'baseline\n'.length });
     expect(typeof record.started_ts).toBe('string');
 
-    // The pinned 4-key ledger schema must survive the sidecar's introduction.
+    // The sidecar's fields stay out of the ledger row.
     const rows = readMetricsRows(dir);
-    expect(Object.keys(rows[0]).sort()).toEqual(['delivery', 'event', 'routine_id', 'ts']);
+    expect(rows[0]).not.toHaveProperty('resolved_path');
+    expect(rows[0]).not.toHaveProperty('baseline');
   }));
 
   test('no run record is written for a routine without a contract', withDir(async (dir) => {

@@ -15,8 +15,8 @@
 // whose precheck answered `HOLD <code>` (failure-pause.ts).
 //
 // Ported from log-routine-event.sh, and still emitting the same four keys (plus the optional `detail`) with
-// the same UTC second-precision stamp. The row shape is pinned (tests assert it,
-// and run-record.ts exists because of it), but only the shape — no consumer reads
+// the same UTC second-precision stamp. `started` rows also say which versions ran (run-versions.ts).
+// The row shape is pinned (tests assert it), but only the shape: no consumer reads
 // the serialized byte order any more. Cost attribution moved to the cost log's
 // v2 rows, and the doctor's routine-cost check went with it.
 
@@ -25,6 +25,7 @@ import path from 'node:path';
 import { utcISOStamp } from '../time';
 import { appendJsonlLine } from '../append-jsonl';
 import { lastRoutineEvent } from './history';
+import { runVersions } from './run-versions';
 import { findHermitDir } from '../cc-compat';
 import { emit, exitError } from '../cli';
 
@@ -101,14 +102,13 @@ export function logRoutineEvent(
   try {
     return appendJsonlLine(
       metrics,
-      // `detail` is omitted rather than nulled when absent: every existing reader
+      // `detail` is omitted rather than nulled when absent (JSON drops undefined): every existing reader
       // parses whole rows, and an extra always-present key would churn the shape
       // for the events that have nothing to say.
-      JSON.stringify(
-        detail === undefined
-          ? { ts: utcISOStamp(), routine_id: id, event, delivery }
-          : { ts: utcISOStamp(), routine_id: id, event, delivery, detail },
-      ),
+      JSON.stringify({
+        ts: utcISOStamp(), routine_id: id, event, delivery, detail,
+        ...(event === 'started' ? runVersions(hermitRoot) : {}),
+      }),
     );
   } catch (err: any) {
     return `could not append to ${metrics}: ${err?.message ?? err}`;
