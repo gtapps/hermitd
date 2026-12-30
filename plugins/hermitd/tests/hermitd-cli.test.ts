@@ -117,7 +117,7 @@ test('ambiguous agent name lists candidates', async () => {
 test('a clone gets its missing commands back from its own installed core, and keeps those it has', async () => {
   const f = fixture(); const bin = path.join(f.p, '.hermit/bin'); const stub = (name: string, text: string) =>
     write(path.join(f.core, 'state-templates/bin', name), `#!/bin/sh\nprintf '${text}|%s\\n' "$*" >> "$CALLS"\n`);
-  for (const name of ['hermitd-start', 'hermitd-stop', 'hermitd-run']) stub(name, `restored-${name}`);
+  for (const name of ['hermitd-start', 'hermitd-stop', 'hermitd-run', 'hermitd-watchdog']) stub(name, `restored-${name}`);
   fs.rmSync(bin, { recursive: true });
   // Looking changes nothing.
   for (const args of [['status', 'demo'], ['list']]) await f.run(args);
@@ -133,6 +133,8 @@ test('a clone gets its missing commands back from its own installed core, and ke
   // A folder that lost only some of them is completed too.
   fs.rmSync(path.join(bin, 'hermitd-run')); await f.run(['stop', 'demo']);
   expect(fs.readFileSync(path.join(bin, 'hermitd-run'), 'utf8')).toContain('restored-hermitd-run');
+  fs.rmSync(path.join(bin, 'hermitd-watchdog')); await f.run(['start', 'demo']);
+  expect(fs.existsSync(path.join(bin, 'hermitd-watchdog'))).toBe(true);
   fs.rmSync(path.join(bin, 'hermitd-start')); await f.run(['install'], f.p);
   expect(fs.existsSync(path.join(bin, 'hermitd-start'))).toBe(true);
 

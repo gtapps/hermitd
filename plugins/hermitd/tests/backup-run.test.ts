@@ -150,6 +150,15 @@ describe('backup run', () => {
     expect(trackedFiles(f.root)).toContain('.hermit/memory-mirror/memory/MEMORY.md');
   });
 
+  test('memory a lab keeps in memory-mirror itself is never removed', async () => {
+    const f = fixture();
+    const chosen = path.join(f.hermit, 'memory-mirror/custom');
+    write(chosen, 'MEMORY.md', 'live\n');
+    write(f.root, '.claude/settings.json', JSON.stringify({ autoMemoryDirectory: chosen }));
+    expect((await run(f)).exitCode).toBe(0);
+    expect(fs.readFileSync(path.join(chosen, 'MEMORY.md'), 'utf8')).toBe('live\n');
+  });
+
   test('a chosen memory folder is never copied: Git carries one inside, and one outside is named as not saved', async () => {
     const f = fixture();
     await run(f);

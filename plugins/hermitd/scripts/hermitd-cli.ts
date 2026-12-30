@@ -58,8 +58,8 @@ function execute(command: string, args: string[], project: string, env: Record<s
   return result.status ?? 1;
 }
 function wrapper(project: string, name: string, args: string[], stdout: 'inherit' | 2 = 'inherit'): number {
-  // Every command runs through hermitd-run.
-  if ([name, 'hermitd-run'].some(file => !fs.existsSync(path.join(project, '.hermit/bin', file)))) restoreBin(project, hostInstall(project));
+  // Every command runs through hermitd-run, and the timer calls hermitd-watchdog.
+  if ([name, 'hermitd-run', 'hermitd-watchdog'].some(file => !fs.existsSync(path.join(project, '.hermit/bin', file)))) restoreBin(project, hostInstall(project));
   return execute('bash', [path.join(project, '.hermit/bin', name), ...args], project, {}, false, stdout);
 }
 function findProject(cwd: string): string | undefined {

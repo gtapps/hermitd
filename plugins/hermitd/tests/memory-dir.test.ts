@@ -193,4 +193,19 @@ describe('first start in a clone', () => {
     }
     expect(fs.existsSync(chosen)).toBe(false);
   });
+
+  test.skipIf(process.getuid?.() === 0)('saved memory that cannot be read is an error, not an empty one', () => {
+    const f = clone();
+    fs.chmodSync(f.saved, 0o000);
+    try { expect(f.restore).toThrow('EACCES'); } finally { fs.chmodSync(f.saved, 0o755); }
+    expect(f.restore()).toBe(true);
+  });
+
+  test('a link in place of the saved memory is not put back', () => {
+    const f = clone(), elsewhere = path.join(freshDir(), 'notes');
+    fs.renameSync(f.saved, elsewhere);
+    fs.symlinkSync(elsewhere, f.saved);
+    expect(f.restore()).toBe(false);
+    expect(fs.existsSync(f.target)).toBe(false);
+  });
 });
