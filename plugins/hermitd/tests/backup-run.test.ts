@@ -134,6 +134,9 @@ describe('backup run', () => {
     write(path.join(source, 'memory'), 'MEMORY.md', '');
     write(path.join(source, 'memory'), '.DS_Store', 'x');
     fs.symlinkSync(path.join(f.root, '.hermit/config.json'), path.join(source, 'memory/link.md'));
+    const elsewhere = freshDir();
+    write(elsewhere, 'other.md', 'not here\n');
+    fs.symlinkSync(elsewhere, path.join(source, 'memory/linked'));
     expect((await run(f)).exitCode).toBe(0);
     expect(fs.readFileSync(path.join(saved, 'memory/MEMORY.md'), 'utf8')).toBe('- a remembered fact\n');
     fs.rmSync(path.join(source, 'memory'), { recursive: true });
@@ -146,6 +149,24 @@ describe('backup run', () => {
     await run(f);
     expect(fs.readdirSync(saved)).toEqual(['memory']);
     expect(fs.readdirSync(path.join(saved, 'memory'))).toEqual(['new.md']);
+  });
+
+  test('a memory folder that is itself a link is saved with its notes', async () => {
+    const f = fixture();
+    const memory = path.join(f.configDir, 'projects', f.key, 'memory');
+    const elsewhere = path.join(freshDir(), 'notes');
+    fs.renameSync(memory, elsewhere);
+    write(elsewhere, 'topics/a.md', 'a topic\n');
+    fs.symlinkSync(elsewhere, memory);
+    for (const text of ['first\n', 'second\n']) {
+      write(elsewhere, 'MEMORY.md', text);
+      expect((await run(f)).exitCode).toBe(0);
+      const saved = path.join(f.hermit, 'memory-mirror/memory');
+      expect(fs.lstatSync(saved).isDirectory()).toBe(true);
+      expect(fs.readFileSync(path.join(saved, 'MEMORY.md'), 'utf8')).toBe(text);
+      expect(trackedFiles(f.root)).toContain('.hermit/memory-mirror/memory/topics/a.md');
+    }
+    expect(fs.readFileSync(path.join(elsewhere, 'MEMORY.md'), 'utf8')).toBe('second\n');
   });
 
   test('a linked memory-mirror loses only the link', async () => {

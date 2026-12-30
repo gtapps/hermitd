@@ -13,5 +13,6 @@
 ### Fixed
 
 - The nightly save removed the copy of the agent's memory from Git when Claude Code's memory folder was missing, empty or set to another place. The saved copy now stays.
+- When the memory folder is a link to another folder, the nightly save now stores its notes instead of the link.
 - Proposals and the doctor's memory size check looked only in Claude Code's default memory folder.
 - On Docker, a folder without `.hermit/bin/` no longer fails with "No config found".

@@ -882,12 +882,13 @@ export function isWithin(folder: string, file: string): boolean {
 /** Whether a memory folder holds any note. Claude Code makes the folder before it has something to remember. */
 export function hasMemory(dir: string): boolean {
   if (!fs.existsSync(dir)) return false;
-  return (fs.readdirSync(dir, { recursive: true }) as string[]).some(name => {
+  // The folder itself can be a link, but the save copies a link inside it as a link, so one holds nothing.
+  return fs.readdirSync(dir, { withFileTypes: true }).some(entry => {
+    const file = path.join(dir, entry.name);
+    if (entry.isDirectory()) return hasMemory(file);
     // Its notes are Markdown. A system can leave other files, such as `.DS_Store`.
-    if (!name.endsWith('.md') || path.basename(name).startsWith('.')) return false;
-    // The save copies a link as a link, so one holds nothing.
-    const stat = fs.lstatSync(path.join(dir, name), { throwIfNoEntry: false });
-    return stat?.isFile() && stat.size > 0;
+    return entry.isFile() && entry.name.endsWith('.md') && !entry.name.startsWith('.')
+      && (fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0) > 0;
   });
 }
 

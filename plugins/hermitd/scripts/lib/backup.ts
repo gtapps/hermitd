@@ -522,7 +522,7 @@ export function syncMemoryMirror(hermitDir: string, configDir: string, root: str
   if (location.dir && isWithin(dest, location.dir)) return;
   // Git already carries a folder a lab chose inside the agent's, and one outside may hold other projects' notes.
   // A missing or empty source says nothing about the saved copy, which may then be the only one left.
-  const memSrc = location.kind === 'default' && hasMemory(location.dir) ? location.dir : null;
+  const memSrc = location.kind === 'default' && hasMemory(location.dir) ? fs.realpathSync(location.dir) : null;
   const transcripts = include.includes('transcripts');
   // Only the link goes, never what it leads to.
   if (fs.lstatSync(dest, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(dest);
