@@ -39,6 +39,7 @@ import { markUnfinished } from './lib/channel-recovery';
 import { envelopeSender } from './lib/chat-commands';
 import { conversationKey } from './lib/conversation-key';
 import { isLoggingEnabled } from './lib/channel-log';
+import { admitted } from './lib/access';
 import { channelEntry, isAllowedSender } from './lib/channel-auth';
 import type { HarnessDecision } from './lib/harness-mod';
 import { evalRun } from './lib/turn-origin';
@@ -168,8 +169,8 @@ export async function runPromptPipeline(raw: string, harnessMode = false,
     // A misspelled person would run as nobody and pass a case that expects a refusal, so the case stops here.
     if (evalRun() && ctx.envelope) {
       const { source, userId } = ctx.envelope;
-      if (!channelEntry(ctx.config(), source) || !isAllowedSender(ctx.config(), source, userId)) {
-        blockReason = `Eval case: the settings admit no ${userId} on ${source}.`;
+      if (!channelEntry(ctx.config(), source) || !admitted(ctx.config(), source, userId)) {
+        blockReason = `Eval case: the settings admit no ${userId} on ${source}. Use an id from the \`people\` list eval-workspace prints.`;
         return;
       }
     }
