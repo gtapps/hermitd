@@ -18,9 +18,11 @@ const MIN_FREE_FOR_OWN = 256 * 1024 ** 2;
 const LARGE_BYTES = 100 * 1024 ** 2;
 const NAME_RE = /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/;
 const TMP_PREFIX = '.tmp-';
+// Where a copy has the entries of added tools. Git refuses it, also after a whole copy was put back.
+const TOOLS = '.claude.local/claude-tools';
 // Checkouts, downloads and installs: each can be fetched again.
 const SKIP_NAMES = new Set(['.git', ...LEFTOVER_DIRS]);
-const SKIP_PATHS = new Set([WORKTREES, '.claude.local/nemo-speech', '.claude.local/whisper.cpp']);
+const SKIP_PATHS = new Set([WORKTREES, '.claude.local/nemo-speech', '.claude.local/whisper.cpp', TOOLS]);
 
 /** `tooLarge`: work files left out for their size. `lowDisk`: only the agent's own files fit. */
 export type SnapshotResult = { at: string; skipped: string[]; tooLarge: string[]; lowDisk: boolean } | { error: string };
@@ -86,8 +88,8 @@ export function takeSnapshot(
     const names = fs.readdirSync(root);
     const known = [...ownPaths(root), 'CLAUDE.local.md', '.claude.local', ...names.filter(name => /^\.env(?:\..+)?$/.test(name))];
     for (const rel of known) walk(path.join(root, rel), rel, true);
-    const freeName = (name: string) => { while (names.includes(name)) name += '-copy'; return name; };
-    const memory = freeName('claude-memory');
+    let memory = 'claude-memory';
+    while (names.includes(memory)) memory += '-copy';
     walk(memoryDirFor(root, configDir), memory, true);
     for (const rel of whole ? names.filter(name => !known.includes(name)) : []) walk(path.join(root, rel), rel, false);
 
@@ -149,12 +151,11 @@ export function takeSnapshot(
       }
     }
     if (tools) {
-      const folder = freeName('claude-tools');
-      const dest = path.join(tmp, folder);
-      fs.mkdirSync(dest, { mode: 0o700 });
+      const dest = path.join(tmp, TOOLS);
+      fs.mkdirSync(dest, { recursive: true, mode: 0o700 });
       for (const [id, body] of tools.files) fs.writeFileSync(path.join(dest, `${id}.json`), body, { mode: 0o600 });
       // A lost tool may be nowhere else by the time someone asks for it, so the newest copy always has it.
-      const from = previous && path.join(previous, folder);
+      const from = previous && path.join(previous, TOOLS);
       if (from && fs.existsSync(from)) for (const file of fs.readdirSync(from)) {
         const id = file.replace(/\.json$/, '');
         if (!tools.files.has(id) && tools.keep(id)) fs.copyFileSync(path.join(from, file), path.join(dest, file));

@@ -12,7 +12,7 @@ import { linkedOutside } from './settings-mirror';
 import { claudeStateFile } from './setup-token';
 
 type Json = any;
-type Listed = { type: string; scope: 'local' | 'user'; host?: string; left_out?: string[]; missing?: true };
+type Listed = { type: string; scope: 'local' | 'user'; host?: string; path?: string; left_out?: string[]; missing?: true };
 /** `place`: which Claude Code installation and folder the list was made in. */
 export type ToolList = { status: 'copied' | 'skipped'; place?: string; servers: Record<string, Listed> };
 type Entries = { place: string; servers: Map<string, { scope: 'local' | 'user'; entry: Json }> };
@@ -20,16 +20,19 @@ type Entries = { place: string; servers: Map<string, { scope: 'local' | 'user'; 
 /** In the agent's state folder, and in Git. Apart from the settings copy, which is made anew each night: only this file knows what was lost. */
 const LIST = 'added-tools.json';
 const TYPES = ['stdio', 'http', 'sse', 'ws'];
+// Where most servers answer. Any other path may be the key itself.
+const PLAIN_PATHS = ['/mcp', '/mcp/', '/sse', '/sse/'];
 const FIELDS = ['command', 'args', 'env', 'headers', 'headersHelper', 'oauth'];
 const ID_RE = /^[\p{L}\p{N}_][\p{L}\p{M}\p{N}_.@-]*$/u;
 
+const isId = (id: string) => ID_RE.test(id) && Buffer.byteLength(id) <= 200;
 /** An unbroken run this long is a key, not a word: with a digit in it, or longer than any word. */
 const keyRun = (text: string, withDigit: number, any: number) =>
   (text.match(/[A-Za-z0-9]+/g) ?? []).some(run => run.length >= any || (run.length >= withDigit && /[0-9]/.test(run)));
 
 /** The name in the list and of the file in the private copy, or a stand-in when it may be a key or is no plain file name. */
 export function toolId(name: string): string {
-  const plain = ID_RE.test(name) && Buffer.byteLength(name) <= 200 && !scanCredentials(name) && !keyRun(name, 16, 40)
+  const plain = isId(name) && !name.startsWith('unnamed-') && !scanCredentials(name) && !keyRun(name, 16, 40)
     && !/[0-9a-f]{8}-[0-9a-f]{4}-/i.test(name);
   return plain ? name : `unnamed-${sha256(name).slice(0, 8)}`;
 }
@@ -43,9 +46,12 @@ function readEntries(root: string, file: string): Entries | null {
     if (typeof state.firstStartTime !== 'string' || !isDict(state.projects ?? {}) || !isDict(project ?? {}) || !scopes.every(isDict)) return null;
     const servers: Entries['servers'] = new Map();
     // Claude Code uses the folder's own entry when both have the name.
-    scopes.forEach((entries, at) => {
-      for (const [name, entry] of Object.entries<Json>(entries)) if (isDict(entry)) servers.set(toolId(name), { scope: at ? 'local' : 'user', entry });
-    });
+    for (const [at, entries] of scopes.entries()) {
+      for (const [name, entry] of Object.entries<Json>(entries)) {
+        if (!isDict(entry)) return null;
+        servers.set(toolId(name), { scope: at ? 'local' : 'user', entry });
+      }
+    }
     return { place: sha256(`${root}\0${state.firstStartTime}`).slice(0, 12), servers };
   } catch { return null; }
 }
@@ -59,17 +65,18 @@ function plainHost(url: URL | null): string | undefined {
 function listed({ scope, entry }: { scope: 'local' | 'user'; entry: Json }): Listed {
   const url = typeof entry.url === 'string' ? URL.parse(entry.url) : null;
   const host = plainHost(url);
+  const path = url && PLAIN_PATHS.includes(url.pathname) ? url.pathname : undefined;
   const left_out = [
     ...(entry.url !== undefined && !host ? ['address'] : []),
     ...(url?.username || url?.password ? ['login'] : []),
-    ...(url && !['', '/'].includes(url.pathname) ? ['path'] : []),
+    ...(url && !path && !['', '/'].includes(url.pathname) ? ['path'] : []),
     ...(url?.search ? ['query'] : []),
     ...(url?.hash ? ['fragment'] : []),
     ...FIELDS.filter(key => isDict(entry[key]) || Array.isArray(entry[key]) ? Object.keys(entry[key]).length : entry[key]),
     ...(Object.keys(entry).some(key => !['type', 'url', ...FIELDS].includes(key)) ? ['other'] : []),
   ];
   const type = TYPES.includes(entry.type) ? entry.type : entry.type === undefined && entry.command ? 'stdio' : 'other';
-  return { type, scope, ...(host ? { host } : {}), ...(left_out.length ? { left_out } : {}) };
+  return { type, scope, ...(host ? { host } : {}), ...(path ? { path } : {}), ...(left_out.length ? { left_out } : {}) };
 }
 
 /**
@@ -77,9 +84,9 @@ function listed({ scope, entry }: { scope: 'local' | 'user'; entry: Json }): Lis
  * changed: then it was lost, and it stays as `missing` until it is back or someone deletes its entry.
  */
 export function toolList(before: Json, root: string, file = claudeStateFile()): ToolList | null {
-  const old = Object.entries<Json>(before?.servers ?? {}).filter(([id, tool]) => toolId(id) === id && isDict(tool));
+  const old = Object.entries<Json>(before?.servers ?? {}).filter(([id, tool]) => isId(id) && isDict(tool));
   const now = readEntries(root, file);
-  if (!now) return old.length ? { status: 'skipped', place: before.place, servers: Object.fromEntries(old) } : null;
+  if (!now) return before ? { status: 'skipped', place: before.place, servers: Object.fromEntries(old) } : null;
   const moved = before?.place !== now.place;
   const lost = old.filter(([id, tool]) => !now.servers.has(id) && (moved || tool.missing));
   if (!now.servers.size && !lost.length) return null;
@@ -113,13 +120,13 @@ export function syncToolList(hermitDir: string, root: string): void {
   } catch { /* the rest of the backup still counts */ }
 }
 
-/** For the private copy: each entry whole, by id, and whether to keep one from the copy before whose tool is not here now. */
-export function toolFiles(root: string, hermitDir: string | null): { files: Map<string, string>; keep: (id: string) => boolean } {
+/** For the private copy: each entry whole, by id, and, by the list in `hermitDir`, whether to keep one from the copy before whose tool is not here now. */
+export function toolFiles(root: string, hermitDir: string): { files: Map<string, string>; keep: (id: string) => boolean } {
   const now = readEntries(root, claudeStateFile());
   // Without a list to go by, a file that cannot be read says nothing about any tool.
   let keep = (_id: string) => !now;
   try {
-    const list = hermitDir && toolList(readToolList(hermitDir), root);
+    const list = readToolList(hermitDir);
     if (list) keep = id => Object.hasOwn(list.servers, id);
   } catch { keep = () => true; }
   return { files: new Map([...now?.servers ?? []].map(([id, { entry }]) => [id, JSON.stringify(entry, null, 2) + '\n'])), keep };

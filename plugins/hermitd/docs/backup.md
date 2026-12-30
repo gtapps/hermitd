@@ -19,7 +19,7 @@ Help me keep a copy of my hermitd agent in a private Git repository, using https
 | `.hermit/tasks/`, `proposals/`, `sessions/`, `raw/`, `helper-reports/`, and what else `.gitignore` lists | only if you remove the line from `.gitignore`, or added the file to Git yourself | yes |
 | `.hermit/state/`, `.env*`, `.claude.local/`, the local settings files, other files that look like a secret | never | yes |
 | Files over 10 MB | no | yes, up to 100 MB. In `.hermit/`, `.claude/` and `.claude.local/`, any size |
-| MCP servers added with `claude mcp add` | [a list, without keys](#added-tools) | yes, whole, in `claude-tools/` |
+| MCP servers added with `claude mcp add` | [a list, without keys](#added-tools) | yes, whole, in `.claude.local/claude-tools/` |
 | Claude Code's own `.claude.json`, for example when its config folder is inside the agent's folder | never | no, it holds sign-ins |
 | Dependencies and caches (`node_modules`, `.venv`, `venv`, `__pycache__`, `.cache` and similar) | no | no |
 | Repositories inside the folder, such as `projects/<name>/` | no, they have their own | no, except under `.hermit/`, `.claude/` and `.claude.local/` |
@@ -48,7 +48,7 @@ A save with paths leaves everything else as it is, also what you have staged. Th
 
 ### Added tools
 
-Claude Code keeps the MCP servers added with `claude mcp add` in its own `.claude.json`, outside the agent's folder. `.hermit/added-tools.json` lists the ones this agent uses, its own (`local`) and those of the whole user account (`user`): name, type and host. `left_out` names what else the entry has, such as `path`, `env` or `headers`, never a value. A host that looks like a key is left out, and such a name is replaced by `unnamed-` and a code. A short plain word cannot be recognized as a key, so do not put one in a name or a host.
+Claude Code keeps the MCP servers added with `claude mcp add` in its own `.claude.json`, outside the agent's folder. `.hermit/added-tools.json` lists the ones this agent uses, its own (`local`) and those of the whole user account (`user`): name, type and host, and the path when it is plainly `/mcp` or `/sse`. `left_out` names what else the entry has, such as `path`, `env` or `headers`, never a value. A host that looks like a key is left out, and such a name is replaced by `unnamed-` and a code. A short plain word cannot be recognized as a key, so do not put one in a name or a host.
 
 A tool you remove leaves the list the next night. One that is gone because Claude Code's file is new, or because the folder has moved, is marked `missing` and stays until it is [back or not needed](#tools-that-were-lost). When the file is absent or cannot be read, the list stays as it was and is marked `skipped`.
 
@@ -216,11 +216,11 @@ Run `hermitd doctor` for the `backup` check, or `hermitd run backup status` for 
 
 After a move, a restore or a lost Docker volume, `/hermit-doctor` names the added tools that are gone. The weekly run sends that once.
 
-- **No key in it** (`left_out` in `.hermit/added-tools.json` is absent or only has `path`): ask the agent to add it back. It asks for the address when it needs it.
-- **With a key, or a local program:** do it at a terminal, because Claude Code refuses this command inside a session. `hermitd run backup status` prints the newest private copy as `newest_copy`. In the agent's folder, for a tool named `stock`:
+- **No key in it** (`left_out` is absent in `.hermit/added-tools.json`, or only has `path` and the tool's maker publishes the whole address): ask the agent to add it back.
+- **With a key, a private address or a local program:** do it at a terminal, because Claude Code refuses this command inside a session. `hermitd run backup status` prints the newest private copy as `newest_copy`. In the agent's folder, for a tool named `stock`:
 
   ```bash
-  claude mcp add-json 'stock' - < '<newest_copy>/claude-tools/stock.json'
+  claude mcp add-json 'stock' - < '<newest_copy>/.claude.local/claude-tools/stock.json'
   ```
 
   Add `--scope user` after `add-json` when the list says `"scope": "user"`. In Docker, run it inside `hermitd docker bash`. For a file named `unnamed-...`, choose the name yourself. Then restart the agent.
@@ -228,7 +228,7 @@ After a move, a restore or a lost Docker volume, `/hermit-doctor` names the adde
 
 Sign-ins are in no copy, so [sign in again](access-model.md#tool-sign-in).
 
-**On a new machine, or after a lost Docker volume, only the list in Git is left**, unless you kept `hermit-backups` elsewhere: the private copy was in the same place as Claude Code's file. Add those tools again from their makers' pages. After moving the folder on one machine, the whole entries are in the newest private copy of the old path, in another folder under `hermit-backups/`.
+**On a new machine, or after a lost Docker volume, only the list in Git is left**, unless you kept `hermit-backups` elsewhere: the private copy was in the same place as Claude Code's file. Add those tools again from their makers' pages. After moving the folder on one machine, the whole entries are in the newest private copy of the old path, in another folder under `hermit-backups/`. A whole copy put back into the folder leaves them in its `.claude.local/claude-tools/`, which is never in Git: delete that folder once the tools are back.
 
 ## Configuration
 

@@ -50,7 +50,7 @@ function agent(folder: string | undefined = 'agent') {
     },
     copies: (): string[] => { try { return fs.readdirSync(snapshotsDir(configDir, root)).sort(); } catch { return []; } },
     list: () => JSON.parse(fs.readFileSync(path.join(hermit, 'added-tools.json'), 'utf8')),
-    saved: () => fs.readdirSync(path.join(latestSnapshot(configDir, root)!, 'claude-tools')).sort(),
+    saved: () => fs.readdirSync(path.join(latestSnapshot(configDir, root)!, '.claude.local/claude-tools')).sort(),
     async lost() {
       const { stdout } = await a.run('doctor-check.ts', [hermit, '--report-only']);
       return { row: JSON.parse(stdout).checks.find((c: any) => c.id === 'lost-tools'), stdout };
@@ -81,7 +81,7 @@ describe('keys', () => {
       odd: { type: 'other', scope: 'local', left_out: ['address', 'headersHelper'] },
     });
     for (const [name, entry] of Object.entries(entries)) {
-      const file = path.join(latestSnapshot(a.configDir, a.root)!, 'claude-tools', `${name}.json`);
+      const file = path.join(latestSnapshot(a.configDir, a.root)!, '.claude.local/claude-tools', `${name}.json`);
       expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual(entry);
       expect(fs.statSync(file).mode & 0o777).toBe(0o600);
     }
@@ -99,10 +99,10 @@ describe('keys', () => {
   test('in a name or a host are left out too', () => {
     const file = path.join(freshDir(), '.claude.json');
     const key = 'k9f3a7b2c1d4e5f6a7';
-    fs.writeFileSync(file, JSON.stringify({ firstStartTime: 'x', mcpServers: { [key]: http(`${key}.example.com`), cap: http('AbCdEfGhIjKlMnOpQrStUv.example.com'), 'eu-1': http('mcp.eu-central-1.example.com') } }));
+    fs.writeFileSync(file, JSON.stringify({ firstStartTime: 'x', mcpServers: { [key]: http(`${key}.example.com`), 'unnamed-66f78494': http('one.example'), A1bcdefghijklmnopq: http('two.example'), cap: http('AbCdEfGhIjKlMnOpQrStUv.example.com'), 'eu-1': http('mcp.eu-central-1.example.com') } }));
     const list = toolList(null, '/a', file)!;
     expect(JSON.stringify(list)).not.toContain(key);
-    expect(Object.values(list.servers).map(tool => tool.host)).toEqual([undefined, undefined, 'mcp.eu-central-1.example.com']);
+    expect(Object.values(list.servers).map(tool => tool.host)).toEqual([undefined, 'one.example', 'two.example', undefined, 'mcp.eu-central-1.example.com']);
     expect(Object.keys(list.servers)[0]).toMatch(/^unnamed-[0-9a-f]{8}$/);
   });
 
@@ -113,7 +113,7 @@ describe('keys', () => {
     expect(a.saved()).toEqual(['both.json']);
     expect(a.list().servers.both).toMatchObject({ scope: 'local', host: 'local.example' });
     const copy = latestSnapshot(a.configDir, a.root)!;
-    expect(fs.statSync(path.join(copy, 'claude-tools')).mode & 0o777).toBe(0o700);
+    expect(fs.statSync(path.join(copy, '.claude.local/claude-tools')).mode & 0o777).toBe(0o700);
     for (const other of ['sign-in@example.com', 'private-line', 'neighbour']) expect(Bun.spawnSync(['grep', '-rlF', other, copy]).stdout.toString()).toBe('');
   });
 });
@@ -134,7 +134,7 @@ describe('a lost tool', () => {
     expect((await a.lost()).row.detail).toContain('1 tool(s)');
     await a.night();
     expect(a.list().servers.stock).toEqual({ type: 'stdio', scope: 'user', left_out: ['command'] });
-    expect(fs.readFileSync(path.join(latestSnapshot(a.configDir, a.root)!, 'claude-tools/stock.json'), 'utf8')).toContain('other');
+    expect(fs.readFileSync(path.join(latestSnapshot(a.configDir, a.root)!, '.claude.local/claude-tools/stock.json'), 'utf8')).toContain('other');
   });
 
   test('is dropped from both once its entry is deleted', async () => {
@@ -185,7 +185,7 @@ describe('a lost tool', () => {
 
 test.each([
   ['absent', null], ['half-written', '{"firstStartTime":"x","mcpSer'], ['not started yet', '{"hasCompletedOnboarding":true}'],
-  ['of another shape', '{"firstStartTime":"x","mcpServers":[]}'], ['with an odd project', '{"firstStartTime":"x","projects":[]}'],
+  ['with a broken entry', '{"firstStartTime":"x","mcpServers":{"crm":null}}'], ['of another shape', '{"firstStartTime":"x","mcpServers":[]}'], ['with an odd project', '{"firstStartTime":"x","projects":[]}'],
 ])('a file that is %s empties nothing and loses nothing', async (_, body) => {
   const a = agent();
   a.tools({ crm: http('crm.example') });
@@ -207,6 +207,35 @@ test('a folder that is not the agent\'s own gets the private copy only', async (
   await a.night();
   expect(a.saved()).toEqual(['crm.json']);
   expect(fs.existsSync(path.join(a.hermit, 'added-tools.json'))).toBe(false);
+});
+
+test('a copy put back whole, before there is a repository, commits no key and loses no tool', async () => {
+  const a = agent();
+  a.tools({ stock: { ...http('stock.example'), headers: { A: 'marmalade' } } });
+  await a.night(12);
+  const copy = latestSnapshot(a.configDir, a.root)!;
+  // The first copy already holds the list.
+  expect(JSON.parse(fs.readFileSync(path.join(copy, '.hermit/added-tools.json'), 'utf8')).servers.stock.host).toBe('stock.example');
+  for (const name of fs.readdirSync(a.root)) fs.rmSync(path.join(a.root, name), { recursive: true });
+  for (const name of fs.readdirSync(copy).filter(name => name !== 'claude-memory')) fs.cpSync(path.join(copy, name), path.join(a.root, name), { recursive: true });
+  a.tools({}, {}, NEW_PLACE);
+  await a.run('backup.ts', ['adopt']);
+  expect(a.git('ls-files')).toContain('.hermit/added-tools.json');
+  expect(a.git('log', '--all', '-p')).not.toContain('marmalade');
+  expect((await a.lost()).row.detail).toContain('stock (stock.example/mcp)');
+  expect(a.saved()).toEqual(['stock.json']);
+});
+
+test('the last tool dismissed stays dismissed when the file cannot be read', async () => {
+  const a = agent();
+  a.tools({ crm: http('crm.example') });
+  await a.night();
+  a.tools({}, {}, NEW_PLACE);
+  await a.night();
+  fs.writeFileSync(path.join(a.hermit, 'added-tools.json'), JSON.stringify({ ...a.list(), servers: {} }));
+  fs.rmSync(a.stateFile);
+  await a.night();
+  expect(a.saved()).toEqual([]);
 });
 
 describe('names', () => {
@@ -235,9 +264,9 @@ test('Claude Code\'s own file inside the agent\'s folder leaves Git and stays on
   fs.mkdirSync(path.join(a.configDir, 'backups'), { recursive: true });
   a.stateFile = path.join(a.configDir, '.claude.json');
   a.tools({ crm: { ...http('crm.example'), headers: { A: 'marmalade' } } });
-  const files = ['.claude/.claude.json', '.claude/backups/.claude.json.backup.1', '.claude/.claude.json.backup'];
+  const files = ['.claude/.claude.json', '.claude/backups/.claude.json.backup.1', '.claude/.claude.json.backup', '.claude/.claude.json~', '.claude/.claude.json-old'];
   for (const rel of files.slice(1)) fs.copyFileSync(a.stateFile, path.join(a.root, rel));
-  a.git('add', '-f', files[0], files[1]); a.git('commit', '-q', '-m', 'earlier');
+  a.git('add', '-f', ...files); a.git('commit', '-q', '-m', 'earlier');
   const earlier = a.git('rev-parse', 'HEAD').trim();
   fs.appendFileSync(a.stateFile, '\n');
 
@@ -248,5 +277,5 @@ test('Claude Code\'s own file inside the agent\'s folder leaves Git and stays on
   const copy = fs.readdirSync(snapshotsDir(a.configDir, a.root)).at(-1)!;
   const saved = fs.readdirSync(path.join(snapshotsDir(a.configDir, a.root), copy), { recursive: true }) as string[];
   expect(saved.filter(rel => rel.includes('.claude.json'))).toEqual([]);
-  expect(saved).toContain('claude-tools/crm.json');
+  expect(saved).toContain('.claude.local/claude-tools/crm.json');
 });

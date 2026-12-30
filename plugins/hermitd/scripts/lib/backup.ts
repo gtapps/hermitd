@@ -37,7 +37,7 @@ export function ownPaths(root: string): string[] {
 }
 
 /** Claude Code's own state file, which holds its sign-in and the keys of MCP servers, and the copies it makes of it. */
-export const CLAUDE_STATE_RE = /^\.claude\.json(?:\.|$)/;
+export const CLAUDE_STATE_RE = /^\.claude\.json/;
 
 // Refusal screen, not a secret boundary — see docs/backup.md. Filename shapes
 // only: `*TOKEN*`-style content globs were removed from deny-patterns.json as
@@ -97,9 +97,11 @@ function claudeFiles(root: string): Record<string, string> {
     if (dir) Object.assign(out, { [`${dir}/projects`]: 'chat-history', [`${dir}/history.jsonl`]: 'chat-history', [`${dir}/backups`]: 'claude-state' });
   } catch { /* no config folder */ }
   try {
-    const file = claudeStateFile();
-    const state = inside(path.join(fs.realpathSync(path.dirname(file)), path.basename(file)));
-    if (state) out[state] = 'claude-state';
+    const dir = fs.realpathSync(path.dirname(claudeStateFile()));
+    for (const name of fs.readdirSync(dir)) {
+      const rel = CLAUDE_STATE_RE.test(name) && inside(path.join(dir, name));
+      if (rel) out[rel] = 'claude-state';
+    }
   } catch { /* no such folder */ }
   return out;
 }

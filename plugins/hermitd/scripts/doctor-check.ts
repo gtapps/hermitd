@@ -2940,7 +2940,7 @@ function lostToolsRow(p: DoctorPaths = PATHS) {
   try { before = readToolList(p.hermitDir); } catch { return row('.hermit/added-tools.json is not valid, so a lost tool may go unnoticed. Repair it, or take the last good one from Git'); }
   const list = toolList(before, fs.realpathSync(path.dirname(p.hermitDir)), claudeStateFile(readRuntimeJson(p.stateDir)?.config_dir || undefined));
   const lost = Object.entries(list?.servers ?? {}).filter(([, tool]) => tool.missing)
-    .map(([name, tool]) => `${name} (${tool.type === 'stdio' ? 'local program' : tool.host ?? tool.type})`);
+    .map(([name, tool]) => `${name} (${tool.type === 'stdio' ? 'local program' : tool.host ? tool.host + (tool.path ?? '') : tool.type})`);
   if (!lost.length) return [];
   const names = [...lost.slice(0, 10), ...(lost.length > 10 ? [`${lost.length - 10} more`] : [])].join(', ');
   return row(`${lost.length} tool(s) the agent had before a move or a restore are gone: ${names}. Add back the ones still needed, and say which are not`);

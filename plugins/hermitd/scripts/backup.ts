@@ -117,9 +117,11 @@ function fail(status: Json, result: string, message: string): false {
 
 /** The private copy. Records its outcome in `status`; false when there is no new copy. */
 function privateCopy({ root, configDir }: Agent, config: Json, status: Json): boolean {
-  // Only the agent's own repository has the list.
-  const listedIn = repoState(root, config.backup.folder) === 'own' ? path.join(root, HERMIT_DIR) : null;
-  const copy = takeSnapshot(root, configDir, { whole: config.backup.folder === 'agent', tools: toolFiles(root, listedIn) });
+  const hermitDir = path.join(root, HERMIT_DIR);
+  const whole = config.backup.folder === 'agent';
+  // First, so the copy holds the list and keeps the entries of the tools it says are lost.
+  if (whole) syncToolList(hermitDir, root);
+  const copy = takeSnapshot(root, configDir, { whole, tools: toolFiles(root, hermitDir) });
   if ('error' in copy) return fail(status, 'error', `private copy failed: ${safe(copy.error).slice(0, 200)}`);
   status.snapshot_at = copy.at;
   status.copy_skipped = copy.skipped.slice(0, REFUSED_CAP);
@@ -230,7 +232,6 @@ function commitChanges({ hermitDir, root, configDir }: Agent, config: Json, stat
 
   syncMemoryMirror(hermitDir, configDir, root, config?.backup?.include ?? []);
   syncSettingsMirror(path.join(root, HERMIT_DIR), root);
-  syncToolList(path.join(root, HERMIT_DIR), root);
 
   const refused = scanRefusedPaths(root, changedPaths(root));
   status.refused = refused.slice(0, REFUSED_CAP);
