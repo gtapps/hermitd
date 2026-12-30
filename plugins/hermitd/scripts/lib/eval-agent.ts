@@ -53,8 +53,13 @@ export function idMap(config: Json): IdMap {
     if (other) throw new Error(`same_code:${other} and ${role}${code}`);
     map.set(key, role + code);
   };
-  const addPeople = (items: unknown, role: string) => {
-    for (const item of list(items)) if (item.includes(':') && !isNamedWork(item)) add(people, item, role);
+  // Every role and group someone has is in their id, so losing any of them retires it. `else` is for those with none.
+  const roles = new Map<string, Set<string>>();
+  const addPeople = (items: unknown, role: string, use: 'always' | 'else' = 'always') => {
+    for (const item of list(items)) if (item.includes(':') && !isNamedWork(item)) {
+      const has = roles.get(item) ?? new Set();
+      roles.set(item, use === 'else' && has.size ? has : has.add(role));
+    }
   };
   const addChat = (key: unknown) => {
     if (typeof key !== 'string' || !key.includes(':')) return;
@@ -66,9 +71,10 @@ export function idMap(config: Json): IdMap {
 
   for (const [name, entry] of channels) addPeople(list(entry.operators).map(id => `${name}:${id}`), 'operator');
   // A group called like one of the other roles would pass its people off as that role.
-  for (const [name, items] of each(config.groups)) addPeople(items, ['operator', 'member', 'chat', 'thread'].includes(name) ? 'person' : name);
-  for (const rules of [config.grants, ...each(config.chat_grants).map(([, rules]) => rules)]) for (const [, items] of each(rules)) addPeople(items, 'person');
-  for (const [name, entry] of channels) addPeople(list(entry.allowed_users).map(id => `${name}:${id}`), 'member');
+  for (const [name, items] of each(config.groups).sort(([a], [b]) => a < b ? -1 : 1)) addPeople(items, ['operator', 'member', 'chat', 'thread'].includes(name) ? 'person' : name);
+  for (const rules of [config.grants, ...each(config.chat_grants).map(([, rules]) => rules)]) for (const [, items] of each(rules)) addPeople(items, 'person', 'else');
+  for (const [name, entry] of channels) addPeople(list(entry.allowed_users).map(id => `${name}:${id}`), 'member', 'else');
+  for (const [key, has] of roles) add(people, key, [...has].join('+'));
 
   for (const [chat] of each(config.chat_grants)) addChat(chat);
   for (const [, route] of each(config.routes)) addChat(route?.to);

@@ -345,7 +345,10 @@ describe('invented ids', () => {
     ]) for (const [key, id] of after) if (before.has(key)) expect(id).toBe(before.get(key)!);
   });
 
-  test('someone who leaves their group loses the old id', () => {
+  test('someone who leaves a group loses the old id, also when they keep another', () => {
+    const both = (groups: object) => idMap({ channels: { telegram: { allowed_users: ['42'] } }, groups }).people.get('telegram:42');
+    expect(both({ payroll: ['telegram:42'], finance: ['telegram:42'] })).toBe(named('finance+payroll', 'telegram:42'));
+    expect(both({ payroll: [], finance: ['telegram:42'] })).toBe(named('finance', 'telegram:42'));
     const c = structuredClone(CONFIG) as any;
     c.groups.finance.shift();
     c.chat_grants = {};
@@ -353,7 +356,7 @@ describe('invented ids', () => {
     expect([admitted(config, 'evalchannel', FIN), admitted(config, 'evalchannel', named('member', 'discord:900000000000000002'))]).toEqual([false, true]);
   });
 
-  test('two people with the same code stop the build', async () => {
+  test('two people, or two chats, with the same code stop the build', async () => {
     const seen = new Map<string, string>();
     let pair: string[] = [];
     for (let i = 100000; !pair.length; i++) {
@@ -361,6 +364,7 @@ describe('invented ids', () => {
       if (seen.has(code)) pair = [seen.get(code)!, String(i)];
       seen.set(code, String(i));
     }
+    expect(() => idMap({ channels: { discord: { shared_chats: pair } } })).toThrow(/^same_code:chat-/);
     const wd = project({ channels: { discord: { allowed_users: pair, operators: [pair[0]] } } });
     try {
       const r = await run(wd.dir);
