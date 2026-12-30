@@ -1,6 +1,6 @@
 ### Added
 
-- Tool sign-in from chat: ask the agent to connect a tool, or send `!mcp login <server>`. It sends the link to that chat and takes the address you paste at the end, and neither reaches the model, a transcript or the chat log. Only the person who asked can finish it, within 10 minutes. It takes the `login:tools` right, which operators have by default.
+- Tool sign-in from chat: ask the agent to connect a tool, or send `!mcp login <server>`. It sends the link to that chat and takes the address you paste at the end, and neither reaches the model, a transcript or the chat log. Only the person who asked can finish it, within 4 minutes. It takes the `login:tools` right, which operators have by default.
 
 ### Changed
 

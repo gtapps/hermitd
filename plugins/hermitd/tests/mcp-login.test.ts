@@ -3,6 +3,7 @@ import { afterAll, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { INFLIGHT_DIR, QUEUE_DIR, QUEUE_PROTOCOL, claim } from '../scripts/lib/harness-mod';
+import { SIGN_IN_MINUTES } from '../scripts/mcp-login';
 import { upgraded } from './helpers/access';
 import { startHttpStub } from './helpers/http-stub';
 import { runScript } from './helpers/run';
@@ -97,6 +98,21 @@ for (const route of ['the agent', '!mcp login'] as const) {
     expect(a.said()).toHaveLength(1);
   });
 }
+
+test('the time the person is given is the time there is, and ends before Claude Code gives up', async () => {
+  // How long `claude mcp login` waits, as timed on 2.1.358 against a stand-in sign-in server. A minute is left to send the link and to finish.
+  const CLAUDE_GIVES_UP_MS = 5 * 60_000;
+  const a = agent();
+  const asked = Date.now();
+  await a.login('crm');
+  const { until: end } = JSON.parse(fs.readFileSync(a.waiting, 'utf8'));
+  expect(end - Date.now()).toBeLessThanOrEqual(CLAUDE_GIVES_UP_MS - 60_000);
+  expect(end - asked).toBeGreaterThanOrEqual(SIGN_IN_MINUTES * 60_000);
+  expect(a.said()[0]!.text).toContain(`within ${SIGN_IN_MINUTES} minutes`);
+  expect(fs.readFileSync(path.join(import.meta.dir, '../docs/access-model.md'), 'utf8')).toContain(`paste it in the same chat within ${SIGN_IN_MINUTES} minutes`);
+  await a.paste(a.address());
+  await queued(a.dir);
+});
 
 test('a member without the right starts nothing on either route', async () => {
   const a = agent({ grants: { 'session:mcp': ['members'] } });

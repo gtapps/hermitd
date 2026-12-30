@@ -25,7 +25,8 @@ import { acquireLock, releaseLock } from './lib/lockfile';
 import { writeFileAtomic } from './lib/md-write';
 import { loadMessages, type MessageKey } from './lib/messages';
 
-const WAIT_MS = 10 * 60_000;
+/** How long a link can be answered. `claude mcp login` gives up 5 minutes after it starts (probed on 2.1.358) and has no setting for it. */
+export const SIGN_IN_MINUTES = 4;
 const LINK_WAIT_MS = 30_000;
 
 /** The sign-in that waits for an address. It never holds the link or the address. */
@@ -68,7 +69,7 @@ async function hold(dir: string, server: string, sender: Sender, message: string
     await report('add --reply-to with the message_id of the request, so the link goes to this chat only', 'mcp_login_no_sender');
     return;
   }
-  if (!acquireLock(lockFile(dir))) { await report('another sign-in is waiting, for at most 10 minutes', 'mcp_login_busy'); return; }
+  if (!acquireLock(lockFile(dir))) { await report('another sign-in is waiting, for a few minutes at most', 'mcp_login_busy'); return; }
   // Other lock users in another process namespace, such as a sandboxed shell, take one over that is not touched for two minutes.
   const alive = setInterval(() => { try { fs.utimesSync(lockFile(dir), new Date(), new Date()); } catch { /* it ends below */ } }, 30_000);
   let login: ReturnType<typeof Bun.spawn> | undefined;
@@ -91,11 +92,11 @@ async function hold(dir: string, server: string, sender: Sender, message: string
       return;
     }
     // A link that did not arrive ends it: it is never handed to the model instead.
-    if (!(await tell(dir, chat, 'mcp_login_link', { server, url }, { ...answer, sensitive: true, config })).ok) {
+    if (!(await tell(dir, chat, 'mcp_login_link', { server, url, minutes: String(SIGN_IN_MINUTES) }, { ...answer, sensitive: true, config })).ok) {
       await report('the link did not reach the chat. It can be done at the agent\'s terminal with /mcp', 'mcp_login_ended', { server });
       return;
     }
-    const until = Date.now() + WAIT_MS;
+    const until = Date.now() + SIGN_IN_MINUTES * 60_000;
     writeFileAtomic(waitingFile(dir), JSON.stringify({ chat, user, callback: back.origin + back.pathname, until } satisfies Waiting) + '\n');
     await report('');
     const taken = () => readJson(leftBy(dir)[1]!);

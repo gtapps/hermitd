@@ -131,7 +131,7 @@ Each tool uses one account for every chat and routine in the resident. Anyone ad
 <a id="tool-sign-in"></a>**Signing a tool in from chat.** Ask the agent to connect the tool, or send `!mcp login <server>`.
 
 1. The agent sends a sign-in link to that chat. Open it and sign in with the account the agent should use.
-2. The last page usually fails to load, because it points at the agent's own machine. Copy its whole address and paste it in the same chat within 10 minutes.
+2. The last page usually fails to load, because it points at the agent's own machine. Copy its whole address and paste it in the same chat within 4 minutes.
 3. The agent reconnects the tool and says so.
 
 Only the person who asked can finish it, in the chat where they asked, once. The link and the address go past the model: they are in no transcript, chat log or task. The chat app itself still shows both, so the agent could see them if someone has it read back the chat's history, but neither is of use after the sign-in ended. One sign-in waits at a time. Auto mode may refuse to start one for a request that arrives while the agent is busy, and the agent then offers the command. In a browser on the agent's own machine there is nothing to paste. Connectors of a claude.ai account are signed in to on claude.ai.
