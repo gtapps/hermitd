@@ -127,8 +127,11 @@ describe('the backup commands', () => {
   });
 
   test('the note says that a false was kept', async () => {
-    const f = folder({ [LOCAL]: { enableAllProjectMcpServers: false } });
-    expect((await f.run('project-servers')).note).toStartWith('`enableAllProjectMcpServers` is set to false');
+    const f = folder({ [LOCAL]: { enableAllProjectMcpServers: false, disabledMcpjsonServers: ['crm'] } });
+    const { note } = await f.run('project-servers');
+    expect(note).toStartWith('`enableAllProjectMcpServers` is set to false');
+    // Without that, a server taken off the list would stop the next start.
+    expect(note).toContain('Then add it to `enabledMcpjsonServers`');
   });
 
   test('a folder that is not the agent\'s own is left alone', async () => {
