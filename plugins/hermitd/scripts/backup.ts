@@ -59,7 +59,6 @@ import {
   writeBackupStatus,
   writeGitignore,
 } from './lib/backup';
-import { syncToolList, toolFiles } from './lib/saved-tools';
 import { syncSettingsMirror } from './lib/settings-mirror';
 import { latestSnapshot, mirrorDir, takeSnapshot } from './lib/snapshot';
 
@@ -118,11 +117,7 @@ function fail(status: Json, result: string, message: string): false {
 
 /** The private copy. Records its outcome in `status`; false when there is no new copy. */
 function privateCopy({ root, configDir }: Agent, config: Json, status: Json): boolean {
-  const hermitDir = path.join(root, HERMIT_DIR);
-  const whole = config.backup.folder === 'agent';
-  // First, so the copy holds the list and keeps the entries of the tools it says are lost.
-  if (whole) syncToolList(hermitDir, root);
-  const copy = takeSnapshot(root, configDir, { whole, tools: toolFiles(root, hermitDir) });
+  const copy = takeSnapshot(root, configDir, { whole: config.backup.folder === 'agent' });
   if ('error' in copy) return fail(status, 'error', `private copy failed: ${safe(copy.error).slice(0, 200)}`);
   status.snapshot_at = copy.at;
   status.copy_skipped = copy.skipped.slice(0, REFUSED_CAP);

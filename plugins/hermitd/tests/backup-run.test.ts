@@ -897,6 +897,29 @@ test('a missing config stops the commit, not the private copy', async () => {
   expect(JSON.parse((await run(f, 'status')).stdout).repo).toBe('own');
 });
 
+test('Claude Code\'s own state file inside the repository leaves Git, and stays on disk and in the private copy', async () => {
+  const f = fixture();
+  const inside = { CLAUDE_CONFIG_DIR: path.join(f.root, '.claude') };
+  const files = ['.claude/.claude.json', '.claude/backups/.claude.json.backup.1', '.claude/.claude.json.backup', '.claude/.claude.json~'];
+  const body = JSON.stringify({ oauthAccount: { emailAddress: 'made-up@example.com' }, mcpServers: { crm: { type: 'http', url: 'https://crm.example/mcp', headers: { A: 'marmalade' } } } });
+  for (const rel of files) write(f.root, rel, body);
+  git(f.root, 'add', '-f', ...files); git(f.root, 'commit', '-q', '-m', 'earlier');
+  const earlier = git(f.root, 'rev-parse', 'HEAD').trim();
+  for (const rel of files) write(f.root, rel, `${body}\n`);
+  // One nobody tracked, in a folder that is no config folder.
+  write(f.root, 'old-home/.claude.json', body);
+
+  await run(f, 'run', [], inside);
+  expect(status(f).last_result).toBe('committed');
+  expect(status(f).refused).toContainEqual({ path: '.claude/.claude.json', reason: 'claude-state' });
+  expect(status(f).refused).toContainEqual({ path: 'old-home/.claude.json', reason: 'secret-filename' });
+  expect(trackedFiles(f.root).filter(rel => rel.includes('.claude.json'))).toEqual([]);
+  expect(git(f.root, 'log', '-p', '--diff-filter=AM', `${earlier}..`)).not.toContain('marmalade');
+  for (const rel of files) expect(fs.readFileSync(path.join(f.root, rel), 'utf-8')).toContain('marmalade');
+  const dated = snapshotsDir(inside.CLAUDE_CONFIG_DIR, fs.realpathSync(f.root));
+  expect(fs.readFileSync(path.join(dated, fs.readdirSync(dated).at(-1)!, '.claude/.claude.json'), 'utf-8')).toContain('marmalade');
+});
+
 test('transcripts and prompt history of a Claude config folder inside the repository leave Git and stay on disk', async () => {
   const f = fixture();
   const inside = { CLAUDE_CONFIG_DIR: path.join(f.root, '.claude') };
