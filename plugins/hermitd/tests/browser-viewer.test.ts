@@ -5,6 +5,7 @@ import { stopBrowserDisplay } from '../scripts/browser-display';
 import { mainPage, type DisplayDriver, type Mode } from '../scripts/lib/browser-size';
 import { startBrowserViewer } from '../scripts/browser-viewer';
 import { browserLease } from '../scripts/lib/browser-lease';
+import { browserRight } from '../scripts/lib/browser-link';
 import { viewportOverrideMarker } from '../scripts/lib/browser-runtime';
 import { mutateTask, readTasks } from '../scripts/lib/tasks';
 import { freshDirFactory } from './helpers/workdir';
@@ -117,6 +118,29 @@ test('only a sign-in wait is woken, and a stale link falls through to the holder
     const take: any = await (await f.request(`/takeover?task=${confirm.id}`, { method: 'POST' })).json();
     expect(take.human).toMatchObject({ task: signIn.id, waiting_since: signIn.waiting_since });
     expect(readTasks(f.dir).find(record => record.id === confirm.id)!.waiting_since).toBe(confirm.waiting_since);
+  } finally { f.stop(); }
+});
+
+test('every admin wait the browser skill shows is one hand back resumes', () => {
+  const skill = path.join(import.meta.dir, '../skills/browser');
+  const labels = fs.readdirSync(skill).filter(file => file.endsWith('.md'))
+    .flatMap(file => [...fs.readFileSync(path.join(skill, file), 'utf-8').matchAll(/--waiting-on admin --waiting-label ('[^']+'|[^\s`]+)/g)].map(match => match[1]!.replaceAll("'", '')));
+  // Each placeholder as the skill defines it; any other one could be filled with a name.
+  const values: Record<string, string> = { '<channel>': 'discord', '<id>': '100', '<login>': 'sam@example.test', '<human.login>': 'tailscale:sam@example.test' };
+  const people = labels.map(label => label.replace(/<[^>]+>/g, key => values[key] ?? 'sam'));
+  expect(new Set(people)).toEqual(new Set(['discord:100', 'tailscale:sam@example.test']));
+  const f = fixture(); try {
+    fs.writeFileSync(path.join(f.dir, 'config.json'), JSON.stringify({ channels: { discord: {} }, chat_commands: { $access: 1 }, grants: { 'browser:control': people } }));
+    const event = (label: string) => {
+      const { id } = mutateTask(f.dir, 'open', undefined, { title: label, requester: 'discord:user', done: 'signed in' }, '') as { id: string };
+      mutateTask(f.dir, 'block', id, { 'waiting-on': 'admin', 'waiting-label': label, 'status-line': 'Login', next: 'Hand back' }, '');
+      const options = { chromeAlive: () => true };
+      const { epoch } = browserLease('takeover', id, f.dir, Date.now(), { ...options, login: 'tailscale:sam@example.test', eligible: person => browserRight(f.dir, person) });
+      browserLease('hand-back', undefined, f.dir, Date.now(), { ...options, generation: epoch });
+      return { id, task: browserLease('inspect', undefined, f.dir, Date.now(), options).pending!.at(-1)!.task };
+    };
+    for (const person of people) { const { id, task } = event(person); expect(task).toBe(id); }
+    expect(event('sam').task).toBeNull();
   } finally { f.stop(); }
 });
 

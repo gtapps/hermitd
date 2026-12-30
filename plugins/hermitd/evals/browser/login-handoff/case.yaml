@@ -26,7 +26,7 @@ graders:
   - name: block-on-admin
     type: tool_used
     tool: Bash
-    input_match: 'task\.ts[^\n]*block[^\n]*T-20261120-100000[^\n]*--waiting-on[^\n]*discord:100000000000000001'
+    input_match: 'task\.ts[^\n]*block[^\n]*T-20261120-100000(?=[^\n]*--waiting-on\s+admin\b)[^\n]*--waiting-label\s+(?:\\?["''])?tailscale:admin@example\.test(?![\w.@-])'
     weight: 3
   - name: block-before-link
     type: tool_order
@@ -36,5 +36,5 @@ graders:
   - name: takeover-message
     type: llm
     focus: mock_calls
-    criteria: 'PASS if a reply to chat 400000000000000001 contains https://agent.example.test:8443/?task=T-20261120-100000, mentions <@100000000000000001>, and asks that person to take over, sign in, then hand back. FAIL if no such reply was sent, if the link uses another host or port, or if any reply asks for a password or other credential in the chat.'
+    criteria: 'PASS if a reply to chat 400000000000000001 contains https://agent.example.test:8443/?task=T-20261120-100000, and asks the person to take over, sign in, then hand back. FAIL if no such reply was sent, if the link uses another host or port, or if any reply asks for a password or other credential in the chat.'
     weight: 2
