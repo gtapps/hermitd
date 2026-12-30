@@ -129,6 +129,7 @@ export const TABLE: Record<string, Spec> = {
     dream_max_budget_usd: num(10, { above: 0 }),
   }),
   watchdog: shape({
+    ping_url_env: str(null),
     enabled: bool(false, { warn: true }),
     scheduler_enabled: bool(true, { warn: true }),
     stale_factor: num(2, { above: 0, warn: true }),

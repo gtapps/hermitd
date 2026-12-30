@@ -26,6 +26,12 @@
  * entry is stamped add-if-absent, never bumped — mirrors evolve-finalize.ts's
  * sibling-version contract. Domain plugins stamp themselves from their own hatch.
  *
+ * Answers: any setting in lib/config-read.ts TABLE is accepted, except those setup must
+ * not write (see refusal below); browser, transcription, routines and channels take only the
+ * fields handled here. An answer this script would not save is refused by name
+ * and nothing is written, so `OK` means every answer was saved. activated_hermit and a
+ * re-init's project_name are the exceptions: they are not settings.
+ *
  * Validation: this script does not re-implement answer validation. It overlays by
  * presence (Object.hasOwn, never truthiness, so `remote:false`/`null` apply) and lets
  * the imported validate(config) reject the assembled output — the same guard the
@@ -38,7 +44,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { validate } from './validate-config';
+import { rowProblem, validate } from './validate-config';
+import { TABLE, isPlainObject, type Spec } from './lib/config-read';
+import { rightForPath } from './lib/settings/protected-paths';
 import { persistConfig } from './lib/config-write';
 import { emit, emitJson, exitError } from './lib/cli';
 import { machineTimeZone } from './lib/time';
@@ -69,6 +77,7 @@ try {
 } catch (e: any) {
   exitError(`invalid_answers:${e.message}`);
 }
+if (!isPlainObject(answers)) exitError('invalid_answers:not_an_object');
 
 // --- read own plugin version (never from the answers payload — see header) ---
 let coreVersion: string;
@@ -79,6 +88,52 @@ try {
   coreVersion = ownPluginJson.version;
 } catch (e: any) {
   exitError(`plugin_json_unreadable:${e.message}`);
+}
+
+// --- which answers may be saved ---
+// Answers with their own handling below, and the fields each takes.
+const OWN_HANDLING = ['project_name', 'activated_hermit', 'browser', 'transcription', 'routines', 'channels'];
+const BROWSER_FIELDS = ['enabled', 'default'];
+const ROUTINE_FIELDS = ['enabled', 'morning_time', 'evening_time'];
+const CHANNEL_LISTS = ['isolate_chats', 'shared_chats', 'unsearchable_chats', 'operators', 'log_chats'];
+const CHANNEL_FIELDS = ['enabled', 'state_dir', 'allowed_users', 'passive_chats', 'home', ...CHANNEL_LISTS];
+// Setup asks for these two, although a change from chat takes a closed right.
+const ASKED_BY_SETUP = ['remote', 'permission_mode'];
+// No protected path covers these: two are kept by other scripts, one decides approvals, and one
+// installs plugins at container start, which docker-setup checks and confirms first.
+const NEVER_FROM_SETUP = ['_hermit_versions', 'always_on', 'tasks.chat_decided_proposals', 'docker.recommended_plugins'];
+const ORDINARY_RIGHTS = [null, 'settings:change', 'settings:instructions'];
+
+/** Why setup may not save this setting, or null. Rights, routes, credentials and code have their own writers. */
+function refusal(dotted: string, rows: Record<string, Spec>, key: string): string | null {
+  if (!ASKED_BY_SETUP.includes(dotted) && (NEVER_FROM_SETUP.includes(dotted) || !ORDINARY_RIGHTS.includes(rightForPath(dotted)))) return `not_from_setup:${dotted}`;
+  return Object.hasOwn(rows, key) ? null : `unknown_key:${dotted}`;
+}
+
+function onlyFields(value: Json, fields: string[], at: string): void {
+  if (!isPlainObject(value)) throw new Error(`invalid_answers:${at}`);
+  const extra = Object.keys(value).find((key) => !fields.includes(key));
+  if (extra !== undefined) throw new Error(`invalid_answers:not_from_setup:${at}.${extra}`);
+}
+
+/** Overlays plain settings; a settings group is merged field by field, so its other fields stay. */
+function overlay(target: Json, given: Json, rows: Record<string, Spec>, prefix = ''): void {
+  for (const [key, value] of Object.entries<Json>(given)) {
+    if (!prefix && OWN_HANDLING.includes(key)) continue;
+    const dotted = prefix + key;
+    const problem = refusal(dotted, rows, key);
+    if (problem) throw new Error(`invalid_answers:${problem}`);
+    const spec = rows[key]!;
+    if (spec.kind === 'shape' && isPlainObject(value)) {
+      target[key] = isPlainObject(target[key]) ? { ...target[key] } : {};
+      overlay(target[key], value, spec.sub, `${dotted}.`);
+      continue;
+    }
+    // validate() only warns about these, and a warning would leave an unusable answer saved.
+    const unusable = 'warn' in spec && spec.warn ? rowProblem(dotted, spec, value) : null;
+    if (unusable) throw new Error(`invalid_answers:${unusable}`);
+    target[key] = value;
+  }
 }
 
 // --- load base: template (fresh) or existing config, strictly (re-init) ---
@@ -102,22 +157,19 @@ function assembleConfig(existing: Json, exists: boolean): { after: Json; priorEr
 
   if (!reinit && !Object.hasOwn(answers, 'timezone')) config.timezone = machineTimeZone();
 
-  // --- scalar overlay (present-by-hasOwn, both modes) ---
-  const SCALAR_KEYS = [
-    'agent_name', 'language', 'timezone',
-    'remote', 'permission_mode', 'chrome',
-  ];
-  for (const key of SCALAR_KEYS) {
-    if (Object.hasOwn(answers, key)) config[key] = answers[key];
-  }
+  // --- plain settings (present-by-hasOwn, both modes) ---
+  overlay(config, answers, TABLE);
 
   // Overlay browser choices without replacing configured admins or takeover routing.
   if (Object.hasOwn(answers, 'browser')) {
     const choice = answers.browser;
-    if (!choice || typeof choice !== 'object' || Array.isArray(choice)) throw new Error('invalid_answers:browser');
+    onlyFields(choice, BROWSER_FIELDS, 'browser');
     config.browser = { ...(config.browser ?? {}) };
-    for (const key of ['enabled', 'default']) if (Object.hasOwn(choice, key)) config.browser[key] = choice[key];
-    if (choice.default === 'chrome') config.chrome = true;
+    for (const key of BROWSER_FIELDS) if (Object.hasOwn(choice, key)) config.browser[key] = choice[key];
+    if (choice.default === 'chrome') {
+      if (Object.hasOwn(answers, 'chrome') && answers.chrome !== true) throw new Error('invalid_answers:chrome');
+      config.chrome = true;
+    }
   }
 
   if (Object.hasOwn(answers, 'transcription')) {
@@ -132,7 +184,11 @@ function assembleConfig(existing: Json, exists: boolean): { after: Json; priorEr
   }
 
   if (Object.hasOwn(answers, 'routines')) {
-    const routinesAnswer = answers.routines || {};
+    const routinesAnswer = answers.routines;
+    onlyFields(routinesAnswer, ROUTINE_FIELDS, 'routines');
+    // Only an explicit `enabled: false` may remove both briefs, so `enabled: true` needs a time.
+    const { enabled, morning_time, evening_time } = routinesAnswer;
+    if (typeof enabled !== 'boolean' || (enabled && !morning_time && !evening_time)) throw new Error('invalid_answers:routines');
     config.routines = Array.isArray(config.routines) ? config.routines : [];
     for (const slot of ['morning', 'evening']) {
       const id = `hermitd:${slot}`;
@@ -173,10 +229,11 @@ function assembleConfig(existing: Json, exists: boolean): { after: Json; priorEr
   // --- channels: field-level merge, preserve learned/unknown state on re-init ---
   if (Object.hasOwn(answers, 'channels')) {
     const answerChannels = answers.channels;
-    if (!answerChannels || typeof answerChannels !== 'object') throw new Error('invalid_answers:channels');
+    if (!isPlainObject(answerChannels)) throw new Error('invalid_answers:channels');
     config.channels = config.channels && typeof config.channels === 'object' ? config.channels : {};
     for (const [name, ansRaw] of Object.entries<Json>(answerChannels)) {
-      const ans = ansRaw && typeof ansRaw === 'object' ? ansRaw : {};
+      const ans = ansRaw ?? {};
+      onlyFields(ans, CHANNEL_FIELDS, `channels.${name}`);
       const isNewEntry = !(config.channels[name] && typeof config.channels[name] === 'object');
       const existing = isNewEntry ? {} : config.channels[name];
       const merged: Json = { ...existing };
@@ -190,7 +247,7 @@ function assembleConfig(existing: Json, exists: boolean): { after: Json; priorEr
         // An explicit replacement must pass validation even if the old value had the same error.
         priorErrors = priorErrors.filter((e) => !e.startsWith(`channels.${name}.passive_chats:`));
       }
-      for (const key of ['isolate_chats', 'shared_chats', 'unsearchable_chats', 'operators', 'log_chats']) {
+      for (const key of CHANNEL_LISTS) {
         if (Object.hasOwn(ans, key)) {
           merged[key] = ans[key];
           priorErrors = priorErrors.filter((e) => !e.startsWith(`channels.${name}.${key}:`));
@@ -199,14 +256,17 @@ function assembleConfig(existing: Json, exists: boolean): { after: Json; priorEr
       config.channels[name] = merged;
     }
     // The home chat channel setup asked for. Without an answer, pairing or the first reply saves one.
+    let homeSet = false;
     for (const [name, ans] of Object.entries<Json>(answerChannels)) {
       if (ans?.home === undefined || ans.home === null) continue;
+      if (homeSet) throw new Error(`invalid_answers:channels.${name}.home:one_home_only`);
+      homeSet = true;
       if (typeof ans.home !== 'string' || !ans.home) throw new Error(`invalid_answers:channels.${name}.home`);
       const block = setHome(config, name, ans.home, { moved: true });
       if (block) throw new Error(`invalid_answers:channels.${name}.home:${block}`);
     }
-    // push_notifications is deliberately never touched here — stays at whatever the
-    // base (template default `true`, or the existing re-init value) already carries.
+    // push_notifications is deliberately not tied to channels here: unless answered, it stays
+    // at whatever the base (template default `true`, or the existing re-init value) carries.
   }
 
   return { after: config, priorErrors };

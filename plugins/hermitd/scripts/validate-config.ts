@@ -289,6 +289,9 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
       }
       validateChat(r.chat, `routines[${i}]`, 'routine');
       validateCreator(r.creator, `routines[${i}]`);
+      if (r.on_interrupt !== undefined && r.on_interrupt !== 'technical') {
+        errors.push(`routines[${i}]: on_interrupt must be "technical" (omit to offer to check and finish)`);
+      }
       if (r.thread != null && r.thread !== 'per-run') {
         errors.push(`routines[${i}]: thread must be "per-run" (omit to post flat in the routine's chat)`);
       }
@@ -328,9 +331,6 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
             warnings.push(`routines[${i}]: hold_notes has no effect without a script "precheck"`);
           }
         }
-      }
-      if (r.retry_after_crash !== undefined && typeof r.retry_after_crash !== 'boolean') {
-        errors.push(`routines[${i}]: retry_after_crash must be boolean`);
       }
       if (r.max_consecutive_failures !== undefined
         && !(Number.isInteger(r.max_consecutive_failures) && r.max_consecutive_failures >= 0)) {
@@ -523,6 +523,11 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
         warnings.push(`doctor.checks: only the first ${MAX_CUSTOM_CHECKS} checks run; ${checks.length - MAX_CUSTOM_CHECKS} more are skipped`);
       }
     }
+  }
+
+  const ping = config.watchdog?.ping_url_env;
+  if (typeof ping === 'string' && !ENV_VAR_RE.test(ping)) {
+    errors.push('watchdog.ping_url_env: must be an uppercase environment variable name');
   }
 
   const telemetry = config.telemetry_export;
@@ -743,7 +748,7 @@ function main() {
 }
 
 // Allow tests to import individual functions
-export { parseCronField, validateCronSchedule, validate, accessMarkError, inactiveAccessWarning, isLoopbackUrl, ROUTINE_ID_RE, ENV_VAR_RE };
+export { parseCronField, validateCronSchedule, validate, rowProblem, accessMarkError, inactiveAccessWarning, isLoopbackUrl, ROUTINE_ID_RE, ENV_VAR_RE };
 
 if (import.meta.main) {
   main();

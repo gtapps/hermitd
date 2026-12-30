@@ -38,7 +38,7 @@ Routines (config.json):
 
 ### resume
 
-A routine pauses itself after `max_consecutive_failures` failed runs in a row (default 3, `0` never). Anyone who can talk to the agent in the routine's chat may resume it. Run `resume` from [SKILL.md](SKILL.md) § Commands with the routine's id. `OK` means it fires at its next scheduled time; `{"status":"skipped","reason":"not_paused"}` means it was not paused. Editing the routine's config entry also lifts the pause.
+A routine pauses itself after `max_consecutive_failures` failed runs in a row (default 3, `0` never). Anyone who can talk to the agent in the routine's chat may resume it. Run `resume` from [SKILL.md](SKILL.md) § Commands with the routine's id. `OK` means it fires at its next scheduled time; `{"status":"skipped","reason":"not_paused"}` means it was not paused. Editing a routine field other than `on_interrupt` also lifts the pause.
 
 A routine its own precheck held (`HOLD <code>`, see § Precheck gates) lifts itself once the precheck answers SKIP or WAKE. `resume` on it prints `{"status":"resumed","was":"held"}` and means "check again now": the next fire re-runs the precheck, and a HOLD there sends a fresh notice.
 
@@ -77,3 +77,11 @@ When precheck returns `thread`, tell the skill, and append to a model-override d
 ```
 Deliver this run in its own thread. When the run has nothing to report, post nothing. Otherwise send one short announcement line to the routine's chat with the reply tool, run .hermit/bin/hermitd-run conversation .hermit thread-open --source <channel> --chat-id <chat_id> --message-id <announcement message id> --name '<short title>' --routine <id>, and send the rest to its returned chat_id with its reply parameters. When there is no message id, thread-open fails, or it returns the routine's own chat_id with no reply parameters, send the rest in the chat itself. Notices still go to the routine's chat.
 ```
+
+## Interrupted notices
+
+Run `bun <plugin-root>/scripts/routines.ts recover --lost <id>@<mark>` before composing. Stop silently unless it returns `lost`.
+
+Prepare one brief notice in the configured language. Name the routine, scheduled time and interruption (including an update when applicable). Say the run did not finish and its actions may or may not have happened. Never assume a worker stopped. Use only the returned `recipient`: for `client`, offer to check what happened and finish missing work on request. For `maintainer`, use `fallback: "findings"` and ask no question.
+
+Immediately before sending, repeat the same `recover --lost` command. Stop silently unless it still returns `lost` with the same `recipient`. Send the prepared JSON through `channel-send.ts .hermit --notice --routine <id>` per Operator Notification, honoring relay instructions. Only after `delivered`, a successful relay, or at least one complete delivery (`result.client.receipts` or `result.maintainer.receipts` contains `ok: true`, never just a partial chunk), run `bun <plugin-root>/scripts/routines.ts recover --clear-lost <id>@<mark>`. Otherwise leave it pending for recovery. Do not send again in this turn.

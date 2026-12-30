@@ -13,6 +13,7 @@ import { isDockerProject, marketplace, readRegistry, registerProject, prune } fr
 import { dockerTransport, tmuxTransport, readRuntime, projectStatus, renderStatus, inspect } from './lib/hermit-status';
 import { deploymentState, HOST_BEHIND, newerSnapshot, rendererCheck } from './lib/approval';
 import { dockerFolder, runningAgents } from './lib/docker-folder';
+import { pingStatus } from './lib/watchdog-ping';
 import { readProjectEnv } from './lib/project-env';
 import { cmpSemver } from './lib/semver';
 import { checkDockerApproval, resolvePaths, hostDriftRow, verdictLine } from './doctor-check';
@@ -466,10 +467,11 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
       out.say('No repairs could be applied.');
     }
   }
+  const ping = pingStatus(hermitDir);
   const exitCode = verdictLine(after).startsWith('FAIL') ? 1 : 0;
   if (json) {
     // The report for a container that is down is made on the host and carries no `ts`.
-    printJson({ ts: new Date().toISOString(), ...report!, checks: after });
+    printJson({ ts: new Date().toISOString(), ...report!, checks: after, ...(ping === 'off' ? {} : { watchdog_ping: ping }) });
     return exitCode;
   }
   const remaining = after.filter(row => row.status !== 'ok');
@@ -483,6 +485,7 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
     const repairs = before.filter(row => row.fix).length + Number(!!problem?.run) + Number(pending);
     if (repairs) console.log(`\`hermitd doctor --fix\` can act on ${repairs} of these.`);
   }
+  console.log('watchdog-ping: ' + ping);
   return exitCode;
 }
 // The core install the audit runs from: a caller's HERMIT_PLUGIN_ROOT when it names a core

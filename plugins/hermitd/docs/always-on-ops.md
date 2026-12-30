@@ -154,10 +154,6 @@ Manage with `/hermitd:hermit-settings routines`. Changes take effect immediately
 
 ### How it works
 
-Interrupted occurrences are recorded in `state/routine-unfinished.json` in monitor and CronCreate fallback modes. At boot, unfinished occurrences are classified from this boot's shutdown verdict. A resident StopFailure marks its occurrences as API-interrupted. The mod's idle `reconcile` queues one retry within six hours, independently of the boot skill. API outages defer recovery by 10, 30, then 60 minutes per failure stamp, capped at one hour from the scan. Paused retries remain pending inside the six-hour window.
-
-The retry's precheck spends the attempt and reads up to ten outbound first lines from the routine's client chat. The skill continues from that history and checks actions outside the chat before repeating them. Set `retry_after_crash: false` on a routine to opt out, especially when its external actions cannot safely be resumed. Planned restarts, opt-outs, disabled or removed routines, changed skills, superseded occurrences and Esc-aborted turns close silently. Expired occurrences and interrupted retries produce one short operator notice in the configured language. Closures use `failed-interrupted` with `detail: <reason>:<cause>`; `started` with `detail: retry` identifies recovery starts.
-
 `hermitd-start.ts` queues `/hermitd:hermit-routines load` when launching an always-on agent with routines. The skill runs `routines.ts arm begin` to check both routine scheduling and heartbeat. A `healthy` verdict ends the skill without tool calls to change the registrations.
 
 **Monitor mode.** The activation skill starts a native plugin monitor that runs `routines.ts due` every 60 seconds. It evaluates enabled routines against `state/routine-schedule.json`, applies the pause and execution gates, and emits a single `ROUTINE_DUE [hermit-routine:<id>] ...` line for routines that should wake the session. `hermit-routines run <ids>` stamps each start with `routines.ts precheck`, invokes the skill and records the outcome with `routines.ts finish`.
@@ -171,6 +167,12 @@ The retry's precheck spends the attempt and reads up to ten outbound first lines
 Fallback keeps an internal daily 04:00 anchor while scheduled routines exist. It checks routine registrations, renews them in place as needed and checks heartbeat health. The watchdog restarts dead monitor supervisors or re-arms monitors with stale liveness. Automatic monitor recovery after a crash or stale liveness needs the watchdog, and an always-on agent with it off re-arms at its next start.
 
 Run `/hermitd:hermit-routines status` to inspect monitor liveness or the fallback CronCreates. Each row in `.hermit/state/routine-metrics.jsonl` identifies delivery as `monitor` or `cron-create`.
+
+#### Interrupted runs
+
+Monitor and CronCreate runs use `state/routine-unfinished.json`. A restart (including planned stops and updates) interrupts open work, even a queued dispatch. API failures and usage limits interrupt started work, including monitor fires admitted before precheck. Queued prompts and runs already waiting on a live worker stay with the resident. If the parent fails before its first Stop, the agent cannot tell which worker belongs to the run. A notice may arrive before the worker's result. Confirmed Esc cancellations close silently. A worker can survive `/clear` and report in the new session.
+
+Recovery never repeats a run. It offers to check and finish missing work, or sends only a maintainer notice for routines with `"on_interrupt": "technical"`. A pause or a recent API failure holds notices until resume or a healthy turn (the failure stamp delays them for at most an hour). Delivery requires the same enabled routine, skill and chat. Notices stay pending until acknowledged, even across later scheduled runs. After an attempt, recovery waits a day before trying again. For multiple destinations a complete delivery to one ends the notice so it does not repeat there. A crash between delivery and acknowledgement can duplicate a notice. See [Interrupted runs](routine-authoring.md#interrupted-runs).
 
 ### Relationship to heartbeat and monitors
 

@@ -1,3 +1,4 @@
+import { updateTaskFixture } from './helpers/plugin-update';
 import { expect, test } from 'bun:test';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -474,11 +475,13 @@ test('an empty procedure does not create a file and a missing delimiter preserve
   } finally { f.cleanup(); }
 });
 
-test('a report killed during delivery leaves a pending receipt without resending', async () => {
+for (const closed of [false, true]) test(`recovery discovers interrupted delivery once (closed=${closed})`, async () => {
   const f = taskFixture();
+  let sends = 0;
   const post = Promise.withResolvers<void>();
   const server = Bun.serve({ port: 0, fetch(req) {
     if (req.method === 'GET') return Response.json({ type: 1 });
+    sends++;
     post.resolve();
     return new Promise<Response>(() => {});
   } });
@@ -487,7 +490,7 @@ test('a report killed during delivery leaves a pending receipt without resending
     fs.mkdirSync(state);
     fs.writeFileSync(path.join(state, '.env'), 'DISCORD_BOT_TOKEN=test\n');
     f.put('config.json', upgraded({ channels: { discord: { enabled: true, state_dir: state, default_chat_id: 'CHAT' } } }));
-    const { id } = await f.open(['--owner', author, '--conversation', 'discord:CHAT']);
+    const { id } = await f.open(['--owner', author, '--conversation', 'discord:CHAT', '--tags', closed ? '["auto-close"]' : '[]']);
     const proc = Bun.spawn([process.execPath, path.join(PLUGIN_ROOT, 'scripts/task.ts'), 'report', f.dir, ...args(id)], {
       cwd: path.dirname(f.dir), env: { ...process.env, AGENT_DIR: f.dir, HERMIT_DISCORD_API_URL: server.url.origin },
       stdin: new Blob(['Result']), stdout: 'ignore', stderr: 'ignore',
@@ -498,9 +501,48 @@ test('a report killed during delivery leaves a pending receipt without resending
       await proc.exited;
       const record = decodeTask(f.text(id));
       expect(record).toMatchObject({ delivery: 'pending', report_kind: 'result' });
+      expect(record.status).toBe(closed ? 'closed' : 'open');
+      await updateTaskFixture(f.dir);
+      const inventory = () => f.ok('list', ['--open', '--recover-reports']);
+      expect(await inventory()).toMatchObject({ total: closed ? 0 : 1,
+        recovery: [{ id, report_id: record.report_id, conversation: 'discord:CHAT' }], recovery_omitted: 0 });
+      expect(await f.ok('list', ['--open'])).not.toHaveProperty('recovery');
+      expect(await f.ok('receipt', [id])).toMatchObject({ status: 'claimed', row: { delivery: 'pending' } });
+      expect((await inventory()).recovery).toEqual([]);
+      expect(decodeTask(f.text(id)).delivery).toBe('pending');
+      expect(sends).toBe(1);
       expect(files(f.dir)).toContain(record.report_id + '.md');
     } finally { proc.kill(); }
   } finally { server.stop(true); f.cleanup(); }
+});
+
+test('recovery limits recent unclaimed reports independently of open rows and ignores settled sends', async () => {
+  const f = taskFixture(); try {
+    const ids: string[] = [];
+    const inventory = () => f.ok('list', ['--open', '--recover-reports', '--limit', '1']);
+    for (let i = 0; i < 2; i++) {
+      const { id } = await f.open(['--owner', author, '--tags', '["auto-close"]']);
+      const { report } = await f.ok('report', args(id), 'Result');
+      const record = decodeTask(f.text(id));
+      record.conversation = 'discord:CHAT';
+      record.delivery = 'pending';
+      fs.writeFileSync(path.join(f.dir, 'tasks', id + '.md'), encodeTask(record));
+      ids.push(report);
+    }
+    const first = await inventory();
+    expect(first.recovery).toHaveLength(1);
+    expect(first.recovery_omitted).toBe(1);
+    const file = path.join(f.dir, 'helper-reports', first.recovery[0].report_id + '.md');
+    const old = new Date(Date.now() - 8 * 86400000);
+    fs.utimesSync(file, old, old);
+    const next = await inventory();
+    expect(next.recovery_omitted).toBe(0);
+    const [row] = next.recovery;
+    expect(row.report_id).toBe(ids.find(id => id !== first.recovery[0].report_id));
+    expect(settleReportDelivery(f.dir, row.id, row.report_id, 'sent')).toBe(true);
+    expect((await inventory()).recovery).toEqual([]);
+    expect((await f.ok('receipt', [row.id])).row.delivery).toBe('sent');
+  } finally { f.cleanup(); }
 });
 
 test('a receipt claims each report once, on open and auto-closed records, and leaves a follow-up watch to its caller', async () => {

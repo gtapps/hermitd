@@ -179,3 +179,26 @@ process.stdout.write('\\n' + JSON.stringify({ ...fields, blocked, update }));`);
     expect(supported.result.blocked).toBeNull();
   });
 });
+
+import { hostTarget } from '../scripts/lib/update-target-host';
+import { seedRunningRoutine } from './helpers/plugin-update';
+for (const finished of [false, true]) test(`update observes the stopped resident before offline upgrade (finished=${finished})`, withDir(async cwd => {
+  writeConfig(cwd, {});
+  seedRunningRoutine(cwd);
+  const bin = path.join(cwd, '.hermit/bin');
+  fs.mkdirSync(bin, { recursive: true });
+  const store = '.hermit/state/routine-unfinished.json';
+  fs.writeFileSync(path.join(bin, 'hermitd-stop'), `#!/bin/sh
+grep -q '"state":"started"' ${store} || exit 1
+${finished ? `echo '{}' > ${store}` : ''}
+`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'hermitd-start'), '#!/bin/sh\ntest -f offline-seen\n', { mode: 0o755 });
+  const result = await hostTarget(cwd).bounce({
+    argv: [process.execPath, '-e', `const row = JSON.parse(require("fs").readFileSync("${store}")).weekly;
+      if (${finished ? 'row' : "row?.cause !== 'update'"}) process.exit(1);
+      require("fs").writeFileSync("offline-seen", "");`],
+    failed(detail) { throw new Error(detail); },
+    inputsChanged(detail) { throw new Error(detail); },
+  });
+  expect(result).toBe(true);
+}));

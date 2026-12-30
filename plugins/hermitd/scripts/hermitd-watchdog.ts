@@ -31,6 +31,7 @@ import { resolveResumeTarget } from './lib/resident-prompt';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { acquireLock, releaseLock, pidAlive } from './lib/lockfile';
+import { readUnfinished } from './lib/routines/unfinished';
 import { passesExecutionBoundary, type BoundaryReason } from './lib/tasks';
 import { evolveTurnRunning, readExecution } from './lib/turn-state';
 import { contextPolicyHash } from './lib/context-policy';
@@ -53,6 +54,7 @@ import { LOCKED, EN_MESSAGES, loadMessages, type Messages } from './lib/messages
 import { claudeStateFile, credentialsFilePath, defaultConfigDir, envAuthPresent, loginStatus, msUntilExpiry, resolveAuthMode } from './lib/setup-token';
 import { isContainer } from './lib/container';
 import { parseExpectPairs } from './lib/request-restart';
+import { launchPing } from './lib/watchdog-ping';
 import { writeFileAtomic } from './lib/md-write';
 import { promptTokensOf as promptTokens, compactibleTokens, MAX_PLAUSIBLE_PROMPT_TOKENS, isOwnTurn } from './lib/context-signal';
 import { readContextSurface } from './lib/context-surface';
@@ -1195,6 +1197,7 @@ function evaluateReauth(
   config: Json,
   authLapsed: boolean = false,
   sessionEnvAuth: boolean | null = null,
+  onFailure?: () => void,
 ): 'active' | 'spawned' | 'idle' | 'unreachable' {
   if (reauthRelayActive()) return 'active';
   const configDir = defaultConfigDir();
@@ -1212,6 +1215,7 @@ function evaluateReauth(
   const msLeft = mode === 'login' ? null : msUntilExpiry(HERMIT_ROOT);
   const expired = mode === 'login' || (msLeft !== null && msLeft <= 0);
   if (!expired && !authLapsed) return 'idle';
+  onFailure?.();
 
   // The relay's own send is the reachability test, and it stamps this file when it
   // fails. Honouring it for 24h is what stops a hermit with no channel — or a dead
@@ -2142,6 +2146,7 @@ type Snapshot = {
   liveness: LivenessVerdict;
   resident: SessionEntry | null;
   sessionEnvAuth: boolean | null;
+  signedOut?: boolean;
   authFailed: boolean;
   authLapsed: boolean;
   envAuthFailing: boolean;
@@ -2319,7 +2324,11 @@ async function auth({ world, config, timezone, snap }: RecoveryContext): Promise
   // can't do useful work, so the nudge/wedge tiers below are suppressed: they'd
   // be noise, and an escalated restart mid-flow would churn the session the
   // relay is about to bounce itself.
-  const reauth = world.actions.reauth(config, authLapsed, sessionEnvAuth);
+  snap.signedOut = envAuthFailing;
+  const reauth = world.actions.reauth(config, authLapsed, sessionEnvAuth, () => { snap.signedOut = true; });
+  // A proactive renewal also has an active relay while the old login still works.
+  if (reauth === 'spawned' || reauth === 'unreachable') snap.signedOut = true;
+  if (reauth === 'active') snap.signedOut = authFailed || world.files.readJson(path.join(world.paths.stateDir, 'login-needed.json')) !== null;
   if (reauth === 'spawned' || reauth === 'active') return 'stop';
 
   // 3a-bis. The same lapse on a hermit the relay cannot reach — no channel, or one
@@ -2398,14 +2407,19 @@ async function auth({ world, config, timezone, snap }: RecoveryContext): Promise
     // Checked only while a notice is outstanding, so healthy ticks spawn nothing.
     const configDir = defaultConfigDir();
     const loginMode = resolveAuthMode(config, configDir, envAuthOwnsCredential(sessionEnvAuth)) === 'login';
-    if (ws.lapsed_login_notified_at && loginMode && loginStatus(configDir).state === 'usable') {
+    const usableLogin = () => {
+      const { state } = loginStatus(configDir);
+      if (state === 'lapsed') snap.signedOut = true;
+      return state === 'usable';
+    };
+    if (ws.lapsed_login_notified_at && loginMode && usableLogin()) {
       delete ws.lapsed_login_notified_at;
       appendEvent('lapsed-login-recovered', 'claude.ai login usable again', world);
       recovered = true;
     }
     // The host's status line ends the same way, whether a notice was due or not.
     const waiting = path.join(world.paths.stateDir, 'login-needed.json');
-    if (reauth === 'idle' && world.files.readJson(waiting) !== null && (!loginMode || loginStatus(configDir).state === 'usable')) world.files.rm(waiting);
+    if (reauth === 'idle' && world.files.readJson(waiting) !== null && (!loginMode || usableLogin())) world.files.rm(waiting);
     // The unreachable stamp is a suppression, so it has to be cleared by the same
     // signal that ends the lapse — otherwise a hermit whose channel came back would
     // stay silently suppressed until the 24h age-out.
@@ -2416,7 +2430,7 @@ async function auth({ world, config, timezone, snap }: RecoveryContext): Promise
     // checked only while a stamp exists, so healthy ticks spawn nothing.
     const unreachable = path.join(world.paths.stateDir, 'relay-unreachable.json');
     if (reauth === 'idle' && world.files.readJson(unreachable) !== null
-      && (!loginMode || loginStatus(configDir).state === 'usable')) {
+      && (!loginMode || usableLogin())) {
       world.files.rm(unreachable);
     }
     if (recovered) writeWatchdogState(ws, world);
@@ -2718,11 +2732,17 @@ export async function tick(world: World): Promise<void> {
   const timezone = config.timezone ?? 'UTC';
   OPERATOR_MESSAGES = loadMessages(world.paths.hermitRoot, config.language);
   const ctx: TickContext = { world, config, timezone };
+  let maintenanceStopped = false;
   for (const decision of MAINTENANCE) {
-    if (await decision.run(ctx) === 'stop') return;
+    if (await decision.run(ctx) === 'stop') {
+      if (!config.watchdog.ping_url_env) return;
+      maintenanceStopped = true;
+      break;
+    }
   }
   const snap = buildSnapshot(ctx);
   if (!snap) {
+    if (maintenanceStopped) return;
     // Interactive sessions never enter recovery, but a pending change can still
     // record why it must wait for the next start.
     const runtime = readRuntimeJson(world.paths.stateDir);
@@ -2731,9 +2751,19 @@ export async function tick(world: World): Promise<void> {
     }
     return;
   }
-  for (const decision of RECOVERY) {
-    if (await decision.run({ ...ctx, snap }) === 'stop') return;
+  if (!maintenanceStopped) {
+    for (const decision of RECOVERY) {
+      if (await decision.run({ ...ctx, snap }) === 'stop') break;
+    }
   }
+  // A stopped cascade can mean a busy or paused resident. Recheck after any restart.
+  const name = snap.watchdogCfg.ping_url_env;
+  if (!name || snap.signedOut || (maintenanceStopped && snap.authFailed) || snap.liveness.state !== 'alive') return;
+  const runtime = readRuntimeJson(world.paths.stateDir);
+  if (!runtime || runtime.shutdown_requested_at || runtime.shutdown_completed_at || runtime.transition
+    || !runtime.session_pid || runtime.session_pid !== snap.runtime.session_pid
+    || !world.proc.agentAlive(runtime.session_pid) || !world.tmux.alive(snap.sessionName)) return;
+  launchPing(world.paths.hermitRoot, name);
 }
 
 async function main(): Promise<void> {
@@ -2833,6 +2863,11 @@ function parseRestartFlags(args: string[]): { quiet: boolean; boot: string | nul
 
 export type UpgradeReadiness = { status: 'ready' } | { status: 'timeout'; reason: string };
 
+function upgradeBoundary(dir: string): ReturnType<typeof passesExecutionBoundary> {
+  return Object.values(readUnfinished(dir)).some(e => e?.state === 'awaiting')
+    ? { ok: false, reason: 'worker-running' } : passesExecutionBoundary(dir);
+}
+
 /** Wait for migrations first, then a quiet execution boundary. */
 export async function awaitUpgrade(hermitRoot: string, expected: Record<string, string> = {}, options: {
   evolveCapMs?: number;
@@ -2855,7 +2890,7 @@ export async function awaitUpgrade(hermitRoot: string, expected: Record<string, 
   }
   const quietStart = now();
   for (;;) {
-    const boundary = (options.boundary ?? passesExecutionBoundary)(hermitRoot);
+    const boundary = (options.boundary ?? upgradeBoundary)(hermitRoot);
     if (boundary.ok) return { status: 'ready' };
     const remaining = (options.quietCapMs ?? 15 * 60 * 1000) - (now() - quietStart);
     if (remaining <= 0) return { status: 'timeout', reason: boundary.reason.replaceAll('-', '_') };

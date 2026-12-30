@@ -1981,7 +1981,6 @@ describe('a wake carries the authority of the chat that owns its work', () => {
   const fires: Record<string, unknown> = {
     monitor: due('standup'),
     cron: user('[hermit-routine:standup] Run: bun /p/scripts/routines.ts precheck standup cron-create'),
-    retry: recovery('run standup --retry m1 --delivery monitor'),
     lost: recovery('lost standup@m1 interrupted'),
   };
   const chat = (chatId: string, sender: string) => user(`<channel source="discord" chat_id="${chatId}" user_id="${sender}">do it</channel>`);

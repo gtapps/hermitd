@@ -14,9 +14,16 @@ test('writers re-read and merge; empty stores are deleted', () => {
   markStarted(dir, { ...entry('one'), session_id: 's' });
   stampInterrupted(dir, 'api', 's');
   expect(Object.values(readUnfinished(dir)).every(e => e.skill === 'test:run')).toBe(true);
-  expect(Object.values(readUnfinished(dir)).map(e => e.state)).toEqual(['interrupted', 'dispatched']);
+  expect(Object.values(readUnfinished(dir)).map(e => e.state)).toEqual(['unfinished', 'dispatched']);
   clearEntries(dir, () => true);
   expect(fs.existsSync(path.join(dir, 'state/routine-unfinished.json'))).toBe(false);
+});
+
+test('an API failure without a session cannot claim pending work', () => {
+  const dir = freshDir();
+  markDispatched(dir, entry('one'));
+  stampInterrupted(dir, 'api', undefined, true);
+  expect(Object.values(readUnfinished(dir))[0].state).toBe('dispatched');
 });
 
 test('two processes merge concurrent admissions', async () => {

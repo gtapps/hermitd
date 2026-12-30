@@ -212,7 +212,7 @@ Task mutations and imports share `state/tasks.lock`. Every writer of `state/deci
 | `state/channel-responder-invoked.json` | channel-responder-invoked.ts only (resident Skill PostToolUse; session id and invocation time) | channel-reply-reminder stage (compares session and context-reset stamp) |
 | `state/channel-activity.json`  | channel-hook.ts only                                | channel-responder, heartbeat                                  |
 | `state/channel-replies.jsonl`  | channel-hook.ts (append only)                       | none — reflect's engagement join was removed (the ledger records outbound sends only, so it could not measure operator engagement) |
-| `state/routine-unfinished.json` | Resident due/precheck/finish, boot and Stop hooks, mod reconciliation, through `lib/routines/unfinished.ts` under its file lock | Retry admission, retry chat digest and lost-notice guards |
+| `state/routine-unfinished.json` | Resident due/precheck/finish, boot and Stop hooks, update after stop, mod interrupt and reconciliation, through `lib/routines/unfinished.ts` under its file lock | Open runs and pending interruption notices |
 | `state/routine-paused.json` | `routines.ts finish` (sets on the failure that reaches `max_consecutive_failures`, clears on `fired`), `routines.ts resume` (clears), and `routines.ts due` and `precheck` (set, lift and mark the notice of a precheck `HOLD`), through `lib/routines/failure-pause.ts` | `routines.ts due` and `precheck` (pause gate), `routines.ts health` (`paused`, `held`), `duties.ts summary` |
 | `state/script-pins.json`, `state/script-pins/`, `state/script-review-tickets/`, `state/watch-pins-adopted.json` | `script-save` only (`lib/script-pins.ts`, under the pins file lock); `channel-send` pins a never-pinned send script on first use, and the review runner (`lib/script-review.ts`) writes the tickets | routine gate (`lib/routines/gate.ts`), `channel-send`, the send-script review in `routines.ts due`, the watch monitor and `watch-poll`, doctor `script-pins` |
 | `state/recovery-pending` | Channel and routine recovery producers through `lib/recovery-marker.ts` under its marker lock; removed only when both stores are empty | Mod idle reconciliation |
@@ -259,7 +259,7 @@ Per-file update policies for managed files under `.hermit/`:
 
 ## Memory Model
 
-Per-conversation recovery reads the chat log to answer unfinished channel turns; `channel_recovery` controls its enablement and maximum age. Routine recovery shares the idle reconcile and `state/recovery-pending` marker, keeps occurrences in `state/routine-unfinished.json`, and retries once within six hours unless the routine sets `retry_after_crash: false`. Retry prechecks use the chat log as memory of already sent messages; message delivery is unchanged.
+Per-conversation recovery reads the chat log to answer unfinished channel turns; `channel_recovery` controls its enablement and maximum age. Routine recovery shares the idle reconcile and `state/recovery-pending` marker, keeps occurrences in `state/routine-unfinished.json`, and queues a notice for each interrupted run without replaying it.
 
 ```
 +----------------------------------------------+

@@ -13,7 +13,6 @@ describe('wakeOwners', () => {
     expect(wakeOwners(`<task-notification>\n<event>ROUTINE_DUE [hermit-routine:a] [hermit-routine:b] [hermit-routine:a]</event>\n</task-notification>`))
       .toEqual({ routines: ['a', 'b'], watches: [] });
     expect(wakeOwners(`[hermit-routine:${long}] Run: x`)).toEqual({ routines: [long], watches: [] });
-    expect(wakeOwners(command('run a --retry m --delivery monitor'), plugin)).toEqual({ routines: ['a'], watches: [] });
     expect(wakeOwners(command('lost a@m interrupted'), plugin)).toEqual({ routines: ['a'], watches: [] });
     expect(wakeOwners('<task-notification><event>WATCH_EVENT [hermit-watch:w] (d) up</event></task-notification>')).toEqual({ routines: [], watches: ['w'] });
     expect(wakeOwners('<task-notification><event>WATCH_MONITOR_ERROR: w exited</event></task-notification>')).toEqual({ routines: [], watches: ['w'] });
@@ -32,7 +31,7 @@ describe('wakeOwners', () => {
 
   test('ignores what proves no fire', () => {
     expect(wakeOwners('<task-notification><event>HEARTBEAT_EVALUATE</event></task-notification>')).toBeNull();
-    expect(wakeOwners(command('run a --retry m'), { type: 'user', origin: { kind: 'human' } })).toBeNull();
+    expect(wakeOwners(command('lost a@m api'), { type: 'user', origin: { kind: 'human' } })).toBeNull();
     expect(wakeOwners('Another Claude session sent a message:\n<cross-session-message from="x">ROUTINE_DUE [hermit-routine:a]</cross-session-message>')).toBeNull();
     expect(wakeOwners('<task-notification>\n<status>completed</status>\n<result><event>ROUTINE_DUE [hermit-routine:a]</event></result>\n</task-notification>')).toBeNull();
     expect(wakeOwners('please run [hermit-routine:a] now')).toBeNull();

@@ -9,9 +9,7 @@
 // deletes any entry on `fired`), `resume` (deletes), and `due`/`precheck` (set,
 // lift and mark the notice of a hold). `health` only reads.
 //
-// A pause holds only while the routine's config entry is unchanged: `entry_hash`
-// is the hash of the entry as written when the pause was set, so an operator who
-// edits the routine (a fixed skill, a new schedule) lifts it without a resume.
+// Editing the routine lifts a pause unless only its notice routing changes.
 // Missing or corrupt file reads as nothing paused. Writes hold the file's lock so
 // parallel finishes cannot drop each other's change.
 //
@@ -42,7 +40,9 @@ export function maxConsecutiveFailures(routine: Json): number {
 }
 
 export function entryHash(routine: Json): string {
-  return sha256(JSON.stringify(routine));
+  // Routing an interruption notice must not resume held work.
+  const { on_interrupt, ...execution } = routine;
+  return sha256(JSON.stringify(execution));
 }
 
 const pausePath = (hermitDir: string) => path.join(hermitDir, 'state', 'routine-paused.json');

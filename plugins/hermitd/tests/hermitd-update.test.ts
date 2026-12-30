@@ -4,7 +4,7 @@ import path from 'node:path';
 import { PLUGIN_ROOT, SCRIPTS_DIR, runBash } from './helpers/run';
 import { setupWorkdir, hermit, write, readJson } from './helpers/workdir';
 import { mint, readReceipt } from '../scripts/lib/upgrade-attempt';
-import { doctorPassStub, listDuplicateScopes, runInterruptedBash } from './helpers/plugin-update';
+import { seedRunningRoutine, doctorPassStub, listDuplicateScopes, runInterruptedBash } from './helpers/plugin-update';
 
 describe('static file checks', () => {
   test('hermitd-update refreshes marketplaces (core first), then moves the pin', () => {
@@ -162,10 +162,13 @@ exec "$(dirname "$0")/hermitd-run.real" "$@"
         const runUpdate = scenario === 'interrupted'
           ? (script: string, opts: NonNullable<Parameters<typeof runBash>[1]>) => runInterruptedBash(script, opts, `${log}.ready`)
           : runBash;
+        const active = scenario === 'busy' || scenario === 'stop-fails';
+        if (active) seedRunningRoutine(f.proj);
         const r = await runUpdate(hermit(f.proj, 'bin', 'hermitd-update'), {
           args: ['--yes', ...(scenario === 'no-cc-update' ? ['--no-cc-update'] : [])], cwd: f.proj,
           env: { ...f.env, LIVE_CALLS: log, LIVE_SCENARIO: scenario, TMUX: scenario === 'self-run' ? '/tmp/tmux-test,1,0' : '' },
         });
+        if (active) expect(readJson(hermit(f.proj, 'state/routine-unfinished.json')).weekly.state).toBe(scenario === 'stop-fails' ? 'started' : 'unfinished');
         if (scenario === 'interrupted') {
           expect(r.exitCode).toBe(130);
           expect(r.stderr).toContain('Update interrupted before the restart; rerun `hermitd update` to finish.');
@@ -225,7 +228,7 @@ exec "$(dirname "$0")/hermitd-run.real" "$@"
           expect(calls.filter(l => l.startsWith('await-'))).toEqual(['await-upgrade', 'await-quiet 120']);
           expect(calls.findIndex(l => l.startsWith('await-quiet'))).toBeLessThan(stopped);
         }
-        if (scenario === 'busy') expect(r.stdout).toContain('still busy (execution_not_idle); restarting now');
+        if (scenario === 'busy') expect(r.stdout).toContain('still busy running routine weekly (execution_not_idle); restarting now');
         expect(calls.some(l => l.startsWith('send-keys') || l.startsWith('capture-pane'))).toBe(false);
         expect(fs.existsSync(hermit(f.proj, 'state/update-in-progress.json'))).toBe(false);
       } finally { f.wd.cleanup(); }
