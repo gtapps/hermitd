@@ -222,11 +222,13 @@ The ACP adapter and relay negotiate this automatically over authenticated HTTP. 
 
 With no prompt open, the default `--late-results=auto` sends a delayed result immediately in its connected ACP v2 session. ACP v1 sessions and disconnected adapters keep the result for the next message.
 
-With `auto` on ACP v2, the adapter always reports background work. This is a workaround until T3 Code offers a setting to keep an agent connected. T3 Code 0.1.17 then keeps the port in use and refuses access-mode and workspace changes for up to four hours after the last exchange. Its “press Stop” advice does not apply because idle chats have no Stop button.
+T3 Code closes a conversation after two idle minutes. With `auto` on ACP v2, the adapter sends an empty session update every minute while no prompt is open, for up to four hours after the last activity, so T3 stays connected and late results arrive. After four hours the updates stop. Once T3 disconnects, results wait for your next message. While connected, the adapter keeps its port in use.
 
-Use `--late-results=hold` to turn off background reporting and keep T3's usual two-minute idle close. Late results then wait for your next message in the same conversation. Reconnecting alone does not deliver them.
+T3's own `/clear` starts a new conversation in T3 but does not clear the agent's context. Send `!clear` for that. It clears the context for every chat and needs the `session:clear` right. Results owed to the conversation before T3's `/clear` stay `pending` and are not shown. Ask the agent for them.
 
-`--late-results=out-route` sends an idle result through the out-route instead. This declares that the out-route is the conversation people ask in. Leave it off when one adapter serves several conversations. This mode does not report background work either, so T3 keeps its usual two-minute idle close. While the adapter is closed, late results wait for your next message.
+Use `--late-results=hold` to turn off these updates and keep T3's usual two-minute idle close. Late results then wait for your next message in the same conversation. Reconnecting alone does not deliver them.
+
+`--late-results=out-route` sends an idle result through the out-route instead. This declares that the out-route is the conversation people ask in. Leave it off when one adapter serves several conversations. This mode does not send these updates either, so T3 keeps its usual two-minute idle close. While the adapter is closed, late results wait for your next message.
 
 #### Independent conversation messages
 
