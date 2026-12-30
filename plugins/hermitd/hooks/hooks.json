@@ -140,7 +140,7 @@
         ]
       },
       {
-        "matcher": "Bash|Edit|Write|Read|Grep|Glob",
+        "matcher": "Bash|Edit|Write",
         "hooks": [
           {
             "type": "command",
@@ -148,6 +148,47 @@
             "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/settings-gate.ts"],
             "timeout": 3,
             "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "Read",
+        "hooks": [
+          {
+            "if": "Read(//**/.claude*/browser/vault*)",
+            "type": "command",
+            "command": "bun",
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/browser-file-guard.ts"],
+            "timeout": 3,
+            "onFailure": "continue"
+          },
+          {
+            "if": "Read(//**/.claude*/browser/profile/Default/Login Data*)",
+            "type": "command",
+            "command": "bun",
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/browser-file-guard.ts"],
+            "timeout": 3,
+            "onFailure": "continue"
+          },
+          {
+            "if": "Read(//**/.agent-browser/auth)",
+            "type": "command",
+            "command": "bun",
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/browser-file-guard.ts"],
+            "timeout": 3,
+            "onFailure": "continue"
+          }
+        ]
+      },
+      {
+        "matcher": "Grep|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun",
+            "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/browser-file-guard.ts"],
+            "timeout": 3,
+            "onFailure": "continue"
           }
         ]
       },

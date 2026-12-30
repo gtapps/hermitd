@@ -1493,16 +1493,6 @@ function commandChanges(command: string): Change[] {
 function main(payload: any): void {
   const tool = typeof payload?.tool_name === 'string' ? payload.tool_name : '';
   if (!tool) throw new Error('unreadable_payload');
-  // Native Read denies would also hide the key from sandboxed agent-browser.
-  if (['Read', 'Grep', 'Glob'].includes(tool)) {
-    const file = path.resolve(payload.cwd ?? process.cwd(), payload.tool_input?.file_path ?? payload.tool_input?.path ?? '.');
-    const vault = /\/(?:\.agent-browser\/auth|\.claude(?:\.local)?\/browser\/(?:vault(?:\.key)?|profile\/Default\/Login Data[^/]*))(?:\/|$)/;
-    const parent = /\/(?:\.agent-browser|\.claude(?:\.local)?\/browser(?:\/profile(?:\/Default)?)?)$/;
-    let real = file;
-    try { real = fs.realpathSync(file); } catch {}
-    if ([file, real].some(name => vault.test(name) || (tool === 'Grep' && parent.test(name)))) deny('Use browser-list-logins for saved login metadata.');
-    return;
-  }
   if (tool !== 'Bash' && tool !== 'Edit' && tool !== 'Write') return; // defensive
 
   // Pure string matching first, no I/O: this hook fires on every Bash, Edit

@@ -115,3 +115,27 @@ test('the four places where a hook starts Bun use the isolated flags', () => {
     for (const start of starts) expect(start).toMatch(/^process\.execPath, \[?\.\.\.ISOLATED_BUN,/);
   }
 });
+
+test('browser file hooks limit Read startup and fail open independently of settings writes', () => {
+  const { hooks } = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, 'hooks/hooks.json'), 'utf8'));
+  const entries = hooks.PreToolUse.filter((entry: any) => entry.hooks.some((h: Hook) => h.args.at(-1)?.endsWith('browser-file-guard.ts')));
+  expect(entries.map((e: any) => e.matcher)).toEqual(['Read', 'Grep|Glob']);
+  expect(entries[0].hooks.map((h: any) => h.if)).toEqual([
+    'Read(//**/.claude*/browser/vault*)', 'Read(//**/.claude*/browser/profile/Default/Login Data*)', 'Read(//**/.agent-browser/auth)',
+  ]);
+  for (const entry of entries) for (const h of entry.hooks) expect(h.onFailure).toBe('continue');
+  const call = (tool: string, file: string) => run(hook('browser-file-guard.ts'), root, {}, {
+    cwd: root, tool_name: tool, tool_input: tool === 'Read' ? { file_path: file } : { path: file },
+  }).stdout;
+  for (const file of ['.claude.local/browser/vault.key', '.agent-browser/auth/shop.json', '.claude/browser/vault/shop.json',
+    '.claude/browser/profile/Default/Login Data', '.claude/browser/profile/Default/Login Data-journal']) {
+    expect(JSON.parse(call('Read', file)).hookSpecificOutput.permissionDecision).toBe('deny');
+  }
+  for (const tool of ['Grep', 'Glob']) {
+    for (const dir of ['.claude.local/browser', '.claude/browser/profile', '.claude/browser/profile/Default', '.agent-browser']) {
+      expect(JSON.parse(call(tool, dir)).hookSpecificOutput.permissionDecision).toBe('deny');
+    }
+    expect(call(tool, '.')).toBe('');
+  }
+  expect(call('Read', 'ordinary.txt')).toBe('');
+});
