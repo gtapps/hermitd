@@ -13,7 +13,7 @@ import { appendEvent, CLAIM_STALE_MS, claimStep, mint, pendingNotePage, readRece
 import { listTasks, mutateTask, readTasks } from '../scripts/lib/tasks';
 import { attemptDir } from '../scripts/lib/upgrade-attempt';
 import { sha256 } from '../scripts/lib/hash';
-import { ledgerPath, openStepDecision, planLedger, recordLedgerRow, readLedger, type PendingStep } from '../scripts/lib/upgrade-ledger';
+import { isInterrupted, ledgerPath, openStepDecision, planLedger, recordLedgerRow, readLedger, type PendingStep } from '../scripts/lib/upgrade-ledger';
 import { hermit, withDir } from './helpers/workdir';
 
 function fixture(cwd: string) {
@@ -281,6 +281,21 @@ test('undo takes back what only the upgrade changed, and names a shared file tha
   expect(restoreUpgradeFiles(dir, id)).toMatchObject({ files: ['.hermit/knowledge-schema.md'], skipped: ['.hermit/HEARTBEAT.md'] });
   expect(fs.readFileSync(own, 'utf8')).toBe('original');
   expect(fs.readFileSync(shared, 'utf8')).toBe('lab file and step');
+  expect(readLedger(dir).at(-1)).toMatchObject({ step_id: step.id, status: 'reverted' });
+}));
+
+test('a resumed step cut off before its outcome is still checked by the next attempt', withDir(cwd => {
+  const { dir, id, step } = fixture(cwd);
+  const file = hermit(cwd, 'HEARTBEAT.md');
+  ordinary(dir, id, proseOf(step), undefined, () => fs.writeFileSync(file, 'lab file'));
+  fs.writeFileSync(file, 'made by the step');
+  const later = mint(dir, { source: 'evolve' }).attempt_id;
+  expect(isInterrupted(dir, step.id)).toBe(true);
+  expect(resumeStep(dir, later, step.id)).toMatchObject({ answer: 'Manter' });
+  recordStep(dir, later, proseOf(step), 'done');
+  const [{ copy }] = readReceipt(dir, later).at(-1)!.unlisted_files as { copy: string }[];
+  expect(fs.readFileSync(path.join(cwd, copy), 'utf8')).toBe('lab file');
+  expect(isInterrupted(dir, step.id)).toBe(false);
 }));
 
 test('a start record left behind by a crash is not used for the next try', withDir(cwd => {

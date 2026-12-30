@@ -9,7 +9,7 @@ import {
   actorName, appendEvent, attemptDir, CLAIM_STALE_MS, claimStep, join, listAttempts, readReceipt, releaseClaim, withLock,
   type ReceiptEvent,
 } from './lib/upgrade-attempt';
-import { STEP_STATUSES, askedAfter, stepDeferral, stepReceipt, rowDecision, latestLedgerRows, readLedger, recordLedgerRow, recordedAnswer, type LedgerRow, type PendingStep, type StepStatus } from './lib/upgrade-ledger';
+import { STEP_STATUSES, askedAfter, stepDeferral, stepReceipt, rowDecision, isInterrupted, latestLedgerRows, readLedger, recordLedgerRow, recordedAnswer, type LedgerRow, type PendingStep, type StepStatus } from './lib/upgrade-ledger';
 import { stepArgv } from './lib/upgrade-steps';
 import { auditScope, startStep, type UnlistedFile } from './lib/upgrade-scope';
 import { sha256 } from './lib/hash';
@@ -331,7 +331,10 @@ export function resumeStep(dir: string, id: string, stepId: string) {
       recordStep(dir, id, recordedStep(latest, event), 'skipped', { touched: latest.touched });
       return { id: stepId, task_id: event.task_id, status: 'skipped' };
     }
-    startStep(dir, id, stepId);
+    const interrupted = isInterrupted(dir, stepId);
+    startStep(dir, id, stepId, interrupted);
+    // A script leaves its own start when it runs.
+    if (!interrupted && latest?.kind !== 'script') appendEvent(dir, id, 'step_started', { step_id: stepId, kind: 'prose' });
     return { id: stepId, task_id: event.task_id, generation, answer, instruction: event.instruction };
   }, { attemptId: id });
 }

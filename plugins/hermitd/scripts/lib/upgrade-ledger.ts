@@ -28,7 +28,8 @@ export type StepSource = { plugin: string; from: string; to: string | null; root
 
 export const ledgerPath = (dir: string) => path.join(upgradeRoot(dir), 'ledger.jsonl');
 
-function readRows(dir: string): LedgerRow[] {
+/** Every row ever written, also those `readLedger` leaves out after going back to an older version. */
+export function readRows(dir: string): LedgerRow[] {
   let text: string;
   try { text = fs.readFileSync(ledgerPath(dir), 'utf8'); }
   catch (error) {
@@ -205,6 +206,11 @@ function interruptedSteps(receipts: ReceiptEvent[][], latest: Map<string, Ledger
     }
   }
   return interrupted;
+}
+
+export function isInterrupted(dir: string, stepId: string): boolean {
+  return interruptedSteps(listAttempts(dir).map(attempt => readReceipt(dir, attempt.attempt_id)),
+    new Map(readRows(dir).map(row => [row.step_id, row]))).has(stepId);
 }
 
 export function planLedger(dir: string, sources: StepSource[]) {

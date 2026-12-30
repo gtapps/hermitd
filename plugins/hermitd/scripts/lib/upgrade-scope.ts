@@ -3,7 +3,7 @@ import path from 'node:path';
 import { sha256 } from './hash';
 import { writeFileAtomic } from './md-write';
 import { appendEvent, attemptDir, join, listAttempts, readReceipt, withLock } from './upgrade-attempt';
-import { latestLedgerRows, readLedger, recordLedgerRow } from './upgrade-ledger';
+import { latestLedgerRows, readLedger, readRows, recordLedgerRow } from './upgrade-ledger';
 import { OPERATOR_OWNED_FILES } from './upgrade-steps';
 
 const REFRESH_MS = 30_000;
@@ -97,7 +97,7 @@ function stateEqual(a: FileState | null, b: FileState | null): boolean {
 
 // One record for each run of a step: every recorded outcome adds a ledger row, so a record a crash left behind is not used again.
 const stepFile = (dir: string, stepId: string) => path.join('steps',
-  `${sha256(stepId).slice(0, 20)}-${readLedger(dir).filter(row => row.step_id === stepId).length}.json`);
+  `${sha256(stepId).slice(0, 20)}-${readRows(dir).filter(row => row.step_id === stepId).length}.json`);
 
 /** Records the operator's files as a step finds them, so it answers only for later changes. A step picked up again keeps its first record. */
 export function startStep(dir: string, id: string, stepId: string, interrupted = false): void {
@@ -154,6 +154,7 @@ export function auditScope(dir: string, id: string, stepId: string, touches: str
       return stateEqual(before, after) ? [] : [{ file, before, after }];
     });
     const allowed = touches.map(pattern => new Bun.Glob(pattern));
+    // Script steps do not declare their files, so what changed while one ran counts as its own.
     const outside = kind === 'script' ? [] : changes.filter(change => !allowed.some(glob => glob.match(change.file)));
     // Undo takes back only what the upgrade alone changed. A file someone else changed first stays out, and so does an
     // unlisted one, which someone else may have changed meanwhile, and everything when no record shows how the step found the files.
@@ -194,7 +195,9 @@ export function restoreUpgradeFiles(dir: string, id: string) {
     const skipped: string[] = [];
     const operator_edits: { file: string; source: string | null }[] = [];
     const latest = latestLedgerRows(dir);
-    const stepped = new Set(readLedger(dir).filter(row => row.attempt_id === id).flatMap(row => row.touched));
+    // A retry can succeed without touching again what an earlier try changed.
+    const rows = readLedger(dir).filter(row => row.attempt_id === id);
+    const stepped = new Set(rows.flatMap(row => row.touched));
     for (const file of new Set([...Object.keys(before), ...Object.keys(last), ...stepped])) {
       if (file === CONFIG || !OPERATOR_OWNED_FILES.some(pattern => new Bun.Glob(pattern).match(file))) continue;
       const original = before[file] ?? null;
@@ -229,7 +232,8 @@ export function restoreUpgradeFiles(dir: string, id: string) {
 
     const restored = new Set(files);
     for (const row of latest.values()) {
-      if (row.attempt_id === id && row.status !== 'reverted' && row.touched.some(file => restored.has(file))) {
+      if (row.attempt_id === id && row.status !== 'reverted' &&
+          rows.some(other => other.step_id === row.step_id && other.touched.some(file => restored.has(file)))) {
         recordLedgerRow(dir, { ...row, status: 'reverted', at: new Date().toISOString() });
       }
     }
