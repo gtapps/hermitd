@@ -119,6 +119,27 @@ describe('backup run', () => {
     }
   });
 
+  test('a missing memory folder never removes the saved memory', async () => {
+    const f = fixture({ include: ['transcripts'] });
+    const source = path.join(f.configDir, 'projects', f.key);
+    fs.writeFileSync(path.join(source, 'a.jsonl'), '{}\n');
+    await run(f);
+    const saved = path.join(f.hermit, 'memory-mirror');
+    fs.rmSync(source, { recursive: true });
+    expect((await run(f)).exitCode).toBe(0);
+    expect(fs.readFileSync(path.join(saved, 'memory/MEMORY.md'), 'utf8')).toBe('- a remembered fact\n');
+    expect(trackedFiles(f.root)).toEqual(expect.arrayContaining(['.hermit/memory-mirror/memory/MEMORY.md', '.hermit/memory-mirror/a.jsonl']));
+
+    // The folder is there again: what went from it goes from the copy, and transcripts turned off go too.
+    write(path.join(source, 'memory'), 'new.md', 'new\n');
+    const config = path.join(f.hermit, 'config.json');
+    const value = JSON.parse(fs.readFileSync(config, 'utf8'));
+    fs.writeFileSync(config, JSON.stringify({ ...value, backup: { ...value.backup, include: [] } }));
+    await run(f);
+    expect(fs.readdirSync(saved)).toEqual(['memory']);
+    expect(fs.readdirSync(path.join(saved, 'memory'))).toEqual(['new.md']);
+  });
+
   test('commits agent files plus the memory mirror and pushes to the remote', async () => {
     const f = fixture();
     const res = await run(f);

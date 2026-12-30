@@ -510,13 +510,18 @@ export function evaluateBackupDue(config: Json, hermitDir: string, now: Date): b
 export function syncMemoryMirror(hermitDir: string, configDir: string, root: string, include: string[]): void {
   const src = path.join(configDir, 'projects', transcriptPathKey(root));
   const dest = path.join(hermitDir, 'memory-mirror');
-  fs.rmSync(dest, { recursive: true, force: true });
   const memSrc = path.join(src, 'memory');
-  if (fs.existsSync(memSrc)) {
+  // A missing source says nothing about the saved copy, which may then be the only one left.
+  const memory = fs.existsSync(memSrc);
+  const transcripts = include.includes('transcripts');
+  for (const name of fs.existsSync(dest) ? fs.readdirSync(dest) : []) {
+    if (name === 'memory' ? memory : !transcripts || fs.existsSync(src)) fs.rmSync(path.join(dest, name), { recursive: true, force: true });
+  }
+  if (memory) {
     fs.mkdirSync(dest, { recursive: true });
     fs.cpSync(memSrc, path.join(dest, 'memory'), { recursive: true, dereference: false, preserveTimestamps: true });
   }
-  if (include.includes('transcripts') && fs.existsSync(src)) {
+  if (transcripts && fs.existsSync(src)) {
     fs.mkdirSync(dest, { recursive: true });
     for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
       if (entry.isFile() && entry.name.endsWith('.jsonl')) {
