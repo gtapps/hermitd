@@ -431,11 +431,8 @@ describe('someone without the right opens the turn and another person asks in it
   });
 });
 
-test('a browser setting takes settings:change and no second right', () => {
-  for (const call of ['set browser.chrome_save_passwords true', `set browser '{"chrome_save_passwords":true}'`]) {
-    expect(decide(edit(call), [from('op')])).toBeNull();
-    expect(decide(edit(call), [from('member')])).toContain('settings:change');
-  }
+test('enabling Chrome password saving requires credential access', () => {
+  expect(decide(edit('set browser.chrome_save_passwords true'), [from('op')])).toContain('security:credentials');
 });
 
 test('only takeover links need a verified browser recipient', () => {

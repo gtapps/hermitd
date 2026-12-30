@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { stopChromePasswordPrompt, browserSocketDir } from '../scripts/browser-agent';
+import { chromePasswordPreference, browserSocketDir } from '../scripts/browser-agent';
 import { ensureDisplay } from '../scripts/browser-display';
 import { browserLease, chromeArguments } from '../scripts/lib/browser-lease';
 import { mutateTask } from '../scripts/lib/tasks';
@@ -1061,16 +1061,16 @@ test('Chrome process titles keep the complete managed profile argument and child
   for (const separator of [' ', '\0']) expect(chromeArguments(args.join(separator) + '\0').filter(Boolean)).toEqual(args);
 });
 
-test('Chrome never offers to save passwords, whatever the profile said, and its other data is left alone', () => {
+test('Chrome password saving changes only the preference and leaves existing data alone', () => {
   const profile = freshDir();
   const file = path.join(profile, 'Default', 'Preferences');
-  stopChromePasswordPrompt(profile);
+  chromePasswordPreference(profile, false);
   expect(JSON.parse(fs.readFileSync(file, 'utf8')).credentials_enable_service).toBe(false);
-  fs.writeFileSync(file, '{"other":1,"credentials_enable_service":true}');
-  stopChromePasswordPrompt(profile);
-  expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ other: 1, credentials_enable_service: false });
+  fs.writeFileSync(file, '{"other":1}');
+  chromePasswordPreference(profile, true);
+  expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ other: 1, credentials_enable_service: true });
   fs.writeFileSync(file, '{');
-  expect(() => stopChromePasswordPrompt(profile)).toThrow();
+  expect(() => chromePasswordPreference(profile, false)).toThrow();
   expect(fs.readFileSync(file, 'utf8')).toBe('{');
 });
 

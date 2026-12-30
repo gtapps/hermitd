@@ -81,6 +81,8 @@ function chatsChanged(before: Json, after: Json): string[] | null {
 
 function protectedChanges(before: Json, after: Json, dotted: string): Change[] {
   if (isDeepStrictEqual(before, after)) return [];
+  if (dotted === 'browser' && after?.chrome_save_passwords === true && before?.chrome_save_passwords !== true)
+    return [{ what: 'Chrome password saving', rights: ['settings:change', 'security:credentials'] }];
   const right = rightForPath(dotted);
   if (right) {
     const chats = OWN_CHAT_RIGHTS.has(right) ? chatsChanged(before, after) : null;
@@ -1467,6 +1469,9 @@ export function protectedMutation(command: string, cwd: string, origin: () => Ro
       const change = watchChange(command, verb, dotted, token, origin(), callAlone(command, m.index, m.index + m[0].length));
       if (change) changes.push(change);
       addStanding('watch', verb, dotted, value, alone && writes === 1);
+    } else if (/^browser(?:\.chrome_save_passwords)?$/.test(dotted)) {
+      changes.push({ what: dotted, rights: ['settings:change'] },
+        ...(simulable ? simulatedEdit(file, cwd, verb, TAKES_VALUE.has(verb) ? [t, written] : [t], dotted) : null) ?? [unreadable(dotted)]);
     } else if (right && !NAMES_HOLDERS.test(dotted)) changes.push({ what: dotted, rights: [right] });
     else changes.push(...(simulable ? simulatedEdit(file, cwd, verb, TAKES_VALUE.has(verb) ? [t, written] : [t], dotted) : null) ?? [unreadable(dotted)]);
   }

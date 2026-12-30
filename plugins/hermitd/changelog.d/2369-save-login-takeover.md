@@ -4,7 +4,8 @@
 
 ### Changed
 
-- Chrome no longer offers to save passwords in the agent's profile. Passwords already saved there still fill in.
+- Chrome password saving in the agent's profile defaults off. Existing passwords can still autofill. Set `browser.chrome_save_passwords` to `true` to restore the prompt.
+
 - The agent's file tools can no longer read or search the files that hold saved logins. It lists them by name and site instead.
 - Browser takeover uses the agent-wide `browser:control` grant. New agents, and upgraded agents with no saved browser admins, give it to operators. Changing controllers takes `grants:manage`. On upgrade, saved admins who can be matched keep it, and the maintainer is told about the rest.
 
