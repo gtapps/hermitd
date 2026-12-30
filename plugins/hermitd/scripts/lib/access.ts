@@ -21,7 +21,8 @@ const area = (name: string, actions: string, def: Default) => actions.split(' ')
 
 /** Host commands checked by who asked, each named by its Claude Code permission rule. A lab adds its own in `grants`. */
 export const HOST_COMMANDS: [string, Default][] = [
-  ...['docker *', 'kubectl *', 'ssh *', 'git push origin main*', '*--no-verify*'].map((rule): [string, Default] => [`Bash(${rule})`, 'operators']),
+  // Adding a plugin or an MCP server runs somebody else's code on the host, for every chat.
+  ...['docker *', 'kubectl *', 'ssh *', 'git push origin main*', '*--no-verify*', 'claude mcp add*', 'claude plugin install*'].map((rule): [string, Default] => [`Bash(${rule})`, 'operators']),
   // An undo cannot reliably bring back what these lose.
   ...['git push --force*', 'git reset --hard*', 'npm publish*'].map((rule): [string, Default] => [`Bash(${rule})`, 'nobody']),
 ];

@@ -126,7 +126,17 @@ On a channel with no `operators`, everyone is a member, and `!status` and `!sche
 
 ## Connections
 
-Each tool uses one account for every chat and routine in the resident. Anyone admitted may ask to reconnect it, but only someone with the [`login:tools`](config-reference.md#access-and-delivery) right may handle its sign-in from a chat request. One that Claude Code finishes only with `/mcp` is done at the agent's terminal: a callback pasted in chat cannot finish it. A right to a single command does not include it, and an empty list grants nobody. Someone typing at the terminal can also finish it; a turn nobody typed, such as a routine, a peer wake or a background helper, is refused, and so is any turn such a wake or another sender joins midway. Prefer a dedicated account and forward the link `/mcp` shows if someone else owns the tool account. The same rule covers API keys and git credentials: a dedicated service account, API key, or GitHub App for this agent. Revoking that credential cuts the agent off. Different access requires separately configured residents.
+Each tool uses one account for every chat and routine in the resident. Anyone admitted may ask to reconnect it, but only someone with the [`login:tools`](config-reference.md#access-and-delivery) right may handle its sign-in from a chat request. A right to a single command does not include it, and an empty list grants nobody. Someone typing at the terminal can also finish it; a turn nobody typed, such as a routine, a peer wake or a background helper, is refused, and so is any turn such a wake or another sender joins midway. Prefer a dedicated account and forward the link `/mcp` shows if someone else owns the tool account. The same rule covers API keys and git credentials: a dedicated service account, API key, or GitHub App for this agent. Revoking that credential cuts the agent off. Different access requires separately configured residents.
+
+<a id="tool-sign-in"></a>**Signing a tool in from chat.** Ask the agent to connect the tool, or send `!mcp login <server>`.
+
+1. The agent sends a sign-in link to that chat. Open it and sign in with the account the agent should use.
+2. The last page usually fails to load, because it points at the agent's own machine. Copy its whole address and paste it in the same chat within 4 minutes.
+3. The agent reconnects the tool and says so.
+
+Only the person who asked can finish it, in the chat where they asked, once. The link and the address go past the model: they are in no transcript, chat log or task. The chat app itself still shows both, so the agent could see them if someone has it read back the chat's history, but neither is of use after the sign-in ended. One sign-in waits at a time. Auto mode may refuse to start one for a request that arrives while the agent is busy, and the agent then offers the command. In a browser on the agent's own machine there is nothing to paste. Connectors of a claude.ai account are signed in to on claude.ai.
+
+People who may can [add an MCP server or a plugin from chat](security.md#tools-from-chat), by default the operators. It is saved for the agent's folder and every chat can use it.
 
 Native settings own project MCP enrollment through `enabledMcpjsonServers`, `enableAllProjectMcpServers`, and `disabledMcpjsonServers`. Without approval, a project server stays pending without blocking boot. Remove approvals in every applicable native scope, including blanket approval, or explicitly disable the server to exclude it at restart. Removing enrollment does not delete its declaration or credentials. A temporary `/mcp` toggle does not remove the saved approval.
 

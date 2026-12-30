@@ -38,8 +38,8 @@ export const BARE_COMMANDS = new Set(['/compact', '/clear', '/doctor', '/checkup
 // that picker from ever being deliverable; do not add a bare `/advisor` acceptance path.
 /** Commands requiring exactly one argument. */
 export const ARG_COMMANDS = new Set(['/model', '/effort', '/permission-mode', '/advisor']);
-/** The `/mcp` subcommands a mod can run without opening the panel. */
-export const MCP_ACTIONS = new Set(['reconnect', 'enable', 'disable']);
+/** The `/mcp` subcommands a mod can run without opening the panel, and `login`, which scripts/mcp-login.ts does. */
+export const MCP_ACTIONS = new Set(['reconnect', 'enable', 'disable', 'login']);
 
 /** Splits an `/mcp` argument into its action and server; a server name may hold spaces (`claude.ai Slack`). */
 export function mcpArg(arg: unknown): { action: string; server: string } | null {

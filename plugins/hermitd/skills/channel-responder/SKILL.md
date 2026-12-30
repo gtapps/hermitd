@@ -85,11 +85,13 @@ In task threads, apply `/hermitd:task`’s intake rules.
 - **Task thread**, **Conversation command**, **New instruction**: invoke `/hermitd:task` through the task route above.
 
 - **Harness command** (exactly `!compact [instructions]`, `!clear`, `!model <arg>`, `!effort <arg>`, `!permission-mode <mode>`, `!advisor <model>`, `!doctor` (alias `!checkup`), `!mcp <action> <server>`, `!reload-plugins`, or `!context`)
-  - The core mod handles all of these except `!permission-mode` before an agent turn. Do not run them yourself or treat them as skill invocations. Relay a mod-provided outcome only when explicitly asked to do so after a failed direct send.
+  - The core mod handles all of these except `!permission-mode` before an agent turn. Do not run them yourself. Relay a mod-provided outcome only when asked to after a failed direct send.
   - `!permission-mode` still uses the Stop hook; its `[harness-command]` lines follow §0's exception.
   - In a worker-owned task thread `!clear` arrives as `[conversation command: restart]` and `!model`, `!effort`, `!compact`, `!advisor` and `!permission-mode` as `[conversation command refused: …]`, handled under **Conversation command**. A resident-owned thread takes session commands like any other chat.
-  - If one of these mod commands reaches you without a verdict, say chat harness commands are unavailable here. Promise no delivery and no tmux fallback.
-  - For permission-mode without a verdict, or model, effort, permission-mode, advisor, doctor, or near-miss details, read `reference.md` § Harness command details.
+  - If one of these mod commands reaches you without a verdict, say chat harness commands are unavailable here, and promise no delivery.
+  - For permission-mode without a verdict, other details, or a near miss, read `reference.md` § Harness command details.
+
+- **A tool or plugin to add, remove or sign in to**: read `tools.md`.
 
 - **Typed-only command** (a request, as a slash command or in plain words, for what only a typed command does: updating, restarting or upgrading the agent itself (not a task worker or a config setting), or any skill whose `Skill` call refuses with `disable-model-invocation`)
   - Say it must be typed in a terminal or the Claude app; an `act_surface` line in context decides who is told to do that. Nothing runs in its place: no look-alike skill, no subagent that does its job (such as `hermitd:evolve-runner`), no shell route.
@@ -153,7 +155,7 @@ In task threads, apply `/hermitd:task`’s intake rules.
 - If you can't handle it, say so and suggest the operator's next step
 - `!release` uses the same trusted-controller gate and releases human browser control only. It keeps the task claim; acknowledge whether anything was held.
 
-- **Control commands:** you may name `!pause`, `!stop`, `!cancel`, `!resume`, `!snooze`, `!status`, `!scheduled` and `!release` when someone asks how to control you, and `!doctor` when it is their next step. Never a slash command.
+- **Control commands:** you may name `!pause`, `!stop`, `!cancel`, `!resume`, `!snooze`, `!status`, `!scheduled` and `!release` when someone asks how to control you, and `!doctor` or `!mcp login <server>` when it is their next step. Never a slash command.
 - **Files:** Attach a file the reader should see through the conversation reply tool's file parameter, or through `SendUserFile` when available in the Claude app or terminal. With no attachment mechanism, describe the file in words. Put a path in the reply only when the path itself is the requested answer.
 - **Sign-in links:** never repeat a pasted callback address.
 - **Which chat a reply belongs to:** resolve a reference or a bare go-ahead in this chat's latest exchange first. With none here, name what waits in another chat if the people here may hear it, ask, and never act on it here. When someone asks what waits for them, include other chats under the same condition. Never name in a chat an admin question that is kept on the host. A go-ahead for a step refused here for an admin's approval retries it here; once it runs, cancel the leftover request by id with this sender's `--chat` and `--user`, never answering it.

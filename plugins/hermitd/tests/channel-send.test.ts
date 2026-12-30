@@ -1705,6 +1705,19 @@ describe('channel-send rate limits', () => {
 });
 
 
+test("a wrapper that runs Bun marks a send late only when it is, whatever the project's .env says", async () => {
+  const wd = setupWorkdir();
+  write(path.join(wd.dir, '.env'), 'HERMIT_LATE=1\n');
+  write(path.join(wd.dir, 'show.ts'), "require('node:fs').writeFileSync('late.out', String(process.env.HERMIT_LATE));\n");
+  write(path.join(wd.dir, 'send.sh'), `#!/bin/sh\nexec "${process.execPath}" show.ts\n`);
+  fs.chmodSync(path.join(wd.dir, 'send.sh'), 0o755);
+  const config = { channels: { custom: { send_script: 'send.sh', state_dir: 'custom-state' } } };
+  for (const late of [undefined, true]) {
+    expect((await sendToChannel(hermit(wd.dir), 'link', { config, target: { id: 'custom', chat_id: 'C1' }, replyTo: 'M1', sensitive: true, late })).ok).toBe(true);
+    expect(fs.readFileSync(path.join(wd.dir, 'late.out'), 'utf8')).toBe(late ? '1' : '0');
+  }
+});
+
 test('project send script receives text and only its declared environment', async () => {
   const wd = setupWorkdir();
   process.env.HERMIT_SEND_LEAK_PROBE = '1';
@@ -1731,7 +1744,7 @@ test('project send script receives text and only its declared environment', asyn
     expect(env.HERMIT_SEND_LEAK_PROBE).toBeUndefined();
     // PWD, OLDPWD, SHLVL and _ are set by /bin/sh itself (bash on macOS, dash on Linux/WSL), not passed in.
     const shellSet = ['PWD', 'OLDPWD', 'SHLVL', '_'];
-    expect(Object.keys(env).filter(key => ![...shellSet, 'PATH', 'HERMIT_DIR', 'HERMIT_CHAT_ID', 'HERMIT_THREAD_ID', 'CHANNEL_STATE_DIR'].includes(key))).toEqual([]);
+    expect(Object.keys(env).filter(key => ![...shellSet, 'PATH', 'HERMIT_DIR', 'HERMIT_CHAT_ID', 'HERMIT_THREAD_ID', 'HERMIT_LATE', 'CHANNEL_STATE_DIR'].includes(key))).toEqual([]);
     expect(channelRows(hermit(wd.dir)).rows[0]).toMatchObject({ source: 'custom', direction: 'out' });
   } finally { delete process.env.HERMIT_SEND_LEAK_PROBE; wd.cleanup(); }
 });
@@ -1794,7 +1807,7 @@ describe('plugin send script', () => {
       expect(result.ok).toBe(true);
       expect(fs.readFileSync(path.join(p.wd.dir, 'text.out'), 'utf8')).toBe('hello plugin');
       const env = JSON.parse(fs.readFileSync(path.join(p.wd.dir, 'env.out'), 'utf8'));
-      expect(Object.keys(env).sort()).toEqual(['CHANNEL_STATE_DIR', 'HERMIT_CHAT_ID', 'HERMIT_DIR', 'HERMIT_THREAD_ID', 'PATH']);
+      expect(Object.keys(env).sort()).toEqual(['CHANNEL_STATE_DIR', 'HERMIT_CHAT_ID', 'HERMIT_DIR', 'HERMIT_LATE', 'HERMIT_THREAD_ID', 'PATH']);
       await sendToChannel(hermit(p.wd.dir), 'reply', {
         config: p.channel('plugin:send.ts'), target: { id: 'custom', chat_id: 'C1', thread: 'T1' }, replyTo: 'M1', final: true,
       });

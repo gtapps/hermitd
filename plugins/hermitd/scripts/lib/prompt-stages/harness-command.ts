@@ -24,7 +24,8 @@ export function resolveCommand(ctx: StageContext) {
 
 export async function mayRun(ctx: StageContext, parsed: NonNullable<ReturnType<typeof resolveCommand>>): Promise<ChatCommandVerdict> {
   const sender = ctx.config() ? await ctx.sender() : null;
-  return sender ? chatCommandAccess(ctx.config(), parsed.command.slice(1), sender) : { access: 'not_admitted', who: [] };
+  const action = parsed.command === '/mcp' && mcpArg(parsed.arg)?.action === 'login' ? 'login:tools' : undefined;
+  return sender ? chatCommandAccess(ctx.config(), parsed.command.slice(1), sender, false, action) : { access: 'not_admitted', who: [] };
 }
 
 /**

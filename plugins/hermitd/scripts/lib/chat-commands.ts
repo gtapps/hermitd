@@ -50,8 +50,8 @@ export async function envelopeSender(dir: string, config: ChatCommandConfig, env
 }
 
 /** May this sender run `!name`? `local` is a command acting on the thread's own worker or helper. */
-export function chatCommandAccess(config: ChatCommandConfig, name: string, sender: Sender, local = false): ChatCommandVerdict {
-  const verdict = may(config, accessPolicy(config), sender, commandAction(name), { local });
+export function chatCommandAccess(config: ChatCommandConfig, name: string, sender: Sender, local = false, action = commandAction(name)): ChatCommandVerdict {
+  const verdict = may(config, accessPolicy(config), sender, action, { local });
   if (verdict.reason === 'not_admitted') return { access: 'not_admitted', who: [] };
   if (chatCommandEntry(config, name)?.enabled === false) return { access: 'off', who: [] };
   return { access: verdict.allowed ? 'run' : 'not_allowed', who: verdict.who };

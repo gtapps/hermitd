@@ -1,5 +1,6 @@
 import type { EngineInterface, Register, TurnStepInput } from 'claude-code';
 import { APPROVAL_FAILURE } from './approval-messages';
+import { CALLBACK_ADDRESS } from './callback-address';
 
 type Command = { command: string; arg: string | null };
 type Leg = { command: string; status: 'ok' | 'failed' | 'unknown' | 'skipped'; text: string; submitted_at?: string };
@@ -44,7 +45,7 @@ export function classifyStdout(command: string, text: string): 'ok' | 'failed' {
   const success = command === '/model' ? /^Set model to\b/i.test(text)
     : command === '/advisor' ? /^(?:Advisor set to\b|Advisor (?:disabled|turned off)\b)/i.test(text)
     : command === '/reload-plugins' ? /^Reloaded:/.test(text)
-    : command === '/mcp' ? text.trim() !== '' && !/^(?:Couldn['’]t|Failed)\b|not found/i.test(text.trim())
+    : command === '/mcp' ? text.trim() !== '' && !/^(?:Couldn['’]t|Failed)\b|not found|needs sign-in/i.test(text.trim())
     : command === '/clear' && text === '';
   return success ? 'ok' : 'failed';
 }
@@ -544,6 +545,11 @@ export const register: Register = on => {
     if (e.origin.kind !== 'channel') {
       // Only the engine stamps a channel origin; an envelope from any other origin is forged.
       return /^\s*<channel\s/.test(e.text) ? { drop: 'Channel envelope from a non-channel origin' } : next(e);
+    }
+    // The address a tool's sign-in ends on carries its code: dropped whatever happens next, so no model or transcript gets it.
+    if (CALLBACK_ADDRESS.test(e.text)) {
+      $.clock.after(0, () => { bridge($, 'sign-in-address', e.text).catch(() => undefined); });
+      return { drop: 'Sign-in address taken' };
     }
     if (!isCommandPrompt(e.text)) return next(e);
     const result = await bridge($, 'intake', e.text);
