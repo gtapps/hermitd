@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.1.18] - 2026-12-30
+
+### Fixed
+
+- A yes to an issue or comment preview in chat is recorded where the preview was shown, and an edited preview needs its own yes.
+
 ## [0.1.17] - 2026-12-21
 
 ### Changed
