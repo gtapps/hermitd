@@ -1,5 +1,87 @@
 # Changelog
 
+## [1.5.1] - 2026-12-30
+
+### Added
+
+- Tool sign-in from chat: ask the agent to connect a tool, or send `!mcp login <server>`. It sends the link to that chat and takes the address you paste at the end, and neither reaches the model, a transcript or the chat log. Only the person who asked can finish it, within 4 minutes. It takes the `login:tools` right, which operators have by default.
+- Tools from chat: ask the agent for an MCP server or a plugin and it adds it for its own folder and loads it with no restart. Operators can by default, and `grants` or `chat_grants` can open `Bash(claude mcp add*)` and `Bash(claude plugin install*)` to a group or to one chat.
+- Optional outside alarm for tmux and Docker agents. The watchdog calls an address while the agent is running so another machine can warn when calls stop. Off until you set `watchdog.ping_url_env` because the address is a secret.
+- `hermitd doctor --full` prints every check and then the problems again, and `hermitd doctor --json` prints the full report as one JSON object. Both work with `--fix`.
+- **Save for next time** in Take over for people with both `browser:control` and `browser:save-logins`. Matching login names, sites and usernames allow confirmed password updates.
+- Channel setup can save "everything on the host" for approval questions, technical details and spending.
+
+### Changed
+
+- `/hermitd:hatch` can save any ordinary setting you name during setup, such as `budget` or `heartbeat`. It used to save a fixed few.
+- Chat history now expires after 180 days by default, up from 90. Set `knowledge.channel_log_retention_days` to `90` for the old limit or `null` to keep everything. The background timer applies saved limits weekly even when the weekly report is off. Deleted messages disappear from recall.
+- Agents without a background timer no longer prune chats during weekly review. Changing the limit from chat requires `settings:change`.
+- The `channel-log.ts prune <days>` command and its pre-approval are gone. Only the background timer deletes old messages, by the saved limit.
+- Limits saved with `/hermitd:hermit-settings rules` (`soft_deny` and `hard_deny`) now also apply to the local helpers the agent launches. Rules saved before this release reach helpers launched after the agent's next start. Helpers launched with `--environment` and sessions opened through the Remote Control gate do not get them. [Where a limit goes](https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/how-to-use.md#where-a-limit-goes) explains the choice between a saved rule, `CLAUDE.md` and `INSTRUCTIONS.md`.
+- The agent no longer opens a tool's own sign-in from a chat request, because that showed it the link.
+- A pasted sign-in address for this machine is always kept from the model, also when no sign-in is waiting. Where the agent only listens, it says nothing about one unless a sign-in waits in that chat.
+- Adding or removing an MCP server through the agent takes the right `Bash(claude mcp add*)`, and a plugin takes `Bash(claude plugin install*)`. Before, anyone who could ask the agent for work could ask for it.
+- A health check asked for in chat always answers the same way: one line when every check passes, with an offer of the full list, or the problems first with their next steps and how many other checks are fine. The full list comes only when someone asks for it.
+- Interrupted routines no longer retry automatically, even with `retry_after_crash: true`. The agent reports uncertain results and offers to check and finish missing work on request. Routines with `"on_interrupt": "technical"` notify only the maintainer, including the five shipped upkeep routines by default. The agent tries a notice once a day for three days, or as many as `routine_interrupt_notice_days` says, and then drops it.
+- Chrome password saving in the agent's profile defaults off. Existing passwords can still autofill. Set `browser.chrome_save_passwords` to `true` to restore the prompt.
+- The agent's file tools can no longer read or search the files that hold saved logins. It lists them by name and site instead.
+- Browser takeover uses the agent-wide `browser:control` grant. New agents, and upgraded agents with no saved browser admins, give it to operators. Changing controllers takes `grants:manage`. On upgrade, saved admins who can be matched keep it, and the maintainer is told about the rest.
+- With no place chosen for approval questions (`send.operator_question`), one that comes from a request in chat is asked in that chat when someone there may answer it. It waited on the host before, also when an operator had just said yes in chat.
+- Someone who may approve hears when a yes in their chat does not count, because the lab chose another place.
+- Choosing a place for these questions comes with a plain line that a yes counts only there or on the host.
+- In an agent's own folder, an MCP server added from chat is saved in `.mcp.json` with the agent, so a backup, a restore and a move keep it. A key it needs stays in `.env` on the host: the file holds only the variable's name. In a folder that is also a project it is saved on the machine only, as before.
+- An agent's own folder approves every server in its `.mcp.json` (`enableAllProjectMcpServers`). Editing that file directly takes the same right as adding a server from chat.
+- Helpers get the keys that the servers in the agent's `.mcp.json` name.
+
+### Fixed
+
+- Setup reported success after dropping an answer it did not know. It now names that answer and saves nothing. Groups, grants, routes, credentials, versions and detailed browser settings are still not set this way.
+- Doctor no longer warns that the agent may be stuck when it ignores a connector message from someone outside the allowed list or listens without being addressed.
+- Fractional archive retention limits no longer delete archived files.
+- Command results for expired, skipped or abandoned requests now target the original prompt so it can finish without waiting for another turn.
+- A fact corrected during the day in a saved topic page could go back to its old value that night, when the correction came from another chat. Nightly dream now leaves the lines changed since its last run as they are until it has read that day's conversations, with no older value or conflict note beside them.
+- Nightly dream no longer says a safety check failed after small rewordings that keep every fact, which happened mostly to agents with few saved pages.
+- `!mcp reconnect` reported success for a server that needs a sign-in.
+- After an upgrade, a note for the people who maintain the agent reaches every chat chosen for it when the channel has no send script. Before, only the first chat could get it, or none when another chosen chat could not be reached, and the note was still marked as reported.
+- A `reauth` reply or sign-in code sent from chat no longer waits unread behind Claude Code's own sign-in menu, which opened in the agent's session when its claude.ai login expired. `/login` is now off in the always-on session; `hermitd docker login` and a separate `claude` still accept it. Set `DISABLE_LOGIN_COMMAND` to `0` in `config.env` to turn it back on.
+- Custom heartbeat checks mentioning “proposal” and “proposed” could be skipped silently.
+- Terminal updates wait up to two minutes for quiet, including delegated routines, and recover interrupted work. A routine stopped with Esc stays stopped even if another prompt arrives first.
+- Temporary Take over links wait for a DNS answer before delivery, and the agent stays available while preparing a link.
+- A CAPTCHA or bot check in the agent's browser now leads to Take over the same way a sign-in page does. When Take over is not set up, the agent names the setup routes and lets the person pick one.
+- A question that broke off halfway through sending could be answered with a yes.
+- A question written for the lab's chat could be repeated in the chat the work came from after the lab removed that route.
+- A chat that only the reply tool reaches was never told that an answer was awaited.
+- After a restart, the agent checks unconfirmed reports from the last seven days, including closed tasks, and asks in the original chat before sending one again.
+- With Claude Code's config folder, or the home folder, inside the agent's folder, the backup committed its `.claude.json`, which holds sign-in details and the keys of MCP servers. It is no longer tracked and stays on disk and in the private copy.
+- A yes, no or other answer given in chat while the agent was busy could be denied by auto mode and not recorded. The agent now records chat answers through the command its permission rules already allow. If one is still denied, it asks for the answer again in the same chat.
+- After recording an answer, the agent says which decision and answer it recorded, so you can correct a misread one.
+- A chat member without the right could read the approval routes or the saved settings when the command was wrapped in `$(…)`, backticks or parentheses.
+- Doctor now names paired people who can still approve tool use after they were removed from `allowed_users`, on every enabled channel whose access list it can read.
+- Backup errors omit rejected addresses. Setup, the config edit hook and doctor's config check no longer quote malformed config input. Settings history and Git push errors mask URL logins. Older rows are unchanged. If you put a password in an address, replace that password.
+
+### Upgrade Instructions
+
+1. [script] Keep chats indefinitely when the weekly review is off or missing and no limit is set. Otherwise the default moves from 90 to 180 days. Set 90 for the old limit. A saved limit applies even when the weekly report is off.
+   run: settings-edit .hermit/config.json migrate chat-retention
+   verify: settings-edit .hermit/config.json migrate chat-retention
+2. Write one `upgrade-attempt note` with `maintainer_only: true`, in plain words, and change no setting. Only operators can now have the agent add or remove MCP servers, plugins and marketplaces, or turn a plugin on or off, from any chat. Where no channel names an operator, nobody in chat can, and it is done at the agent's terminal. A routine or watch that does this now needs the rule to name it: read `.hermit/bin/hermitd-run settings-edit .hermit/config.json get routines` and the same with `monitors`, and name any that does. A helper session puts the command in its report instead, and the agent runs it when someone who may asks. To let everyone in one chat add tools again, tell the agent so, or give that chat `Bash(claude mcp add*)`, `Bash(claude plugin install*)` and `session:reload-plugins` in `chat_grants`. A plugin or local server runs its author's code on the host.
+3. [script] Set technical interruption notices only for shipped upkeep routines with matching IDs and skills and no saved choice.
+   run: settings-edit .hermit/config.json migrate upkeep-notices
+   verify: settings-edit .hermit/config.json migrate upkeep-notices
+4. Run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/settings-edit.ts .hermit/config.json get routines` now, even if the routines were already read earlier in this upgrade: the step before this one can change them. Use only this new output. Write one `upgrade-attempt note` with `maintainer_only: true`. Explain that automatic retry used to be on by default and has ended, including for explicitly enabled retries. Name routines with `retry_after_crash` set and explain that both values are now inert and can be removed. After a crash, planned restart, update, API outage or usage limit the agent reports an interrupted run and offers to check what happened before finishing on request. Explain that `on_interrupt: "technical"` sends only a maintainer notice and removing it restores the chat offer. Preserve all operator edits. This receipt step writes no config.
+5. [script] After lab access conversion, move identifiable browser controllers to explicit grants and retire the admin list. With no saved admins, operators get control. A grant that already exists stays. No one receives permission to save logins.
+   run: settings-edit .hermit/config.json migrate browser-access
+   verify: settings-edit .hermit/config.json migrate browser-access
+6. If `.hermit/state/browser-access-upgrade.json` exists, treat its entries as names only and write one `upgrade-attempt note` with `maintainer_only: true`. Say which old browser admins or routes no longer have control, and give the message that restores it: “Give browser:control to <verified channel ID or tailscale:login>.” For open browser sign-in waits, use the task writer to re-block on the matching identity, so a fresh link can be asked for. When none matches, leave the task as it is and name it in the same kind of note, so the maintainer can choose who signs in.
+7. Run `.hermit/bin/hermitd-run settings-edit .hermit/config.json get send`. When it already has `operator_question`, with any value, skip this step. Otherwise write one `upgrade-attempt note` with `maintainer_only: true`, in plain words, and change no setting. Approval questions that someone asks for in chat are now asked and answered in that chat, by anyone who may approve, and everyone in the chat sees them. Questions already waiting stay on the host. An agent whose setup chose to stay on the host looks the same as one where nobody chose, because that answer was never saved, so this reaches both. To keep approvals on the host, tell the agent "keep approval questions on the host only" or run `hermitd run settings-edit .hermit/config.json set send.operator_question '["host"]'`. That covers new questions: one already asked in a chat stays visible and can still be answered there.
+8. [script] An agent in its own folder approves the MCP servers in its `.mcp.json`. One that nobody approved, or that someone refused, stays off. A value someone set for `enableAllProjectMcpServers` stays.
+   run: backup project-servers
+   verify: backup project-servers
+
+**Leftover check:** `channel-log.ts` with `prune` is removed, also when it is called as `hermitd-run channel-log <state folder> prune <days>`. The arguments vary, so search for `channel-log.ts` and `hermitd-run channel-log`. Reading `channel-log.sqlite` is not affected. The background timer applies `knowledge.channel_log_retention_days`.
+
+**Operator action required:** If `CLAUDE_CONFIG_DIR` or the home folder is an agent's folder or inside it, run `git log --all --name-only --oneline -- ':(glob)**/.claude.json*'` there. If it names `.claude.json` or a copy of it, earlier commits still hold that file: replace the keys and sign-ins of the MCP servers in it, also where the repository was pushed.
+
 ## [1.5.0] - 2026-12-28
 
 ### Added
