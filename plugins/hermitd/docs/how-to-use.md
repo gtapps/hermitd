@@ -62,6 +62,8 @@ An agent lives in its own folder with its own Git repository. To work on a proje
 /hermitd:hatch
 ```
 
+You can paste your notes after the command, in any language: what the agent does and for whom, its name, the channel, the routines. Leave passwords and tokens out.
+
 Quick asks four core questions covering setup mode, deployment, chat and who the agent serves, then applies the settings and reports the defaults. It leaves the name unset and stores the machine's timezone. Advanced offers identity and operational preferences. The wizard scans your folder and generates `INSTRUCTIONS.md`, the agent's instructions. On a fresh always-on install, the first plain message, in the terminal or a newly paired private chat, gets a one-time introduction and an invitation to name ongoing work, after the agent has handled the request itself. An operator also gets a time check; with anyone else the agent leaves the time zone and language alone. Language stays unset until chosen or learned in that conversation.
 
 ### INSTRUCTIONS.md

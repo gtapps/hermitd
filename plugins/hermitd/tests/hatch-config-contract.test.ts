@@ -282,12 +282,100 @@ describe('hatch-config.ts', () => {
     expect(fs.existsSync(configPathFor(dir))).toBe(false);
   });
 
-  test('an unknown answers key (e.g. a retired quality_plugins) is ignored, not an error', async () => {
+  // One case per way an answer used to vanish behind an OK, or must not be written from setup.
+  for (const [answers, refused] of [
+    [{ quality_plugins: ['claude-md-management'] }, 'unknown_key:quality_plugins'],
+    [{ morning_brief: '07:45' }, 'unknown_key:morning_brief'],
+    [{ constructor: 'x' }, 'unknown_key:constructor'],
+    [{ heartbeat: { evry: '1h' } }, 'unknown_key:heartbeat.evry'],
+    [{ channels: { teams: { enabled: true, marketplace: 'acme' } } }, 'not_from_setup:channels.teams.marketplace'],
+    [{ channels: { primary: 'discord' } }, 'channels.primary'],
+    [{ browser: { admins: [] } }, 'not_from_setup:browser.admins'],
+    [{ routines: { enabled: true, morning_time: '07:45', lunch_time: '12:00' } }, 'not_from_setup:routines.lunch_time'],
+    [{ routines: [{ id: 'weekly', schedule: '0 9 * * 1', skill: 'x' }] }, 'routines'],
+    [{ routines: { morning_time: '07:45' } }, 'routines'],
+    [{ routines: { enabled: true } }, 'routines'],
+    [{ routines: '' }, 'routines'],
+    [{ routines: {} }, 'routines'],
+    [{ chrome: false, browser: { default: 'chrome' } }, 'chrome'],
+    [{ chrome: null, browser: { default: 'chrome' } }, 'chrome'],
+    [{ transcription: { echo: false } }, 'transcription'],
+    [{ browser: { use_when_fetch_fails: false } }, 'not_from_setup:browser.use_when_fetch_fails'],
+    [{ channels: { discord: { home: '1' }, slack: { home: 'C2' } } }, 'channels.slack.home:one_home_only'],
+    [{ docker: { recommended_plugins: [{ plugin: 'x', marketplace: 'acme/x', enabled: true }] } }, 'not_from_setup:docker.recommended_plugins'],
+    [{ groups: { leads: ['discord:1'] } }, 'not_from_setup:groups'],
+    [{ grants: { 'agent:pause': ['members'] } }, 'not_from_setup:grants'],
+    [{ chat_grants: {} }, 'not_from_setup:chat_grants'],
+    [{ skill_actions: {} }, 'not_from_setup:skill_actions'],
+    [{ routes: { home: { to: 'discord:1' } } }, 'not_from_setup:routes'],
+    [{ send: { technical: ['home'] } }, 'not_from_setup:send'],
+    [{ tasks: { chat_decided_proposals: ['/x apply'] } }, 'not_from_setup:tasks.chat_decided_proposals'],
+    [{ chat_commands: { $access: 1 } }, 'not_from_setup:chat_commands'],
+    [{ _hermit_versions: { hermitd: '9.9.9' } }, 'not_from_setup:_hermit_versions'],
+    [{ always_on: true }, 'not_from_setup:always_on'],
+    [{ env: { API_KEY: 'x' } }, 'not_from_setup:env'],
+    [{ auth_mode: 'token' }, 'not_from_setup:auth_mode'],
+    [{ script_review: { enabled: false } }, 'not_from_setup:script_review'],
+    [{ docker: { packages: ['ffmpeg'], fleet_mesh: true } }, 'not_from_setup:docker.fleet_mesh'],
+    [{ monitors: [] }, 'not_from_setup:monitors'],
+    [{ doctor: { checks: [] } }, 'not_from_setup:doctor.checks'],
+  ] as [any, string][]) {
+    test(`${JSON.stringify(answers)} is refused by name and nothing is saved`, async () => {
+      const fresh = freshDir();
+      const r = await runHatchConfig(fresh, { project_name: 'x', agent_name: 'Aria', ...answers });
+      expect(JSON.parse(r.stdout)).toEqual({ error: `invalid_answers:${refused}` });
+      expect(r.exitCode).toBe(1);
+      expect(fs.existsSync(configPathFor(fresh))).toBe(false);
+
+      const existing = freshDir();
+      seedConfig(existing, JSON.parse(fs.readFileSync(TEMPLATE_PATH, 'utf8')));
+      const before = fs.readFileSync(configPathFor(existing), 'utf8');
+      expect((await runHatchConfig(existing, { agent_name: 'Aria', ...answers }, true)).exitCode).toBe(1);
+      expect(fs.readFileSync(configPathFor(existing), 'utf8')).toBe(before);
+    });
+  }
+
+  test('any other setting the config has is saved', async () => {
     const dir = freshDir();
-    const r = await runHatchConfig(dir, { project_name: 'x', quality_plugins: ['claude-md-management'] });
-    expect(r.exitCode).toBe(0);
+    const answers = {
+      model: 'opus', push_notifications: false, voice: { style: 'Concise' }, budget: { daily_usd: 5 },
+      heartbeat: { every: '1h', active_hours: { start: '09:00' } }, docker: { packages: ['ffmpeg'] },
+      knowledge: { channel_log_retention_days: null },
+    };
+    const r = await runHatchConfig(dir, { project_name: 'x', ...answers });
+    expect(r.stdout.trim()).toBe('OK');
     const out = JSON.parse(fs.readFileSync(configPathFor(dir), 'utf8'));
-    expect(out).not.toHaveProperty('quality_plugins');
+    expect(out).toMatchObject(answers);
+    expect(out.voice.prose).toBeNull();
+  });
+
+  test('a setting with a value it cannot take is refused, also where the validator only warns', async () => {
+    for (const [answers, named] of [
+      [{ budget: { daily_usd: 'five' } }, 'budget.daily_usd'],
+      [{ heartbeat: 'hourly' }, 'heartbeat'],
+      [{ heartbeat: { enabled: 'yes' } }, 'heartbeat.enabled'],
+    ] as [any, string][]) {
+      const dir = freshDir();
+      const r = await runHatchConfig(dir, { project_name: 'x', ...answers });
+      expect(r.exitCode).toBe(1);
+      expect(r.stdout).toContain(named);
+      expect(fs.existsSync(configPathFor(dir))).toBe(false);
+    }
+  });
+
+  test('re-init: one field of a settings group leaves the rest of the config alone', async () => {
+    const dir = freshDir();
+    const seed = {
+      ...JSON.parse(fs.readFileSync(TEMPLATE_PATH, 'utf8')),
+      _hermit_versions: { hermitd: '1.0.0' }, chat_commands: { $access: 1 }, foo_custom: true,
+      groups: { leads: ['discord:1'] }, grants: { 'agent:pause': ['operators', 'leads'] },
+      env: { KEEP: '1' }, docker: { packages: ['jq'], fleet_mesh: true },
+      heartbeat: { every: '30m', model: 'sonnet', custom: 'kept' },
+    };
+    seedConfig(dir, seed);
+    const r = await runHatchConfig(dir, { heartbeat: { every: '2h' } }, true);
+    expect(r.stdout.trim()).toBe('OK');
+    expect(JSON.parse(fs.readFileSync(configPathFor(dir), 'utf8'))).toEqual({ ...seed, heartbeat: { ...seed.heartbeat, every: '2h' } });
   });
 
   test('a null per-channel entry is tolerated (treated as empty)', async () => {
