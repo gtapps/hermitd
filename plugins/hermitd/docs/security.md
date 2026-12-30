@@ -175,18 +175,24 @@ Some commands reach other machines or lose work that is hard to bring back. herm
 
 | Command | Who may have the agent run it by default |
 |---|---|
-| `Bash(docker *)`, `Bash(kubectl *)`, `Bash(ssh *)`, `Bash(git push origin main*)`, `Bash(*--no-verify*)` | operators |
+| `Bash(docker *)`, `Bash(kubectl *)`, `Bash(ssh *)`, `Bash(git push origin main*)`, `Bash(*--no-verify*)`, `Bash(claude mcp add*)`, `Bash(claude plugin install*)` | operators |
 | `Bash(git push --force*)`, `Bash(git reset --hard*)`, `Bash(npm publish*)` | nobody in chat, until the lab names someone on the host |
 
 - **Someone who may asks for it:** it runs, with no second question. Auto mode still reviews the command, and any rule the lab wrote still applies.
 - **Anyone else asks:** it is refused at once and the agent says who can ask for it.
 - **At the terminal, in the Claude app, or in a session opened by hand:** nothing is checked, unless the turn came from chat. That person has the host already.
 
-A lab adds its own the same way: `"grants": { "Bash(terraform *)": ["operators", "platform"] }`. A command the lab lists only for one chat stays with operators everywhere else. A command that matches two rules needs both. The one force push rule also covers `-f` and a `--force` written later in the command. The rule is matched on the command's text, inside `$(...)`, after `sudo` and across `&&` too. A command hidden in a script, in `bash -c` or in heredoc text is not matched and stays with auto mode.
+A lab adds its own the same way: `"grants": { "Bash(terraform *)": ["operators", "platform"] }`. A command the lab lists only for one chat stays with operators everywhere else. A command that matches two rules needs both. The one force push rule also covers `-f` and a `--force` written later in the command. The two for tools also cover taking one away, turning a plugin on or off, and adding or removing a marketplace. The rule is matched on the command's text, inside `$(...)`, after `sudo` and across `&&` too. A command hidden in a script, in `bash -c` or in heredoc text is not matched and stays with auto mode.
 
 **Work nobody asked for in that turn.** A subagent, and work that reports back later, keep the right of the person who started them. A routine or a saved watch may use a host command when its rule names it: `"Bash(docker *)": ["operators", "routine:nightly-cleanup"]`, or `watch:<id>`. Changing that routine or watch then takes the same right; stopping or removing it does not. Without that, the agent [saves one question](#turns-nobody-started), and the yes can be for once or from now on. A saved watch's own command is checked when the watch is saved, not each time it runs. A helper session puts the command in its report, and the agent runs it when someone who may asks. A rule open to `members` is open to all of these.
 
-Hardened writes these eight rules into `permissions.deny` instead, together with the agent's own settings, notice texts, prompts and checklist, and the trust of a repository. There nobody's request runs them.
+<a id="tools-from-chat"></a>**Adding tools.** Someone who may can ask in chat for an MCP server or a plugin. The agent adds it for its own folder and reloads, with no restart. A plugin or a local server runs its author's code on the host, and every chat can then use the tool, so add only what you trust. To let one chat do this without an operator, give it all three rights, because the reload has its own:
+
+```json
+"chat_grants": { "discord:<chat id>": { "Bash(claude mcp add*)": ["members"], "Bash(claude plugin install*)": ["members"], "session:reload-plugins": ["members"] } }
+```
+
+Hardened writes these rules, except the two for tools, into `permissions.deny` instead, together with the agent's own settings, notice texts, prompts and checklist, and the trust of a repository. There nobody's request runs them.
 
 For an untrusted helper repository, `trust-workspace apply` trusts the
 repository and approves its `.mcp.json` servers; its hooks, permission rules and

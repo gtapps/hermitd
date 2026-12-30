@@ -1,5 +1,6 @@
 import { entryHash } from '../scripts/lib/routines/failure-pause';
-import { ACCESS_MARK, HOST_COMMANDS } from '../scripts/lib/access';
+import { ACCESS_MARK } from '../scripts/lib/access';
+import { ASKED_COMMANDS } from '../scripts/lib/access-migrate';
 import { chatRetentionDays } from '../scripts/lib/config-read';
 import { finalize } from '../scripts/evolve-finalize';
 import { acquireLock, releaseLock } from '../scripts/lib/lockfile';
@@ -131,7 +132,7 @@ test('the host-commands migration runs unattended, and its check changes nothing
   const run = 'settings-edit .hermit/config.json migrate host-commands';
   const file = path.join(cwd, '.claude/settings.local.json');
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ permissions: { ask: HOST_COMMANDS.map(([rule]) => rule).filter(rule => rule !== 'Bash(docker *)') } }));
+  fs.writeFileSync(file, JSON.stringify({ permissions: { ask: ASKED_COMMANDS.filter(rule => rule !== 'Bash(docker *)') } }));
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ chat_commands: { [ACCESS_MARK]: 1 } }));
   expect(await runScriptStep(dir, id, { ...step, id: 'hermitd@1.4.70#1', run, verify: run })).toEqual({ status: 'done' });
   expect(JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')).grants).toEqual({ 'Bash(docker *)': ['members'] });

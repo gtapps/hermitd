@@ -32,7 +32,7 @@ import { SETTINGS, READ_ONLY, byArg, type Setting } from './lib/settings/registr
 import { auditConfigChange, readHistory } from './lib/config-audit';
 import { sha256 } from './lib/hash';
 import { persistConfig } from './lib/config-write';
-import { convertAccess, HOST_COMMANDS_RECORD, prepareAccessUpgrade } from './lib/access-migrate';
+import { ASKED_COMMANDS, convertAccess, HOST_COMMANDS_RECORD, prepareAccessUpgrade } from './lib/access-migrate';
 import { renameRights } from './lib/renamed-rights';
 import { convertAgentType, prepareOneBehavior } from './lib/one-behavior-migrate';
 import { accessSetup } from './lib/access-setup';
@@ -40,7 +40,7 @@ import { directPerson } from './lib/channel-chats';
 import { validate, ROUTINE_ID_RE } from './validate-config';
 import { foreignArtifactBackend, specAt, settleConfig, isWrittenPath, dropDefaults, isPlainObject, acceptsNull, TABLE, REQUIRED_KEYS, type Spec } from './lib/config-read';
 import { isDeepStrictEqual } from 'node:util';
-import { HOST_COMMANDS, isConverted } from './lib/access';
+import { isConverted } from './lib/access';
 import { flagValue, flagEq, emit, emitJson, exitError, failJson, readJson, isHelp, printUsage } from './lib/cli';
 import { safeForLLM } from './lib/sanitize';
 import { resolveGate, projectRootOf } from './lib/routines/gate';
@@ -309,7 +309,7 @@ const migrations: Record<string, Migration> = {
         for (const list of [ask, deny]) if (Array.isArray(list)) for (const rule of list) ruled.add(rule);
       }
       // A file nobody can read may hold the rules, so nothing opens. A run cut off before its record finds its own grants.
-      const opened = unread.length ? [] : HOST_COMMANDS.map(([rule]) => rule)
+      const opened = unread.length ? [] : ASKED_COMMANDS
         .filter(rule => !ruled.has(rule) && (done?.earlier_opened?.includes(rule) ?? true) && isDeepStrictEqual(config.grants?.[rule] ?? ['members'], ['members']));
       if (opened.length) config.grants = { ...config.grants, ...Object.fromEntries(opened.map(rule => [rule, ['members']])) };
       return { opened, ...(unread.length ? { unread } : {}) };

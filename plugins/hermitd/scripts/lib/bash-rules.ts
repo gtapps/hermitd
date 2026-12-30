@@ -90,8 +90,12 @@ export function commandsIn(text: string, asWritten = false): string[] {
   return found;
 }
 
-/** Later spellings of a flag that Claude Code's own pattern misses. One right covers them all. */
+const PLUGIN_CHANGES = ['install*', 'i *', 'uninstall*', 'remove*', 'enable*', 'disable*', 'marketplace add*', 'marketplace remove*', 'marketplace rm*'];
+
+/** Other commands one right covers: later spellings of a flag that Claude Code's own pattern misses, and taking away what may be added. */
 const ALSO: Record<string, string[]> = {
+  'Bash(claude mcp add*)': ['Bash(claude mcp remove*)'],
+  'Bash(claude plugin install*)': ['plugin', 'plugins'].flatMap(name => PLUGIN_CHANGES.map(change => `Bash(claude ${name} ${change})`)),
   'Bash(git push --force*)': ['Bash(git push -f*)', 'Bash(git push * --force*)', 'Bash(git push * -f*)'],
 };
 

@@ -18,6 +18,9 @@ type Json = any;
 export const BACKUP_FILE = 'state/config-before-access-upgrade.json';
 export const REPORT_FILE = 'state/access-upgrade.json';
 export const HOST_COMMANDS_RECORD = 'state/host-commands-upgrade.json';
+/** The host commands earlier releases seeded as prompts. A rule added later was never asked about, so its absence says nothing. */
+export const ASKED_COMMANDS = ['Bash(docker *)', 'Bash(kubectl *)', 'Bash(ssh *)', 'Bash(git push origin main*)', 'Bash(*--no-verify*)',
+  'Bash(git push --force*)', 'Bash(git reset --hard*)', 'Bash(npm publish*)'];
 
 export type AccessUpgradeReport = {
   /** Chats that could search everything the agent keeps, and still can. */

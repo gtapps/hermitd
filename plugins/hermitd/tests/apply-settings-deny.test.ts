@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { runScript, PLUGIN_ROOT } from './helpers/run';
 import { freshDirFactory } from './helpers/workdir';
-import { ACCESS_MARK, HOST_COMMANDS } from '../scripts/lib/access';
+import { ACCESS_MARK } from '../scripts/lib/access';
+import { ASKED_COMMANDS } from '../scripts/lib/access-migrate';
 
 const { freshDir, cleanup } = freshDirFactory('hermit-deny-');
 afterAll(cleanup);
@@ -13,7 +14,7 @@ const PATTERNS = JSON.parse(
 ) as { deny: string[]; ask: string[]; hardened: string[] };
 const DENY = PATTERNS.deny;
 /** What releases before host commands were checked by who asked seeded as prompts. */
-const HOST = HOST_COMMANDS.map(([rule]) => rule);
+const HOST = ASKED_COMMANDS;
 const HARDENED = PATTERNS.hardened;
 /** As few of today's rules as any release seeded. */
 const OLDEST = DENY.slice(0, 12);

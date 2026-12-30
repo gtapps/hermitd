@@ -137,7 +137,7 @@ Every right is named `area:action`. This is what each covers, and who has it whe
 | `login` | | `login:agent` (the agent's own Claude login), `login:tools` (its tools) |
 | `detail` | | What an answer may include: `detail:status`, `detail:scheduled`, `detail:costs`, `detail:technical` |
 
-Operators also have added commands (`command:<name>`), lab skills (`skill:<name>`), and the host commands `Bash(docker *)`, `Bash(kubectl *)`, `Bash(ssh *)`, `Bash(git push origin main*)`, `Bash(*--no-verify*)` and any `Bash(...)` rule the lab adds. A connected tool the lab names for one chat only is theirs in every other chat.
+Operators also have added commands (`command:<name>`), lab skills (`skill:<name>`), and the host commands `Bash(docker *)`, `Bash(kubectl *)`, `Bash(ssh *)`, `Bash(git push origin main*)`, `Bash(*--no-verify*)`, `Bash(claude mcp add*)`, `Bash(claude plugin install*)` and any `Bash(...)` rule the lab adds. A connected tool the lab names for one chat only is theirs in every other chat.
 
 Nobody has these until the lab names someone:
 
@@ -164,7 +164,7 @@ Someone who holds a right can use it from any chat where they hold it. A right d
 
 A reply counts only in a chat that was asked, from a sender the channel identifies. A channel with its message log off is never asked, because the agent reads the reply from that log.
 
-**Who signs the agent's tools in.** The `login:tools` right is who may ask in chat to sign a tool in (`session:mcp` covers reconnecting and switching servers on or off). A tool's own sign-in link goes where `operator_question` goes, and otherwise waits on the host. The agent cannot check who opens that link: whoever does connects their own account, and every chat then works through it. Choose a chat for operator questions only if you trust everyone in it with that. Adding a server, and a sign-in that Claude Code finishes only with `/mcp`, stay at the agent's terminal.
+**Who signs the agent's tools in.** The `login:tools` right is who may ask in chat to sign a tool in (`session:mcp` covers reconnecting and switching servers on or off). A tool's own sign-in link goes where `operator_question` goes, and otherwise waits on the host. The agent cannot check who opens that link: whoever does connects their own account, and every chat then works through it. Choose a chat for operator questions only if you trust everyone in it with that. A sign-in that Claude Code finishes only with `/mcp` stays at the agent's terminal. [Adding a server](security.md#tools-from-chat) is a right of its own.
 
 The same right covers every way to do a thing: `session:model` and `session:effort` also cover saving those settings from chat, and `skill:<name>` also covers calling the script by its path. A request that waits its turn is checked again before it runs.
 
