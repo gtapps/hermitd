@@ -631,6 +631,7 @@ function channelPluginId(channel: string, chCfg: Json): string | undefined {
 // would let a helper do more. Each list keeps "$defaults", or it would replace Claude Code's own rules.
 // A helper starts under Claude Code's background process, which can be older than a key, and then its MCP servers
 // get the variable's name instead of the value. So the file carries the values that the agent's own `.mcp.json` names.
+// `remote` off holds in helpers too. The gate's file stays without it: a person opens the gate, whatever `remote` says.
 function writeHelperSettings(config: Json): void {
   const enabledPlugins: Record<string, false> = {};
   const enabled = getEnabledChannels(config);
@@ -656,9 +657,14 @@ function writeHelperSettings(config: Json): void {
     ...(Object.keys(env).length ? { env } : {}),
     ...(waits ? {} : { permissions: { denyInsteadOfPrompting: true } }),
     ...(Object.keys(autoMode).length ? { autoMode } : {}),
+    ...(remoteOff(config) ? { disableRemoteControl: true } : {}),
   };
   writeFileAtomic(path.resolve(STATE_DIR, 'helper-settings.json'), `${JSON.stringify(helper, null, 2)}\n`, 0o600, { enforceMode: true });
   writeFileAtomic(path.resolve(STATE_DIR, 'remote-control-settings.json'), `${JSON.stringify({ enabledPlugins }, null, 2)}\n`);
+}
+
+function remoteOff(config: Json): boolean {
+  return !pyTruthy('remote' in config ? config.remote : true);
 }
 
 function bypassUnaccepted(config: Json): boolean {
@@ -1050,7 +1056,7 @@ function writeSettingsEnv(
   // the box, so it decides here too — off means every cross-machine send needs the
   // operator's approval first, even under bypassPermissions. A `true` from any
   // settings scope applies, so this can tighten but never loosen.
-  if (!pyTruthy('remote' in config ? config.remote : true)) settings.isolatePeerMachines = true;
+  if (remoteOff(config)) settings.isolatePeerMachines = true;
   else delete settings.isolatePeerMachines;
 
   // Turn off `/auto-mode-setup`. Once auto mode has blocked a few actions and the
@@ -1188,6 +1194,8 @@ function renderLaunchOverlay(config: Json): string | null {
   const style = outputStyleFor(config.voice);
   if (style !== null) overlay.outputStyle = style;
   if (!userScopeSetsInbound()) overlay.crossSessionInbound = 'accept';
+  // Leaving out --remote-control is not enough: the user's settings or Claude Code's default can still connect.
+  if (remoteOff(config)) overlay.disableRemoteControl = true;
   if (publishesToClaude(config)) overlay.permissions = { allow: [...ARTIFACT_PUBLISH_ALLOW] };
 
   const overridePath = hermitFile('claude-settings.json');
