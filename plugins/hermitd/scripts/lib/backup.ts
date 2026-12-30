@@ -12,7 +12,7 @@ import { latestFires } from './cron';
 import { validateCronSchedule } from '../validate-config';
 import { lockHeld } from './lockfile';
 import { scanCredentials, scanWith } from './sanitize';
-import { memoryLocation, transcriptPathKey } from './cc-compat';
+import { hasMemory, isWithin, memoryLocation, transcriptPathKey } from './cc-compat';
 import { readJson, snakeToken } from './cli';
 import { claudeStateFile, defaultConfigDir } from './setup-token';
 import { writeFileAtomic } from './md-write';
@@ -518,15 +518,15 @@ export function syncMemoryMirror(hermitDir: string, configDir: string, root: str
   const src = path.join(configDir, 'projects', transcriptPathKey(root));
   const dest = path.join(hermitDir, 'memory-mirror');
   const location = memoryLocation(path.join(root, '.hermit'), configDir);
+  // Memory that Claude Code keeps in here itself is no copy.
+  if (location.dir && isWithin(dest, location.dir)) return;
   // Git already carries a folder a lab chose inside the agent's, and one outside may hold other projects' notes.
-  // A missing source says nothing about the saved copy, which may then be the only one left.
-  const memSrc = location.kind === 'default' && fs.existsSync(location.dir) ? location.dir : null;
+  // A missing or empty source says nothing about the saved copy, which may then be the only one left.
+  const memSrc = location.kind === 'default' && hasMemory(location.dir) ? location.dir : null;
   const transcripts = include.includes('transcripts');
   // Only the link goes, never what it leads to.
   if (fs.lstatSync(dest, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(dest);
   for (const name of fs.existsSync(dest) ? fs.readdirSync(dest) : []) {
-    // A folder in here that Claude Code itself uses is no copy.
-    if (`${location.dir}/`.startsWith(`${path.join(dest, name)}/`)) continue;
     const replaced = name === 'memory' ? memSrc !== null : !transcripts || fs.existsSync(src);
     if (replaced) fs.rmSync(path.join(dest, name), { recursive: true, force: true });
   }
@@ -545,25 +545,6 @@ export function syncMemoryMirror(hermitDir: string, configDir: string, root: str
       }
     }
   }
-}
-
-/**
- * On an agent's first start in a clone, put the saved memory where Claude Code reads it.
- * Only into its default folder, and never over memory that is already there.
- */
-export function restoreMemoryMirror(hermitDir: string, configDir: string, config: Json): boolean {
-  const location = memoryLocation(hermitDir, configDir);
-  const saved = path.join(hermitDir, 'memory-mirror', 'memory');
-  // One that is there but cannot be read is an error, not an empty one.
-  const files = (folder: string) => fs.existsSync(folder) ? fs.readdirSync(folder).length : 0;
-  if (config?.backup?.folder !== 'agent' || location.kind !== 'default'
-    || !fs.lstatSync(saved, { throwIfNoEntry: false })?.isDirectory() || !files(saved) || files(location.dir)) return false;
-  // Complete before it is visible, so an interrupted start tries again.
-  const tmp = `${location.dir}.restoring`;
-  fs.rmSync(tmp, { recursive: true, force: true });
-  fs.cpSync(saved, tmp, { recursive: true, dereference: false, preserveTimestamps: true });
-  fs.renameSync(tmp, location.dir);
-  return true;
 }
 
 // ---------------------------------------------------------------------------

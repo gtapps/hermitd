@@ -42,7 +42,7 @@ import { generatedAutoMode, mergeOperatorAutoMode, operatorAutoModeFingerprint }
 import { overlayHooks } from './lib/settings/overlay-hooks';
 import { registerProject } from './lib/host-registry';
 import { writeFileAtomic } from './lib/md-write';
-import { repoState, restoreMemoryMirror } from './lib/backup';
+import { repoState } from './lib/backup';
 import { memoryLocation, memoryNotSaved } from './lib/cc-compat';
 import { serverVariables } from './lib/project-servers';
 import { renderHelperPrompt, renderReportProtocol, withReportProtocol } from './lib/helper-prompt';
@@ -1546,21 +1546,6 @@ export function bootstrapPrompt(opts: {
   return `Always-on bootstrap. Invoke these skills in order: ${numbered}.`;
 }
 
-/** Bring the saved memory back on an agent's first start here, and say when none is saved. */
-function settleMemory(config: Json, firstStart: boolean): void {
-  const dir = path.resolve(path.dirname(CONFIG_PATH));
-  const notSaved = memoryNotSaved(memoryLocation(dir));
-  if (notSaved && config.backup?.enabled === true) console.log(`[hermit] Memory: ${notSaved} (https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/backup.md#memory-in-another-folder)`);
-  if (!firstStart) return;
-  try {
-    if (restoreMemoryMirror(dir, defaultConfigDir(), config)) console.log('[hermit] Memory: restored from .hermit/memory-mirror/');
-  } catch (error: any) {
-    // A start without it would count as the first one, and the nightly save would replace the saved copy.
-    console.log(`[hermit] The saved memory could not be put back: ${error?.message ?? error}. The agent was not started. Fix this and start it again, or remove .hermit/memory-mirror/ to start without that memory.`);
-    process.exit(1);
-  }
-}
-
 async function main(): Promise<void> {
   const noTmuxFlag = process.argv.includes('--no-tmux');
   const resumeIndex = process.argv.indexOf('--resume');
@@ -1604,7 +1589,8 @@ async function main(): Promise<void> {
   // branch chosen further down.
   const bootMode = noTmuxFlag || !pyTruthy(tools.tmux) ? 'interactive' : 'tmux';
   refuseIfAnotherInstanceAlive(bootMode);
-  settleMemory(config, !priorRuntime?.runtime_mode);
+  const memoryNote = memoryNotSaved(memoryLocation(path.resolve(path.dirname(CONFIG_PATH))));
+  if (memoryNote && config.backup?.enabled === true) console.log(`[hermit] Memory: ${memoryNote} (https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/backup.md#memory-in-another-folder)`);
 
   let resumeId: string | undefined;
   let promptChanged = false;

@@ -57,9 +57,13 @@ function execute(command: string, args: string[], project: string, env: Record<s
   if (result.error) console.error(`[hermit] ${result.error.message}`);
   return result.status ?? 1;
 }
+/** Git does not carry `.hermit/bin/`, so a clone has none until `hermitd install` runs there. */
+function requireBin(project: string, names: string[]): void {
+  const missing = names.find(name => !fs.existsSync(path.join(project, '.hermit/bin', name)));
+  if (missing) throw new Error(`${path.join(project, '.hermit/bin', missing)} is missing. Run \`hermitd install\` in ${project} to put it back.`);
+}
 function wrapper(project: string, name: string, args: string[], stdout: 'inherit' | 2 = 'inherit'): number {
-  // Every command runs through hermitd-run, and the timer calls hermitd-watchdog.
-  if ([name, 'hermitd-run', 'hermitd-watchdog'].some(file => !fs.existsSync(path.join(project, '.hermit/bin', file)))) restoreBin(project, hostInstall(project));
+  requireBin(project, [name, 'hermitd-run']);
   return execute('bash', [path.join(project, '.hermit/bin', name), ...args], project, {}, false, stdout);
 }
 function findProject(cwd: string): string | undefined {
@@ -108,7 +112,7 @@ function enterDockerFolder(project: string, typed?: string): string | undefined 
 }
 function dockerScript(project: string, args: string[], host: Host, env: Record<string, string> = {}, stdout: 'inherit' | 2 = 'inherit'): number {
   // The container runs the agent from these too.
-  if (['up', 'restart'].includes(args[0])) restoreBin(project, host);
+  if (['up', 'restart'].includes(args[0])) requireBin(project, ['hermitd-start', 'hermitd-run']);
   return execute('bash', [path.join(host.installPath, 'scripts/hermitd-docker.sh'), ...args], project,
     { ...env, HERMIT_HOST_REMEDY: hostRemedy(host) }, false, stdout);
 }

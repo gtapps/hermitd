@@ -18,8 +18,7 @@ afterAll(cleanup);
 const HOUR = 3600_000;
 const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString();
 
-function fixture(backup: any, status?: any, schedule: any = { version: 1, last_consumed_mark: iso(5 * 60_000) }) {
-  const dir = freshDir();
+function fixture(backup: any, status?: any, schedule: any = { version: 1, last_consumed_mark: iso(5 * 60_000) }, dir = freshDir()) {
   const hermit = path.join(dir, '.hermit');
   fs.mkdirSync(path.join(hermit, 'state'), { recursive: true });
   fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify({ timezone: 'UTC', backup }));
@@ -62,6 +61,27 @@ describe('doctor: backup', () => {
       // Another backup problem does not hide it.
       expect(fixture({ ...HOURLY, remote: null }, { version: 1, last_success_at: iso(10 * 60_000), copy_low_disk: true }))
         .toMatchObject({ status: 'warn', detail: expect.stringMatching(/nearly full.*the memory is in \/srv\/notes/) });
+    } finally {
+      if (prior === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = prior;
+    }
+  });
+
+  test('an empty memory beside a saved one warns, before the first run and with backups off', () => {
+    const configDir = freshDir(), dir = freshDir();
+    const saved = path.join(dir, '.hermit/memory-mirror/memory');
+    fs.mkdirSync(saved, { recursive: true });
+    fs.writeFileSync(path.join(saved, 'MEMORY.md'), '- saved\n');
+    const prior = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = configDir;
+    try {
+      for (const backup of [HOURLY, { ...HOURLY, enabled: false }]) {
+        expect(fixture(backup, undefined, null, dir)).toMatchObject({ status: 'warn', detail: expect.stringContaining('#put-the-saved-memory-back') });
+      }
+      // The guide's two steps settle it.
+      fs.renameSync(saved, path.join(dir, '.hermit/memory'));
+      fs.mkdirSync(path.join(dir, '.claude'));
+      fs.writeFileSync(path.join(dir, '.claude/settings.local.json'), JSON.stringify({ autoMemoryDirectory: path.join(dir, '.hermit/memory') }));
+      expect(fixture(HOURLY, undefined, null, dir).status).toBe('ok');
     } finally {
       if (prior === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = prior;
     }

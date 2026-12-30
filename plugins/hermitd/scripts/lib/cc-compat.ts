@@ -863,10 +863,25 @@ export function memoryLocation(dir: string, configDir: string = defaultConfigDir
 
 function chosenMemory(root: string, dir: string): MemoryLocation {
   const rel = path.relative(realOf(root), realOf(dir));
-  if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return { kind: 'outside', dir, reason: 'outside_agent_folder' };
+  if (!rel || !isWithin(root, dir)) return { kind: 'outside', dir, reason: 'outside_agent_folder' };
   // The agent's files can belong to another user inside a container.
   const ignored = spawnSync('git', ['-c', `safe.directory=${root}`, '-C', root, 'check-ignore', '-q', '--', path.join(rel, 'MEMORY.md')], { timeout: 5000 });
   return ignored.status === 0 ? { kind: 'outside', dir, reason: 'ignored_by_git' } : { kind: 'agent', dir };
+}
+
+/** Whether `file` is `folder` or in it, links followed. Neither has to exist. */
+export function isWithin(folder: string, file: string): boolean {
+  const rel = path.relative(realOf(folder), realOf(file));
+  return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+/** Whether a memory folder holds any text. Claude Code makes the folder before it has something to remember. */
+export function hasMemory(dir: string): boolean {
+  if (!fs.existsSync(dir)) return false;
+  return (fs.readdirSync(dir, { recursive: true }) as string[]).some(name => {
+    const stat = fs.statSync(path.join(dir, name), { throwIfNoEntry: false });
+    return stat?.isFile() && stat.size > 0;
+  });
 }
 
 /** The real path of a file that may not exist yet. */
@@ -908,6 +923,11 @@ function isLinkedWorktree(git: string): boolean {
 export function resolvedMemoryDir(dir: string): string | null {
   const memory = memoryLocation(dir);
   return 'reason' in memory ? null : memory.dir;
+}
+
+/** Where to look for the memory. Reading is fine in a folder hermitd must not tidy. */
+export function readableMemoryDir(dir: string): string {
+  return memoryLocation(dir).dir ?? memoryDirFor(path.dirname(dir));
 }
 
 /** One sentence for the operator while Git does not carry the memory, else null. */

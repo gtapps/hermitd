@@ -20,7 +20,7 @@ import { globDir, readFrontmatter } from './lib/frontmatter';
 import { accessMarkError, inactiveAccessWarning, validate } from './validate-config';
 import { kStr } from './lib/format';
 import { costIndexPath, readCostIndex, scanKeepaliveWindow, scanRoutineLedger } from './lib/cost-log';
-import { costLogPath, resolveProjection, transcriptDirFor, memoryDirFor, memoryLocation, memoryNotSaved } from './lib/cc-compat';
+import { costLogPath, resolveProjection, transcriptDirFor, hasMemory, readableMemoryDir, memoryLocation, memoryNotSaved } from './lib/cc-compat';
 import { parseConfigJson, readSettledConfig, readConfigOrNull, readConfigRaw, configExists } from './lib/config-read';
 import { resolvePricing, PRICING_VERIFIED } from './lib/pricing';
 import { HERMIT_OUTPUT_STYLE, VOICE_FILE_REL, voiceFileExists, resolvePersistedStyle, outputStyleFor } from './lib/voice';
@@ -2142,7 +2142,7 @@ function checkMemorySize(p: DoctorPaths = PATHS) {
     // but keeps auto-memory under the main checkout's key, so MEMORY.md never
     // exists at the worktree key and this leg stays silently "ok". Only affects
     // hermits driven from a worktree; a normally-installed hermit is unaffected.
-    const memoryPath = path.join(memoryDirFor(projectRoot), 'MEMORY.md');
+    const memoryPath = path.join(readableMemoryDir(p.hermitDir), 'MEMORY.md');
     // Auto-memory loads only MEMORY.md's first 200 lines or 25 KB, whichever
     // comes first, and drops the rest with no notice. The thresholds sit at 80%
     // of that cap so there is room to consolidate before entries start vanishing.
@@ -2892,6 +2892,11 @@ function checkBackup(p: DoctorPaths = PATHS) {
   try {
     const config = readSettledConfig(p.hermitDir) as any;
     const backup = config?.backup ?? {};
+    const location = memoryLocation(p.hermitDir);
+    // First, because the first new note makes the nightly save replace the saved ones.
+    if (location.dir && !hasMemory(location.dir) && hasMemory(path.join(p.hermitDir, 'memory-mirror', 'memory'))) {
+      return { id, status: 'warn', detail: `backup: the agent's memory is empty (${location.dir}), but a saved one is in .hermit/memory-mirror/memory/. Put it back before the agent writes new notes: https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/backup.md#put-the-saved-memory-back` };
+    }
     if (backup.enabled !== true) {
       return { id, status: 'ok', detail: 'backup: turned off (backup.enabled)' };
     }
@@ -2904,7 +2909,7 @@ function checkBackup(p: DoctorPaths = PATHS) {
       undecided: 'nobody has said yet whether this folder is only for the agent (backup.folder)',
       no_git: backup.folder === 'agent' ? 'the Git repository is gone; run .hermit/bin/hermitd-run backup adopt' : 'this folder has no Git repository',
     }[repo];
-    const notSaved = memoryNotSaved(memoryLocation(p.hermitDir));
+    const notSaved = memoryNotSaved(location);
     const only = why && `, private copy only: ${why} (docs/backup.md)`;
     const memory = notSaved ? `; ${notSaved}` : '';
     // Its first watchdog tick writes the schedule, so without one nothing runs at night here.

@@ -14,7 +14,6 @@ import { runScript } from './helpers/run';
 import { freshDirFactory } from './helpers/workdir';
 import { execFileSync } from 'node:child_process';
 import { transcriptPathKey } from '../scripts/lib/cc-compat';
-import { restoreMemoryMirror } from '../scripts/lib/backup';
 
 const { freshDir, cleanup } = freshDirFactory('hermit-memdir-');
 afterAll(cleanup);
@@ -149,63 +148,5 @@ describe('the configured memory folder', () => {
     git(main, 'commit', '-q', '--allow-empty', '-m', 'init');
     git(main, 'worktree', 'add', '-q', path.join(parent, 'agent'));
     expect((await agent(parent).ask()).reason).toBe('linked_worktree');
-  });
-});
-
-describe('first start in a clone', () => {
-  function clone(over: any = {}, chosen?: string) {
-    const root = path.join(freshDir(), 'agent'), configDir = freshDir();
-    const saved = path.join(root, '.hermit/memory-mirror/memory');
-    fs.mkdirSync(saved, { recursive: true });
-    fs.writeFileSync(path.join(saved, 'MEMORY.md'), 'saved\n');
-    if (chosen) {
-      fs.mkdirSync(path.join(root, '.claude'));
-      fs.writeFileSync(path.join(root, '.claude/settings.json'), JSON.stringify({ autoMemoryDirectory: chosen }));
-    }
-    const target = path.join(configDir, 'projects', transcriptPathKey(root), 'memory');
-    return { saved, target, restore: () => restoreMemoryMirror(path.join(root, '.hermit'), configDir, { backup: { folder: 'agent', ...over } }) };
-  }
-  const text = (dir: string) => fs.readFileSync(path.join(dir, 'MEMORY.md'), 'utf8');
-
-  test('memory comes back into a missing or empty folder, and after an interrupted copy', () => {
-    const missing = clone();
-    fs.mkdirSync(`${missing.target}.restoring`, { recursive: true });
-    fs.writeFileSync(path.join(`${missing.target}.restoring`, 'half.md'), 'x');
-    expect(missing.restore()).toBe(true);
-    expect(fs.readdirSync(missing.target)).toEqual(['MEMORY.md']);
-    expect(fs.readdirSync(path.dirname(missing.target))).toEqual(['memory']);
-    const empty = clone();
-    fs.mkdirSync(empty.target, { recursive: true });
-    expect(empty.restore()).toBe(true);
-    expect(text(empty.target)).toBe('saved\n');
-  });
-
-  test('memory that is there, a shared folder and a chosen folder stay as they are', () => {
-    const kept = clone();
-    fs.mkdirSync(kept.target, { recursive: true });
-    fs.writeFileSync(path.join(kept.target, 'MEMORY.md'), 'live\n');
-    expect(kept.restore()).toBe(false);
-    expect(text(kept.target)).toBe('live\n');
-    const chosen = path.join(freshDir(), 'notes');
-    for (const f of [clone({ folder: 'shared' }), clone({}, chosen)]) {
-      expect(f.restore()).toBe(false);
-      expect(fs.existsSync(f.target)).toBe(false);
-    }
-    expect(fs.existsSync(chosen)).toBe(false);
-  });
-
-  test.skipIf(process.getuid?.() === 0)('saved memory that cannot be read is an error, not an empty one', () => {
-    const f = clone();
-    fs.chmodSync(f.saved, 0o000);
-    try { expect(f.restore).toThrow('EACCES'); } finally { fs.chmodSync(f.saved, 0o755); }
-    expect(f.restore()).toBe(true);
-  });
-
-  test('a link in place of the saved memory is not put back', () => {
-    const f = clone(), elsewhere = path.join(freshDir(), 'notes');
-    fs.renameSync(f.saved, elsewhere);
-    fs.symlinkSync(elsewhere, f.saved);
-    expect(f.restore()).toBe(false);
-    expect(fs.existsSync(f.target)).toBe(false);
   });
 });

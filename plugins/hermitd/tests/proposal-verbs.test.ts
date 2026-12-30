@@ -359,6 +359,13 @@ describe('proposal gate', () => {
       expect(await citationGate(dir, cite('feedback_missing.md — From now on'))).toEqual({ status: 'suppress', code: 'no-evidence' });
       expect(await citationGate(dir, cite('../feedback_list_format.md — From now on'))).toEqual({ status: 'suppress', code: 'no-evidence' });
       expect(await citationGate(dir, ['Title: Foo', 'Evidence Source: settled-memory', 'Sessions: T-20261003-090000'])).toEqual({ status: 'suppress', code: 'no-evidence' });
+      // A lab can keep the memory in another folder.
+      const chosen = path.join(dir, 'notes');
+      write(path.join(dir, '.claude', 'settings.local.json'), JSON.stringify({ autoMemoryDirectory: chosen }));
+      fs.mkdirSync(chosen);
+      write(path.join(chosen, 'language.md'), 'Responde sempre em português.\n');
+      expect(await citationGate(dir, cite('language.md — Responde sempre em português.'))).toEqual({ status: 'accept' });
+      expect(await citationGate(dir, cite('feedback_list_format.md — always group the shopping list by aisle'))).toEqual({ status: 'suppress', code: 'no-evidence' });
     }));
 
     test('an unwritable metrics file still returns the verdict', withDir(async (dir) => {

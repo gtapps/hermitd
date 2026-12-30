@@ -114,45 +114,39 @@ test('ambiguous agent name lists candidates', async () => {
   const f = fixture(); const a = f.project('a', 'same'); const b = f.project('b', 'same'); f.register([a, b]);
   const r = await f.run(['start', 'same']); expect(r.exitCode).toBe(1); expect(r.stderr).toContain(a); expect(r.stderr).toContain(b);
 });
-test('a clone gets its missing commands back from its own installed core, and keeps those it has', async () => {
+test('only install puts missing commands back, and every other command says so', async () => {
   const f = fixture(); const bin = path.join(f.p, '.hermit/bin'); const stub = (name: string, text: string) =>
     write(path.join(f.core, 'state-templates/bin', name), `#!/bin/sh\nprintf '${text}|%s\\n' "$*" >> "$CALLS"\n`);
   for (const name of ['hermitd-start', 'hermitd-stop', 'hermitd-run', 'hermitd-watchdog']) stub(name, `restored-${name}`);
+  const refused = async (args: string[]) => {
+    const r = await f.run(args, f.p);
+    expect([args, r.exitCode, r.stderr]).toEqual([args, 1, expect.stringContaining(`Run \`hermitd install\` in ${f.p}`)]);
+  };
+  // Nothing needs the timer's command but the timer.
+  fs.rmSync(path.join(bin, 'hermitd-watchdog'));
+  expect((await f.run(['stop', 'demo'])).exitCode).toBe(0);
+  expect(f.calls()).toBe(`stop|${f.p}|\n`);
+  fs.rmSync(path.join(bin, 'hermitd-run')); await refused(['stop', 'demo']);
   fs.rmSync(bin, { recursive: true });
-  // Looking changes nothing.
-  for (const args of [['status', 'demo'], ['list']]) await f.run(args);
+  for (const args of [['start', 'demo'], ['stop', 'demo'], ['restart', 'demo'], ['run', 'backup', 'status']]) await refused(args);
+  write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
+  for (const args of [['up', 'demo'], ['docker', 'restart']]) await refused(args);
   expect(fs.existsSync(bin)).toBe(false);
-  expect((await f.run(['start', 'demo'])).exitCode).toBe(0);
-  expect(f.calls()).toBe('restored-hermitd-start|\n');
+  expect(f.calls()).toBe(`stop|${f.p}|\n`);
+  // A container that runs can always be stopped.
+  expect((await f.run(['docker', 'down'], f.p)).exitCode).toBe(0);
+
+  expect((await f.run(['install'], f.p)).stdout).toBe('OK\n');
   expect(fs.statSync(path.join(bin, 'hermitd-run')).mode & 0o777).toBe(0o755);
   fs.rmSync(path.join(bin, 'hermitd-stop')); write(path.join(bin, 'hermitd-run'), 'mine');
-  await f.run(['stop', 'demo']);
-  expect(f.calls()).toContain('restored-hermitd-stop|\n');
+  await f.run(['install'], f.p);
+  expect(fs.existsSync(path.join(bin, 'hermitd-stop'))).toBe(true);
   expect(fs.readFileSync(path.join(bin, 'hermitd-run'), 'utf8')).toBe('mine');
-
-  // A folder that lost only some of them is completed too.
-  fs.rmSync(path.join(bin, 'hermitd-run')); await f.run(['stop', 'demo']);
-  expect(fs.readFileSync(path.join(bin, 'hermitd-run'), 'utf8')).toContain('restored-hermitd-run');
-  fs.rmSync(path.join(bin, 'hermitd-watchdog')); await f.run(['start', 'demo']);
-  expect(fs.existsSync(path.join(bin, 'hermitd-watchdog'))).toBe(true);
-  fs.rmSync(path.join(bin, 'hermitd-start')); await f.run(['install'], f.p);
-  expect(fs.existsSync(path.join(bin, 'hermitd-start'))).toBe(true);
-
-  fs.rmSync(bin, { recursive: true });
-  expect((await f.run(['install'], f.p)).stdout).toBe('OK\n');
-  expect(fs.existsSync(path.join(bin, 'hermitd-run'))).toBe(true);
-
-  write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
-  for (const [args, back] of [[['docker', 'logs'], false], [['up', 'demo'], true], [['docker', 'restart'], true]] as const) {
-    fs.rmSync(bin, { recursive: true, force: true });
-    await f.run([...args], f.p);
-    expect([args, fs.existsSync(path.join(bin, 'hermitd-run'))]).toEqual([args, back]);
-  }
 
   // A link never leads the write out of the folder.
   const elsewhere = path.join(f.root, 'elsewhere'); fs.mkdirSync(elsewhere);
   fs.rmSync(bin, { recursive: true }); fs.symlinkSync(elsewhere, bin);
-  await f.run(['up', 'demo']);
+  await f.run(['install'], f.p);
   expect(fs.readdirSync(elsewhere)).toEqual([]);
 });
 test('failed stop prevents restart from starting', async () => {

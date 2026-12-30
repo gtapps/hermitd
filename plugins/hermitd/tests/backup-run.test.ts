@@ -119,7 +119,7 @@ describe('backup run', () => {
     }
   });
 
-  test('a missing memory folder never removes the saved memory', async () => {
+  test('a missing or empty memory folder never removes the saved memory', async () => {
     const f = fixture({ include: ['transcripts'] });
     const source = path.join(f.configDir, 'projects', f.key);
     fs.writeFileSync(path.join(source, 'a.jsonl'), '{}\n');
@@ -130,7 +130,13 @@ describe('backup run', () => {
     expect(fs.readFileSync(path.join(saved, 'memory/MEMORY.md'), 'utf8')).toBe('- a remembered fact\n');
     expect(trackedFiles(f.root)).toEqual(expect.arrayContaining(['.hermit/memory-mirror/memory/MEMORY.md', '.hermit/memory-mirror/a.jsonl']));
 
-    // The folder is there again: what went from it goes from the copy, and transcripts turned off go too.
+    // Claude Code makes the folder, and can make the index, before it remembers something.
+    write(path.join(source, 'memory'), 'MEMORY.md', '');
+    expect((await run(f)).exitCode).toBe(0);
+    expect(fs.readFileSync(path.join(saved, 'memory/MEMORY.md'), 'utf8')).toBe('- a remembered fact\n');
+    fs.rmSync(path.join(source, 'memory/MEMORY.md'));
+
+    // It holds something again: what went from it goes from the copy, and transcripts turned off go too.
     write(path.join(source, 'memory'), 'new.md', 'new\n');
     const config = path.join(f.hermit, 'config.json');
     const value = JSON.parse(fs.readFileSync(config, 'utf8'));
@@ -151,12 +157,17 @@ describe('backup run', () => {
   });
 
   test('memory a lab keeps in memory-mirror itself is never removed', async () => {
-    const f = fixture();
-    const chosen = path.join(f.hermit, 'memory-mirror/custom');
-    write(chosen, 'MEMORY.md', 'live\n');
-    write(f.root, '.claude/settings.json', JSON.stringify({ autoMemoryDirectory: chosen }));
-    expect((await run(f)).exitCode).toBe(0);
-    expect(fs.readFileSync(path.join(chosen, 'MEMORY.md'), 'utf8')).toBe('live\n');
+    for (const chosen of ['', 'custom', 'memory', 'link']) {
+      const f = fixture({ include: ['transcripts'] });
+      const mirror = path.join(f.hermit, 'memory-mirror');
+      write(mirror, 'MEMORY.md', 'live\n');
+      write(mirror, 'custom/MEMORY.md', 'live\n');
+      write(mirror, 'memory/MEMORY.md', 'live\n');
+      fs.symlinkSync(path.join(mirror, 'custom'), path.join(f.root, 'linked'));
+      write(f.root, '.claude/settings.json', JSON.stringify({ autoMemoryDirectory: chosen === 'link' ? path.join(f.root, 'linked') : path.join(mirror, chosen) }));
+      expect((await run(f)).exitCode).toBe(0);
+      for (const kept of ['', 'custom', 'memory']) expect(fs.readFileSync(path.join(mirror, kept, 'MEMORY.md'), 'utf8')).toBe('live\n');
+    }
   });
 
   test('a chosen memory folder is never copied: Git carries one inside, and one outside is named as not saved', async () => {
