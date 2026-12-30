@@ -231,7 +231,7 @@ A clone is trusted as much as its repository. The restored memory, and the scrip
 The agent's folder is still there, but its memory in the volume is gone. The agent has started here before, so nothing is put back by itself, and the next nightly save would copy the empty memory over the saved one. Before that:
 
 1. Stop the agent with `hermitd stop`.
-2. Remove `.hermit/state/runtime.json`. The next start then counts as the first one here.
+2. Remove `.hermit/state/runtime.json`, so the next start counts as the first one here. Also remove `.hermit/MEMORY-SEED.md` if it exists: the container would put that older memory there first.
 3. Run `hermitd start`, then `hermitd docker login`, and look for `Memory: restored` in `hermitd docker logs`.
 
 If the empty memory was saved already, get `.hermit/memory-mirror/memory/` back from an older commit first.
