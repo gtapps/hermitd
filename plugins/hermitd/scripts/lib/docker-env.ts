@@ -1,7 +1,7 @@
-import { parseEnv } from 'node:util';
-
 // One assignment. A quoted value may span lines, so text inside it is never taken for another one.
 const ASSIGNMENT = /^[ \t]*(?:export[ \t]+)?([A-Za-z_]\w*)[ \t]*[=:][ \t]*('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|[^\r\n]*)/gms;
+
+const ESCAPES: Record<string, string> = { n: '\n', r: '\r', t: '\t' };
 
 /**
  * The lines of `.env` whose value reached a Docker agent without part of its text, because Compose
@@ -11,18 +11,20 @@ const ASSIGNMENT = /^[ \t]*(?:export[ \t]+)?([A-Za-z_]\w*)[ \t]*[=:][ \t]*('(?:\
  * here, so it is left out like any value set somewhere else, unless the shell has it empty.
  */
 export function shortenedLines(text: string, delivered: Record<string, string>): number[] {
-  const parsed = parseEnv(text);
   // The last line that sets a name is the one that counts.
   const assignments = new Map<string, { line: number; raw: string }>();
   for (const match of text.matchAll(ASSIGNMENT)) {
     assignments.set(match[1], { line: text.slice(0, match.index).split('\n').length, raw: match[2] });
   }
   return [...assignments].flatMap(([name, { line, raw }]) => {
-    if (raw.startsWith("'")) return [];
-    // Unquoted text is read here and not from `parseEnv`, which ends it at any `#`.
-    const value = raw.startsWith('"') ? parsed[name] ?? '' : raw.replace(/\s+#.*$/, '').trimEnd();
+    // Compose's own `environment:` sets GH_TOKEN, so `.env` never supplies it.
+    if (raw.startsWith("'") || name === 'GH_TOKEN') return [];
+    const quoted = raw.startsWith('"');
+    // Unquoted text has no escapes, so its backslashes are doubled to stay as they are.
+    const value = quoted ? raw.slice(1, -1) : raw.replace(/\s+#.*$/, '').trimEnd().replaceAll('\\', '\\\\');
     let shortened = false;
-    const read = value.replace(/\$(?:(\$)|\{(\w+)\}|([A-Za-z_]\w*))/g, (_, escaped, braced, plain) => {
+    const read = value.replace(/\\([nrt"$\\])|\$(?:(\$)|\{(\w+)\}|([A-Za-z_]\w*))/g, (_, escape, escaped, braced, plain) => {
+      if (escape) return ESCAPES[escape] ?? escape;
       if (!escaped && assignments.has(braced ?? plain)) return delivered[braced ?? plain] ?? '';
       shortened = true;
       return escaped ? '$' : '';

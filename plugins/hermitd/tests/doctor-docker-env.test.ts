@@ -23,6 +23,11 @@ describe('shortenedLines', () => {
     ['X=y$ABSENT\r', 'y'],
     ['X=y$ABSENT   # note', 'y'],
     ['X=y$constructor', 'y'],
+    ['X="q\\"r$ABSENT"', 'q"r'],
+    ['X="t\\tn\\nr\\r$ABSENT"', 't\tn\nr\r'],
+    ['X="b\\\\$ABSENT"', 'b\\'],
+    ['X="o\\q$ABSENT"', 'o\\q'],
+    ['X=t\\t$ABSENT', 't\\t'],
   ])('reports %j', (line, delivered) => {
     expect(shortenedLines(`# made up\n${line}\n`, { X: delivered })).toEqual([2]);
   });
@@ -45,6 +50,8 @@ describe('shortenedLines', () => {
     ['an empty value before another line', 'X=\nB=a', { X: '', B: 'a' }],
     ['a default', 'X=${ABSENT:-ok}', { X: 'ok' }],
     ['an escaped dollar', 'X="a\\$b"', { X: 'a$b' }],
+    ['an escaped dollar after an escaped backslash', 'X="d\\\\\\$b"', { X: 'd\\$b' }],
+    ['GH_TOKEN, which the Compose file sets', 'GH_TOKEN=$SHELL_NAME', { GH_TOKEN: '' }],
     ['a value set somewhere else', 'X=a$ABSENT', { X: 'other' }],
     ['a name that was not delivered', 'X=a$ABSENT', {}],
     ['a line that a later one replaces', "X=a$ABSENT\nX='a'", { X: 'a' }],
