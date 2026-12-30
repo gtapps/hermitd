@@ -23,7 +23,7 @@ if (verb === 'get' && server === 'swap') {
   config.channels.custom.send_script = 'send.sh';
   fs.writeFileSync(file, JSON.stringify(config));
 }
-if (verb === 'get') { console.log(['crm', 'nolink', 'broken', 'swap'].includes(server) ? server + ':\\n  Status: ! Needs authentication' : server === 'erp' ? 'erp:\\n  Status: ✔ Connected' : 'No MCP server named "' + server + '".'); process.exit(0); }
+if (verb === 'get') { console.log(['crm', 'nolink', 'broken', 'swap', 'slow'].includes(server) ? server + ':\\n  Status: ! Needs authentication' : server === 'erp' ? 'erp:\\n  Status: ✔ Connected' : 'No MCP server named "' + server + '".'); process.exit(0); }
 if (!process.stdout.isTTY) process.exit(1);
 fs.appendFileSync(process.env.LAB + '/starts', server + '\\n');
 if (server === 'nolink') process.exit(1);
@@ -31,6 +31,8 @@ const listener = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch(req) {
   const url = new URL(req.url);
   if (url.searchParams.get('state') === 'GIVEUP') { setTimeout(() => process.exit(1), 50); return new Response('stopped'); }
   if (url.searchParams.get('state') === 'KILLED') { setTimeout(() => process.kill(process.pid, 'SIGKILL'), 50); return new Response('killed'); }
+  // The time runs out while it finishes with an address that came in time.
+  if (server === 'slow') { fs.writeFileSync(process.env.LAB + '/time-is-up', ''); return new Promise(done => setTimeout(() => { done(new Response('done')); setTimeout(() => process.exit(0), 50); }, 1500)); }
   if (server === 'broken') return new Response('down', { status: 500 });
   if (url.searchParams.get('state') !== 'GOODSTATE') return new Response('bad state', { status: 400 });
   setTimeout(() => process.exit(0), 50);
@@ -53,12 +55,12 @@ function agent(config: object = {}) {
     channels: { telegram: { enabled: true, allowed_users: ['op', 'op2', 'member'], operators: ['op', 'op2'], bot_username: 'bot', bot_user_id: '777' } }, ...config })));
   fs.writeFileSync(path.join(dir, 'state/runtime.json'), JSON.stringify({ version: 1, cc_session_id: 'resident', runtime_mode: 'interactive' }));
   fs.writeFileSync(path.join(dir, 'state/harness-mod-loaded.json'), JSON.stringify({ session_id: 'resident', queue: QUEUE_PROTOCOL }));
-  const env = { AGENT_DIR: dir, LAB: cwd, HERMIT_TELEGRAM_API_URL: chat.url, PATH: `${bin}:${process.env.PATH}` };
+  const env: Record<string, string> = { AGENT_DIR: dir, LAB: cwd, HERMIT_TELEGRAM_API_URL: chat.url, PATH: `${bin}:${process.env.PATH}` };
   const run = async (script: string, args: string[]) => JSON.parse((await runScript(script, { cwd, env, args })).stdout);
   const say = (body: string, user: string, room: string) => `<channel source="telegram" chat_id="${room}" user="${user}" user_id="${user}">${body}</channel>`;
   const waiting = path.join(dir, 'state/mcp-login.json');
   return {
-    cwd, dir, waiting, run,
+    cwd, dir, env, waiting, run,
     said: () => chat.requests.map(({ body }) => ({ to: String(body.chat_id), text: String(body.text) })),
     login: (server: string, user = 'op', room = '1') => run('mcp-login.ts', [server, '--chat', `telegram:${room}`, '--user', user]),
     raw: (verb: string, text: string) => run('harness-mod.ts', [verb, 'resident', text]),
@@ -112,6 +114,18 @@ test('the time the person is given is the time there is, and ends before Claude 
   expect(fs.readFileSync(path.join(import.meta.dir, '../docs/access-model.md'), 'utf8')).toContain(`paste it in the same chat within ${SIGN_IN_MINUTES} minutes`);
   await a.paste(a.address());
   await queued(a.dir);
+});
+
+test('an address pasted just in time is finished, not cut off', async () => {
+  const a = agent();
+  const clock = path.join(a.cwd, 'clock.ts');
+  fs.writeFileSync(clock, `const now = Date.now; const up = ${JSON.stringify(path.join(a.cwd, 'time-is-up'))};\nDate.now = () => now() + (require('node:fs').existsSync(up) ? ${SIGN_IN_MINUTES * 60_000} : 0);\n`);
+  a.env.BUN_OPTIONS = `--preload=${clock}`;
+  expect(await a.login('slow')).toEqual({ status: 'link_sent' });
+  await a.paste(a.address());
+  await until(() => !fs.existsSync(path.join(a.dir, 'state/.mcp-login.lock')));
+  expect(fs.readdirSync(path.join(a.dir, 'state', QUEUE_DIR))).toHaveLength(1);
+  expect(a.said()).toHaveLength(1);
 });
 
 test('a member without the right starts nothing on either route', async () => {

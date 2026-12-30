@@ -104,8 +104,9 @@ async function hold(dir: string, server: string, sender: Sender, message: string
     let over = false;
     const exited = login.exited.then(() => { over = true; });
     while (!over && Date.now() < until && !taken()?.failed) await Promise.race([exited, Bun.sleep(500)]);
-    // It may be ending on its own after an address it did not answer.
-    if (taken()?.failed) await Promise.race([exited, Bun.sleep(2000)]);
+    // An address pasted in time may still be finishing. One it did not answer may be ending it on its own.
+    const claimed = taken();
+    if (claimed) await Promise.race([exited, Bun.sleep(claimed.failed ? 2000 : 20_000)]);
     // The end answers the message with the address. With none, it is a late answer to the request, whose turn is over.
     const pasted: string | undefined = taken()?.pasted ?? undefined;
     const end = pasted ? { replyTo: pasted, final: true } : { replyTo: message, late: true };
