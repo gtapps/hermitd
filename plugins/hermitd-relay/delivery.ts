@@ -51,13 +51,18 @@ export function closeOrigin(config: RelayConfig, f: Feeder, chat: string, origin
   if (closing) contacts.delete(key);
   const state = outcome === 'ended' || outcome === 'replaced' ? outcome : 'cancelled';
   // A stop also ends a prompt that a newer message had replaced.
-  const changed = store(f).run(`UPDATE replies SET state = ?, body = ? WHERE scope = ? AND origin = ?
-    AND (state = 'open' OR (state = 'replaced' AND ? = 'cancelled'))`,
-  [state, state === 'replaced' ? quote ?? null : null, key, origin, state]).changes;
-  if (changed && state === 'cancelled') {
-    const saved = store(f).query<{ digest: string | null }, [string, string]>('SELECT digest FROM replies WHERE scope = ? AND origin = ?').get(key, origin);
-    for (const part of saved?.digest?.split(' ') ?? []) void conversationMessage(config, { chat_id: chat, delivery_id: `${origin}:${part}` }, true);
-  }
+  const d = store(f);
+  d.transaction(() => {
+    const changed = d.run(`UPDATE replies SET state = ?, body = ? WHERE scope = ? AND origin = ?
+      AND (state = 'open' OR (state = 'replaced' AND ? = 'cancelled'))`,
+    [state, state === 'replaced' ? quote ?? null : null, key, origin, state]).changes;
+    if (!changed || state !== 'cancelled') return;
+    // Withdraw here, not through conversationMessage: a stop counts even if the sender may no longer write.
+    const saved = d.query<{ digest: string | null }, [string, string]>('SELECT digest FROM replies WHERE scope = ? AND origin = ?').get(key, origin);
+    const users = d.query<{ user: string }, [string]>('SELECT user FROM conversations WHERE scope = ?').all(key);
+    for (const part of saved?.digest?.split(' ') ?? [])
+      for (const { user } of users) withdrawMessage(d, key, messageKey(key, user, `${origin}:${part}`));
+  })();
   // An offer can be refused just before the contact closes. Recheck saved
   // items once on that transition, without delaying the closure receipt.
   if (closing?.user)
@@ -148,7 +153,9 @@ export async function deferredReply(config: RelayConfig, f: Feeder, a: { chat_id
     // Remember each answer, so a stop can withdraw one that is still waiting.
     if (!d.run("UPDATE replies SET digest = coalesce(digest || ' ', '') || ? WHERE scope = ? AND origin = ? AND state = 'replaced'", [part, key, a.reply_to]).changes)
       return 'send failed: cancelled';
-    const text = row.body ? `> ${row.body}\n\n${a.text}` : a.text;
+    const quoted = `> ${row.body}\n\n${a.text}`;
+    // The quote never pushes an answer over the size limit.
+    const text = row.body && validText(quoted) ? quoted : a.text;
     const sent = await conversationMessage(config, { chat_id: a.chat_id, delivery_id: `${a.reply_to}:${part}`, text }, false);
     return 'reason' in sent ? `send failed: ${sent.reason}` : sent.via ? `${sent.status} (via: ${sent.via})` : sent.status;
   }
@@ -197,6 +204,15 @@ function destination(config: RelayConfig, chat: string): Destination | undefined
   return matches.length === 1 ? matches[0] : undefined;
 }
 
+const messageKey = (key: string, user: string, delivery_id: string) => hash(JSON.stringify([key, user, delivery_id]));
+
+function withdrawMessage(d: Database, key: string, id: string) {
+  d.run(`INSERT INTO outbox(scope, delivery_id, state, withdrawn) VALUES (?, ?, 'withdrawn', 1)
+    ON CONFLICT(scope, delivery_id) DO UPDATE SET withdrawn = 1,
+    body = CASE WHEN state = 'pending' THEN NULL ELSE body END,
+    state = CASE WHEN state = 'pending' THEN 'withdrawn' ELSE state END`, [key, id]);
+}
+
 export async function conversationMessage(config: RelayConfig, a: { chat_id: string; delivery_id: string; text?: string }, withdraw: boolean) {
   const { chat_id: chat, delivery_id, text } = a;
   if (!validText(chat) || !validText(delivery_id) || (!withdraw && !validText(text))) return refused('invalid_message');
@@ -205,13 +221,10 @@ export async function conversationMessage(config: RelayConfig, a: { chat_id: str
   const { f, key, user } = target;
   if (!f.allowedUsers.has(user)) return refused('sender_disallowed');
   const d = store(f);
-  const id = hash(JSON.stringify([key, user, delivery_id]));
+  const id = messageKey(key, user, delivery_id);
   let digest: string | undefined;
   if (withdraw) {
-    d.run(`INSERT INTO outbox(scope, delivery_id, state, withdrawn) VALUES (?, ?, 'withdrawn', 1)
-      ON CONFLICT(scope, delivery_id) DO UPDATE SET withdrawn = 1,
-      body = CASE WHEN state = 'pending' THEN NULL ELSE body END,
-      state = CASE WHEN state = 'pending' THEN 'withdrawn' ELSE state END`, [key, id]);
+    withdrawMessage(d, key, id);
   } else if (validText(text)) {
     digest = hash(text);
     const saved = d.run("INSERT OR IGNORE INTO outbox(scope, delivery_id, digest, body, state) VALUES (?, ?, ?, ?, 'pending')",

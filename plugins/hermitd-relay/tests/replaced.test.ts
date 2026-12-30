@@ -43,11 +43,14 @@ async function chat({ client = 't3-code', version = 2, relay = true, args = [] a
   const secret = path.join(state, 'secret');
   fs.writeFileSync(secret, SECRET);
   const proc = Bun.spawn(['node', '--require', path.join(dir, 'port.cjs'), path.join(ROOT, 'acp/hermit-acp.mjs'),
-    `--secret-file=${secret}`, '--port=0', `--media-dir=${state}/media`, ...args], { stdin: 'pipe', stdout: 'pipe', stderr: 'ignore' });
+    `--secret-file=${secret}`, '--port=0', `--media-dir=${state}/media`, ...args], { stdin: 'pipe', stdout: 'pipe', stderr: 'ignore',
+    env: { ...process.env, HERMITD_RELAY_TEST_CLOSURE_EXPIRY_MS: '300' } });
   cleanup.push(() => proc.kill());
   const out = lines(proc.stdout);
   const url = `http://127.0.0.1:${(await until(() => out.find(m => m.boundPort), 'port')).boundPort}`;
-  fs.writeFileSync(path.join(state, 'config.json'), JSON.stringify({ feeders: [{ url, prefixes: ['acp:'], secret_file: 'secret' }], allowed_users: ['acp'] }));
+  const allow = (...allowed_users: string[]) => fs.writeFileSync(path.join(state, 'config.json'),
+    JSON.stringify({ feeders: [{ url, prefixes: ['acp:'], secret_file: 'secret' }], allowed_users }));
+  allow('acp');
   let id = 0;
   const write = (method: string, params: object) => {
     proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }) + '\n');
@@ -97,7 +100,7 @@ async function chat({ client = 't3-code', version = 2, relay = true, args = [] a
   };
   const shown = () => out.filter(m => m.params?.update?.sessionUpdate === 'agent_message_chunk').map(m => m.params.update.content.text.trim());
   const turn = () => out.filter(m => m.params?.update?.state).at(-1).params.update.state;
-  return { ask, send, cancel, followUp, reply, poll, shown, turn, call, sessionId, startRelay, stopRelay,
+  return { ask, send, cancel, followUp, reply, poll, shown, turn, call, sessionId, startRelay, stopRelay, allow,
     agentGot: () => received.flatMap(m => m.params?.content ?? []) as string[] };
 }
 
@@ -186,14 +189,41 @@ test('an answer waiting after a relay restart arrives later, unless Stop comes f
     await c.startRelay();
     expect(await c.reply('A', 'answer')).toStartWith('pending');
     if (stop) {
+      // Stop also counts while the sender may not write.
+      c.allow('someone-else');
       await c.call('session/close', { sessionId: c.sessionId });
       await until(async () => (await c.reply('A', 'answer')).includes('cancelled'), 'Stop');
+      c.allow('acp');
       await c.call('session/resume', { sessionId: c.sessionId, cwd: dir });
     } else await c.reply('B', 'answer B', { final: true });
     await c.ask('D');
     await Bun.sleep(200);
     expect(c.shown()).toEqual(['> A\n\nprogress', ...(stop ? [] : ['answer B', '> A\n\nanswer'])]);
   }
+});
+
+test('Stop reaches a relay that was away for longer than other outcomes are kept', async () => {
+  const c = await chat();
+  await c.ask('A');
+  await c.followUp('B');
+  expect(await c.reply('A', 'progress')).toBe('sent');
+  await c.stopRelay();
+  await c.call('session/close', { sessionId: c.sessionId });
+  await Bun.sleep(600);
+  await c.startRelay();
+  await c.call('session/resume', { sessionId: c.sessionId, cwd: dir });
+  await c.ask('C');
+  expect(await c.reply('A', 'after Stop')).toContain('send failed: cancelled');
+  expect(c.shown()).toEqual(['> A\n\nprogress']);
+});
+
+test('an answer at the size limit arrives without its quote', async () => {
+  const c = await chat();
+  await c.ask('A');
+  await c.followUp('B');
+  const text = 'x'.repeat(65536);
+  expect(await c.reply('A', text)).toBe('sent');
+  expect(c.shown()).toEqual([text]);
 });
 
 test('an unanswered newer message that times out does not cancel the earlier one', async () => {
@@ -208,6 +238,7 @@ test('an unanswered newer message that times out does not cancel the earlier one
 test('messages the relay has not read yet reach the agent as one, and Stop drops them', async () => {
   for (const [texts, stop, expected] of [
     [['A', 'B', 'C'], false, ['A\n\nB\n\nC']], [['A', 'B'], true, []], [['!clear', 'B'], false, ['B']],
+    [['Look at this path', '/tmp/foo.txt'], false, ['Look at this path\n\n/tmp/foo.txt']],
   ] as [string[], boolean, string[]][]) {
     const c = await chat({ relay: false });
     for (const [i, text] of texts.entries()) { if (i) c.cancel(); c.send(text); }

@@ -85,6 +85,7 @@ const waiters = [];
 
 // Retain terminal events until the relay confirms recording them. Never hold a
 // client turn indefinitely when the poller disappears.
+const CLOSURE_EXPIRY_MS = Number(process.env.HERMITD_RELAY_TEST_CLOSURE_EXPIRY_MS ?? 60000);
 const closures = new Map();
 function closeEvent(sid, turn, stopReason, finish, quote) {
   const id = turn.messageId;
@@ -93,7 +94,8 @@ function closeEvent(sid, turn, stopReason, finish, quote) {
       : { outcome: stopReason === "end_turn" && turn.textReply ? "ended" : "cancelled" }) };
   const complete = () => { finish?.(); finish = undefined; };
   const timer = finish && setTimeout(complete, 1000);
-  const expiry = setTimeout(() => closures.delete(id), 60000);
+  // A replaced prompt still accepts answers, so its outcome and a later stop wait for the relay however long it is away.
+  const expiry = turn.replaced ? undefined : setTimeout(() => closures.delete(id), CLOSURE_EXPIRY_MS);
   closures.set(id, { event, sent: false, confirm() { clearTimeout(timer); clearTimeout(expiry); complete(); closures.delete(id); } });
   wakePollers();
 }
@@ -115,11 +117,12 @@ function settleInterrupted(sid, next) {
     return turn.messages && closeEvent(sid, turn, "cancelled");
   }
   if (turn.messages) {
+    turn.replaced = true;
     replaced.set(sid, [...(replaced.get(sid) ?? []), turn]);
     return closeEvent(sid, turn, "cancelled", undefined, turn.quote);
   }
   // The agent never saw it, so both messages reach it as one. Commands stay separate.
-  if ([unread.text, next.text].some(text => /^[!/]/.test(text))) return;
+  if ([unread.text, next.text].some(text => SLASH.test(text) || /^![a-z0-9_-]+(?:\s|$)/i.test(text))) return;
   next.text = `${unread.text}\n\n${next.text}`;
   next.attachments = [...unread.attachments, ...next.attachments];
 }
