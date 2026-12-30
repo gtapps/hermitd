@@ -341,10 +341,11 @@ test('no_config: missing config.json -> errors[no_config], single contract', wit
 // -------------------------------------------------------
 
 test('malformed config.json -> errors[config_json_invalid], not no_config', withProj(async (proj) => {
-  writeConfig(proj, '{"_hermit_versions":');
+  writeConfig(proj, '{"_hermit_versions":CANARY}');
   const d = await runPlan(proj, 'local');
   const codes = d.errors.map((e: any) => e.code);
   expect(codes).toContain('config_json_invalid');
+  expect(JSON.stringify(d.errors)).not.toContain('CANARY');
   expect(codes).not.toContain('no_config');
   // should not report a version when config is invalid
   expect('from' in d).toBe(false);

@@ -189,6 +189,8 @@ export function normalizeRemote(url: string): string | null {
   return null;
 }
 
+export const INVALID_REMOTE = 'backup.remote: use http://, https://, git@host:path, ssh://, file:// or an absolute path';
+
 export interface PushTarget { url: string; kind: 'https' | 'local'; }
 
 /**

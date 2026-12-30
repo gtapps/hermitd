@@ -40,7 +40,7 @@ import { auditConfigChange, SNAPSHOT_FILE, SNAPSHOT_MAX_AGE_MS } from './lib/con
 import { cmpSemver } from './lib/semver';
 import { loadedCoreUnpinned } from './lib/core-pin';
 import { utcISOStamp } from './lib/time';
-import { isPlainObject } from './lib/config-read';
+import { isPlainObject, parseConfigJson } from './lib/config-read';
 import { appendEvent, join, pendingFinalize, readReceipt, withLock } from './lib/upgrade-attempt';
 import { snapshotOperatorFiles } from './lib/upgrade-scope';
 import { buildPlan } from './evolve-plan';
@@ -331,7 +331,7 @@ function finalizeConfig(opts: FinalizeOptions, beforeWrite?: (requested: string,
     const configPath = path.join(opts.hermitDir, 'config.json');
     let config: Json;
     try {
-      config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+      config = parseConfigJson(fs.readFileSync(configPath, 'utf8'));
     } catch (e: any) {
       const code = e && e.code === 'ENOENT' ? 'no_config'
         : e && e.name === 'SyntaxError' ? 'config_json_invalid'
@@ -428,7 +428,7 @@ function finalizeConfig(opts: FinalizeOptions, beforeWrite?: (requested: string,
     // Re-read from disk to confirm (the fix's whole point — catches a write that didn't land)
     let onDisk: Json;
     try {
-      onDisk = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+      onDisk = parseConfigJson(fs.readFileSync(configPath, 'utf8'));
     } catch (e: any) {
       errors.push({ code: 'verify_failed', message: `re-read after write failed: ${e.message}` });
       return fail();

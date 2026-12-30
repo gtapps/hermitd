@@ -21,7 +21,7 @@ import { accessMarkError, inactiveAccessWarning, validate } from './validate-con
 import { kStr } from './lib/format';
 import { costIndexPath, readCostIndex, scanKeepaliveWindow, scanRoutineLedger } from './lib/cost-log';
 import { costLogPath, resolveProjection, transcriptDirFor, memoryDirFor } from './lib/cc-compat';
-import { readSettledConfig, readConfigOrNull, readConfigRaw, configExists } from './lib/config-read';
+import { parseConfigJson, readSettledConfig, readConfigOrNull, readConfigRaw, configExists } from './lib/config-read';
 import { resolvePricing, PRICING_VERIFIED } from './lib/pricing';
 import { HERMIT_OUTPUT_STYLE, VOICE_FILE_REL, voiceFileExists, resolvePersistedStyle, outputStyleFor } from './lib/voice';
 import { claudeStateFile } from './lib/setup-token';
@@ -146,7 +146,7 @@ function checkConfig(p: DoctorPaths = PATHS) {
     if (!fs.existsSync(configPath)) {
       return { id: 'config', status: 'fail', detail: 'config.json not found. Run /hermitd:hatch' };
     }
-    const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    const config = parseConfigJson(fs.readFileSync(configPath, 'utf8'));
     const { errors, warnings } = validate(config);
     if (errors.length > 0) {
       // No command writes the mark that turns the access settings on, and the error says what to do instead.
@@ -2513,7 +2513,7 @@ function checkOverlayHooks(p: DoctorPaths = PATHS) {
   const result = (status: string, detail: string) => ({ id, status, detail: `${detail}${status === 'ok' ? '' : ' Run hermitd restart on the host.'} ${scope}` });
   let overlay: Json;
   try {
-    overlay = JSON.parse(fs.readFileSync(path.join(p.stateDir, 'claude-settings.overlay.json'), 'utf8'));
+    overlay = parseConfigJson(fs.readFileSync(path.join(p.stateDir, 'claude-settings.overlay.json'), 'utf8'), 'claude-settings.overlay.json');
   } catch (error: any) {
     if (error?.code === 'ENOENT') {
       // The overlay is written by hermitd-start, so an install that has never booted

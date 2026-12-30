@@ -19,7 +19,7 @@ import { appendJsonlLine, pruneJsonlIfHeadStale } from './append-jsonl';
 import { readJson } from './cli';
 import { readRuntimeJson } from './runtime';
 import { utcISOStamp } from './time';
-import { clip } from './sanitize';
+import { clip, maskUrlLogins } from './sanitize';
 
 type Json = any;
 
@@ -65,14 +65,20 @@ function presence(value: Json): string {
   return value === undefined || value === null || value === '' ? '[cleared]' : '[set]';
 }
 
+// Mask keys too (including diff IDs), without matching across JSON strings.
+function maskedJson(value: Json): string {
+  return JSON.stringify(value).replace(/"(?:\\.|[^"\\])*"/g, maskUrlLogins);
+}
+
 /** Serialize a value for the ledger, capped so a tail-read stays bounded. */
 function capValue(value: Json): Json {
   if (value === undefined || value === null) return value;
   if (typeof value === 'string') {
+    value = maskUrlLogins(value);
     return value.length > VALUE_CAP ? clip(value, VALUE_CAP) + '…' : value;
   }
   if (typeof value === 'number' || typeof value === 'boolean') return value;
-  const encoded = JSON.stringify(value) ?? '';
+  const encoded = maskedJson(value);
   return encoded.length > VALUE_CAP ? clip(encoded, VALUE_CAP) + '…' : encoded;
 }
 
@@ -205,7 +211,7 @@ export function auditConfigChange(
     const file = ledgerPath(stateDir);
     fs.mkdirSync(path.dirname(file), { recursive: true });
     pruneJsonlIfHeadStale(file, RETENTION_DAYS * 86_400_000, new Date());
-    for (const row of rows) appendJsonlLine(file, JSON.stringify(row));
+    for (const row of rows) appendJsonlLine(file, maskedJson(row));
   } catch {
     // Fail open: the config write already landed, and a missing audit row must
     // never turn a successful settings change into an error for the operator.

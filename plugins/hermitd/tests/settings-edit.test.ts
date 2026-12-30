@@ -1892,6 +1892,14 @@ describe('allowed_users receipt', () => {
   });
 });
 
+test('changing a bad backup remote still fails without echoing either value', async () => {
+  const file = seedConfig(freshDir(), { backup: { remote: 'CANARY1' } });
+  const result = await runEdit({ args: [file, 'set', 'backup.remote', 'CANARY2'] });
+  expect(result.stdout).toContain('backup.remote');
+  expect(result.stdout).not.toContain('CANARY');
+  expect(readConfig(file).backup.remote).toBe('CANARY1');
+});
+
 test('browser-access retires the list, preserves only verified routes and grants nobody saving', async () => {
   for (const empty of [true, false]) {
     const admins = empty ? [] : [

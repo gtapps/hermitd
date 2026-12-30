@@ -1,3 +1,10 @@
+// A pasted user:password can contain unescaped delimiters. Stop before another URL
+// and leave host:port paths and queries containing @ alone.
+export function maskUrlLogins(text: string): string {
+  return text.replace(/\b([a-z][a-z0-9+.-]*:\/\/)([^\s"/?#:@]+:(?!\d+[/?#])(?:(?!:\/\/)[^\r\n])*|[^\s"/?#]+)@/gi, (match, scheme, login) =>
+    scheme.toLowerCase() === 'ssh://' && login === 'git' ? match : scheme + '***@');
+}
+
 // Replace C0 controls + DEL + C1 controls with `?` so adversarial tool_input
 // values can't inject newlines, ANSI escapes, or 8-bit terminal commands into
 // hermit's stderr. C1 (U+0080..U+009F) doesn't appear in legitimate file paths

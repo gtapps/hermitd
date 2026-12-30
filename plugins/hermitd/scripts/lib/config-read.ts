@@ -344,6 +344,11 @@ export function readSettledConfig(dir: string): SettledConfig {
   return settleConfig(raw ?? undefined);
 }
 
+export function parseConfigJson(raw: string, name = 'config.json'): Json {
+  try { return JSON.parse(raw); }
+  catch { throw new SyntaxError(`${name} is not valid JSON`); }
+}
+
 /** Settled config, or null when the file is missing or unreadable: for readers
  *  whose semantics distinguish "config unreadable" from "config empty"
  *  (routines run-record tri-state, the prompt pipeline's disclosure gates,

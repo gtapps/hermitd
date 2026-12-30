@@ -45,7 +45,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { rowProblem, validate } from './validate-config';
-import { TABLE, isPlainObject, type Spec } from './lib/config-read';
+import { parseConfigJson, TABLE, isPlainObject, type Spec } from './lib/config-read';
 import { rightForPath } from './lib/settings/protected-paths';
 import { persistConfig } from './lib/config-write';
 import { emit, emitJson, exitError } from './lib/cli';
@@ -73,7 +73,7 @@ function readStdinSync(): string {
 
 let answers: Json;
 try {
-  answers = JSON.parse(readStdinSync() || '{}');
+  answers = parseConfigJson(readStdinSync() || '{}', 'Setup input');
 } catch (e: any) {
   exitError(`invalid_answers:${e.message}`);
 }
@@ -82,8 +82,8 @@ if (!isPlainObject(answers)) exitError('invalid_answers:not_an_object');
 // --- read own plugin version (never from the answers payload — see header) ---
 let coreVersion: string;
 try {
-  const ownPluginJson = JSON.parse(
-    fs.readFileSync(path.join(PLUGIN_ROOT, '.claude-plugin', 'plugin.json'), 'utf8'),
+  const ownPluginJson = parseConfigJson(
+    fs.readFileSync(path.join(PLUGIN_ROOT, '.claude-plugin', 'plugin.json'), 'utf8'), 'plugin.json',
   );
   coreVersion = ownPluginJson.version;
 } catch (e: any) {
@@ -147,7 +147,7 @@ function assembleConfig(existing: Json, exists: boolean): { after: Json; priorEr
   let priorErrors: string[] = reinit ? validate(existing).errors : [];
   if (!reinit) {
     try {
-      config = JSON.parse(fs.readFileSync(TEMPLATE_PATH, 'utf8'));
+      config = parseConfigJson(fs.readFileSync(TEMPLATE_PATH, 'utf8'), 'config.json.template');
     } catch (error) {
       throw new Error(`template_unreadable:${(error as Error).message}`);
     }

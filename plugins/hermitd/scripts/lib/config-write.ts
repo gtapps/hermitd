@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { validate } from '../validate-config';
+import { INVALID_REMOTE } from './backup';
+import { parseConfigJson } from './config-read';
 import { accessMark } from './access';
 import { withoutStaleCommandRules } from './chat-commands';
 import { auditConfigChange } from './config-audit';
@@ -34,7 +36,7 @@ export function persistConfig({ hermitDir, actor, mutate, allowEmpty = false, wr
     let before;
     if (raw !== undefined) {
       if (!raw.trim() && !allowEmpty) throw new Error(`config_empty:${file}`);
-      try { before = raw.trim() ? JSON.parse(raw) : {}; }
+      try { before = raw.trim() ? parseConfigJson(raw) : {}; }
       catch (error) { throw new Error(`config_json_invalid:${(error as Error).message}`); }
     }
 
@@ -43,7 +45,9 @@ export function persistConfig({ hermitDir, actor, mutate, allowEmpty = false, wr
     if (!writesAccessMark && !isDeepStrictEqual(accessMark(before), accessMark(mutation.after))) throw new Error('access_mark_protected');
     mutation.after = withoutStaleCommandRules(before, mutation.after, mutation.opened);
     const prior = before === undefined ? { errors: [], warnings: [] } : validate(before);
-    const acceptedErrors = mutation.priorErrors ?? prior.errors;
+    const remoteChanged = before?.backup?.remote !== mutation.after?.backup?.remote;
+    const acceptedErrors = (mutation.priorErrors ?? prior.errors).filter(error =>
+      error !== INVALID_REMOTE || !remoteChanged);
     const report = validate(mutation.after);
     const result = {
       newErrors: report.errors.filter(e => !acceptedErrors.includes(e)),
