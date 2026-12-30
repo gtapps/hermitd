@@ -4,8 +4,8 @@ import path from 'node:path';
 import { buildPlan } from '../scripts/evolve-plan';
 import { nextStep, pendingStepWork, recordStep, runScriptStep } from '../scripts/evolve-steps';
 import { upgradeRun } from '../scripts/upgrade-run';
-import { mint, readReceipt } from '../scripts/lib/upgrade-attempt';
-import { readLedger } from '../scripts/lib/upgrade-ledger';
+import { appendEvent, join, mint, readReceipt } from '../scripts/lib/upgrade-attempt';
+import { readLedger, recordLedgerRow } from '../scripts/lib/upgrade-ledger';
 import { lockPath } from '../scripts/lib/backup';
 import { acquireLock, releaseLock } from '../scripts/lib/lockfile';
 import { mutateTask, readTasks } from '../scripts/lib/tasks';
@@ -108,6 +108,58 @@ test('an upgrade step that meets a running backup asks to retry, and the retry s
   const [pending] = pendingStepWork(dir, buildPlan({ hermitDir: dir, pluginRoot: root, pluginListJsonPath: list }), root);
   expect(await runScriptStep(dir, id, pending, root)).toEqual({ status: 'done' });
   expect(JSON.parse(fs.readFileSync(settings, 'utf8')).worktree.bgIsolation).toBe('none');
+}));
+
+test('the next upgrade closes an old keep or revert question, changes no file and says so', withDir(async cwd => {
+  for (const reply of [null, 'Revert changes']) {
+    const at = path.join(cwd, reply ? 'answered' : 'open');
+    fs.mkdirSync(path.join(at, '.hermit/state'), { recursive: true });
+    const { dir, id: old, root, list } = fixture(at, '1. Tell the operator.\n\n');
+    fs.writeFileSync(path.join(dir, 'HEARTBEAT.md'), 'as it was');
+    expect(await upgradeRun(dir, old, 'full', root, list)).toMatchObject({ needs_model: true });
+    const pending = () => pendingStepWork(dir, buildPlan({ hermitDir: dir, pluginRoot: root, pluginListJsonPath: list }), root);
+    const [step] = pending();
+    nextStep(dir, old, [step]);
+    fs.writeFileSync(path.join(dir, 'HEARTBEAT.md'), 'changed');
+    // What the earlier version wrote: the question, then the failed step.
+    const options = ['Keep changes', 'Revert changes'];
+    const instruction = 'Keep or revert the upgrade’s changes to .hermit/HEARTBEAT.md?';
+    const { id: task_id } = mutateTask(dir, 'open', undefined, {
+      title: instruction, done: 'Answered', requester: 'agent', 'waiting-on': 'admin', 'dedupe-key': `upgrade:${old}:${step.id}:scope`,
+      decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1, options, resume: 'hermit-evolve/deferred-step.md#resume' }),
+    }, '') as { id: string };
+    appendEvent(dir, old, 'deferred', { source: 'hermitd@1.0.1', step_id: step.id, instruction, options, task_id, generation: 1, decision_kind: 'scope' });
+    const row = { step_id: step.id, kind: step.kind, status: 'failed' as const, hash: step.hash, touched: [] };
+    recordLedgerRow(dir, { ...row, attempt_id: old, at: new Date().toISOString() });
+    appendEvent(dir, old, 'step', { ...row, scope_task_id: null });
+    appendEvent(dir, old, 'blocked', { reason: 'steps_failed' });
+    if (reply) mutateTask(dir, 'answer', task_id, { local: true, reply }, '');
+
+    const { attempt_id: id } = mint(dir, { source: 'evolve' });
+    expect(await upgradeRun(dir, id, 'full', root, list)).toMatchObject({ state: 'finalized' });
+    expect(fs.readFileSync(path.join(dir, 'HEARTBEAT.md'), 'utf8')).toBe('changed');
+    expect(readTasks(dir).filter(task => task.status === 'open')).toEqual([]);
+    const notes = readReceipt(dir, id).filter(event => event.event === 'note' && event.step_id === step.id);
+    expect(notes).toMatchObject([{ maintainer_only: true, text: expect.stringContaining('no file was changed') }]);
+    const copies = /Copies from before that upgrade: (\S+)\.$/.exec(String(notes[0].text))![1];
+    expect(fs.readFileSync(path.join(at, copies, '.hermit/HEARTBEAT.md'), 'utf8')).toBe('as it was');
+  }
+}));
+
+test('a blocked upgrade is finalized at once when it finishes, and a note to the operator is not checked', withDir(async cwd => {
+  const { dir, id, root, list } = fixture(cwd, '1. Tell the operator.\n\n2. **Operator action required:** Restart it.\n\n');
+  const run = () => upgradeRun(dir, id, 'full', root, list);
+  await run();
+  const [step] = pendingStepWork(dir, buildPlan({ hermitDir: dir, pluginRoot: root, pluginListJsonPath: list }), root);
+  appendEvent(dir, id, 'restart_requested', { boot_id: 'one' });
+  nextStep(dir, id, [step]);
+  recordStep(dir, id, step, 'failed');
+  expect(await run()).toMatchObject({ state: 'blocked' });
+  recordStep(dir, id, step, 'done');
+  fs.writeFileSync(path.join(dir, 'HEARTBEAT.md'), 'lab file');
+  expect(await run()).toMatchObject({ state: 'finalized' });
+  expect(join(dir, id)).toMatchObject({ state: 'finalized', stage: 'finalized' });
+  expect(readLedger(dir).find(row => row.kind === 'marker')).toMatchObject({ status: 'done', touched: [] });
 }));
 
 test('full stops at the first prose instruction', withDir(async cwd => {

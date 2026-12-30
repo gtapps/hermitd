@@ -257,9 +257,7 @@ export function planLedger(dir: string, sources: StepSource[]) {
   return { steps, hashDrift };
 }
 
-type StepDecisionKind = 'scope' | 'failure';
-
-export function openStepDecision(dir: string, id: string, stepId: string, kind: StepDecisionKind, question: string, options: string[]): string {
+export function openStepDecision(dir: string, id: string, stepId: string, kind: 'failure', question: string, options: string[]): string {
   const result = mutateTask(dir, 'open', undefined, {
     title: question, done: 'Answer recorded and upgrade instruction resolved', requester: 'agent',
     'waiting-on': 'admin', 'dedupe-key': `upgrade:${id}:${stepId}:${kind}`,

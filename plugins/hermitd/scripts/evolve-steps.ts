@@ -1,16 +1,17 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { protectedMutation } from './settings-gate';
 import { buildPlan, resolveChangelogRoot, type ClassifiedFile } from './evolve-plan';
 import { hermitDir } from './lib/cc-compat';
 import { emitJson, exitError, failJson } from './lib/cli';
-import { closeAnsweredTask, decodeDecision, readTasks } from './lib/tasks';
+import { closeAnsweredTask, decodeDecision, mutateTask, readTasks } from './lib/tasks';
 import {
-  actorName, appendEvent, CLAIM_STALE_MS, claimStep, join, listAttempts, readReceipt, releaseClaim, withLock,
+  actorName, appendEvent, attemptDir, CLAIM_STALE_MS, claimStep, join, listAttempts, readReceipt, releaseClaim, withLock,
   type ReceiptEvent,
 } from './lib/upgrade-attempt';
-import { STEP_STATUSES, askedAfter, stepDeferral, stepReceipt, rowDecision, openStepDecision, latestLedgerRows, readLedger, recordLedgerRow, recordedAnswer, type LedgerRow, type PendingStep, type StepStatus } from './lib/upgrade-ledger';
+import { STEP_STATUSES, askedAfter, stepDeferral, stepReceipt, rowDecision, latestLedgerRows, readLedger, recordLedgerRow, recordedAnswer, type LedgerRow, type PendingStep, type StepStatus } from './lib/upgrade-ledger';
 import { stepArgv } from './lib/upgrade-steps';
-import { auditScope, resolveScope, snapshotOperatorFiles } from './lib/upgrade-scope';
+import { auditScope, endStep, startStep, type UnlistedFile } from './lib/upgrade-scope';
 import { sha256 } from './lib/hash';
 
 const ownRoot = path.resolve(import.meta.dir, '..');
@@ -38,14 +39,8 @@ export function pendingStepWork(dir: string, plan: ReturnType<typeof buildPlan>,
 
 type Deferral = { instruction?: string; options: string[]; skipped?: string; task_id?: string; generation?: number };
 type ExecResult = { exit_code: number; output: string; ok: boolean };
-function stepTouches(dir: string, id: string, step: PendingStep): string[] {
-  if (step.id.endsWith('#docker-entrypoint')) return [...step.touches, 'docker-entrypoint.hermit-local.sh'];
-  if (step.marker !== 'leftover_check') return step.touches;
-  const files = readReceipt(dir, id).filter(event => event.event === 'finding')
-    .flatMap(event => Array.isArray(event.examples) ? event.examples : [])
-    .flatMap(example => typeof example === 'string' ? [example.replace(/:\d+$/, '')]
-      : typeof example?.file === 'string' ? [example.file] : []);
-  return [...new Set([...step.touches, ...files])];
+function stepTouches(step: PendingStep): string[] {
+  return step.id.endsWith('#docker-entrypoint') ? [...step.touches, 'docker-entrypoint.hermit-local.sh'] : step.touches;
 }
 
 function attemptActor(dir: string, id: string): string {
@@ -121,17 +116,6 @@ function resolveDecisionTasks(dir: string, rows: LedgerRow[]) {
     const events = receipts.get(row.attempt_id) ?? [];
     const link = rowDecision(rows, row, events);
     if (!link) continue;
-    if (link.decision_kind === 'scope') {
-      // A later audit may have restored entirely different files. Older
-      // receipts lack a task id, so require the immediately preceding audit
-      // and its files in the terminal write.
-      const audit = events[events.indexOf(link) - 1];
-      const legacy = terminal.scope_task_id === undefined && row === prior.at(-1) &&
-        audit?.event === 'scope_violation' && Array.isArray(audit.files) && audit.files.length &&
-        audit.files.every(file => end.touched.includes(file));
-      if (end.status !== 'skipped' && (legacy || terminal.scope_task_id === link.task_id)) links.push(link);
-      continue;
-    }
     links.push(link);
     // The next application can itself defer for a different question.
     const next = sequence[position + 1] ?? end;
@@ -185,7 +169,7 @@ function resolveDecisionTasks(dir: string, rows: LedgerRow[]) {
 
 export function recordStep(
   dir: string, id: string, step: PendingStep, status: StepStatus,
-  options: { verify?: string; deferred?: Deferral; touched?: string[]; scopeResolved?: boolean; scopeTaskId?: string } = {},
+  options: { verify?: string; deferred?: Deferral; touched?: string[] } = {},
 ): StepStatus {
   return withLock(dir, 'step_record', () => {
     const owner = attemptActor(dir, id);
@@ -195,20 +179,15 @@ export function recordStep(
     const deferred = options.deferred;
     if (status === 'deferred' && (!deferred || deferred.options.length < 2)) throw new Error('missing_decision');
     let touched = options.touched ?? [];
-    if (!options.scopeResolved) {
-      const scope = auditScope(dir, id, step.id, stepTouches(dir, id, step), step.kind);
-      touched = step.legacy_scope ? [...scope.touched, ...scope.files] : scope.touched;
-      if (scope.files.length && !step.legacy_scope) {
-        status = 'failed';
-        appendEvent(dir, id, 'scope_violation', { step_id: step.id, files: scope.files, saved_to: scope.saved_to });
-        const options = ['Keep changes', 'Revert changes'];
-        const instruction = `Keep or revert the upgrade’s changes to ${scope.files.join(', ')}?`;
-        const task_id = openStepDecision(dir, id, step.id, 'scope', instruction, options);
-        appendEvent(dir, id, 'deferred', {
-          source: `${step.plugin}@${step.version}`, step_id: step.id, instruction, options, task_id,
-          generation: 1, skipped: 'changes retained pending the operator’s decision', decision_kind: 'scope',
-        });
-      }
+    let unlisted: UnlistedFile[] = [];
+    if (!options.touched) {
+      const scope = auditScope(dir, id, step.id, stepTouches(step), step.kind);
+      touched = scope.touched;
+      if (!step.legacy_scope) unlisted = scope.unlisted;
+      if (unlisted.length) appendEvent(dir, id, 'note', {
+        source: `${step.plugin}@${step.version}`, step_id: step.id, operator_action: false, host_command: false, maintainer_only: true,
+        text: `Files changed during this step that it did not list: ${unlisted.map(({ file, copy }) => `${file} (${copy ? `as it was: ${copy}` : 'new'})`).join(', ')}. The upgrade went on. If a change is unwanted, ask the agent to put the file back.`,
+      });
     }
     if (status === 'deferred') {
       appendEvent(dir, id, 'deferred', {
@@ -226,8 +205,9 @@ export function recordStep(
     const prior = unresolved(row) ? [] : readLedger(dir).filter(r => r.step_id === step.id);
     recordLedgerRow(dir, row);
     appendEvent(dir, id, 'step', {
-      ...fields, resume_task_id: step.resume_task_id, scope_task_id: options.scopeTaskId ?? null,
+      ...fields, resume_task_id: step.resume_task_id, unlisted_files: unlisted,
     });
+    endStep(dir, id, step.id);
     if (claim) releaseClaim(dir, id, owner);
     if (prior.length) resolveDecisionTasks(dir, [...prior, row]);
     return status;
@@ -250,7 +230,7 @@ export async function runScriptStep(dir: string, id: string, step: PendingStep, 
     if (scriptDisposition(path.dirname(dir), step) === 'prose') return { status: 'prose' as const };
     const previous = readLedger(dir).findLast(row => row.step_id === step.id);
     if (previous && ['done', 'skipped', 'deferred', 'reverted'].includes(previous.status)) return { status: previous.status };
-    snapshotOperatorFiles(dir, id);
+    startStep(dir, id, step.id, step.interrupted);
     const verify = () => execute(dir, pluginRoot, stepArgv(step.verify!));
     if (step.interrupted) {
       const result = await verify();
@@ -277,15 +257,43 @@ export function nextStep(dir: string, id: string, steps: PendingStep[]) {
       if (step.kind === 'script' && scriptDisposition(path.dirname(dir), step) === 'script') continue;
       const owner = attemptActor(dir, id);
       if (!claimStep(dir, id, step.id, owner)) return { status: 'claimed' };
-      snapshotOperatorFiles(dir, id);
+      startStep(dir, id, step.id, step.interrupted);
       if (!step.interrupted) appendEvent(dir, id, 'step_started', { step_id: step.id, kind: 'prose' });
       return {
         id: step.id, text: resolveChangelogRoot(step.text, step.plugin_root), plugin_root: step.plugin_root,
-        touches: stepTouches(dir, id, step), interrupted: !!step.interrupted,
+        touches: stepTouches(step), interrupted: !!step.interrupted,
       };
     }
     return { status: 'none' };
   }, { attemptId: id });
+}
+
+function recordedStep(row: LedgerRow, event: ReceiptEvent): PendingStep {
+  const [plugin, version] = String(event.source).split('@');
+  return { id: row.step_id, kind: row.kind, plugin, version, text: '', hash: row.hash, touches: [], plugin_root: ownRoot };
+}
+
+/**
+ * Closes the "Keep or revert" questions of earlier versions and leaves the files as they are. This cannot be an
+ * upgrade step: an open one stops the upgrade before any later step runs.
+ */
+export function closeScopeQuestions(dir: string, id: string): void {
+  const ledger = readLedger(dir);
+  for (const row of new Map(ledger.map(entry => [entry.step_id, entry])).values()) {
+    const event = row.status === 'failed' && stepDeferral(dir, ledger.filter(r => r.step_id === row.step_id));
+    if (!event || event.decision_kind !== 'scope') continue;
+    const copies = path.join(attemptDir(dir, event.attempt_id), 'before');
+    // The step is recorded last, so an interrupted pass is done again rather than lost.
+    if (!readReceipt(dir, id).some(e => e.event === 'note' && e.step_id === row.step_id)) appendEvent(dir, id, 'note', {
+      source: event.source, step_id: row.step_id, operator_action: false, host_command: false, maintainer_only: true,
+      text: `An earlier upgrade asked: "${event.instruction}" The question is closed and no file was changed. If a change is unwanted, ask the agent to put the file back.` +
+        (fs.existsSync(copies) ? ` Copies from before that upgrade: ${path.relative(path.dirname(dir), copies)}.` : ''),
+    });
+    if (readTasks(dir).some(task => task.id === event.task_id && task.status === 'open')) {
+      mutateTask(dir, 'cancel', String(event.task_id), { local: true }, 'Upgrades no longer ask this. The files were left as they are.');
+    }
+    recordStep(dir, id, recordedStep(row, event), 'done', { touched: [] });
+  }
 }
 
 export function resumeStep(dir: string, id: string, stepId: string) {
@@ -308,27 +316,10 @@ export function resumeStep(dir: string, id: string, stepId: string) {
     if (answer === null) throw new Error('decision_not_recorded');
     if (event.decision_kind === 'failure' && answer === 'Skip') {
       if (latest?.status !== 'failed') throw new Error('step_not_failed');
-      const [plugin, version] = String(event.source).split('@');
-      recordStep(dir, id, {
-        id: stepId, kind: latest.kind, plugin, version, text: '', hash: latest.hash, touches: [], plugin_root: ownRoot,
-      }, 'skipped', { touched: latest.touched, scopeResolved: true });
+      recordStep(dir, id, recordedStep(latest, event), 'skipped', { touched: latest.touched });
       return { id: stepId, task_id: event.task_id, status: 'skipped' };
     }
-    if (event.decision_kind === 'scope') {
-      if (latest?.status !== 'failed') throw new Error('step_not_failed');
-      if (!['Keep changes', 'Revert changes'].includes(answer)) throw new Error('decision_not_recorded');
-      const resolution = resolveScope(dir, id, stepId, answer === 'Keep changes', event.attempt_id);
-      if (resolution.status !== 'operator_edit_required') {
-        const [plugin, version] = String(event.source).split('@');
-        const step: PendingStep = {
-          id: stepId, kind: latest.kind, plugin, version, text: '', hash: latest.hash, touches: [], plugin_root: ownRoot,
-        };
-        recordStep(dir, id, step, resolution.status, {
-          touched: [...new Set([...latest.touched, ...resolution.files])], scopeResolved: true, scopeTaskId: task.id,
-        });
-      }
-      return { id: stepId, task_id: event.task_id, ...resolution };
-    }
+    startStep(dir, id, stepId);
     return { id: stepId, task_id: event.task_id, generation, answer, instruction: event.instruction };
   }, { attemptId: id });
 }
@@ -374,7 +365,8 @@ async function main(): Promise<void> {
     } else if (option !== undefined) exitError('usage');
     const effective = step.kind === 'script' && scriptDisposition(path.dirname(dir), step) === 'prose' ? { ...step, kind: 'prose' as const } : step;
     const status = recordStep(dir, id, effective, outcome as StepStatus, { deferred });
-    emitJson({ id: stepId, status });
+    const unlisted = readReceipt(dir, id).findLast(e => e.event === 'step' && e.step_id === stepId)?.unlisted_files as UnlistedFile[];
+    emitJson({ id: stepId, status, ...(unlisted.length ? { unlisted_files: unlisted } : {}) });
   }
   exitError('usage');
 }
