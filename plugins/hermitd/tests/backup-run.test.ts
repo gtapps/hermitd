@@ -918,3 +918,13 @@ test('transcripts and prompt history of a Claude config folder inside the reposi
   await run(g);
   expect(trackedFiles(g.root)).toContain('.claude/projects/plan.md');
 });
+
+for (const remote of ['bad:CANARY', 'file://CANARY@localhost/missing-repo']) {
+  test(`backup errors omit the URL login for ${remote.split(':')[0]}`, async () => {
+    const f = fixture({ remote });
+    const result = await run(f, 'run', [], { GIT_TRACE: '1' });
+    expect(status(f).push).toBe('failed');
+    expect(status(f).last_push_error).not.toContain('CANARY');
+    expect(result.stdout).not.toContain('CANARY');
+  });
+}

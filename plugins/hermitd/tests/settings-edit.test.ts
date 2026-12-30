@@ -1891,3 +1891,11 @@ describe('allowed_users receipt', () => {
     expect(await teamchat.edit('set', 'channels.teamchat.enabled', 'false')).toBe('OK');
   });
 });
+
+test('changing a bad backup remote still fails without echoing either value', async () => {
+  const file = seedConfig(freshDir(), { backup: { remote: 'CANARY1' } });
+  const result = await runEdit({ args: [file, 'set', 'backup.remote', 'CANARY2'] });
+  expect(result.stdout).toContain('backup.remote');
+  expect(result.stdout).not.toContain('CANARY');
+  expect(readConfig(file).backup.remote).toBe('CANARY1');
+});

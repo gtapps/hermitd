@@ -2,7 +2,7 @@ import { ACCESS_MARK, accessMark, accessProblems, inactiveAccess, isConverted, i
 import fs from 'node:fs';
 import { CHANNEL_FORMATS } from './lib/channel-format';
 import { linkHost } from './lib/browser-link';
-import { TABLE, specAt, acceptsNull, isPlainObject, REQUIRED_KEYS, type Spec } from './lib/config-read';
+import { parseConfigJson, TABLE, specAt, acceptsNull, isPlainObject, REQUIRED_KEYS, type Spec } from './lib/config-read';
 import { parseDuration, isUsableTimeZone } from './lib/time';
 import path from 'node:path';
 import { safeForLLM } from './lib/sanitize';
@@ -11,7 +11,7 @@ import { validateExpectArtifact } from './lib/routines/run-record';
 import { validatePrecheckValue, validatePrecheckTimeout, BUILTIN_REFLECT, BUILTIN_DOCTOR, BUILTIN_LATER, BUILTIN_DREAM, HOLD_NOTE_MAX } from './lib/routines/gate';
 import { ENV_VAR_RE, SHELL_NAME_RE, DIRECT_SEND_CHANNELS, isDict, pluginScriptPath } from './lib/channel-config';
 import { isKey } from './lib/conversation-key';
-import { toPushUrl } from './lib/backup';
+import { INVALID_REMOTE, toPushUrl } from './lib/backup';
 import { CUSTOM_CHECK_ID, MAX_CUSTOM_CHECKS, MAX_CUSTOM_CHECK_TIMEOUT_S, validCheckTimeout } from './lib/doctor-custom-checks';
 import { ENV_ID, ENV_NAME } from './lib/cloud-bindings';
 import { accountErrors } from './lib/accounts';
@@ -563,7 +563,7 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
       else if (neverFires(backup.schedule)) warnings.push(`backup.schedule: "${backup.schedule}" never fires: no date matches it`);
     }
     if (typeof backup.remote === 'string' && backup.remote.trim() && !toPushUrl(backup.remote)) {
-      errors.push(`backup.remote: "${backup.remote}" is not a pushable remote; use https://, git@host:path, ssh://, file:// or an absolute path`);
+      errors.push(INVALID_REMOTE);
     }
     for (const v of Array.isArray(backup.include) ? backup.include : []) {
       if (!VALID_BACKUP_INCLUDE.includes(v)) errors.push(`backup.include: "${v}" not in [${VALID_BACKUP_INCLUDE.join(', ')}]`);
@@ -718,9 +718,9 @@ function main() {
 
       let config: Json;
       try {
-        config = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+        config = parseConfigJson(fs.readFileSync(filePath, 'utf8'));
       } catch (e: any) {
-        process.stderr.write(`[config-validate] FAIL: config.json is not valid JSON — ${safeForLLM(e.message)}\n`);
+        process.stderr.write(`[config-validate] FAIL: ${safeForLLM(e.message)}\n`);
         process.exit(2);
       }
 

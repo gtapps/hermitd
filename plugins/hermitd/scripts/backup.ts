@@ -28,10 +28,11 @@ import { readRuntimeJson } from './lib/runtime';
 import { flagValue, isHelp, printJson, printUsage, exitError, readJson, snakeToken } from './lib/cli';
 import { writeFileAtomic } from './lib/md-write';
 import { defaultConfigDir } from './lib/setup-token';
-import { safe } from './lib/sanitize';
+import { maskUrlLogins, safe } from './lib/sanitize';
 import { utcISOStamp } from './lib/time';
 import {
   CRED_HELPER_ARGS,
+  INVALID_REMOTE,
   STATE,
   type Json,
   type RefusedPath,
@@ -311,7 +312,7 @@ function doPush(root: string, backup: Json, status: Json): void {
   }
   const target = toPushUrl(backup.remote);
   if (!target) {
-    failPush(status, `unusable remote "${safe(backup.remote)}"`);
+    failPush(status, INVALID_REMOTE);
     return;
   }
   if (hostRepoRemotes(root).has(normalizeRemote(backup.remote) ?? '')) {
@@ -354,7 +355,7 @@ function doPush(root: string, backup: Json, status: Json): void {
     status.last_push_error = 'remote has commits this agent lacks: reconcile manually (docs/backup.md)';
   } else {
     status.push = 'failed';
-    status.last_push_error = safe(res.stderr).slice(0, 200) || 'push failed';
+    status.last_push_error = safe(maskUrlLogins(res.stderr)).slice(0, 200) || 'push failed';
   }
 }
 

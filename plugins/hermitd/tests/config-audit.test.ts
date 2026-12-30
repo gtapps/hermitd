@@ -286,3 +286,16 @@ describe('readHistory', () => {
     });
   });
 });
+
+test('URL logins are masked before clipping and in parent writes and array diffs', () => withDir(dir => {
+  const url = 'https://user:p@ss!$:%23/#?" CANARY@host/repo';
+  const git = 'git@host:path ssh://git@host https://host/@scope https://host:8080/a?e=x@y';
+  auditConfigChange(dir, { leaf: 'https://CANARY@host', list: [{ id: url }] }, {
+    leaf: url, parent: { urls: [url] }, list: [{ id: url, [url]: true }], git,
+    long: 'https://CANARY' + 'x'.repeat(150) + '@host',
+  }, 'test');
+  const log = rows(dir);
+  expect(JSON.stringify(log)).not.toContain('CANARY');
+  expect(log[0]).toMatchObject({ old: 'https://***@host', new: 'https://***@host/repo' });
+  expect(log.find(r => r.path === 'git').new).toBe(git);
+}));

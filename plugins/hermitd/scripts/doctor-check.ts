@@ -21,7 +21,7 @@ import { accessMarkError, inactiveAccessWarning, validate } from './validate-con
 import { kStr } from './lib/format';
 import { costIndexPath, readCostIndex, scanKeepaliveWindow, scanRoutineLedger } from './lib/cost-log';
 import { costLogPath, resolveProjection, transcriptDirFor, memoryDirFor } from './lib/cc-compat';
-import { readSettledConfig, readConfigOrNull, readConfigRaw, configExists } from './lib/config-read';
+import { parseConfigJson, readSettledConfig, readConfigOrNull, readConfigRaw, configExists } from './lib/config-read';
 import { resolvePricing, PRICING_VERIFIED } from './lib/pricing';
 import { HERMIT_OUTPUT_STYLE, VOICE_FILE_REL, voiceFileExists, resolvePersistedStyle, outputStyleFor } from './lib/voice';
 import { claudeStateFile } from './lib/setup-token';
@@ -145,7 +145,7 @@ function checkConfig(p: DoctorPaths = PATHS) {
     if (!fs.existsSync(configPath)) {
       return { id: 'config', status: 'fail', detail: 'config.json not found. Run /hermitd:hatch' };
     }
-    const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    const config = parseConfigJson(fs.readFileSync(configPath, 'utf8'));
     const { errors, warnings } = validate(config);
     if (errors.length > 0) {
       // No command writes the mark that turns the access settings on, and the error says what to do instead.
