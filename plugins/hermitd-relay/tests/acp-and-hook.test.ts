@@ -473,12 +473,33 @@ describe('ACP adapter', () => {
     await a.close();
   });
 
+  test('an unclaimed notice pauses the keep-alive and a resumed session gets it again', async () => {
+    const a = await adapter([], 2, undefined, '40,60000');
+    a.write({ jsonrpc: '2.0', id: 2, method: 'session/new', params: { cwd: dir } });
+    const other = (await a.next(m => m.id === 2)).result.sessionId;
+    const more = async (sessionId: string) => {
+      const target = keepAlives(a, sessionId).length + 3;
+      for (let i = 0; i < 250 && keepAlives(a, sessionId).length < target; i++) await Bun.sleep(20);
+      expect(keepAlives(a, sessionId).length).toBeGreaterThanOrEqual(target);
+    };
+    a.write({ jsonrpc: '2.0', id: 3, method: 'session/prompt', params: { sessionId: a.sid, prompt: [{ type: 'text', text: '!relay-wake abcdefgh' }] } });
+    await a.next(m => m.id === 3);
+    const waiting = keepAlives(a, a.sid).length;
+    await more(other);
+    expect(keepAlives(a, a.sid)).toHaveLength(waiting);
+    a.write({ jsonrpc: '2.0', id: 4, method: 'session/close', params: { sessionId: a.sid } });
+    a.write({ jsonrpc: '2.0', id: 5, method: 'session/resume', params: { sessionId: a.sid, cwd: dir } });
+    await a.next(m => m.id === 5);
+    await more(a.sid);
+    await a.close();
+  });
+
   test('the keep-alive stops at its limit and a late result restarts it', async () => {
-    const a = await adapter([], 2, undefined, '40,400');
+    const a = await adapter([], 2, undefined, '100,2000');
     await a.next(m => m.params?.update?.sessionUpdate === 'session_info_update');
-    await Bun.sleep(600);
+    await Bun.sleep(2500);
     const stopped = keepAlives(a, a.sid).length;
-    await Bun.sleep(200);
+    await Bun.sleep(400);
     expect(keepAlives(a, a.sid)).toHaveLength(stopped);
     const late = { chat_id: `acp:${a.sid}`, reply_to: 'old', late: true, text: 'done' };
     expect(await (await a.api('POST', '/send', late)).json()).toMatchObject({ ok: true });

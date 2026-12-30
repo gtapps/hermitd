@@ -222,7 +222,7 @@ The ACP adapter and relay negotiate this automatically over authenticated HTTP. 
 
 With no prompt open, the default `--late-results=auto` sends a delayed result immediately in its connected ACP v2 session. ACP v1 sessions and disconnected adapters keep the result for the next message.
 
-T3 Code closes a conversation after two idle minutes. With `auto` on ACP v2, the adapter sends an empty session update every minute while no prompt is open, for up to four hours after the last activity, so T3 stays connected and late results arrive. After that, results wait for your next message. While connected, the adapter keeps its port in use.
+T3 Code closes a conversation after two idle minutes. With `auto` on ACP v2, the adapter sends an empty session update every minute while no prompt is open, for up to four hours after the last activity, so T3 stays connected and late results arrive. After four hours the updates stop. Once T3 disconnects, results wait for your next message. While connected, the adapter keeps its port in use.
 
 T3's own `/clear` starts a new conversation in T3 but does not clear the agent's context. Send `!clear` for that. It clears the context for every chat and needs the `session:clear` right. Results owed to the conversation before T3's `/clear` stay `pending` and are not shown. Ask the agent for them.
 
