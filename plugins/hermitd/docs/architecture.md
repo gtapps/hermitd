@@ -189,7 +189,7 @@ your-project/
 │   │   └── .lifecycle.lock           # Always-on lifecycle lock (hermitd-start-owned)
 │   ├── bin/hermitd-start, hermitd-stop
 │   ├── config.json
-│   ├── INSTRUCTIONS.md       # Human-curated context — never edit autonomously; always confirm changes
+│   ├── INSTRUCTIONS.md       # Human-curated context; the agent edits it only when someone who may change it asks
 │   └── HEARTBEAT.md
 └── CLAUDE.md (operator-authored project guidance)
 ```

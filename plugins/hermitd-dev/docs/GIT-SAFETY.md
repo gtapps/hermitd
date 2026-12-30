@@ -71,14 +71,7 @@ A `PreToolUse` hook on `Edit`/`Write` for the `claude --worktree` workflow. When
 
 `/hatch` defaults to installing strict and offers an explicit opt-out. Once strict, re-running `/hatch` never silently downgrades.
 
-To change the profile manually:
-
-```
-/hermitd:hermit-settings env
-→ set AGENT_HOOK_PROFILE to strict (or standard / minimal)
-```
-
-Or edit `.hermit/config.json` directly: `"env": { "AGENT_HOOK_PROFILE": "strict" }`.
+To change the profile manually, set `AGENT_HOOK_PROFILE` under `env` in `.hermit/config.json` (for example, `"env": { "AGENT_HOOK_PROFILE": "strict" }`) and restart the agent. `/hermitd:hermit-settings env` refuses this key, and an always-on start never goes below `standard`.
 
 ---
 
