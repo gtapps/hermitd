@@ -1681,7 +1681,8 @@ describe('hermit-evolve delegation contract', () => {
     expect(skill).toContain('request-restart --when-quiet --expect hermitd=<target-version>');
     expect(skill).not.toContain('"fallback":"findings"');
     expect(skill).toContain('--pending-notes 0');
-    expect(skill).toContain('When the answer has a `relay` field, whatever its `status`, send the message to every chat that field names, as [outbound.md](../channel-responder/outbound.md) describes.');
+    expect(skill).toContain('each as its own message. When an answer has a `relay` field, whatever its `status`, send that message to every chat the field names, as [outbound.md](../channel-responder/outbound.md) describes.');
+    expect(skill).toContain('Go on to the saved questions either way.');
     expect(skill).toContain('After `status: "relay"`, once all those replies went out, run the command again without `maintainer`.');
     expect(skill).toContain('the notes are sent again at the next start');
     expect(skill).toContain('For `partial`, send no receipt notes and record no `reported`');

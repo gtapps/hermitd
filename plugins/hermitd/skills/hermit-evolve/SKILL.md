@@ -61,13 +61,13 @@ the report.
 
 If Upgrade Instructions reported `restart_required` in receipt notes, use that route even when reconciliation reports healthy; do not re-arm against the previous resident prompt.
 
-**Deliver the result.** In this order, each as its own message:
+**Deliver the result.** In this order, each as its own message. When an answer has a `relay` field, whatever its `status`, send that message to every chat the field names, as [outbound.md](../channel-responder/outbound.md) describes.
 
-1. **Summary.** Return it in the invoking conversation for a typed run, keeping host commands and `maintainer_only` notes for the maintainer. For an unattended run, send the plain summary through `channel-send.ts --notice` as `{"kind":"maintenance","client":"<summary>"}`. If it did not land, add its notes to the next message.
+1. **Summary.** Return it in the invoking conversation for a typed run, keeping host commands and `maintainer_only` notes for the maintainer. For an unattended run, send the plain summary through `channel-send.ts --notice` as `{"kind":"maintenance","client":"<summary>"}`. If it neither landed nor had a `relay`, add its notes to the next message.
 2. **Notes for the maintainer.** Pipe host commands and `maintainer_only` notes as `{"maintainer":"<message>","runner_end":"<runner_end>","last_event":"<last_event>"}` to `.hermit/bin/hermitd-run upgrade-attempt event <id> reported --stdin`. It sends the message where the lab sends technical detail and to no other chat, and records the report once it landed. With nothing for the maintainer, leave `maintainer` out. On `missing_field:maintainer`, notes are still unsent: send them. With no receipt, use `channel-send.ts --notice` and `{"maintainer":"<message>"}` instead.
    - When no chat took it (`route: "findings"`, or `reason` is `host_only` or `no_reachable_channel`), also write it in this conversation, which only the terminal and the Claude app show.
-   - When the answer has a `relay` field, whatever its `status`, send the message to every chat that field names, as [outbound.md](../channel-responder/outbound.md) describes. After `status: "relay"`, once all those replies went out, run the command again without `maintainer`.
-   - After any other answer with `reported: false`, stop there: the notes are sent again at the next start.
+   - After `status: "relay"`, once all those replies went out, run the command again without `maintainer`.
+   - After any other answer with `reported: false`, do not record the report: the notes are sent again at the next start. Go on to the saved questions either way.
 3. **Saved questions.** Send each as in **Deferrals**, with no notes in it.
 
 For `partial`, send no receipt notes and record no `reported`: the resumed run reports them once the work is done.
