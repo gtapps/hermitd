@@ -141,8 +141,9 @@ function withAlertsLock<T>(dir: string, fn: () => T): T {
 
 /**
  * Record the denial and, with notices on, open or extend this tool's 30-minute
- * window, in one critical section. With notices off the window stays untouched, so
- * the first denial after turning them on sends at once. Returns whether this denial
+ * window, in one critical section. With notices off no window opens or counts, so
+ * denials from that time never delay or inflate a later notice. A window opened
+ * before they were turned off still runs out its 30 minutes. Returns whether this denial
  * opens a window (and so sends), plus how many the previous window absorbed: the
  * only place that count can be truthful, since a burst's size isn't known when the
  * window opens.

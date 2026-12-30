@@ -5,4 +5,4 @@
 
 ### Upgrade Instructions
 
-1. Read `send.technical` and `routes` in `.hermit/config.json`. When `send.technical` names a route that is a chat, not only `host`, tell the person who manages the agent's settings once, in plain language: the agent no longer posts a message there each time auto mode denies a call, denials are still recorded and the weekly check still reports repeated ones, and `/hermitd:hermit-settings auto-mode-notice yes` turns the messages back on. Say nothing when `send.technical` is unset, empty or only `host`.
+1. Run `.hermit/bin/hermitd-run settings-edit .hermit/config.json get send`. When `technical` is missing, empty or only `host`, skip this step. Otherwise write one `upgrade-attempt note` with `maintainer_only: true`, in plain words, and change no setting: the agent no longer posts a message there each time auto mode denies a call, denials are still recorded and the weekly check still reports repeated ones, and `/hermitd:hermit-settings auto-mode-notice yes` turns the messages back on.
