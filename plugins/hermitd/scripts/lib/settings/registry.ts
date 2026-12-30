@@ -136,6 +136,8 @@ const ROWS: readonly SettingRow[] = [
     label: 'Push notifications', hint: 'doorbell when no channel is reachable' },
   { arg: 'prompt-waiting-notice', path: 'notices.prompt_waiting', group: 'Operational',
     label: 'Prompt waiting notice', hint: 'one chat notice when a permission prompt waits unanswered' },
+  { arg: 'auto-mode-notice', path: 'notices.auto_mode', group: 'Operational',
+    label: 'Auto mode notice', hint: 'one notice per tool every 30 minutes when auto mode denies a call; goes where technical messages go, which is the host unless a chat is set' },
   { arg: 'quality-gate', path: 'quality_gate.tier',
     group: 'Operational', label: 'Quality gate', hint: 'cleanup pass after an accepted-proposal build',
     tableExempt: true },
