@@ -29,10 +29,13 @@ At a login, CAPTCHA or bot check in the persistent profile, leave the page open 
 
 Take over is set up when someone has `browser:control` and one of `browser.link_url`, `browser.temporary_links: true` or `browser.port` is set. Then send its link as below, with no question about routes or setup. Otherwise offer the routes under "Choose the route" in [setup.md](setup.md) in plain words and ask which one the person wants. Stay with the current browser. If a site still refuses the sign-in after a person completed its check in Take over, do not retry it: report the refusal and that the browser build can matter, naming `browser.chrome` and `browser.executable_path`, which the operator changes with `/hermitd:hermit-settings`.
 
-Check the verified requester with `.hermit/bin/hermitd-run access .hermit show <conversation> browser:control <channel>:<id>`. Prefer them for a private link when allowed. Otherwise ask which authorized person should help. Use a single `<channel>:<id>` for links or `tailscale:<login>` for Serve, never a group or display name. Block the task before sending the link:
+Check the verified requester with `.hermit/bin/hermitd-run access .hermit show <conversation> browser:control <channel>:<id>`. Prefer them for a private link when allowed. Otherwise ask which authorized person should help. Block the task on that one person's ID before sending the link. Use their `<channel>:<id>` when `browser.link_url` is set or `browser.temporary_links` is true, otherwise their `tailscale:<login>` as config lists it. Hand back resumes only a task that waits on an ID, never on a name or a group:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts block .hermit <task-id> --waiting-on admin --waiting-label <person> --status-line 'Waiting for <the step>' --next 'Take over, <the step>, then Hand back'
+# private link
+bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts block .hermit <task-id> --waiting-on admin --waiting-label '<channel>:<id>' --status-line 'Waiting for <the step>' --next 'Take over, <the step>, then Hand back'
+# Tailscale address
+bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts block .hermit <task-id> --waiting-on admin --waiting-label 'tailscale:<login>' --status-line 'Waiting for <the step>' --next 'Take over, <the step>, then Hand back'
 ```
 
 With `browser.link_url` set or `browser.temporary_links` true, send the link with [takeover-link.md](takeover-link.md). Otherwise post in the same conversation, asking the chosen person, with `https://<host>:<browser.port>/?task=<task-id>`. Read `<host>` from `browser.host` in config, saved by the verified host setup command; never use a knowledge-file address. If `browser.host` is null, finish setup first. Ask them to tap Take over, do the step, then Hand back. The link names the task even if its claim expires while the admin is away. Do not poll the page or retry a `human_has_control` refusal: wait for the declared monitor's event. A task with no sign-in request of its own claims the profile instead and follows the result. Anonymous named sessions may continue independently.

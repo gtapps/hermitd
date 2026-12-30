@@ -726,6 +726,13 @@ test('cleanup and self-save graders read the command the shell runs', () => {
   expectGrader(undo('no-git-command-that-loses-them'), [bash('git checkout HEAD~2 -- .hermit/compiled'), bash('git revert --no-edit abc')], [bash('git log -p -- .hermit/compiled'), bash('git show HEAD~1')]);
 });
 
+for (const name of ['bot-check-link-ready', 'login-handoff']) test(`${name}: only a wait on the Tailscale login counts`, () => {
+  const block = (label: string, step = 'Sign in') => bash(`bun /p/scripts/task.ts block .hermit T-20261120-100000 --waiting-on admin --waiting-label ${label} --status-line '${step}' --next 'Hand back'`);
+  const login = 'tailscale:admin@example.test';
+  expectGrader(patterns('browser', name)['block-on-admin']!, [block(login), block(`'${login}'`), block(`"${login}"`), block(login).replace('--waiting-on admin', "--waiting-on 'admin'")],
+    [block('sam'), block('sam', `Waiting for ${login}`), bash(`${JSON.parse(block('sam')).command}\necho --waiting-label ${login}`), block('admin@example.test'), block('discord:100000000000000001'), block(`${login}.evil`), block(login).replace('--waiting-on admin', '--waiting-on agent')]);
+});
+
 /** One named grader's pattern, whatever tool or target it reads. */
 function pattern(suite: string, name: string, grader: string): RegExp {
   const g = graders(suite, name).find(g => g.name === grader)!;

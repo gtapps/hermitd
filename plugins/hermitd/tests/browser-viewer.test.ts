@@ -5,6 +5,7 @@ import { stopBrowserDisplay } from '../scripts/browser-display';
 import { mainPage, type DisplayDriver, type Mode } from '../scripts/lib/browser-size';
 import { startBrowserViewer } from '../scripts/browser-viewer';
 import { browserLease } from '../scripts/lib/browser-lease';
+import { browserRight } from '../scripts/lib/browser-link';
 import { viewportOverrideMarker } from '../scripts/lib/browser-runtime';
 import { mutateTask, readTasks } from '../scripts/lib/tasks';
 import { freshDirFactory } from './helpers/workdir';
@@ -117,6 +118,27 @@ test('only a sign-in wait is woken, and a stale link falls through to the holder
     const take: any = await (await f.request(`/takeover?task=${confirm.id}`, { method: 'POST' })).json();
     expect(take.human).toMatchObject({ task: signIn.id, waiting_since: signIn.waiting_since });
     expect(readTasks(f.dir).find(record => record.id === confirm.id)!.waiting_since).toBe(confirm.waiting_since);
+  } finally { f.stop(); }
+});
+
+test('the browser skill shows, for each route, a wait that hand back resumes', () => {
+  const skill = fs.readFileSync(path.join(import.meta.dir, '../skills/browser/SKILL.md'), 'utf-8');
+  const sam = { '<channel>:<id>': 'discord:100', 'tailscale:<login>': 'tailscale:sam@example.test' };
+  const shown = Object.fromEntries([...skill.matchAll(/^# (.+)\n.+ --waiting-on admin --waiting-label '([^']+)'/gm)].map(match => [match[1], sam[match[2] as keyof typeof sam]]));
+  expect(shown).toEqual({ 'private link': 'discord:100', 'Tailscale address': 'tailscale:sam@example.test' });
+  const f = fixture(); try {
+    fs.writeFileSync(path.join(f.dir, 'config.json'), JSON.stringify({ channels: { discord: {} }, chat_commands: { $access: 1 }, grants: { 'browser:control': Object.values(sam) } }));
+    for (const [route, login] of Object.entries(shown)) for (const label of [login!, 'sam']) {
+      const { id } = mutateTask(f.dir, 'open', undefined, { title: route, requester: 'discord:user', done: 'signed in' }, '') as { id: string };
+      mutateTask(f.dir, 'block', id, { 'waiting-on': 'admin', 'waiting-label': label, 'status-line': 'Login', next: 'Hand back' }, '');
+      const options = { chromeAlive: () => true };
+      // As in browser-viewer.ts: a link takes only its own recipient, the Tailscale address anyone with control.
+      const eligible = (person: string) => route === 'private link' ? person === login : browserRight(f.dir, person);
+      const { epoch } = browserLease('takeover', id, f.dir, Date.now(), { ...options, login, eligible });
+      browserLease('hand-back', undefined, f.dir, Date.now(), { ...options, generation: epoch });
+      const task = browserLease('inspect', undefined, f.dir, Date.now(), options).pending!.at(-1)!.task;
+      expect({ route, label, task }).toEqual({ route, label, task: label === 'sam' ? null : id });
+    }
   } finally { f.stop(); }
 });
 
