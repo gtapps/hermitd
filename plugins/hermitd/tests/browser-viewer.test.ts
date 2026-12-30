@@ -121,26 +121,24 @@ test('only a sign-in wait is woken, and a stale link falls through to the holder
   } finally { f.stop(); }
 });
 
-test('every admin wait the browser skill shows is one hand back resumes', () => {
-  const skill = path.join(import.meta.dir, '../skills/browser');
-  const labels = fs.readdirSync(skill).filter(file => file.endsWith('.md'))
-    .flatMap(file => [...fs.readFileSync(path.join(skill, file), 'utf-8').matchAll(/--waiting-on admin --waiting-label ('[^']+'|[^\s`]+)/g)].map(match => match[1]!.replaceAll("'", '')));
-  // Each placeholder as the skill defines it; any other one could be filled with a name.
-  const values: Record<string, string> = { '<channel>': 'discord', '<id>': '100', '<login>': 'sam@example.test', '<human.login>': 'tailscale:sam@example.test' };
-  const people = labels.map(label => label.replace(/<[^>]+>/g, key => values[key] ?? 'sam'));
-  expect(new Set(people)).toEqual(new Set(['discord:100', 'tailscale:sam@example.test']));
+test('the browser skill shows, for each route, a wait that hand back resumes', () => {
+  const skill = fs.readFileSync(path.join(import.meta.dir, '../skills/browser/SKILL.md'), 'utf-8');
+  const sam = { '<channel>:<id>': 'discord:100', 'tailscale:<login>': 'tailscale:sam@example.test' };
+  const shown = Object.fromEntries([...skill.matchAll(/^# (.+)\n.+ --waiting-on admin --waiting-label '([^']+)'/gm)].map(match => [match[1], sam[match[2] as keyof typeof sam]]));
+  expect(shown).toEqual({ 'private link': 'discord:100', 'Tailscale address': 'tailscale:sam@example.test' });
   const f = fixture(); try {
-    fs.writeFileSync(path.join(f.dir, 'config.json'), JSON.stringify({ channels: { discord: {} }, chat_commands: { $access: 1 }, grants: { 'browser:control': people } }));
-    const event = (label: string) => {
-      const { id } = mutateTask(f.dir, 'open', undefined, { title: label, requester: 'discord:user', done: 'signed in' }, '') as { id: string };
+    fs.writeFileSync(path.join(f.dir, 'config.json'), JSON.stringify({ channels: { discord: {} }, chat_commands: { $access: 1 }, grants: { 'browser:control': Object.values(sam) } }));
+    for (const [route, login] of Object.entries(shown)) for (const label of [login!, 'sam']) {
+      const { id } = mutateTask(f.dir, 'open', undefined, { title: route, requester: 'discord:user', done: 'signed in' }, '') as { id: string };
       mutateTask(f.dir, 'block', id, { 'waiting-on': 'admin', 'waiting-label': label, 'status-line': 'Login', next: 'Hand back' }, '');
       const options = { chromeAlive: () => true };
-      const { epoch } = browserLease('takeover', id, f.dir, Date.now(), { ...options, login: 'tailscale:sam@example.test', eligible: person => browserRight(f.dir, person) });
+      // As in browser-viewer.ts: a link takes only its own recipient, the Tailscale address anyone with control.
+      const eligible = (person: string) => route === 'private link' ? person === login : browserRight(f.dir, person);
+      const { epoch } = browserLease('takeover', id, f.dir, Date.now(), { ...options, login, eligible });
       browserLease('hand-back', undefined, f.dir, Date.now(), { ...options, generation: epoch });
-      return { id, task: browserLease('inspect', undefined, f.dir, Date.now(), options).pending!.at(-1)!.task };
-    };
-    for (const person of people) { const { id, task } = event(person); expect(task).toBe(id); }
-    expect(event('sam').task).toBeNull();
+      const task = browserLease('inspect', undefined, f.dir, Date.now(), options).pending!.at(-1)!.task;
+      expect({ route, label, task }).toEqual({ route, label, task: label === 'sam' ? null : id });
+    }
   } finally { f.stop(); }
 });
 
