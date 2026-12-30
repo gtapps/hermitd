@@ -58,6 +58,8 @@ if (!Number.isFinite(WAKE_TIMEOUT_MS) || WAKE_TIMEOUT_MS <= 0 || WAKE_TIMEOUT_MS
 // Just past the relay's own 10 s limit on each menu lookup.
 const MENU_WAIT_MS = Number(process.env.HERMITD_RELAY_TEST_MENU_WAIT_MS ?? 12000);
 const TURN_TIMEOUT_MS = Number(arg("turn-timeout-s", "1800")) * 1000;
+const [KEEP_ALIVE_MS, KEEP_ALIVE_LIMIT_MS] =
+  (process.env.HERMITD_RELAY_TEST_KEEP_ALIVE_MS ?? "60000,14400000").split(",").map(Number);
 
 const out = (m, callback) => process.stdout.write(JSON.stringify(m) + "\n", callback);
 const rid = () => crypto.randomBytes(6).toString("hex");
@@ -65,11 +67,8 @@ const rid = () => crypto.randomBytes(6).toString("hex");
 let v2 = false;
 const sessions = new Map();
 function update(sessionId, update, callback) {
-  // Workaround: T3 Code closes an idle session after two minutes unless the agent reports
-  // background work, and late results then wait. Only auto delivers them in the session. Remove once T3 has a keep-connected setting.
-  // ACP requires the list on every state update once an agent reports it.
-  if (v2 && LATE_RESULTS === "auto" && update.sessionUpdate === "state_update")
-    update.background = [{ type: "_agent" }];
+  const session = sessions.get(sessionId);
+  if (session) session.activeAt = Date.now();
   out({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update } }, callback);
 }
 function running(sid) {
@@ -135,6 +134,16 @@ const waitForEvent = (ms, res) => new Promise((resolve) => {
   // A relay that hung up is no longer polling.
   res.once("close", done);
 });
+
+// T3 Code closes a session after two idle minutes, and late results then wait. An empty info
+// update counts as activity there. Only auto delivers late results in the session.
+if (LATE_RESULTS === "auto") setInterval(() => {
+  for (const [sessionId, { activeAt }] of sessions) {
+    if (turns.has(sessionId) || wakes.has(sessionId) || Date.now() - activeAt >= KEEP_ALIVE_LIMIT_MS) continue;
+    // Written directly, so it does not extend its own limit.
+    out({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: { sessionUpdate: "session_info_update" } } });
+  }
+}, KEEP_ALIVE_MS).unref();
 
 function turnTimer(sid) {
   return setTimeout(() => endTurn(sid, "end_turn"), TURN_TIMEOUT_MS);
@@ -336,6 +345,7 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
         return out({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: "Invalid session ID" } });
       if (v2) sessions.set(sessionId, {
         info: { sessionId, cwd: p.cwd },
+        activeAt: Date.now(),
         // No transcript is retained. Remember retries for this active session only.
         submissions: sessions.get(sessionId)?.submissions ?? new Map(),
       });

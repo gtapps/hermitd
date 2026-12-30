@@ -32,10 +32,10 @@ require('node:diagnostics_channel').tracingChannel('net.server.listen').subscrib
 });
 `);
 
-async function startAdapter(extra: string[] = [], bindPort?: number, shortRetry = false, protocolVersion = 1, menuWaitMs?: string) {
+async function startAdapter(extra: string[] = [], bindPort?: number, shortRetry = false, protocolVersion = 1, menuWaitMs?: string, keepAliveMs?: string) {
   const preload = bindPort === undefined ? ['--require', reportPort] : [];
   const proc = Bun.spawn(['node', ...preload, path.join(ROOT, 'acp/hermit-acp.mjs'), `--secret-file=${secretFile}`, `--port=${bindPort ?? 0}`, `--media-dir=${path.join(dir, 'media')}`, ...extra],
-    { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', env: { ...process.env, HERMITD_RELAY_TEST_BIND_ATTEMPTS: shortRetry ? '2' : undefined, HERMITD_RELAY_TEST_MENU_WAIT_MS: menuWaitMs } });
+    { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', env: { ...process.env, HERMITD_RELAY_TEST_BIND_ATTEMPTS: shortRetry ? '2' : undefined, HERMITD_RELAY_TEST_MENU_WAIT_MS: menuWaitMs, HERMITD_RELAY_TEST_KEEP_ALIVE_MS: keepAliveMs } });
   cleanup.push(() => proc.kill());
   const lines: any[] = [];
   const drained = (async () => {
@@ -70,8 +70,8 @@ async function startAdapter(extra: string[] = [], bindPort?: number, shortRetry 
   return { write, next, api, lines, port, close, proc, drained };
 }
 
-async function adapter(extra: string[] = [], version = 1, menuWaitMs?: string) {
-  const a = await startAdapter(extra, undefined, false, version, menuWaitMs);
+async function adapter(extra: string[] = [], version = 1, menuWaitMs?: string, keepAliveMs?: string) {
+  const a = await startAdapter(extra, undefined, false, version, menuWaitMs, keepAliveMs);
   a.write({ jsonrpc: '2.0', id: 1, method: 'session/new', params: { cwd: dir, mcpServers: [] } });
   const sid = (await a.next((m) => m.id === 1)).result.sessionId as string;
   return { ...a, sid };
@@ -234,7 +234,6 @@ describe('ACP adapter', () => {
     expect(a.lines.some((m) => m.id === 2)).toBe(false);
     expect(await (await a.api('POST', '/idle', {})).json() as any).toEqual({ ok: true, ended: 1 });
     expect((await a.next((m) => m.id === 2)).result).toEqual({ stopReason: 'end_turn' });
-    for (const m of a.lines) if (m.params?.update) expect(m.params.update).not.toHaveProperty('background');
   });
 
   test('/idle leaves a turn open until the agent has replied in it', async () => {
@@ -291,8 +290,8 @@ describe('ACP adapter', () => {
     await a.next(m => m.params?.update?.messageId === `result-${first}`);
     await call(3, 'session/list');
     expect(updates().slice(3)).toMatchObject([
-      { state: 'idle', background: [{ type: '_agent' }] }, { state: 'running', background: [{ type: '_agent' }] }, { sessionUpdate: 'agent_message_chunk', content: { text: 'done\n\n' } },
-      { state: 'idle', background: [{ type: '_agent' }], stopReason: 'end_turn' },
+      { state: 'idle' }, { state: 'running' }, { sessionUpdate: 'agent_message_chunk', content: { text: 'done\n\n' } },
+      { state: 'idle', stopReason: 'end_turn' },
     ]);
     const second = (await call(4, 'session/prompt')).result.messageId;
     await poll();
@@ -336,7 +335,7 @@ describe('ACP adapter', () => {
     await a.next(m => m.id === 2);
     expect(a.lines.slice(-3)).toMatchObject([
       { params: { update: { sessionUpdate: 'replay_complete' } } },
-      { params: { update: { state: 'idle', background: [{ type: '_agent' }] } } }, { id: 2 },
+      { params: { update: { state: 'idle' } } }, { id: 2 },
     ]);
     await a.api('POST', '/describe', { chat_id: `acp:${sessionId}`, commands: [{ name: 'status', description: 'Status' }] });
     const invalid = [{ type: 'resource_link', name: 'missing URI' }];
@@ -447,14 +446,54 @@ describe('ACP adapter', () => {
     await a.close();
   });
 
-  test('v2 reports background work only in auto mode', async () => {
-    for (const mode of ['auto', 'hold', 'out-route']) {
-      const a = await adapter([`--late-results=${mode}`, '--out-route=matrix:bound'], 2);
-      a.write({ jsonrpc: '2.0', id: 2, method: 'session/resume', params: { sessionId: a.sid, cwd: dir } });
-      const idle = await a.next(m => m.params?.update?.state === 'idle');
-      expect(idle.params.update.background).toEqual(mode === 'auto' ? [{ type: '_agent' }] : undefined);
+  const keepAlives = (a: { lines: any[] }, sessionId: string) =>
+    a.lines.filter(m => m.params?.sessionId === sessionId && m.params.update?.sessionUpdate === 'session_info_update');
+
+  test('v2 keeps idle sessions active without reporting background work', async () => {
+    const a = await adapter([], 2, undefined, '40,60000');
+    await a.next(m => m.params?.update?.sessionUpdate === 'session_info_update');
+    expect(keepAlives(a, a.sid)[0].params).toEqual({ sessionId: a.sid, update: { sessionUpdate: 'session_info_update' } });
+    a.write({ jsonrpc: '2.0', id: 2, method: 'session/new', params: { cwd: dir } });
+    const other = (await a.next(m => m.id === 2)).result.sessionId;
+    a.write({ jsonrpc: '2.0', id: 3, method: 'session/prompt', params: { sessionId: a.sid, prompt: [{ type: 'text', text: 'hi' }] } });
+    await a.next(m => m.id === 3);
+    const open = keepAlives(a, a.sid).length;
+    const idle = keepAlives(a, other).length;
+    for (let i = 0; i < 250 && keepAlives(a, other).length < idle + 3; i++) await Bun.sleep(20);
+    expect(keepAlives(a, other).length).toBeGreaterThanOrEqual(idle + 3);
+    expect(keepAlives(a, a.sid)).toHaveLength(open);
+    a.write({ jsonrpc: '2.0', id: 4, method: 'session/close', params: { sessionId: other } });
+    await a.next(m => m.id === 4);
+    const closed = keepAlives(a, other).length;
+    a.write({ jsonrpc: '2.0', method: 'session/cancel', params: { sessionId: a.sid } });
+    for (let i = 0; i < 250 && keepAlives(a, a.sid).length < open + 3; i++) await Bun.sleep(20);
+    expect(keepAlives(a, a.sid).length).toBeGreaterThanOrEqual(open + 3);
+    expect(keepAlives(a, other)).toHaveLength(closed);
+    for (const m of a.lines) if (m.params?.update) expect(m.params.update).not.toHaveProperty('background');
+    await a.close();
+  });
+
+  test('the keep-alive stops at its limit and a late result restarts it', async () => {
+    const a = await adapter([], 2, undefined, '40,400');
+    await a.next(m => m.params?.update?.sessionUpdate === 'session_info_update');
+    await Bun.sleep(600);
+    const stopped = keepAlives(a, a.sid).length;
+    await Bun.sleep(200);
+    expect(keepAlives(a, a.sid)).toHaveLength(stopped);
+    const late = { chat_id: `acp:${a.sid}`, reply_to: 'old', late: true, text: 'done' };
+    expect(await (await a.api('POST', '/send', late)).json()).toMatchObject({ ok: true });
+    for (let i = 0; i < 250 && keepAlives(a, a.sid).length === stopped; i++) await Bun.sleep(20);
+    expect(keepAlives(a, a.sid).length).toBeGreaterThan(stopped);
+    await a.close();
+  });
+
+  test('v1, hold and out-route send no keep-alive', async () => {
+    await Promise.all([['auto', 1], ['hold', 2], ['out-route', 2]].map(async ([mode, version]) => {
+      const a = await adapter([`--late-results=${mode}`, '--out-route=matrix:bound'], Number(version), undefined, '20,60000');
+      await Bun.sleep(300);
+      expect(keepAlives(a, a.sid)).toEqual([]);
       await a.close();
-    }
+    }));
   });
 
   test.serial('v2 respects explicit hold and out-route choices', async () => {
@@ -592,7 +631,6 @@ describe('native ACP permissions', () => {
     await a.close();
     expect(a.lines.some(m => m.method === '$/cancel_request')).toBe(false);
     expect(a.lines.flatMap(m => m.params?.update?.state ?? [])).toEqual(['running', 'requires_action', 'running']);
-    for (const m of a.lines) if (m.params?.update?.state) expect(m.params.update.background).toEqual([{ type: '_agent' }]);
   });
 
   test('v2 withdraws unanswered permission requests before idle and ignores late decisions', async () => {
