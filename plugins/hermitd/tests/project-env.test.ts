@@ -348,6 +348,19 @@ describe.skipIf(!TMUX || isContainer())('agents sharing one tmux server', () => 
     } finally { h.close(); }
   });
 
+  test.each(['DISABLE_LOGIN_COMMAND', 'CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG'])('%s in .env wins over config.env, also on a restart from inside the agent', async (key) => {
+    const h = host();
+    try {
+      h.env('both', { '.env': `${key}=0\n` });
+      const file = path.join(h.roots.both, '.hermit/config.json');
+      const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+      fs.writeFileSync(file, JSON.stringify({ ...config, env: { ...config.env, [key]: '1' } }));
+      const first = await h.start('both');
+      expect(first.seen[key]).toBe('0');
+      expect((await h.start('both', first.seen)).seen[key]).toBe('0');
+    } finally { h.close(); }
+  });
+
   test('a restart from inside the agent uses the edited file and gives the server none of the old values', async () => {
     const h = host();
     try {

@@ -95,7 +95,7 @@ No chat gets the alert unless [`send.technical`](config-reference.md#access-and-
 When the computer is signed in to a different Claude account than the one the conversation started with, the agent continues the conversation by default. The new account then gets the old conversation's history. A sign-in through the agent's own `reauth` flow that switches accounts is different: the agent restarts with a new conversation.
 
 - **Start over:** run `hermitd restart --fresh` for a new conversation on the new account.
-- **Be asked first:** set [`CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG`](config-reference.md#env-environment-variables) to `"0"` and restart the agent before the account changes. Claude Code then asks on that computer, and chat messages wait until someone answers.
+- **Be asked first:** set [`CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG`](config-reference.md#env-environment-variables) to `"0"` and restart the agent before the account changes. Claude Code then asks on that computer, unless someone chose there not to be asked again, and chat messages wait until someone answers.
 
 ## Agent Runs in Auto Mode Instead of Bypass Mode
 

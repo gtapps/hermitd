@@ -1552,7 +1552,8 @@ async function main(): Promise<void> {
   if (!launcherEnv.HERMIT_RESIDENT) for (const name of shellSettings) clientEnv[name] = launcherEnv[name];
   const authMode = resolveAuthMode(config, defaultConfigDir());
   // Inside the agent these are the last launch's defaults, which would win over `config.env`.
-  if (launcherEnv.HERMIT_RESIDENT) for (const key of DIALOG_OFF_ENV_VARS) delete process.env[key];
+  // A value the project's `.env` gives does win over it, so that one stays.
+  if (launcherEnv.HERMIT_RESIDENT) for (const key of DIALOG_OFF_ENV_VARS) if (!(key in projectDefaults)) delete process.env[key];
   const configKeys = Object.keys(resolveHermitEnv(config));
   const priorRuntime = readRuntimeJson();
   const envKeysSeen = priorRuntime?.env_keys_seen;
