@@ -1536,9 +1536,11 @@ describe('channel-send rate limits', () => {
       const modulePath = path.resolve(import.meta.dir, '../scripts/lib/channel-send.ts');
       const proc = Bun.spawn([process.execPath, '-e', `
         import { sendToChannel } from ${JSON.stringify(modulePath)};
+        const deadlines = [], timeout = AbortSignal.timeout;
+        AbortSignal.timeout = ms => { deadlines.push(performance.now() + ms); return timeout.call(AbortSignal, ms); };
         const started = performance.now();
         const result = await sendToChannel(${JSON.stringify(hermit(wd.dir))}, ${JSON.stringify(text)}, ${JSON.stringify(opts)});
-        console.log(JSON.stringify({ result, elapsed: performance.now() - started }));
+        console.log(JSON.stringify({ result, deadlines, elapsed: performance.now() - started }));
       `], {
         env: { ...process.env, [`HERMIT_${platform.toUpperCase()}_API_URL`]: `http://127.0.0.1:${server.port}` },
         stdout: 'pipe', stderr: 'pipe',
@@ -1548,10 +1550,10 @@ describe('channel-send rate limits', () => {
       ]);
       expect(error).toBe('');
       expect(exitCode).toBe(0);
-      const { result, elapsed } = JSON.parse(output);
+      const { result, deadlines, elapsed } = JSON.parse(output);
       const healthFile = channelHealthPath(hermit(wd.dir));
       const health = fs.existsSync(healthFile) ? JSON.parse(fs.readFileSync(healthFile, 'utf8'))[platform] : undefined;
-      return { result, elapsed, requests, responseTimes, health, rows: channelRows(hermit(wd.dir)).rows };
+      return { result, deadlines, elapsed, requests, responseTimes, health, rows: channelRows(hermit(wd.dir)).rows };
     } finally {
       server.stop(true);
       wd.cleanup();
@@ -1634,14 +1636,14 @@ describe('channel-send rate limits', () => {
       expect(r.elapsed).toBeLessThan(3000);
     });
 
-    // A shared deadline ends near 4000 ms; a fresh retry budget would end past 5500 ms.
+    // Compares the deadlines set, not the time taken: a loaded runner fires the abort late.
     // The wide budget keeps a slow runner from ending at the 429 before the retry fits.
     test(`${platform}: retry shares the original timeout`, async () => {
       const r = await exercise(platform, [{ ...limited(platform, 1), delayMs: 500 }, { delayMs: 10_000 }], { timeoutMs: 4000 });
       expect(r.requests).toHaveLength(2); // the retry fit in the budget
       expect(r.result).toEqual({ ok: false, error: 'request timeout' });
-      // The second attempt inherits the first attempt's deadline instead of a fresh one.
-      expect(r.elapsed).toBeLessThan(5000);
+      // The second attempt inherits the first attempt's deadline; a fresh one would end at least 1500 ms later.
+      expect(Math.max(...r.deadlines) - r.deadlines[0]).toBeLessThan(1000);
       expect(r.rows).toHaveLength(0);
     });
 
