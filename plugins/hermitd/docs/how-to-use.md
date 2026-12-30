@@ -305,7 +305,7 @@ The Linux phone test is a manual pre-merge gate. macOS host browsing and WSL2 ta
 
 ## Take over links
 
-Research preview. When a page needs a person (a sign-in, a code, a CAPTCHA), the agent can send one of its browser admins a private link. It opens the agent's browser on any phone or computer, with nothing to install. The person taps Take over, does the step and taps Hand back, and the agent continues on the same page. No password goes through the chat.
+Research preview. When a page needs a person (a sign-in, a code, a CAPTCHA), the agent can send a person with `browser:control` a private link. It opens the agent's browser on any phone or computer, with nothing to install. The person taps Take over, does the step and taps Hand back, and the agent continues on the same page. No password goes through the chat.
 
 To set it up, send this to the agent in its chat, or to a coding assistant opened in the agent's folder:
 
@@ -321,7 +321,7 @@ Then grant browser:control to those people and save my route choice through the 
 
 By hand:
 
-1. Ask for `/hermitd:browser` setup in chat and name the admins.
+1. Ask for `/hermitd:browser` setup in chat and name the people who need control.
 2. Choose a route:
    - **Temporary link:** `/hermitd:hermit-settings browser-temporary-links`. On Docker with the network guard on, run `hermitd restart` on the host once.
    - **Your own address:** `/hermitd:hermit-settings browser-link-url` with an address such as `https://browser.example.com`, then `hermitd run browser-host` on the host. It prints the local address to point yours at. With a Tailscale name (`https://<machine>.<tailnet>.ts.net`, port 443, 8443 or 10000) it also prints the Funnel command. A named Cloudflare tunnel or a proxy must keep the original Host header and pass WebSockets.

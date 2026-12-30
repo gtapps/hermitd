@@ -1126,18 +1126,24 @@ function channelAccessChanges(command: string, settingsText: string): Change[] {
   return changes;
 }
 
+const BROWSER_LINK = /(?<![\w-])browser(?:\.ts)?\s+link\s/;
+
 /** Quoting cannot hide a task decision or a tool's sign-in that names, or could be fed, a sender. */
 function claimsSender(text: string): boolean {
   const plain = text.replace(/['"\\]/g, '');
-  return /\btask(?:\.ts)?\s+(?:answer|close|cancel|note)\b|\b(?:mcp-login|browser)(?:\.ts)?\s/.test(plain) && /--user\b|--chat\b|\bxargs\b/.test(plain);
+  return (BROWSER_LINK.test(plain) || /\btask(?:\.ts)?\s+(?:answer|close|cancel|note)\b|\bmcp-login(?:\.ts)?\s/.test(plain))
+    && /--(?:user|chat)(?![\w-])|\bxargs\b/.test(plain);
 }
 
 function taskSenderClaims(command: string): SenderClaim[] | null {
   if (!claimsSender(command)) return [];
   const commands = command.match(SHELL_COMMAND_PARTS) ?? [];
   // Only expansions that can reach a task invocation or a --user flag are opaque; piped text such as `echo "$5"` is not.
-  if (commands.some(part => /\b(?:task|mcp-login|browser)(?:\.ts)?\b|--user\b/.test(part.replace(/['"\\]/g, ''))
-    && SHELL_EXPANDS.test(part.replace(/'[^']*'/g, '')))) return null;
+  for (const part of commands) {
+    const plain = part.replace(/['"\\]/g, '');
+    const sensitive = BROWSER_LINK.test(plain) || /\b(?:task|mcp-login)(?:\.ts)?\b|--user(?![\w-])/.test(plain);
+    if (sensitive && SHELL_EXPANDS.test(part.replace(/'[^']*'/g, ''))) return null;
+  }
   const claims: SenderClaim[] = [];
   for (const part of commands) {
     if (!claimsSender(part)) continue;
@@ -1145,7 +1151,9 @@ function taskSenderClaims(command: string): SenderClaim[] | null {
     // A quoted heredoc delimiter (`<<'EOF'`) is a redirection, not a spliced word.
     if (raw.some(token => !/^(?:'[^']*'|"[^"]*"|[^\s'"\\]+|\d*<<-?(?:'\w+'|"\w+"))$/.test(token))) return null;
     const tokens = raw.map(stripQuotes);
-    const taskIndexes = tokens.flatMap((token, index) => /(?:^|\/)(?:task|mcp-login|browser)(?:\.ts)?$/.test(token) ? [index] : []);
+    const taskIndexes = tokens.flatMap((token, index) =>
+      /(?:^|\/)(?:task|mcp-login)(?:\.ts)?$/.test(token)
+      || (/(?:^|\/)browser(?:\.ts)?$/.test(token) && tokens[index + 1] === 'link') ? [index] : []);
     if (!taskIndexes.length) return null;
     // xargs, or a --chat with no visible --user, can hand task.ts a sender this text never shows.
     if (tokens.slice(0, taskIndexes[0]).some(token => /(?:^|\/)xargs$/.test(token))) return null;
@@ -1488,10 +1496,11 @@ function main(payload: any): void {
   // Native Read denies would also hide the key from sandboxed agent-browser.
   if (['Read', 'Grep', 'Glob'].includes(tool)) {
     const file = path.resolve(payload.cwd ?? process.cwd(), payload.tool_input?.file_path ?? payload.tool_input?.path ?? '.');
-    const vault = /\/(?:\.agent-browser\/auth|\.claude(?:\.local)?\/browser\/(?:vault(?:\.key)?|profile\/Default\/Login Data))(?:\/|$)/;
+    const vault = /\/(?:\.agent-browser\/auth|\.claude(?:\.local)?\/browser\/(?:vault(?:\.key)?|profile\/Default\/Login Data[^/]*))(?:\/|$)/;
+    const parent = /\/(?:\.agent-browser|\.claude(?:\.local)?\/browser(?:\/profile(?:\/Default)?)?)$/;
     let real = file;
     try { real = fs.realpathSync(file); } catch {}
-    if (vault.test(file) || vault.test(real)) deny('Use browser-list-logins for saved login metadata.');
+    if ([file, real].some(name => vault.test(name) || (tool === 'Grep' && parent.test(name)))) deny('Use browser-list-logins for saved login metadata.');
     return;
   }
   if (tool !== 'Bash' && tool !== 'Edit' && tool !== 'Write') return; // defensive
@@ -1590,7 +1599,7 @@ function main(payload: any): void {
       return;
     }
     const plainLink = blanked.replace(/['"\\]/g, '');
-    const here = /\bbrowser(?:\.ts)?\s+link\s/.test(plainLink) && plainLink.includes('--here');
+    const here = BROWSER_LINK.test(plainLink) && plainLink.includes('--here');
     if (here) {
       const o = origin();
       if (!(o.kind === 'terminal' && o.proven) && !(o.kind === 'channel' && o.proven && !o.wake && o.sender?.verified

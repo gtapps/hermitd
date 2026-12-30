@@ -31,7 +31,7 @@ const WAKE = user('<task-notification>\n<task-id>b1</task-id>\n<event>HEARTBEAT_
 const START = user(LAUNCH, 'human', { timestamp: '2026-12-01T10:00:05.000Z' });
 const TYPED = user('change it', 'human', { timestamp: '2026-12-01T11:00:00.000Z' });
 
-type Call = string | { tool: 'Edit' | 'Write' | 'Read'; file: string; input?: object } | { command: string; background: true };
+type Call = string | { tool: 'Edit' | 'Write' | 'Read' | 'Grep'; file: string; input?: object } | { command: string; background: true };
 const edit = (rest: string) => `.hermit/bin/hermitd-run settings-edit .hermit/config.json ${rest}`;
 const json = (value: unknown) => `'${JSON.stringify(value)}'`;
 
@@ -435,6 +435,20 @@ test('file reads of browser credentials are denied, without denying the browser 
   for (const file of ['.claude.local/browser/vault.key', '.agent-browser/auth/shop.json', '.claude/browser/vault/shop.json']) {
     expect(decide({ tool: 'Read', file }, [TYPED])).toContain('browser-list-logins');
   }
+  for (const file of ['.claude.local/browser', '.claude/browser/profile', '.claude/browser/profile/Default', '.agent-browser']) {
+    expect(decide({ tool: 'Grep', file, input: { file_path: undefined, path: file } }, [TYPED])).toContain('browser-list-logins');
+  }
+  expect(decide({ tool: 'Read', file: '.claude/browser/profile/Default/Login Data-journal' }, [TYPED])).toContain('browser-list-logins');
   expect(decide({ tool: 'Read', file: 'browser.md' }, [TYPED])).toBeNull();
   expect(decide(edit('set browser.chrome_save_passwords true'), [from('op')])).toContain('security:credentials');
+});
+
+test('only takeover links need a verified browser recipient', () => {
+  for (const cmd of ['agent-browser open https://x.test --user-agent "Mozilla"',
+    'chromium-browser --headless --user-data-dir=/tmp/x https://x.test', 'agent-browser --session a open "$URL"; ls | xargs wc -l']) {
+    expect(decide(cmd, [from('op')])).toBeNull();
+  }
+  const link = 'bun scripts/browser.ts link T-1 --here --chat discord:100 --user ';
+  expect(decide(link + 'op', [from('op')])).toBeNull();
+  expect(decide(link + 'member', [from('op')])).not.toBeNull();
 });

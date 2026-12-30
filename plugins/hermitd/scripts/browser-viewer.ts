@@ -325,8 +325,8 @@ export function createBrowserViewer(options: ViewerOptions = {}) {
     },
     message(ws, message) {
       // Recheck on input, including between idle sweeps.
-      if (ws.data.link) sweepLink();
-      if ((ws.data.link && ws.data.link !== active) || !isAdmin(ws.data.login) || humanGeneration(dir) !== ws.data.generation || typeof message === 'string') { ws.close(1008, 'Control refused'); return; }
+      const link = ws.data.link;
+      if ((link && (link !== active || now() - link.created >= LINK_MAX_MS)) || !isAdmin(ws.data.login) || humanGeneration(dir) !== ws.data.generation || typeof message === 'string') { ws.close(1008, 'Control refused'); return; }
       ws.data.bridge?.write(message);
     },
     close(ws) {
