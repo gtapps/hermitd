@@ -65,6 +65,7 @@ const out = (m, callback) => process.stdout.write(JSON.stringify(m) + "\n", call
 const rid = () => crypto.randomBytes(6).toString("hex");
 
 let v2 = false;
+let t3 = false;
 const sessions = new Map();
 function update(sessionId, update, callback) {
   const session = sessions.get(sessionId);
@@ -85,15 +86,47 @@ const waiters = [];
 // Retain terminal events until the relay confirms recording them. Never hold a
 // client turn indefinitely when the poller disappears.
 const closures = new Map();
-function closeEvent(sid, turn, stopReason, finish) {
+function closeEvent(sid, turn, stopReason, finish, quote) {
   const id = turn.messageId;
   const event = { type: "closed", chat_id: `acp:${sid}`, message_id: id,
-    outcome: stopReason === "end_turn" && turn.textReply ? "ended" : "cancelled" };
+    ...(quote != null ? { outcome: "replaced", quote }
+      : { outcome: stopReason === "end_turn" && turn.textReply ? "ended" : "cancelled" }) };
   const complete = () => { finish?.(); finish = undefined; };
   const timer = finish && setTimeout(complete, 1000);
   const expiry = setTimeout(() => closures.delete(id), 60000);
-  closures.set(id, { event, confirm() { clearTimeout(timer); clearTimeout(expiry); complete(); closures.delete(id); } });
+  closures.set(id, { event, sent: false, confirm() { clearTimeout(timer); clearTimeout(expiry); complete(); closures.delete(id); } });
   wakePollers();
+}
+
+// T3 Code sends session/cancel and then a new prompt when someone writes during a turn, and
+// session/close when they press Stop. Wait briefly to learn which one a cancel was. The prompt
+// took up to 95 ms on an idle machine and 1.7 s on one with four busy processes per core.
+const REPLACE_MS = 2500;
+const interrupted = new Map();
+const replaced = new Map();
+function settleInterrupted(sid, next) {
+  const held = interrupted.get(sid);
+  if (!held) return;
+  interrupted.delete(sid);
+  clearTimeout(held.timer);
+  const { turn, unread } = held;
+  if (!next) {
+    stopReplaced(sid);
+    return turn.messages && closeEvent(sid, turn, "cancelled");
+  }
+  if (turn.messages) {
+    replaced.set(sid, [...(replaced.get(sid) ?? []), turn]);
+    return closeEvent(sid, turn, "cancelled", undefined, turn.quote);
+  }
+  // The agent never saw it, so both messages reach it as one. Commands stay separate.
+  if ([unread.text, next.text].some(text => /^[!/]/.test(text))) return;
+  next.text = `${unread.text}\n\n${next.text}`;
+  next.attachments = [...unread.attachments, ...next.attachments];
+}
+// Stop also ends the prompts that newer messages replaced.
+function stopReplaced(sid) {
+  for (const turn of replaced.get(sid) ?? []) closeEvent(sid, turn, "cancelled");
+  replaced.delete(sid);
 }
 
 let canDescribe = false;
@@ -149,7 +182,7 @@ function turnTimer(sid) {
   return setTimeout(() => endTurn(sid, "end_turn"), TURN_TIMEOUT_MS);
 }
 
-function endTurn(sid, stopReason) {
+function endTurn(sid, stopReason, maybeReplaced = false) {
   const t = turns.get(sid);
   if (!t) return;
   clearTimeout(t.timer);
@@ -158,11 +191,14 @@ function endTurn(sid, stopReason) {
   turns.delete(sid);
   for (const pending of permissions.values()) if (pending.turn === t) pending.cancel();
   // A cancelled prompt the relay has not picked up yet never reaches the agent.
-  if (stopReason === "cancelled") for (let i = queue.length - 1; i >= 0; i--) if (queue[i].message_id === t.messageId) queue.splice(i, 1);
+  let unread;
+  if (stopReason === "cancelled") for (let i = queue.length - 1; i >= 0; i--) if (queue[i].message_id === t.messageId) [unread] = queue.splice(i, 1);
   // A v2 state update belongs to the session. A delayed closure receipt must
   // never idle a newer prompt, so end foreground work synchronously.
   const finish = () => finishPrompt(sid, t.id, stopReason);
-  if (t.deferred) closeEvent(sid, t, stopReason, v2 ? undefined : finish);
+  if (maybeReplaced && t3 && (t.messages || unread))
+    interrupted.set(sid, { turn: t, unread, timer: setTimeout(settleInterrupted, REPLACE_MS, sid) });
+  else if (t.deferred) closeEvent(sid, t, stopReason, v2 ? undefined : finish);
   // An unclaimed notice still owns foreground work until delivery or expiry.
   if (v2 && wakes.has(sid)) {
     if (wasWaiting) running(sid);
@@ -314,6 +350,7 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
   switch (m.method) {
     case "initialize": {
       v2 = Number.isInteger(p.protocolVersion) && p.protocolVersion >= 2;
+      t3 = v2 && p.info?.name === "t3-code";
       const info = { name: "hermitd-relay-acp", version: "0.0.1", ...(name ? { title: name } : {}) };
       return out({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: v2 ? 2 : 1,
         ...(v2 ? { info, capabilities: { session: { prompt: { image: {} } } } } : {}),
@@ -327,6 +364,8 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
     case "session/close":
       if (!v2) break;
       cancelWake(p.sessionId);
+      stopReplaced(p.sessionId);
+      settleInterrupted(p.sessionId);
       endTurn(p.sessionId, "cancelled");
       sessions.delete(p.sessionId);
       describeWaiting.delete(p.sessionId);
@@ -375,7 +414,13 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
       const wake = blocks.every(b => b?.type === "text") && /^!relay-wake ([A-Za-z0-9_-]{8,64})$/.exec(ev.text);
       // Only another wake supersedes a notice token.
       if (wake) cancelWake(p.sessionId);
-      if (!wake) endTurn(p.sessionId, "cancelled");
+      // The person's first line, without T3 Code's context. It labels a late answer and is never a command.
+      const words = /<user_request>([^]*)<\/user_request>/.exec(ev.text)?.[1] ?? ev.text;
+      const quote = words.split(/[\r\n]+/).map(line => line.trim()).find(line => line && !/^(<|\[T3 Code:)/.test(line))?.slice(0, 80) ?? "";
+      if (!wake) {
+        settleInterrupted(p.sessionId, ev);
+        endTurn(p.sessionId, "cancelled");
+      }
       if (v2) {
         if (key != null) session.submissions.set(key, ev.message_id);
         out({ jsonrpc: "2.0", id: m.id, result: { messageId: ev.message_id } });
@@ -388,14 +433,14 @@ readline.createInterface({ input: process.stdin }).on("close", () => shutdown(0)
         return;
       }
       const held = blocks.length === 1 && SLASH.test(ev.text) && !menus.has(p.sessionId) ? ev : undefined;
-      turns.set(p.sessionId, { id: m.id, messageId: ev.message_id, held, timer: server.listening ? turnTimer(p.sessionId) : undefined });
+      turns.set(p.sessionId, { id: m.id, messageId: ev.message_id, held, quote, timer: server.listening ? turnTimer(p.sessionId) : undefined });
       if (!held) push(ev);
       else if (waiters.length) limitHeld(p.sessionId);
       return;
     }
     case "session/cancel":
       if (cancelWake(p.sessionId) && !v2) return;
-      return endTurn(p.sessionId, "cancelled");
+      return endTurn(p.sessionId, "cancelled", true);
     default:
       if (name && m.method === "session/set_config_option" && p.configId === "model")
         return out({ jsonrpc: "2.0", id: m.id, result: identity() });
@@ -457,7 +502,11 @@ const routes = {
     for (const sid of turns.keys()) limitHeld(sid);
     const lifecycle = res.req.headers["x-relay-lifecycle"] === "1";
     if (lifecycle) {
-      for (const id of (res.req.headers["x-relay-closed"] ?? "").split(",")) closures.get(decodeURIComponent(id))?.confirm();
+      for (const id of (res.req.headers["x-relay-closed"] ?? "").split(",")) {
+        const closure = closures.get(decodeURIComponent(id));
+        // A newer outcome for the same prompt is not confirmed by the receipt for the older one.
+        if (closure?.sent) closure.confirm();
+      }
     }
     if (!queue.length && !(lifecycle && closures.size)) await waitForEvent(Math.min(Number(url.searchParams.get("wait") ?? 25), 55) * 1000, res);
     // A poller that left keeps nothing: its events stay queued for the next one.
@@ -472,8 +521,9 @@ const routes = {
       }
     }
     const closed = [];
-    for (const { event } of closures.values()) {
-      closed.push(event);
+    for (const closure of closures.values()) {
+      closed.push(closure.event);
+      closure.sent = true;
       if (closed.length === 64) break;
     }
     return { events: [...closed, ...events] };
