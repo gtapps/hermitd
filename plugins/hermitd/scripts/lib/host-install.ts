@@ -32,20 +32,21 @@ export function hostRemedy(host: Host): string {
 }
 
 const BIN = '.hermit/bin';
-/** True when a command of `.hermit/bin/` is gone, as in a clone: Git never carries that folder. */
-export const binMissing = (project: string, name: string): boolean => !fs.existsSync(path.join(project, BIN, name));
-
-/** Put missing commands back in `.hermit/bin/` from this agent's own installed core. What is there stays. */
-export function restoreBin(project: string, host: Host): void {
+/**
+ * When a command of `.hermit/bin/` is gone, as in a clone (Git never carries that folder), put the
+ * missing ones back from this agent's own installed core. What is there stays.
+ */
+export function ensureBin(project: string, name: string, host: () => Host): void {
+  if (fs.existsSync(path.join(project, BIN, name))) return;
   const bin = path.join(project, BIN);
   fs.mkdirSync(bin, { recursive: true });
   // A link could lead a write out of the agent's folder.
   if (fs.realpathSync(bin) !== path.join(fs.realpathSync(project), BIN)) return;
-  const source = path.join(host.installPath, 'state-templates/bin');
-  for (const name of fs.readdirSync(source)) {
-    const target = path.join(bin, name);
+  const source = path.join(host().installPath, 'state-templates/bin');
+  for (const file of fs.readdirSync(source)) {
+    const target = path.join(bin, file);
     if (fs.lstatSync(target, { throwIfNoEntry: false })) continue;
-    writeFileAtomic(target, fs.readFileSync(path.join(source, name), 'utf8'), 0o755, { enforceMode: true });
+    writeFileAtomic(target, fs.readFileSync(path.join(source, file), 'utf8'), 0o755, { enforceMode: true });
   }
 }
 

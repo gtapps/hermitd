@@ -836,8 +836,9 @@ function transcriptDirFor(projectRoot: string, configDir?: string): string {
 }
 
 /** `agent`: a folder a lab chose inside the agent's own, which Git carries. `outside`: any other chosen folder. */
-export type MemoryLocation = { kind: 'default' | 'agent'; dir: string } | { kind: 'outside'; dir: string; reason: string }
-  | { kind: 'unknown'; dir: null; reason: string };
+export type MemoryLocation = { kind: 'default' | 'agent'; dir: string }
+  | { kind: 'outside'; dir: string; reason: 'outside_agent_folder' | 'ignored_by_git' }
+  | { kind: 'unknown'; dir: null; reason: 'project_dir_name_set' | 'inside_larger_repository' | 'linked_worktree' };
 
 /**
  * Where Claude Code keeps this agent's auto-memory, by its documented settings
@@ -863,7 +864,8 @@ export function memoryLocation(dir: string, configDir: string = defaultConfigDir
 function chosenMemory(root: string, dir: string): MemoryLocation {
   const rel = path.relative(realOf(root), realOf(dir));
   if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return { kind: 'outside', dir, reason: 'outside_agent_folder' };
-  const ignored = spawnSync('git', ['-C', root, 'check-ignore', '-q', '--', path.join(rel, 'MEMORY.md')], { timeout: 5000 });
+  // The agent's files can belong to another user inside a container.
+  const ignored = spawnSync('git', ['-c', `safe.directory=${root}`, '-C', root, 'check-ignore', '-q', '--', path.join(rel, 'MEMORY.md')], { timeout: 5000 });
   return ignored.status === 0 ? { kind: 'outside', dir, reason: 'ignored_by_git' } : { kind: 'agent', dir };
 }
 
@@ -917,7 +919,7 @@ export function memoryNotSaved(memory: MemoryLocation): string | null {
     project_dir_name_set: 'CLAUDE_CODE_PROJECT_DIR_NAME is set, so other projects may share the memory',
     inside_larger_repository: 'the memory is shared with the rest of the repository this folder is in',
     linked_worktree: 'the memory is shared with the main checkout of this worktree',
-  }[memory.reason] ?? memory.reason;
+  }[memory.reason];
   return `${where}: it is not saved, and the nightly dream does not tidy it`;
 }
 /**

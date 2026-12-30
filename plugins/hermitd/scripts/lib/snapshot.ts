@@ -88,8 +88,8 @@ export function takeSnapshot(
     let memory = 'claude-memory';
     while (names.includes(memory)) memory += '-copy';
     const location = memoryLocation(path.join(root, '.hermit'), configDir);
-    // A folder inside the agent's own is in the copy already, unless only the known paths are copied.
-    if (location.kind === 'default' || (location.kind === 'agent' && !whole && !entries.some(({ src }) => src === location.dir))) {
+    // A folder inside the agent's own can be in the copy already.
+    if (location.kind === 'default' || (location.kind === 'agent' && !entries.some(({ src }) => src === location.dir))) {
       walk(location.dir, memory, true);
     }
     for (const rel of whole ? names.filter(name => !known.includes(name)) : []) walk(path.join(root, rel), rel, false);

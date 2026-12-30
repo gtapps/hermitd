@@ -512,14 +512,14 @@ export function syncMemoryMirror(hermitDir: string, configDir: string, root: str
   const dest = path.join(hermitDir, 'memory-mirror');
   const location = memoryLocation(path.join(root, '.hermit'), configDir);
   // Git already carries a folder a lab chose inside the agent's, and one outside may hold other projects' notes.
-  const memSrc = location.kind === 'default' ? location.dir : null;
   // A missing source says nothing about the saved copy, which may then be the only one left.
-  const memory = memSrc !== null && fs.existsSync(memSrc);
+  const memSrc = location.kind === 'default' && fs.existsSync(location.dir) ? location.dir : null;
   const transcripts = include.includes('transcripts');
   for (const name of fs.existsSync(dest) ? fs.readdirSync(dest) : []) {
-    if (name === 'memory' ? memory : !transcripts || fs.existsSync(src)) fs.rmSync(path.join(dest, name), { recursive: true, force: true });
+    const replaced = name === 'memory' ? memSrc !== null : !transcripts || fs.existsSync(src);
+    if (replaced) fs.rmSync(path.join(dest, name), { recursive: true, force: true });
   }
-  if (memory) {
+  if (memSrc) {
     fs.mkdirSync(dest, { recursive: true });
     fs.cpSync(memSrc, path.join(dest, 'memory'), { recursive: true, dereference: false, preserveTimestamps: true });
   }
