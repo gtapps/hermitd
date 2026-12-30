@@ -2781,7 +2781,7 @@ describe('tmux client environment and launch file', () => {
   });
 
   test("a start from inside the agent drops what the agent's launch file exported", () => {
-    const inside = { PATH: '/bin', HERMIT_RESIDENT: '1', HERMIT_MANAGED: '1', CLAUDE_CODE_OAUTH_TOKEN: 't', AGENT_HOOK_PROFILE: 'strict', HERMIT_CONNECTOR_SOCKET: '/s', DISABLE_LOGIN_COMMAND: '1', CFG_KEY: 'v' };
+    const inside = { PATH: '/bin', HERMIT_RESIDENT: '1', HERMIT_MANAGED: '1', CLAUDE_CODE_OAUTH_TOKEN: 't', AGENT_HOOK_PROFILE: 'strict', HERMIT_CONNECTOR_SOCKET: '/s', DISABLE_LOGIN_COMMAND: '1', CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG: '1', CFG_KEY: 'v' };
     expect(tmuxClientEnv(inside, 'token', ['CFG_KEY'])).toEqual({ PATH: '/bin' });
   });
 
@@ -2801,11 +2801,11 @@ describe('tmux client environment and launch file', () => {
     expect(content).not.toContain('unset CLAUDE_CODE_OAUTH_TOKEN');
   });
 
-  test("the agent's session starts without Claude Code's own sign-in menu, unless config.env turns it on", () => {
-    const value = (content: string) => spawnSync('sh', ['-c', `${content}printf %s "$DISABLE_LOGIN_COMMAND"`], { encoding: 'utf8' }).stdout;
+  test.each(['DISABLE_LOGIN_COMMAND', 'CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG'])("the agent's session starts with %s=1, unless config.env sets it to 0", (name) => {
+    const value = (content: string) => spawnSync('sh', ['-c', `${content}printf %s "$${name}"`], { encoding: 'utf8' }).stdout;
     expect(value(buildLaunchEnv([], FORWARDED, added, 'login'))).toBe('1');
-    expect(value(buildLaunchEnv([], [...FORWARDED, 'DISABLE_LOGIN_COMMAND'], { ...added, DISABLE_LOGIN_COMMAND: '0' }, 'login'))).toBe('0');
-    expect(value(buildLaunchEnv(['DISABLE_LOGIN_COMMAND'], FORWARDED, added, 'login'))).toBe('1');
+    expect(value(buildLaunchEnv([], [...FORWARDED, name], { ...added, [name]: '0' }, 'login'))).toBe('0');
+    expect(value(buildLaunchEnv([name], FORWARDED, added, 'login'))).toBe('1');
   });
 
   test('a sign-in agent unsets the setup token before the exports', () => {

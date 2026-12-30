@@ -302,7 +302,7 @@ export function composeRestartMessage(reason: string, resumed: boolean, timezone
 
 /** Operator-language notice for a restart whose start never launched the agent. */
 export function composeStartFailedMessage(timezone: string, m: Messages = OPERATOR_MESSAGES): string {
-  return m.t('watchdog_start_failed', { time: nowHHMM(timezone), command: LOCKED.host_start });
+  return m.t('watchdog_start_failed', { time: nowHHMM(timezone) });
 }
 
 /** Operator-language message for a wedge episode after a failed wake. */
@@ -315,18 +315,14 @@ export function composeWedgeRecoveredMessage(timezone: string, m: Messages = OPE
   return m.t('watchdog_wedge_recovered', { time: nowHHMM(timezone) });
 }
 
-/** Operator-language message for an un-redirectable stalled question (PROP-024's fail-loud half).
- *  `waitingFor` is the session's own account of what it waits on (the registry's `waitingFor`). */
-export function composeStallQuestionMessage(timezone: string, m: Messages = OPERATOR_MESSAGES, waitingFor?: string): string {
-  const sentence = m.t('watchdog_stall_question', { time: nowHHMM(timezone) });
-  if (!waitingFor) return sentence;
-  return `${sentence}\n\n${waitingFor}`;
+/** Operator-language message for an un-redirectable stalled question (PROP-024's fail-loud half). */
+export function composeStallQuestionMessage(timezone: string, m: Messages = OPERATOR_MESSAGES): string {
+  return m.t('watchdog_stall_question', { time: nowHHMM(timezone) });
 }
 
-/** Operator-language notice for a launch whose session has not begun. The Claude app is not
- *  named: Remote Control connects only once the session exists. */
+/** Operator-language notice for a launch whose session has not begun. */
 export function composeStartupStalledMessage(timezone: string, m: Messages = OPERATOR_MESSAGES): string {
-  return m.t('watchdog_startup_stalled', { time: nowHHMM(timezone), command: LOCKED.host_attach });
+  return m.t('watchdog_startup_stalled', { time: nowHHMM(timezone) });
 }
 
 /** Operator-language notice for a native permission prompt the channel relay delivered to approvers. */
@@ -2469,7 +2465,7 @@ function stallQuestion({ world, config, timezone, snap }: RecoveryContext): Deci
   // The signal is the registry's `waiting` status: the harness sets it for any
   // permission dialog, question, setup wizard or modal, so a future CC release's
   // dialog is caught by the session's own account of itself rather than by a regex
-  // over rendered text. `waitingFor` says which one, and the notice names it.
+  // over rendered text. `waitingFor` gives the kind, and the event names it.
   //
   // Bounded: it suppresses the restart tiers below, and on an unattended hermit the
   // pane-frozen restart is the only thing that ever clears a dialog nobody answers.
@@ -2483,7 +2479,7 @@ function stallQuestion({ world, config, timezone, snap }: RecoveryContext): Deci
     if (!watchdogState.stall_question_notified || (watchdogState.stall_question_launch ?? null) !== launch) {
       const waitingFor = typeof resident?.waitingFor === 'string' && resident.waitingFor ? resident.waitingFor : undefined;
       world.notify.operator(
-        waitingFor !== 'permission prompt' ? composeStallQuestionMessage(timezone, OPERATOR_MESSAGES, waitingFor)
+        waitingFor !== 'permission prompt' ? composeStallQuestionMessage(timezone, OPERATOR_MESSAGES)
           : permissionRelayReachesAnyone(world.paths.hermitRoot, config, (file) => world.files.readJson(file))
             ? composeStallPermissionMessage(timezone, OPERATOR_MESSAGES)
             : OPERATOR_MESSAGES.t('prompt_waiting_terminal'));
