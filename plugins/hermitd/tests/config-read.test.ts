@@ -22,6 +22,8 @@ describe('settleConfig degenerate inputs', () => {
   // [case, raw input, dotted path, settled value]
   const CASES: Array<[string, unknown, string, unknown]> = [
     ['prompt waiting notice defaults on', {}, 'notices.prompt_waiting', true],
+    ['auto mode notice defaults off', {}, 'notices.auto_mode', false],
+    ['auto mode notice accepts true', { notices: { auto_mode: true } }, 'notices.auto_mode', true],
     ['prompt waiting notice accepts false', { notices: { prompt_waiting: false } }, 'notices.prompt_waiting', false],
     ['git identity mount defaults on', {}, 'docker.git_identity_mount', true],
     ['git identity mount accepts false', { docker: { git_identity_mount: false } }, 'docker.git_identity_mount', false],

@@ -8,10 +8,11 @@ import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { runScript } from './helpers/run';
+import { PLUGIN_ROOT, runScript } from './helpers/run';
 import { setupWorkdir, type Workdir } from './helpers/workdir';
 import { startHttpStub } from './helpers/http-stub';
 import { upgraded } from './helpers/access';
+import { checkClassifierDenials, resolvePaths } from '../scripts/doctor-check';
 
 const hermit = (dir: string, ...p: string[]) => path.join(dir, '.hermit', ...p);
 const write = (p: string, content: string) => fs.writeFileSync(p, content);
@@ -41,6 +42,7 @@ function setupChannelWorkdir(telegramExtra: object = {}, configExtra: object = {
   fs.writeFileSync(path.join(stateDir, '.env'), 'TELEGRAM_BOT_TOKEN=test-token\n');
   write(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({
     always_on: true,
+    notices: { auto_mode: true },
     ...configExtra,
     channels: {
       primary: 'telegram',
@@ -124,7 +126,7 @@ describe('permission-denied-notify', () => {
     const wd = setupWorkdir();
     try {
     fs.writeFileSync(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({
-      always_on: true, channels: { primary: 'custom', custom: { enabled: true, default_chat_id: 'C1' } },
+      always_on: true, notices: { auto_mode: true }, channels: { primary: 'custom', custom: { enabled: true, default_chat_id: 'C1' } },
     })));
       const r = await run(DENIAL_PAYLOAD, wd.dir, stub.url);
       expect(r.exitCode).toBe(0);
@@ -245,13 +247,36 @@ describe('permission-denied-notify', () => {
     }
   });
 
-  test('HERMIT_DENY_NOTIFY=off — escape hatch, no request', async () => {
+  for (const [name, notices] of [['unset', undefined], ['false', { auto_mode: false }]] as const) {
+    test(`notices.auto_mode ${name}: every denial is logged, nothing is sent or kept in Findings, doctor still reports it`, async () => {
+      const stub = startHttpStub();
+      const wd = setupChannelWorkdir({}, { notices });
+      try {
+        for (let i = 0; i < 3; i++) expect((await run(DENIAL_PAYLOAD, wd.dir, stub.url)).exitCode).toBe(0);
+        expect(stub.requests).toHaveLength(0);
+        expect(findingsLines(wd.dir)).toHaveLength(0);
+        expect(readLog(wd.dir)).toHaveLength(3);
+        expect(fs.existsSync(alertsFile(wd.dir))).toBe(false);
+        expect(checkClassifierDenials(resolvePaths(hermit(wd.dir), PLUGIN_ROOT)).status).toBe('fail');
+      } finally {
+        stub.stop();
+        wd.cleanup();
+      }
+    });
+  }
+
+  test('turning the notice on after denials sends the next one at once, with no count', async () => {
     const stub = startHttpStub();
-    const wd = setupChannelWorkdir();
+    const wd = setupChannelWorkdir({}, { notices: undefined });
     try {
-      const r = await run(DENIAL_PAYLOAD, wd.dir, stub.url, { HERMIT_DENY_NOTIFY: 'off' });
-      expect(r.exitCode).toBe(0);
-      expect(stub.requests.length).toBe(0);
+      await run(DENIAL_PAYLOAD, wd.dir, stub.url);
+      await run(DENIAL_PAYLOAD, wd.dir, stub.url);
+      const config = JSON.parse(fs.readFileSync(hermit(wd.dir, 'config.json'), 'utf8'));
+      write(hermit(wd.dir, 'config.json'), JSON.stringify({ ...config, notices: { auto_mode: true } }));
+      await run(DENIAL_PAYLOAD, wd.dir, stub.url);
+      expect(stub.requests).toHaveLength(1);
+      expect(stub.requests[0].body.text).not.toContain('more in the previous');
+      expect(readLog(wd.dir)).toHaveLength(3);
     } finally {
       stub.stop();
       wd.cleanup();
@@ -284,7 +309,7 @@ describe('permission-denied-notify', () => {
     const stub = startHttpStub();
     const wd = setupWorkdir();
     try {
-      write(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({ always_on: true, channels: {} })));
+      write(hermit(wd.dir, 'config.json'), JSON.stringify(upgraded({ always_on: true, notices: { auto_mode: true }, channels: {} })));
       const r = await run(DENIAL_PAYLOAD, wd.dir, stub.url);
       expect(r.exitCode).toBe(0);
       expect(stub.requests.length).toBe(0);

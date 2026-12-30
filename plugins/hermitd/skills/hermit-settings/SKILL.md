@@ -62,6 +62,7 @@ On a channel-tagged turn, every free-form `Ask:` prompt in this skill is deliver
 /hermitd:hermit-settings skills-notify: off, on, or verbose learning notifications
 /hermitd:hermit-settings reflection       — tune graduation threshold (graduation_min_sessions)
 /hermitd:hermit-settings prompt-waiting-notice: toggle the notice when a permission prompt waits unanswered
+/hermitd:hermit-settings auto-mode-notice: toggle the notice when auto mode denies a call
 /hermitd:hermit-settings push-notifications — toggle PushNotification doorbell (fires when no channel is enabled or a configured channel is unreachable)
 /hermitd:hermit-settings artifact-dashboard — toggle the Hermit Dashboard artifact (single-URL status/waiting/weekly-evolution page)
 /hermitd:hermit-settings page-delivery: how a page someone asks for arrives: `file` (default, attached in the chat) or `link` (published)
@@ -104,7 +105,7 @@ Compose the summary from its JSON: per area (`identity`, `operational`, `artifac
 
 **Scalar and enum arguments, one shape.**
 
-These arguments each write one value: `name`, `timezone`, `remote`, `chrome`, `browser`, `browser-default`, `browser-use-when-fetch-fails`, `browser-inactivity-timeout`, `browser-viewport`, `browser-temporary-links`, `browser-link-url`, `browser-saved-logins`, `browser-software-webgl`, `browser-executable-path`, `browser-chrome`, `browser-engine`, `browser-engine-path`, `browser-default-args`, `transcription`, `transcription-echo`, `auth-mode`, `model`, `delegation-model`, `delegation-effort`, `boot-skill`, `permissions`, `push-notifications`, `prompt-waiting-notice`, `skills-learning`, `skills-notify`, `reflection`, `artifact-dashboard`, `page-delivery`, `artifact-backend`.
+These arguments each write one value: `name`, `timezone`, `remote`, `chrome`, `browser`, `browser-default`, `browser-use-when-fetch-fails`, `browser-inactivity-timeout`, `browser-viewport`, `browser-temporary-links`, `browser-link-url`, `browser-saved-logins`, `browser-software-webgl`, `browser-executable-path`, `browser-chrome`, `browser-engine`, `browser-engine-path`, `browser-default-args`, `transcription`, `transcription-echo`, `auth-mode`, `model`, `delegation-model`, `delegation-effort`, `boot-skill`, `permissions`, `push-notifications`, `prompt-waiting-notice`, `auto-mode-notice`, `skills-learning`, `skills-notify`, `reflection`, `artifact-dashboard`, `page-delivery`, `artifact-backend`.
 
 With a value, write it with
 
