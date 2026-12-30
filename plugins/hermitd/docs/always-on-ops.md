@@ -67,7 +67,7 @@ claude --permission-mode auto
 
 ### Remote access
 
-[Remote control](https://code.claude.com/docs/en/remote-control) connects from any browser or phone. Enable via config (`/hermit-settings remote`) or `--remote-control`. Connect at [claude.ai/code](https://claude.ai/code). While `remote` is off, `/remote-control` is refused in the agent and its local helpers: turn the setting on and run `hermitd restart`.
+[Remote control](https://code.claude.com/docs/en/remote-control) connects from any browser or phone. Enable via config (`/hermit-settings remote`) or `--remote-control`. Connect at [claude.ai/code](https://claude.ai/code). While `remote` is off, `/remote-control` is refused in an agent started with `hermitd start` and in its local helpers: turn the setting on and run `hermitd restart`. A session you open yourself with `claude`, as above, does not read `remote` and follows your own Claude Code settings.
 
 To start independent worktree sessions instead, use the [operator-only spawn gate](remote-endpoint.md#operator-only-spawn-gate).
 
