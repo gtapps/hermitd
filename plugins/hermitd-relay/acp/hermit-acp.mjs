@@ -96,7 +96,7 @@ function closeEvent(sid, turn, stopReason, finish, quote) {
   const timer = finish && setTimeout(complete, 1000);
   // A replaced prompt still accepts answers, so its outcome and a later stop wait for the relay however long it is away.
   const expiry = turn.replaced ? undefined : setTimeout(() => closures.delete(id), CLOSURE_EXPIRY_MS);
-  closures.set(id, { event, sent: false, confirm() { clearTimeout(timer); clearTimeout(expiry); complete(); closures.delete(id); } });
+  closures.set(id, { event, sent: false, stopped: turn.replaced && quote == null, confirm() { clearTimeout(timer); clearTimeout(expiry); complete(); closures.delete(id); } });
   wakePollers();
 }
 
@@ -552,6 +552,8 @@ const routes = {
         typeof b.text !== "string" || !b.text.trim() || Buffer.byteLength(b.text) > 65536 ||
         Object.keys(b).some(key => !["chat_id", "delivery_id", "contact_id", "text"].includes(key)))
       return { ok: false, error: "invalid_publication" };
+    // Until the relay hears about a stop, this could be an answer the stop cancelled.
+    if ([...closures.values()].some(c => c.stopped && !c.sent && c.event.chat_id === b.chat_id)) return { ok: false, error: "wait" };
     return deliverLate(b.chat_id.slice(4), b, true);
   },
   "POST /send": async (url, b) => {

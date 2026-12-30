@@ -94,13 +94,17 @@ async function chat({ client = 't3-code', version = 2, relay = true, args = [] a
     tell({ id: n, method: 'tools/call', params: { name: 'reply', arguments: { ...origins[to], text, ...extra } } });
     return (await until(() => received.find(m => m.id === n), 'reply')).result.content[0].text as string;
   };
+  /** Until the relay records a stop, an answer is saved as pending. The stop then withdraws it. */
+  const refused = (to: string) => until(async () => (await reply(to, 'after Stop')).includes('send failed: cancelled'), 'refusal');
+  const script = (to: string, text: string) => Bun.spawn([process.execPath, path.join(ROOT, 'send.ts')], { stdin: new Blob([text]), stdout: 'ignore', stderr: 'ignore',
+    env: { PATH: process.env.PATH ?? '', HOME: state, CHANNEL_STATE_DIR: state, HERMIT_LATE: '1', HERMIT_CHAT_ID: origins[to].chat_id, HERMIT_REPLY_TO: origins[to].reply_to } }).exited;
   const poll = async (headers: Record<string, string>) => {
     const res = await fetch(`${url}/events?wait=0`, { headers: { authorization: `Bearer ${SECRET}`, ...headers } });
     return (await res.json() as any).events.filter((e: any) => e.type !== 'describe').map((e: any) => e.outcome ?? e.text);
   };
   const shown = () => out.filter(m => m.params?.update?.sessionUpdate === 'agent_message_chunk').map(m => m.params.update.content.text.trim());
   const turn = () => out.filter(m => m.params?.update?.state).at(-1).params.update.state;
-  return { ask, send, cancel, followUp, reply, poll, shown, turn, call, sessionId, startRelay, stopRelay, allow,
+  return { ask, send, cancel, followUp, reply, refused, script, poll, shown, turn, call, sessionId, startRelay, stopRelay, allow,
     agentGot: () => received.flatMap(m => m.params?.content ?? []) as string[] };
 }
 
@@ -163,7 +167,7 @@ test('Stop cancels the open message and every one it replaced', async () => {
   await c.followUp('C');
   await c.reply('A', 'before Stop');
   await c.call('session/close', { sessionId: c.sessionId });
-  for (const text of ['A', 'B', 'C']) expect(await c.reply(text, 'after Stop')).toContain('send failed: cancelled');
+  for (const text of ['A', 'B', 'C']) await c.refused(text);
   expect(c.shown()).toEqual(['> A\n\nbefore Stop']);
 });
 
@@ -173,7 +177,7 @@ test('Stop right after a follow-up cancels both', async () => {
   c.cancel();
   c.send('B');
   await c.call('session/close', { sessionId: c.sessionId });
-  expect(await c.reply('A', 'after Stop')).toContain('send failed: cancelled');
+  await c.refused('A');
   expect(c.agentGot()).not.toContain('B');
   expect(c.shown()).toEqual([]);
 });
@@ -192,7 +196,7 @@ test('an answer waiting after a relay restart arrives later, unless Stop comes f
       // Stop also counts while the sender may not write.
       c.allow('someone-else');
       await c.call('session/close', { sessionId: c.sessionId });
-      await until(async () => (await c.reply('A', 'answer')).includes('cancelled'), 'Stop');
+      await c.refused('A');
       c.allow('acp');
       await c.call('session/resume', { sessionId: c.sessionId, cwd: dir });
     } else await c.reply('B', 'answer B', { final: true });
@@ -210,10 +214,13 @@ test('Stop reaches a relay that was away for longer than other outcomes are kept
   await c.stopRelay();
   await c.call('session/close', { sessionId: c.sessionId });
   await Bun.sleep(600);
-  await c.startRelay();
   await c.call('session/resume', { sessionId: c.sessionId, cwd: dir });
+  // A script can still send while the relay is away.
+  expect(await c.script('A', 'script answer')).toBe(0);
+  await c.startRelay();
   await c.ask('C');
-  expect(await c.reply('A', 'after Stop')).toContain('send failed: cancelled');
+  await Bun.sleep(200);
+  await c.refused('A');
   expect(c.shown()).toEqual(['> A\n\nprogress']);
 });
 
