@@ -398,7 +398,7 @@ export function appendEvent(
     }
     if (event === 'finalized' || event === 'no_work') {
       const restartExpected = readReceipt(dir, id).some(entry => entry.event === 'restart_requested');
-      if (!restartExpected || attempt.stages.second_restart || attempt.state === 'blocked') attempt.state = 'finalized';
+      if (!restartExpected || attempt.stages.second_restart || previous === 'blocked') attempt.state = 'finalized';
       if (event === 'finalized') {
         attempt.stage = 'finalized';
         attempt.stages.finalized ??= ts;

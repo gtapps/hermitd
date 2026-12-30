@@ -304,6 +304,15 @@ export function closeScopeQuestions(dir: string, id: string): void {
     const event = scopeQuestion(dir, row);
     if (event) closeScopeQuestion(dir, id, row, event);
   }
+  // A question can outlive its step, when a later check of the same step asked again and that one was answered.
+  for (const task of readTasks(dir)) {
+    if (task.status !== 'open' || !/^upgrade:U-[^:]+:.+:scope$/.test(task.dedupe_key ?? '')) continue;
+    appendEvent(dir, id, 'note', {
+      source: 'hermitd', operator_action: false, host_command: false, maintainer_only: true,
+      text: `An earlier upgrade asked: "${task.title}" The question is closed and no file was changed.`,
+    });
+    mutateTask(dir, 'cancel', task.id, { local: true }, 'Upgrades no longer ask this. The files were left as they are.');
+  }
 }
 
 export function resumeStep(dir: string, id: string, stepId: string) {
@@ -337,7 +346,7 @@ export function resumeStep(dir: string, id: string, stepId: string) {
       startStep(dir, id, stepId, interrupted);
       if (!interrupted) appendEvent(dir, id, 'step_started', { step_id: stepId, kind: 'prose' });
     }
-    return { id: stepId, task_id: event.task_id, generation, answer, instruction: event.instruction };
+    return { id: stepId, task_id: event.task_id, generation, answer, instruction: event.instruction, ...(latest?.kind === 'script' ? { kind: 'script' } : {}) };
   }, { attemptId: id });
 }
 

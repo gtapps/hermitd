@@ -148,6 +148,21 @@ test('the next upgrade closes an old keep or revert question, changes no file an
   }
 }));
 
+test('the next upgrade also closes an old question whose step has a later outcome', withDir(async cwd => {
+  const { dir, id, root, list } = fixture(cwd, '1. Tell the operator.\n\n');
+  const { id: task_id } = mutateTask(dir, 'open', undefined, {
+    title: 'Keep or revert the upgrade’s changes to .hermit/INSTRUCTIONS.md?', done: 'Answered', requester: 'agent', 'waiting-on': 'admin',
+    'dedupe-key': `upgrade:${id}:hermitd@1.0.0#1:scope`,
+    decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1, options: ['Keep changes', 'Revert changes'], resume: 'hermit-evolve/deferred-step.md#resume' }),
+  }, '') as { id: string };
+  recordLedgerRow(dir, { step_id: 'hermitd@1.0.0#1', kind: 'prose', status: 'reverted', hash: 'h', touched: [], attempt_id: id, at: new Date().toISOString() });
+  await upgradeRun(dir, id, 'full', root, list);
+  await upgradeRun(dir, id, 'full', root, list);
+  expect(readTasks(dir).find(task => task.id === task_id)).toMatchObject({ status: 'closed', closed_by: 'cancelled' });
+  expect(readReceipt(dir, id).filter(event => event.event === 'note')).toMatchObject([{ maintainer_only: true, text: expect.stringContaining('INSTRUCTIONS.md') }]);
+  expect(readLedger(dir).filter(row => row.step_id === 'hermitd@1.0.0#1').map(row => row.status)).toEqual(['reverted']);
+}));
+
 test('a blocked upgrade is finalized at once when it finishes, and a note to the operator is not checked', withDir(async cwd => {
   const { dir, id, root, list } = fixture(cwd, '1. Tell the operator.\n\n2. **Operator action required:** Restart it.\n\n');
   const run = () => upgradeRun(dir, id, 'full', root, list);
@@ -158,6 +173,8 @@ test('a blocked upgrade is finalized at once when it finishes, and a note to the
   recordStep(dir, id, step, 'failed');
   expect(await run()).toMatchObject({ state: 'blocked' });
   recordStep(dir, id, step, 'done');
+  // What the agent records before it goes on with more prose work.
+  appendEvent(dir, id, 'stage', { stage: 'evolve_started', state: 'migrating' });
   fs.writeFileSync(path.join(dir, 'HEARTBEAT.md'), 'lab file');
   expect(await run()).toMatchObject({ state: 'finalized' });
   expect(join(dir, id)).toMatchObject({ state: 'finalized', stage: 'finalized' });

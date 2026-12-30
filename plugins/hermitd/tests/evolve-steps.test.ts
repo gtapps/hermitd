@@ -4,7 +4,7 @@ import { ASKED_COMMANDS } from '../scripts/lib/access-migrate';
 import { chatRetentionDays } from '../scripts/lib/config-read';
 import { finalize } from '../scripts/evolve-finalize';
 import { acquireLock, releaseLock } from '../scripts/lib/lockfile';
-import { restoreUpgradeFiles, snapshotOperatorFiles } from '../scripts/lib/upgrade-scope';
+import { restoreUpgradeFiles, snapshotOperatorFiles, startStep } from '../scripts/lib/upgrade-scope';
 import { expect, setSystemTime, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -295,11 +295,28 @@ test('undo keeps an edit made between the answer Retry and the next run of a scr
   const task_id = openStepDecision(dir, id, step.id, 'failure', 'Retry?', options);
   appendEvent(dir, id, 'deferred', { source: 'hermitd@1.4.52', step_id: step.id, instruction: 'Retry?', options, task_id, generation: 1, decision_kind: 'failure' });
   mutateTask(dir, 'answer', task_id, { local: true, reply: 'Retry' }, '');
-  expect(resumeStep(dir, id, step.id)).toMatchObject({ answer: 'Retry' });
+  expect(resumeStep(dir, id, step.id)).toMatchObject({ answer: 'Retry', kind: 'script' });
   fs.writeFileSync(file, 'lab edit');
   fs.writeFileSync(script, "console.log('OK');");
   expect(await runScriptStep(dir, id, step, pluginRoot)).toEqual({ status: 'done' });
   expect(restoreUpgradeFiles(dir, id)).toEqual({ files: [], skipped: [], operator_edits: [] });
+  expect(fs.readFileSync(file, 'utf8')).toBe('lab edit');
+}));
+
+test('undo keeps an edit made while a script step was interrupted', withDir(async cwd => {
+  const { dir, id, pluginRoot, step } = fixture(cwd);
+  const file = hermit(cwd, 'HEARTBEAT.md');
+  const own = hermit(cwd, 'knowledge-schema.md');
+  fs.writeFileSync(file, 'original');
+  fs.writeFileSync(own, 'original');
+  startStep(dir, id, step.id);
+  appendEvent(dir, id, 'step_started', { step_id: step.id, kind: 'script' });
+  fs.writeFileSync(file, 'lab edit');
+  fs.writeFileSync(path.join(pluginRoot, 'scripts/state-tmp-sweep.ts'),
+    `const fs = require('node:fs'); if (process.argv.includes('--check')) process.exit(fs.readFileSync(${JSON.stringify(own)}, 'utf8') === 'script' ? 0 : 1); fs.writeFileSync(${JSON.stringify(own)}, 'script');`);
+  await runScriptStep(dir, id, { ...step, interrupted: true }, pluginRoot);
+  expect(fs.readFileSync(own, 'utf8')).toBe('script');
+  expect(restoreUpgradeFiles(dir, id)).toMatchObject({ files: ['.hermit/knowledge-schema.md'], skipped: ['.hermit/HEARTBEAT.md'] });
   expect(fs.readFileSync(file, 'utf8')).toBe('lab edit');
 }));
 

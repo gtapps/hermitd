@@ -105,6 +105,8 @@ export function startStep(dir: string, id: string, stepId: string, interrupted =
     snapshotOperatorFiles(dir, id);
     const folder = attemptDir(dir, id);
     const name = stepFile(dir, stepId);
+    // How the files were when an interrupted step was picked up again: anyone may have changed them in between.
+    if (interrupted) save(folder, name + '.found', JSON.stringify(Object.fromEntries([...scan(path.dirname(dir))].map(([file, data]) => [file, data.state]))) + '\n');
     if (readHashes(path.join(folder, name))) return;
     // Named by content, so a retried step never replaces an earlier copy.
     const keep = (file: string, state: FileState, bytes: () => Buffer | undefined) => {
@@ -145,7 +147,9 @@ export function auditScope(dir: string, id: string, stepId: string, touches: str
     const folder = attemptDir(dir, id);
     const baseline = readHashes(path.join(folder, 'hashes.json'));
     if (!baseline) throw new Error('missing_upgrade_snapshot');
-    const record = readHashes(path.join(folder, stepFile(dir, stepId)));
+    const name = stepFile(dir, stepId);
+    const record = readHashes(path.join(folder, name));
+    const found = readHashes(path.join(folder, name + '.found'));
     const start = record ?? baseline;
     const live = scan(path.dirname(dir));
     const changes = [...new Set([...Object.keys(start), ...live.keys()])].flatMap(file => {
@@ -157,8 +161,10 @@ export function auditScope(dir: string, id: string, stepId: string, touches: str
     // Script steps do not declare their files, so what changed while one ran counts as its own.
     const outside = kind === 'script' ? [] : changes.filter(change => !allowed.some(glob => glob.match(change.file)));
     // Undo takes back only what the upgrade alone changed. A file someone else changed first stays out, and so does an
-    // unlisted one, which someone else may have changed meanwhile, and everything when no record shows how the step found the files.
-    const own = record ? changes.filter(change => !outside.includes(change) && stateEqual(baseline[change.file] ?? null, change.before)) : [];
+    // unlisted one or one that changed while the step was interrupted, which someone else may have done, and everything when no
+    // record shows how the step found the files.
+    const own = record ? changes.filter(change => !outside.includes(change) && stateEqual(baseline[change.file] ?? null, change.before) &&
+      (!found || stateEqual(found[change.file] ?? null, change.before))) : [];
     for (const { file, after } of own) {
       if (after) baseline[file] = after;
       else delete baseline[file];
