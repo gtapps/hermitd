@@ -6,6 +6,8 @@ import path from 'node:path';
 import { projectStatus, renderStatus } from '../scripts/lib/hermit-status';
 import { appendEvent, mint } from '../scripts/lib/upgrade-attempt';
 import { mutateTask, readTasks } from '../scripts/lib/tasks';
+import { finalize } from '../scripts/evolve-finalize';
+import { recordStep } from '../scripts/evolve-steps';
 import { isDockerProject, registerProject } from '../scripts/lib/host-registry';
 import { writeRegistryEntry } from './helpers/registry-fixture';
 const dirs: string[] = [];
@@ -147,4 +149,44 @@ test('upgrade JSON names the current stop and clears the reason after finalizing
   expect(upgrade()).toMatchObject({ state: 'failed', reason: 'offline_upgrade_failed' });
   appendEvent(dir, id, 'finalized');
   expect(upgrade()).toMatchObject({ state: 'finalized', reason: null });
+});
+
+test('upgrade JSON names the open question behind a failed step, also one an earlier upgrade asked', () => {
+  const { project, dir } = fixture();
+  fs.writeFileSync(path.join(dir, 'config.json'), '{"_hermit_versions":{"hermitd":"1.5.0"}}');
+  const pluginRoot = path.resolve(import.meta.dir, '..');
+  const core: string = JSON.parse(fs.readFileSync(path.join(pluginRoot, '.claude-plugin/plugin.json'), 'utf8')).version;
+  const step = { id: `hermitd@${core}#4`, plugin: 'hermitd', version: core, kind: 'prose' as const, text: 'Choose', hash: 'h', touches: [], plugin_root: pluginRoot };
+  const upgrade = () => projectStatus(project, false).upgrade;
+  const start = () => {
+    const { attempt_id: id } = mint(dir, { source: 'update' });
+    appendEvent(dir, id, 'stage', { stage: 'confirmed', state: 'updating' });
+    return id;
+  };
+  const stop = (id: string) => finalize({ hermitDir: dir, pluginRoot, core, attemptId: id, pendingSteps: [step], siblings: [] });
+
+  const first = start();
+  // Neither optional question may appear, not even one about the same step.
+  const open = (key: string) => mutateTask(dir, 'open', undefined, {
+    title: 'Optional', done: 'Answered', requester: 'agent', 'waiting-on': 'admin', 'dedupe-key': key,
+    decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1, options: ['Yes', 'No'] }),
+  }, '');
+  open(`upgrade:${first}:${step.id}`);
+  open('question:leftover-check');
+  recordStep(dir, first, step, 'failed', { touched: [] });
+  stop(first);
+  const task = readTasks(dir).find(record => record.dedupe_key?.endsWith(':failure'))!;
+  const question = { task_id: task.id, question: `Retry or skip upgrade instruction ${step.id}?`, answered: false };
+  expect(upgrade()).toMatchObject({ state: 'blocked', open_decisions: 1, blocking_questions: [question] });
+
+  const second = start();
+  expect(upgrade()).toMatchObject({ state: 'updating', blocking_questions: [] });
+  stop(second);
+  expect(upgrade()).toMatchObject({ attempt_id: second, reason: 'steps_failed', open_decisions: 0, blocking_questions: [question] });
+
+  mutateTask(dir, 'answer', task.id, { local: true, reply: 'Retry' }, '');
+  expect(upgrade()?.blocking_questions).toEqual([{ ...question, answered: true }]);
+
+  appendEvent(dir, second, 'blocked', { reason: 'host_behind' });
+  expect(upgrade()).toMatchObject({ reason: 'host_behind', blocking_questions: [] });
 });
