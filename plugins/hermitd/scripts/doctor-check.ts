@@ -2044,6 +2044,17 @@ function checkChatAccess(p: DoctorPaths = PATHS) {
     const shutOut = [...new Set([...named, ...Object.entries(policy.operators).flatMap(([channel, ids]) => ids.map(user => `${channel}:${user}`))])]
       .filter(person => { const { source } = parseKey(person); return config.channels?.[source]?.enabled !== false && !admitted(config, source, person.slice(source.length + 1)); });
     if (shutOut.length) warnings.push(`named in a rule but not in the channel's allowed_users, so the agent does not answer them: ${shutOut.join(', ')}`);
+    const paired = new Map<string, string[]>();
+    const unchecked: string[] = [];
+    for (const [name, channel] of Object.entries<Json>(config.channels ?? {})) {
+      if (!channel || typeof channel !== 'object') continue;
+      if (channel.enabled === false) { unchecked.push(`${name} (off)`); continue; }
+      let users: string[];
+      try { users = readAccess(path.join(channelStateDir(p.hermitDir, name, channel), 'access.json')).allowFrom ?? []; } catch { unchecked.push(`${name} (its access list cannot be read)`); continue; }
+      paired.set(name, users);
+      const left = users.filter(user => !admitted(config, name, user));
+      if (left.length) warnings.push(`paired and not in the channel's allowed_users, so they can still approve tool use but the agent does not answer them: ${left.map(user => `${name}:${user}`).join(', ')}; unpair them if they left, or add them back to allowed_users`);
+    }
     for (const chat of questionChats(config, policy)) {
       const { source: name, chat: chatId } = parseKey(chat);
       const channel = config.channels?.[name];
@@ -2051,13 +2062,12 @@ function checkChatAccess(p: DoctorPaths = PATHS) {
       const place = { source: name, conversation: chat, chatId, parent: { status: 'none' as const } };
       const holds = (item: string) => item === 'members' || item.includes(':') || (item === 'operators' ? policy.operators[name] : policy.groups[item])?.length;
       if (!ruleFor(config, policy, place, 'answer:questions').lists.every(list => list.some(holds))) continue;
-      let paired: string[] = [];
-      try { paired = readAccess(path.join(channelStateDir(p.hermitDir, name, channel), 'access.json')).allowFrom ?? []; } catch { continue; }
       // The same rule `task answer` decides with.
-      const missing = paired.filter(user => !may(config, policy, { ...place, user, verified: user, alone: true }, 'answer:questions').allowed);
+      const missing = (paired.get(name) ?? []).filter(user => admitted(config, name, user) && !may(config, policy, { ...place, user, verified: user, alone: true }, 'answer:questions').allowed);
       if (missing.length) warnings.push(`${name}: ${missing.length} paired ${missing.length === 1 ? 'person' : 'people'} can approve tool use but cannot answer the agent's questions; give them the answer:questions right if they should`);
     }
-    return { id, tier, status: warnings.length ? 'warn' : 'ok', detail: warnings.join('; ') || 'who may do what and where messages go work as set' };
+    const note = unchecked.length ? [`not checked who can approve tool use on ${unchecked.join(', ')}`] : [];
+    return { id, tier, status: warnings.length ? 'warn' : 'ok', detail: [...(warnings.length ? warnings : ['who may do what and where messages go work as set']), ...note].join('; ') };
   } catch {
     return { id, tier, status: 'warn', detail: 'could not check who may do what. See it with /hermitd:channel-access' };
   }
