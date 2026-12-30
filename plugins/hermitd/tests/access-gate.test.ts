@@ -136,6 +136,15 @@ describe('who may be shown what', () => {
   });
 });
 
+test('a read inside another command still takes the right', () => {
+  for (const read of ['.hermit/bin/hermitd-run access .hermit show slack:HR', '.hermit/bin/hermitd-run access .hermit routes', edit('show'), edit('get')]) {
+    for (const command of [`${read} | head`, `true && ${read}`, `bash -c '${read}'`, `(${read})`, `x=$(${read}); echo "$x"`, `echo "$(${read})"`, `echo \`${read}\``, `cat <(${read})`, `cat <<E\n$(${read})\nE`]) {
+      expect(run({}, { user: 'MEM' }, command, 'auto')?.decision, command).toBe('deny');
+      expect(run({}, { user: 'BOSS' }, command, 'auto'), command).toBeNull();
+    }
+  }
+});
+
 describe('standing rules in memory', () => {
   const write = (file: string) => ({ file_path: `/home/me/.claude/projects/x/memory/${file}`, content: 'rule' });
   test('a chat\'s own rule is any member\'s, a rule for everywhere is the operators\'', () => {

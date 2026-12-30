@@ -422,6 +422,55 @@ describe('who answers in the maintainer chat', () => {
   });
 });
 
+describe('doctor chat-access: who can still approve', () => {
+  const LEFT = 'so they can still approve tool use but the agent does not answer them: ';
+  const check = (telegram: object, access: unknown, top: object = {}) => {
+    const wd = setup(telegram);
+    try {
+      const config = path.join(wd.hermit, 'config.json');
+      fs.writeFileSync(config, JSON.stringify({ ...JSON.parse(fs.readFileSync(config, 'utf8')), ...top }));
+      const file = path.join(wd.dir, '.claude.local', 'channels', 'telegram', 'access.json');
+      if (access === null) fs.rmSync(file, { force: true });
+      else fs.writeFileSync(file, typeof access === 'string' ? access : JSON.stringify({ dmPolicy: 'allowlist', allowFrom: access, groups: {} }));
+      return checkChatAccess(resolvePaths(wd.hermit, path.resolve(import.meta.dir, '..')));
+    } finally { wd.cleanup(); }
+  };
+
+  test('someone off allowed_users is named with the next step, apart from someone who only lacks the right', () => {
+    const { status, detail } = check({ operators: ['owner'], allowed_users: ['owner', 'helper'] }, ['owner', 'helper', 'helper', 'gone', 'gone']);
+    expect(status).toBe('warn');
+    expect(detail).toContain(`${LEFT}telegram:gone; unpair them if they left, or add them back to allowed_users`);
+    expect(detail).toContain("telegram: 1 paired person can approve tool use but cannot answer the agent's questions");
+  });
+
+  test('it does not take a chat where questions go', () => {
+    expect(check({ operators: ['owner'], allowed_users: ['owner'], default_chat_id: undefined, maintainer_channel_id: undefined }, ['owner', 'gone']).detail).toContain(`${LEFT}telegram:gone`);
+  });
+
+  test('settings the upgrade has not moved, or marked wrong, do not hide them', () => {
+    for (const mark of [{}, { $access: 2 }]) {
+      const { status, detail } = check({ allowed_users: ['owner'] }, ['owner', 'gone'], { chat_commands: mark });
+      expect(status).toBe('warn');
+      expect(detail).toMatch(/^(?!paired).+; paired and not/);
+      expect(detail).toContain(`${LEFT}telegram:gone;`);
+    }
+  });
+
+  test('without a list everyone is let in, and an empty list lets nobody in', () => {
+    expect(check({ operators: ['a'], allowed_users: undefined }, ['a', 'b']).detail).not.toContain(LEFT);
+    expect(check({ operators: [], allowed_users: [] }, ['a', 'b']).detail).toContain(`${LEFT}telegram:a, telegram:b`);
+  });
+
+  test('a channel that is off or cannot be read is said to be unchecked', () => {
+    const list = { operators: ['owner'], allowed_users: ['owner'] };
+    const off = check({ ...list, enabled: false }, ['gone']);
+    expect(off.detail).toContain('not checked who can approve tool use on telegram (off)');
+    expect(off.detail).not.toContain('gone');
+    for (const file of [null, '{']) expect(check(list, file).detail).toContain('not checked who can approve tool use on telegram (its access list cannot be read)');
+    expect(check(list, ['owner']).detail).not.toContain('not checked');
+  });
+});
+
 describe('tasks.chat_decided_proposals config', () => {
   test('defaults to the proactive offers, keeps an explicit empty list and drops the default', () => {
     expect(settleConfig({}).tasks.chat_decided_proposals).toEqual([OFFER]);
