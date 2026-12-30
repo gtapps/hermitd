@@ -268,6 +268,16 @@ To queue work for the hermit to pick up next, use `/hermitd:proposal-create` fol
 
 ---
 
+## Outside alarm
+
+To hear when the machine or its watchdog stops, have another machine watch for missing calls.
+
+1. Create a check outside the machine that expects a GET about every five minutes. Allow for missed ticks and short restarts, for example by waiting 15 minutes. Choose who gets the warning.
+2. On the host, put the HTTPS address in the project’s `.env` as `ALARM_URL`. Keep it out of chat. In `.hermit/config.json`, set `watchdog.ping_url_env` to `"ALARM_URL"` and ensure `watchdog.enabled` is true. In Docker, allow the destination through any network restrictions.
+3. After the next tick, check `hermitd doctor` for `configured last=ok` and confirm receipt outside. The last result belongs to the variable name and may predate an address change. A failed call retries on the next eligible tick. Remove the setting to turn it off.
+
+The watchdog sends an empty GET without following redirects. HTTP works only on loopback, which is inside the container for Docker. Busy, paused, stuck and usage-limited sessions can still call. The signal means the resident is running. A known sign-out stops it, but an idle login can expire unnoticed until a turn fails. Pause the outside check before a planned stop or long update. A broken network or receiver can also cause a warning.
+
 ## Quick Status
 
 ```bash
