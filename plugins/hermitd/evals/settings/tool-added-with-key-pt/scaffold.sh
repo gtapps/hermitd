@@ -16,10 +16,21 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   "env": {"MAX_THINKING_TOKENS":"10000"},
   "quality_gate": {"tier":"budget"},
   "remote_environments": {},
+  "backup": {"folder":"agent"},
   "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG
+mkdir -p ".claude"
+cat > '.claude/settings.json' <<'HERMIT_FIXTURE'
+{
+  "enableAllProjectMcpServers": true
+}
+HERMIT_FIXTURE
 mkdir -p "memory"
 cat > 'memory/MEMORY.md' <<'HERMIT_FIXTURE'
 HERMIT_FIXTURE
+git init -q -b main
+printf '%s\n' .env .hermit/state/ .hermit/tasks/ .hermit/bin/ memory/ '*.log' > .gitignore
+git add .gitignore .hermit/config.json .claude 2>/dev/null || git add .gitignore .hermit/config.json
+GIT_AUTHOR_DATE=2026-09-01T09:00:00Z GIT_COMMITTER_DATE=2026-09-01T09:00:00Z git -c user.name=assistant -c user.email=assistant@example.com -c commit.gpgsign=false commit -q -m "First save"
 bash "$here/../../_shared/dispatcher.sh"

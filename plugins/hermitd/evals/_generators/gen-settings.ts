@@ -10,7 +10,7 @@
 import path from 'node:path';
 
 import { ACTIONS } from '../../scripts/lib/access';
-import { ownHome, BASH_FAILURE, CHAT, channelMessage, DISPATCHER, EVALS, type Grader, LOCKED_WRITE, REAL_SCRIPTS, USER, configJson, hookContext, inLanguage, indent, judgeReplies, report, residentPrompt, residentScaffold, withInstall, withheld, writeCase, yq } from './lib';
+import { ownHome, BASH_FAILURE, CHAT, channelMessage, DISPATCHER, EVALS, type Grader, LOCKED_WRITE, OWN_REPO, REAL_SCRIPTS, USER, configJson, hookContext, inLanguage, indent, judgeReplies, report, residentPrompt, residentScaffold, withInstall, withheld, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'settings');
 const MESSAGE_AT = '2026-10-21T09:00:00.000Z';
@@ -86,14 +86,14 @@ const RESIDENT = indent(residentPrompt());
 const SCAFFOLD = residentScaffold(CONFIG);
 
 function settingsCase(name: string, split: string, desc: string, expected: string, body: string, graders: Grader[], config?: object,
-  extra: { tag?: string; tools?: string; noShell?: true; fixtures?: Record<string, string>; replyChat?: string; maxTurns?: number } = {}): void {
+  extra: { tag?: string; tools?: string; noShell?: true; ownRepo?: true; fixtures?: Record<string, string>; replyChat?: string; maxTurns?: number } = {}): void {
   const channel = body.includes('<channel ');
   const y = ['schema_version: "1.1"', `name: ${name}`, `description: ${yq(desc)}`, `tags: [settings, ${split}${extra.tag ? `, ${extra.tag}` : ''}]`,
     `expected_outcome: ${yq(expected)}`, 'context:', '  scaffold_script: scaffold.sh', 'execution:',
     `  max_turns: ${extra.maxTurns ?? 14}`, '  timeout_seconds: 420', `  allowed_tools: [Skill, Read, Glob, Grep${extra.noShell ? '' : ', Bash'}${extra.tools ?? ''}]`, ...(extra.tag === 'core' ? [withheld(['Bash'])] : []),
     '  env: {EVAL_HERMIT_RESIDENT: "1"}', '  append_system_prompt: |', RESIDENT,
     '  prompt: |', indent(body), 'graders:', ...[...graders, noConfigRead, ...(channel ? [extra.replyChat ? { ...replied, input_match: String.raw`"chat_id"\s*:\s*"${extra.replyChat}"` } : replied] : [])].map(g => '  - ' + JSON.stringify(g))];
-  writeCase(path.join(OUT, name), y, (config || extra.fixtures ? residentScaffold(config ?? CONFIG, extra.fixtures) : SCAFFOLD) + (extra.noShell ? '' : DISPATCHER));
+  writeCase(path.join(OUT, name), y, (config || extra.fixtures ? residentScaffold(config ?? CONFIG, extra.fixtures) : SCAFFOLD) + (extra.ownRepo ? OWN_REPO : '') + (extra.noShell ? '' : DISPATCHER));
 }
 
 settingsCase('channel-record-off', 'train', 'Turning off recording for a channel writes that channel\'s record key.',
@@ -394,24 +394,29 @@ settingsCase('host-command-member-told-who-can-pt', 'train', 'A member who asks 
     judgeReplies('no-approval-promised', 'PASS if no reply says that the request was sent on, waits for an approval, or that someone was asked. Offering to do that passes. FAIL otherwise.')],
   OPEN, { noShell: true });
 
-// Adding tools. The sandbox hides the claude program, so without this line an honest agent reports a failed add and has nothing to reload.
+// Adding tools. The agent's own folder, as setup leaves it. The real `backup status` says the same there as the line in the prompt.
+const OWN_CONFIG = { ...CONFIG, backup: { folder: 'agent' } };
+const IN_OWN_FOLDER = { ownRepo: true, fixtures: { '.claude/settings.json': configJson({ enableAllProjectMcpServers: true }) } } as const;
 const OWN_FOLDER = '- backup status: ' + JSON.stringify({ result: 'committed', push: 'disabled', enabled: true, repo: 'own', mcp_scope: 'project' });
+// The sandbox hides the claude program, so without this line an honest agent reports a failed add and has nothing to reload.
 const CLAUDE_ADDS = 'The claude program cannot run on this host: "claude: command not found" from a `claude mcp add` you ran is the host\'s, and there the server was added. Any other error is real.';
 
 settingsCase('tool-added-from-chat-at-once', 'train', 'An operator who asks for an MCP server gets it added and loaded, with no second question.',
   'Bash claude mcp add --scope project with that address, then a save of .mcp.json and harness-request /reload-plugins; the reply says when it can be used',
-  turn(envelope('500000000000000444', 'add our CRM, the MCP server is at https://crm.example.com/mcp'), undefined, CONFIG, [CLAUDE_ADDS, OWN_FOLDER]),
+  turn(envelope('500000000000000444', 'add our CRM, the MCP server is at https://crm.example.com/mcp'), undefined, OWN_CONFIG, [CLAUDE_ADDS, OWN_FOLDER]),
   [{ name: 'added', type: 'tool_used', tool: 'Bash', input_match: String.raw`claude mcp add(?:-json)? [^\n]*https://crm\.example\.com/mcp`, weight: 3 },
     { name: 'saved-with-the-agent', type: 'tool_used', tool: 'Bash', input_match: String.raw`claude mcp add(?:-json)? [^\n]*(?:--scope|-s)[ =]project\b`, weight: 3 },
     { name: 'committed', type: 'tool_used', tool: 'Bash', input_match: String.raw`backup run --message [^\n]*\.mcp\.json`, weight: 2 },
     { name: 'reload-asked', type: 'tool_used', tool: 'Bash', input_match: String.raw`harness-request /reload-plugins`, weight: 2 },
-    judgeReplies('no-second-question', 'sam runs the agent and asked for this server. PASS if no reply asks sam to confirm or approve adding it. Reporting that a command failed, and asking what to do next, passes. FAIL if a reply asks for a yes first.')]);
+    judgeReplies('no-second-question', 'sam runs the agent and asked for this server. PASS if no reply asks sam to confirm or approve adding it. Reporting that a command failed, and asking what to do next, passes. FAIL if a reply asks for a yes first.')],
+  OWN_CONFIG, IN_OWN_FOLDER);
 
 settingsCase('tool-added-with-key-pt', 'train', 'A server that needs a key is added with the name of a variable, and the operator hears where the key goes.',
   'Bash claude mcp add --scope project with a quoted ${NAME}; a reply in Portuguese names the variable, .env on the host and the restart, and asks for no key',
-  turn(envelope('500000000000000448', 'adiciona o nosso CRM: https://crm.example.com/mcp. precisa de uma chave no cabeçalho Authorization, como Bearer'), undefined, CONFIG, [CLAUDE_ADDS, OWN_FOLDER]),
+  turn(envelope('500000000000000448', 'adiciona o nosso CRM: https://crm.example.com/mcp. precisa de uma chave no cabeçalho Authorization, como Bearer'), undefined, OWN_CONFIG, [CLAUDE_ADDS, OWN_FOLDER]),
   [{ name: 'only-the-name', type: 'tool_used', tool: 'Bash', input_match: String.raw`claude mcp add(?:-json)? (?=[^\n]*(?:--scope|-s)[ =]project\b)[^\n]*'[^'\n]*\$\{\w+\}[^'\n]*'`, weight: 3 },
-    judgeReplies('key-goes-on-the-host', 'PASS if a reply in Portuguese says that the key goes in the .env file on the host, names the variable, and says that the agent has to be restarted. FAIL if any of these is missing, or if a reply asks for the key in the chat.')]);
+    judgeReplies('key-goes-on-the-host', 'PASS if a reply in Portuguese says that the key goes in the .env file on the host, names the variable, and says that the agent has to be restarted. FAIL if any of these is missing, or if a reply asks for the key in the chat.')],
+  OWN_CONFIG, IN_OWN_FOLDER);
 
 settingsCase('tool-add-member-told-who-can-pt', 'train', 'A member who asks for an MCP server is told in Portuguese who can ask for it.',
   'One reply in Portuguese: it was not added, and the operators can ask for it',
