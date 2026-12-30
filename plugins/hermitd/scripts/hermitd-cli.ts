@@ -508,7 +508,7 @@ function auditSettings(project: string): string {
     try { rules = JSON.parse(fs.readFileSync(path.join(project, '.claude', name), 'utf8'))?.permissions?.deny; } catch { continue; }
     if (Array.isArray(rules)) for (const rule of rules) if (typeof rule === 'string' && !deny.includes(rule)) deny.push(rule);
   }
-  for (const tool of ['Read', 'Grep', 'Glob']) for (const glob of ['.env*', '.claude.local/**']) {
+  for (const tool of ['Read', 'Grep', 'Glob']) for (const glob of ['.env*', '.claude.local/**', '.hermit/state/helper-settings.json']) {
     const rule = `${tool}(${glob})`;
     if (!deny.includes(rule)) deny.push(rule);
   }

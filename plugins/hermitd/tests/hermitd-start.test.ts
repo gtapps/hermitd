@@ -887,6 +887,37 @@ describe('buildClaudeCommand channel resolution', () => {
     });
   });
 
+  test('helpers of an agent in its own folder get the values its .mcp.json names, and nothing else', async () => {
+    const file = '.hermit/state/helper-settings.json';
+    const names = ['T_CRM_KEY', 'T_URL_KEY', 'T_DEFAULTED', 'T_ARG', 'T_OFF_KEY', 'T_META', 'T_OTHER'];
+    for (const name of names) process.env[name] = `value of ${name}`;
+    const boot = async (folder?: string) => {
+      await runBuildClaudeCommand({ ...(folder ? { backup: { folder } } : {}) }, CLAUDE_FETCH_FAILS);
+      return JSON.parse(fs.readFileSync(file, 'utf8')).env;
+    };
+    try {
+      fs.mkdirSync('.claude', { recursive: true });
+      fs.writeFileSync('.claude/settings.json', JSON.stringify({ enableAllProjectMcpServers: true, disabledMcpjsonServers: ['off'] }));
+      fs.writeFileSync('.mcp.json', JSON.stringify({ mcpServers: {
+        crm: { type: 'http', url: 'https://x.test/${T_URL_KEY}', headers: { Authorization: 'Bearer ${T_CRM_KEY}' }, note: '${T_META}' },
+        local: { command: 'run', args: ['${T_ARG}'], env: { A: '${T_DEFAULTED:-none}', B: '${T_UNSET}', C: '${PATH}${ANTHROPIC_API_KEY}${LD_PRELOAD}' } },
+        off: { command: 'run', env: { K: '${T_OFF_KEY}' } },
+      } }));
+      fs.mkdirSync('.hermit/state', { recursive: true });
+      fs.writeFileSync(file, '{}', { mode: 0o644 });
+      const keys = ['T_ARG', 'T_CRM_KEY', 'T_DEFAULTED', 'T_URL_KEY'];
+      expect(await boot('agent')).toEqual(Object.fromEntries(keys.map(name => [name, `value of ${name}`])));
+      expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+      expect(fs.readFileSync('.hermit/state/remote-control-settings.json', 'utf8')).not.toContain('value of');
+      for (const folder of [undefined, 'shared']) expect(await boot(folder)).toBeUndefined();
+      // A server that is gone takes its key with it.
+      fs.writeFileSync('.mcp.json', JSON.stringify({ mcpServers: {} }));
+      expect(await boot('agent')).toBeUndefined();
+    } finally {
+      for (const name of names) delete process.env[name];
+    }
+  });
+
   test('helpers refuse a prompt at once unless the lab lets them wait', async () => {
     for (const [own, waits] of [[undefined, false], [{ permissions: { denyInsteadOfPrompting: true } }, false], [{ permissions: { ask: ['Bash(x)'] } }, false], [{ permissions: { denyInsteadOfPrompting: false } }, true]] as const) {
       if (own) fs.writeFileSync('.hermit/claude-settings.json', JSON.stringify(own));

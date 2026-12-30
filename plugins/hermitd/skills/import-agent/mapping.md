@@ -26,5 +26,5 @@ Check that each proposed `MEMORY.md` index entry fits within 160 lines and 20 KB
 
 ## Connections
 
-- **MCP:** write nothing. Print a proposed `.mcp.json` entry for each eligible server, with empty environment values. Tell the operator to review the command or URL and arguments, paste the entry, supply values locally and enroll it by adding its name to `enabledMcpjsonServers` in the project's `.claude/settings.json`, preserving existing entries. See the [enrollment instructions](../../docs/always-on.md#mcp-servers).
+- **MCP:** write nothing. Print a proposed `.mcp.json` entry for each eligible server, with empty environment values. Tell the operator to review the command or URL and arguments, paste the entry, supply values locally and, unless `enableAllProjectMcpServers` is `true` in the project's `.claude/settings.json`, enroll it by adding its name to `enabledMcpjsonServers` there, preserving existing entries. See the [enrollment instructions](../../docs/always-on.md#mcp-servers).
 - **Channels:** write nothing. Name the platforms and point to `/hermitd:channel-setup`.

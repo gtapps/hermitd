@@ -35,13 +35,15 @@ import { acceptBypass, bypassAccepted } from './lib/bypass-acceptance';
 import { LOCKED, loadMessages } from './lib/messages';
 import { chromeAuthNote } from './lib/credential-probe';
 import { pyTruthy, isDict, iterChannelConfigs, getEnabledChannels, channelStateDirKey, SHELL_NAME_RE } from './lib/channel-config';
-import { clearLeakedProjectEnv, projectExports, withoutProjectEnv } from './lib/project-env';
+import { clearLeakedProjectEnv, plainName, projectExports, withoutProjectEnv } from './lib/project-env';
 import { cmpSemver } from './lib/semver';
 import { outputStyleFor } from './lib/voice';
 import { generatedAutoMode, mergeOperatorAutoMode, operatorAutoModeFingerprint } from './lib/settings/operator-auto-mode';
 import { overlayHooks } from './lib/settings/overlay-hooks';
 import { registerProject } from './lib/host-registry';
 import { writeFileAtomic } from './lib/md-write';
+import { repoState } from './lib/backup';
+import { serverVariables } from './lib/project-servers';
 import { renderHelperPrompt, renderReportProtocol, withReportProtocol } from './lib/helper-prompt';
 import { buildResidentPrompt, resolveResumeTarget } from './lib/resident-prompt';
 export { resolveResumeTarget } from './lib/resident-prompt';
@@ -627,6 +629,8 @@ function channelPluginId(channel: string, chCfg: Json): string | undefined {
 // file without that: the person who opened one is there to answer.
 // Limits the lab saved for the agent hold in helpers too. `allow` and `environment` stay out: they
 // would let a helper do more. Each list keeps "$defaults", or it would replace Claude Code's own rules.
+// A helper starts under Claude Code's background process, which can be older than a key, and then its MCP servers
+// get the variable's name instead of the value. So the file carries the values that the agent's own `.mcp.json` names.
 function writeHelperSettings(config: Json): void {
   const enabledPlugins: Record<string, false> = {};
   const enabled = getEnabledChannels(config);
@@ -643,12 +647,17 @@ function writeHelperSettings(config: Json): void {
       autoMode[list] = ['$defaults', ...saved.filter(item => item !== '$defaults')];
     }
   }
+  const root = hermitFile('..');
+  const ownFolder = config.backup?.folder === 'agent' && repoState(root, 'agent') !== 'inside_project';
+  const env = Object.fromEntries((ownFolder ? serverVariables(root, defaultConfigDir()) : [])
+    .filter(name => plainName(name) && process.env[name]).map(name => [name, process.env[name]]));
   const helper = {
     enabledPlugins,
+    ...(Object.keys(env).length ? { env } : {}),
     ...(waits ? {} : { permissions: { denyInsteadOfPrompting: true } }),
     ...(Object.keys(autoMode).length ? { autoMode } : {}),
   };
-  writeFileAtomic(path.resolve(STATE_DIR, 'helper-settings.json'), `${JSON.stringify(helper, null, 2)}\n`);
+  writeFileAtomic(path.resolve(STATE_DIR, 'helper-settings.json'), `${JSON.stringify(helper, null, 2)}\n`, 0o600, { enforceMode: true });
   writeFileAtomic(path.resolve(STATE_DIR, 'remote-control-settings.json'), `${JSON.stringify({ enabledPlugins }, null, 2)}\n`);
 }
 

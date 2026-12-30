@@ -57,6 +57,9 @@ function readFile(root: string, file: string): [string, string][] {
 
 const usable = (name: string): boolean => SHELL_NAME_RE.test(name) && !BLOCKED.test(name);
 
+/** A name that only carries a value: not hermitd's, the session's or Claude Code's own. */
+export const plainName = (name: string): boolean => usable(name) && !SESSION.test(name) && !LOGIN.test(name) && !SETTINGS.test(name);
+
 export interface ProjectEnv {
   /** Every value any of the files gives each name, those for another mode included. */
   files: Record<string, string[]>;

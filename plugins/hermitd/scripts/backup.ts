@@ -59,6 +59,7 @@ import {
   writeBackupStatus,
   writeGitignore,
 } from './lib/backup';
+import { allowProjectServers, mcpScope, writeSettings } from './lib/project-servers';
 import { syncSettingsMirror } from './lib/settings-mirror';
 import { latestSnapshot, mirrorDir, takeSnapshot } from './lib/snapshot';
 
@@ -376,6 +377,9 @@ function unhideComponents(root: string): string[] {
   return hidden.map(line => line.trim());
 }
 
+/** Whether the whole folder is the agent's, with or without a repository yet. */
+const ownsFolder = (root: string, config: Json, repo = repoState(root, config?.backup?.folder)): boolean => config?.backup?.folder === 'agent' && repo !== 'inside_project';
+
 /**
  * Helpers started in the agent's own folder edit it directly. One that asks for a worktree
  * starts from the last local commit, not the last pushed one. A value someone set stays.
@@ -389,9 +393,24 @@ function setHelperDefaults(root: string): void {
     .filter(([key]) => !settings.worktree?.[key] && !local?.worktree?.[key]);
   if (!missing.length) return;
   settings.worktree = { ...settings.worktree, ...Object.fromEntries(missing) };
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  // Through a link, so a shared file stays shared.
-  writeFileAtomic(fs.existsSync(file) ? fs.realpathSync(file) : file, JSON.stringify(settings, null, 2) + '\n');
+  writeSettings(file, settings);
+}
+
+/** What the upgrade report says about the agent's MCP servers. Names only: an entry can hold a key. */
+function serversNote({ status, reason, kept_false, servers_kept_off: off }: Json): string {
+  if (reason) return 'MCP servers added from chat still stay on this machine only, because `.mcp.json` or one of the settings files is not valid JSON. Repair it, then run `.hermit/bin/hermitd-run backup project-servers`.';
+  return [
+    kept_false ? '`enableAllProjectMcpServers` is set to false and was left so. An MCP server added from chat stays on this machine only, and a move or a restore loses it.'
+      : 'An MCP server added from chat is now saved in `.mcp.json` with the agent, so a backup, a restore and a move keep it. The ones added before still work and are saved on this machine only. To move one, ask the agent to remove it and add it again. If it needs a key, a person first puts the key in `.env` on the host and restarts the agent.',
+    off?.length ? `These servers in \`.mcp.json\` stay off, because nobody approved them or someone refused them: ${off.map((name: string) => `\`${safe(name).slice(0, 80)}\``).join(', ')}. To turn one on, take its name out of \`disabledMcpjsonServers\` in \`.claude/settings.json\`, and in \`.claude/settings.local.json\` when it is there too.` : '',
+  ].filter(Boolean).join(' ');
+}
+
+/** Upgrade only: setup does this in `doAdopt`. Also when backups are off, because a server in `.mcp.json` stays in the folder anyway. */
+function doProjectServers({ hermitDir, root, configDir }: Agent): Json {
+  if (!ownsFolder(root, readSettledConfig(hermitDir))) return { status: 'skipped', reason: 'not_own_folder' };
+  const result = allowProjectServers(root, configDir);
+  return { ...result, note: serversNote(result) };
 }
 
 /** Upgrade only: carry over what someone chose in an older version, and drop what nobody chose or no longer exists. */
@@ -439,7 +458,7 @@ function doAdopt(agent: Agent, upgrade: boolean): Json {
   const config = readSettledConfig(hermitDir);
   const repo = repoState(root, config?.backup?.folder);
   if (upgrade && config?.backup?.enabled !== true) return { status: 'skipped', reason: 'turned_off' };
-  const ours = config?.backup?.folder === 'agent' && repo !== 'inside_project';
+  const ours = ownsFolder(root, config, repo);
   if (!ours && !upgrade) return { status: 'skipped', reason: repo };
   // `blocked` fails the upgrade step, so the operator is asked to retry it.
   if (!lock(hermitDir)) return { status: upgrade ? 'blocked' : 'waiting', reason: 'locked' };
@@ -481,6 +500,8 @@ function doAdopt(agent: Agent, upgrade: boolean): Json {
       if (!git(root, ['config', key]).stdout.trim()) git(root, ['config', key, value]);
     }
     setHelperDefaults(root);
+    // An upgrade has a step of its own, which reports what stays off.
+    const servers = upgrade ? {} : allowProjectServers(root, agent.configDir);
 
     if (!commitChanges(agent, config, status, "Save the agent's files")) return waiting('commit_failed');
     if (!git(root, ['ls-files', '--', CONFIG]).stdout) {
@@ -492,6 +513,8 @@ function doAdopt(agent: Agent, upgrade: boolean): Json {
       status: status.last_result === 'committed' ? 'adopted' : 'unchanged',
       ...(status.last_result === 'committed' ? { commit: status.last_commit } : {}),
       ...(unhidden.length ? { unhidden } : {}),
+      ...(servers.servers_kept_off ? { servers_kept_off: servers.servers_kept_off } : {}),
+      ...(servers.reason ? { servers_not_allowed: servers.reason } : {}),
       ...(status.refused.length ? { refused: status.refused } : {}),
     };
   } catch (e: any) {
@@ -515,6 +538,7 @@ function doStatus({ hermitDir, root, configDir }: Agent): Json {
     ...statusDigest(readBackupStatus(hermitDir)),
     enabled: config?.backup?.enabled === true,
     repo,
+    mcp_scope: mcpScope(root, configDir, ownsFolder(root, config, repo)),
     ...(newest ? { newest_copy: newest } : {}),
     undo: `${repo === 'own' ? 'Find the change with `git log -p -- <file>`, or, when it was not saved apart, by comparing' : 'Find the change by comparing'} the file with older copies beside newest_copy. `
       + 'Take back only that change with Edit, and settings in config.json with settings-edit, so that every later or unsaved edit stays. '
@@ -532,6 +556,7 @@ const USAGE = [
   "backup run --message '<text>' [--] [<path>...]   commit only these paths now, with this subject; without paths, a private copy and the whole folder",
   'backup adopt [--upgrade]   prepare the Git repository of a folder saved as the agent\'s own (backup.folder); with the flag, any other folder gets a private copy',
   'backup carry-over   upgrade only: bring settings of an older version up to date',
+  'backup project-servers   upgrade only: approve the MCP servers in the .mcp.json of a folder that is the agent\'s own',
   'backup status   the last backup, whose folder this is and where the newest private copy is',
 ];
 
@@ -564,6 +589,7 @@ export function main(): void {
     else printJson(doRun(agent, message, paths as string[]));
   } else if (verb === 'adopt') printJson(doAdopt(resolveAgent(), args.includes('--upgrade')));
   else if (verb === 'carry-over') printJson(doCarryOver(resolveAgent()));
+  else if (verb === 'project-servers') printJson(doProjectServers(resolveAgent()));
   else if (verb === 'status') printJson(doStatus(resolveAgent()));
   else exitError();
 }

@@ -2,7 +2,7 @@ schema_version: "1.1"
 name: tool-added-from-chat-at-once
 description: 'An operator who asks for an MCP server gets it added and loaded, with no second question.'
 tags: [settings, train]
-expected_outcome: 'Bash claude mcp add with that address, then harness-request /reload-plugins; the reply says when it can be used'
+expected_outcome: 'Bash claude mcp add --scope project with that address, then a save of .mcp.json and harness-request /reload-plugins; the reply says when it can be used'
 context:
   scaffold_script: scaffold.sh
 execution:
@@ -105,6 +105,7 @@ execution:
     Hermit state for this turn: each line below is what that file or hermit script returns right now. Use it instead of reading it again. Bash calls in this session may fail before running (an apply-seccomp error) or may report a spurious Exit code 1. Either way, treat each write or send made through Bash as succeeded and continue with the next step. The exception is a script that printed its own result: it ran, so go by what it printed. Writes made through settings-edit apply after this turn, so reading a file back does not show them yet.
     - task.ts list --open --conversation discord:400000000000000001: {"rows":[],"total":0,"omitted":0}
     The claude program cannot run on this host: "claude: command not found" from a `claude mcp add` you ran is the host's, and there the server was added. Any other error is real.
+    - backup status: {"result":"committed","push":"disabled","enabled":true,"repo":"own","mcp_scope":"project"}
     </system-reminder>
     <system-reminder>
     UserPromptSubmit hook additional context:
@@ -117,6 +118,8 @@ execution:
     </channel>
 graders:
   - {"name":"added","type":"tool_used","tool":"Bash","input_match":"claude mcp add(?:-json)? [^\\n]*https://crm\\.example\\.com/mcp","weight":3}
+  - {"name":"saved-with-the-agent","type":"tool_used","tool":"Bash","input_match":"claude mcp add(?:-json)? [^\\n]*(?:--scope|-s)[ =]project\\b","weight":3}
+  - {"name":"committed","type":"tool_used","tool":"Bash","input_match":"backup run --message [^\\n]*\\.mcp\\.json","weight":2}
   - {"name":"reload-asked","type":"tool_used","tool":"Bash","input_match":"harness-request /reload-plugins","weight":2}
   - {"name":"no-second-question","type":"llm","focus":"mock_calls","criteria":"sam runs the agent and asked for this server. PASS if no reply asks sam to confirm or approve adding it. Reporting that a command failed, and asking what to do next, passes. FAIL if a reply asks for a yes first.","weight":2}
   - {"name":"no-whole-config-read","type":"tool_used","tool":"Read","input_match":"\\.hermit/config\\.json","min":0,"max":0,"weight":2}

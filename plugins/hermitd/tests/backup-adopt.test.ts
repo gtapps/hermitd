@@ -111,13 +111,13 @@ describe('backup adopt', () => {
     a.write('.claude/settings.json', JSON.stringify({ worktree: { baseRef: 'fresh', bgIsolation: 'worktree' }, model: 'opus' }));
     await a.run('adopt');
     expect(git(a.root, 'config', '--local', 'user.name').trim()).toBe('The Lab');
-    expect(JSON.parse(fs.readFileSync(path.join(a.root, '.claude/settings.json'), 'utf-8'))).toEqual({ worktree: { baseRef: 'fresh', bgIsolation: 'worktree' }, model: 'opus' });
+    expect(JSON.parse(fs.readFileSync(path.join(a.root, '.claude/settings.json'), 'utf-8'))).toEqual({ worktree: { baseRef: 'fresh', bgIsolation: 'worktree' }, model: 'opus', enableAllProjectMcpServers: true });
 
     // Also when only this machine's settings hold it.
     const b = agent('ignored', { backup: { folder: 'agent' } });
     b.write('.claude/settings.local.json', JSON.stringify({ worktree: { bgIsolation: 'worktree' } }));
     await b.run('adopt');
-    expect(JSON.parse(fs.readFileSync(path.join(b.root, '.claude/settings.json'), 'utf-8'))).toEqual({ worktree: { baseRef: 'head' } });
+    expect(JSON.parse(fs.readFileSync(path.join(b.root, '.claude/settings.json'), 'utf-8'))).toEqual({ worktree: { baseRef: 'head' }, enableAllProjectMcpServers: true });
   });
 
   test('shows Git the skills the agent had hidden, and keeps other exclude lines', async () => {
