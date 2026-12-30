@@ -327,7 +327,7 @@ function markLines(value: State, compiled: string, run?: string): void {
 }
 // A provenance swap or a fold of repeated run sections rewrites lines without losing a fact, so
 // the loss check reads lines without headings, list markers, session ids or dates.
-const FACT_NOISE = /^(?:[-*+]|\d+\.) |\(session [^)]*\)|\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}[^\s)]*)?/gi;
+const FACT_NOISE = /^(?:[-*+]|\d+\.) |\(session [^)]*\)|\b[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}(?=[,\s]+\d{4}-\d{2}-\d{2})|\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}[^\s)]*)?/gi;
 function factKeys(text: string): string[] {
   return facts(text).filter(line => !line.startsWith('#'))
     .map(line => line.replace(FACT_NOISE, '').replace(/\s+/g, ' ').trim().toLowerCase()).filter(Boolean);
@@ -336,12 +336,25 @@ const WORDS = new Intl.Segmenter(undefined, { granularity: 'word' });
 function words(line: string): Set<string> {
   return new Set([...WORDS.segment(line)].filter(part => part.isWordLike).map(part => part.segment));
 }
-/** Whether a line the run wrote rewords `line`: it keeps every number and most of the words. That line then accounts for no other. */
-function reworded(line: string, written: Set<string>[]): boolean {
-  const old = [...words(line)];
-  const at = written.findIndex(now => old.every(word => now.has(word) || !/^[\p{N}.,]+$/u.test(word)) && old.filter(word => now.has(word)).length > old.length / 2);
-  if (at >= 0) written.splice(at, 1);
-  return at >= 0;
+/**
+ * The lines no written line rewords. A rewording keeps every number and most of the words, and one written line
+ * accounts for one old line, matched so that the order of the lines does not matter.
+ */
+function unmatched(lines: string[], written: string[]): string[] {
+  const now = written.map(words), taken = new Map<number, number[]>();
+  const fits = lines.map(line => {
+    const old = [...words(line)];
+    return now.flatMap((has, at) => old.every(word => has.has(word) || !/^[\p{N}.,]+$/u.test(word)) && old.filter(word => has.has(word)).length > old.length / 2 ? [at] : []);
+  });
+  const place = (at: number[], seen: Set<number>): boolean => at.some(slot => {
+    if (seen.has(slot)) return false;
+    seen.add(slot);
+    const other = taken.get(slot);
+    if (other && !place(other, seen)) return false;
+    taken.set(slot, at);
+    return true;
+  });
+  return lines.filter((_, i) => !place(fits[i], new Set()));
 }
 function validation(run: string, manifest: Manifest, changes: Change[]): string[] {
   const failures: string[] = [];
@@ -351,8 +364,9 @@ function validation(run: string, manifest: Manifest, changes: Change[]): string[
   const allFacts = new Set([...current.values()].flatMap(factKeys));
   // A fold keeps a restated line inside the line it folded into; a short line would match by accident.
   const corpus = [...allFacts].join('\n');
-  const written = [...allFacts].filter(line => !oldFacts.has(line)).map(words);
-  const lost = [...oldFacts].filter(line => !allFacts.has(line) && !(line.length >= 20 && corpus.includes(line)) && !reworded(line, written));
+  const gone = [...oldFacts].filter(line => !allFacts.has(line)), folded = gone.filter(line => line.length >= 20 && corpus.includes(line));
+  const written = [...allFacts].filter(line => !oldFacts.has(line) && !folded.some(old => line.includes(old)));
+  const lost = unmatched(gone.filter(line => !folded.includes(line)), written);
   if (oldFacts.size && lost.length / oldFacts.size > 0.25) failures.push('fact_loss');
   for (const change of changes) {
     if (path.basename(change.file).startsWith('feedback_role_')) failures.push('role_file');
