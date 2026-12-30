@@ -117,7 +117,7 @@ test('env-auth failure stops before heartbeat escalation', async () => {
 
 for (const [waitingFor, notice] of [
   ['permission prompt', 'waiting for permission to continue'],
-  ['input needed', 'input needed'],
+  ['input needed', 'technical intervention'],
   ['dialog open', 'technical intervention'],
 ]) {
   test(`registry waiting (${waitingFor}) suppresses heartbeat and monitor requests and sends its notice`, async () => {
@@ -133,6 +133,7 @@ for (const [waitingFor, notice] of [
       await tick(f.world);
       expect(f.notices).toHaveLength(1);
       expect(f.notices[0]).toContain(notice);
+      expect(f.notices[0]).not.toContain(waitingFor);
       expect(f.restarts).toEqual([]);
       expect(f.keys).toEqual([]);
     } finally { f.cleanup(); }

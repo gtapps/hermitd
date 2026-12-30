@@ -84,6 +84,17 @@ describe('buildMessages resolution', () => {
     expect(buildMessages(file, 'es').t('status_all_quiet')).toBe(EN.status_all_quiet);
   });
 
+  test('wording saved while an alert still named a command falls back to English without it', () => {
+    const old = 'Não está pronto ({time}): corra {command}.';
+    for (const saved of [
+      { language: 'pt', strings: { watchdog_startup_stalled: { text: old, en_hash: 'old' } } },
+      { overrides: { watchdog_startup_stalled: old } },
+    ]) {
+      expect(buildMessages(saved, 'pt').t('watchdog_startup_stalled', { time: '08:30' }))
+        .toBe(EN.watchdog_startup_stalled.replace('{time}', '08:30'));
+    }
+  });
+
   test('English edge whitespace is kept for joined fragments', () => {
     expect(buildMessages(file, 'es').t('budget_heads_up_prefix')).toBe('Atención — ');
   });

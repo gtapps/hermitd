@@ -90,6 +90,14 @@ Claude Code can open a question that only its own terminal can answer, and chat 
 
 No chat gets the alert unless [`send.technical`](config-reference.md#access-and-delivery) names one. The watchdog always records `stall-question-detected` in `.hermit/state/watchdog-events.jsonl`. Choose a chat whose people can reach the computer.
 
+## Agent Stopped Picking Up Scheduled Work
+
+The session is running, but queued work has waited for 30 minutes. The watchdog sends one alert and records `session-wedged`. Something on screen is usually holding the agent. Run `hermitd attach` in a terminal on that computer, answer or close what is there, then detach with `Ctrl+B, D`. If nothing is on screen, run `hermitd restart`.
+
+## Agent Could Not Be Started Again
+
+The watchdog restarted the agent, but the session never began. It sends one alert and keeps trying. To see why, run `hermitd start` in a terminal on that computer and fix what it reports.
+
 ## Agent Continues After an Account Change
 
 When the computer is signed in to a different Claude account than the one the conversation started with, the agent continues the conversation by default. The new account then gets the old conversation's history. A sign-in through the agent's own `reauth` flow that switches accounts is different: the agent restarts with a new conversation.

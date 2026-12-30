@@ -20,7 +20,7 @@ import { routineCommand } from '../scripts/lib/routines/arm';
 import { freshDirFactory } from './helpers/workdir';
 import { transcriptDirFor } from '../scripts/lib/cc-compat';
 import {
-  awaitUpgrade, awaitQuietRestart, droppedRestartNotifies, evolveTurnEnded, composeRestartDroppedMessage, inActiveHours, composeRestartMessage, composeWedgeMessage, composeStallQuestionMessage, composeStallPermissionMessage, composeSessionWedgedMessage, composePauseMessage, classifyQueueTail, classifyApiFailureTail, classifyStopFailureStamp, composeCompactSteeringMessage,
+  awaitUpgrade, awaitQuietRestart, droppedRestartNotifies, evolveTurnEnded, composeRestartDroppedMessage, inActiveHours, composeRestartMessage, composeWedgeMessage, composeStallQuestionMessage, composeStartupStalledMessage, composeStartFailedMessage, composeStallPermissionMessage, composeSessionWedgedMessage, composePauseMessage, classifyQueueTail, classifyApiFailureTail, classifyStopFailureStamp, composeCompactSteeringMessage,
   rearmDamperOpen, passesLifecycleGuards, setHygieneEval, stampHygieneEval,
   maybeContextCompact, readHarnessOutcomes, MONITOR_REARM_DAMPER_SECS, type World,
 } from '../scripts/hermitd-watchdog';
@@ -1210,7 +1210,7 @@ describe('launch whose session has not begun', () => {
   test('past the grace → one alert across ticks, and recovery stays held', withHermit(async (h) => {
     launched(h, 700);
     const r = await ticks(h, 4);
-    expect(r.sent).toEqual([expect.stringContaining('run hermitd attach in a terminal')]);
+    expect(r.sent).toEqual([expect.stringContaining('It may need technical intervention.')]);
     expect(r.events.match(/startup-stalled/g)).toHaveLength(1);
     expect(r.events).not.toContain('restart');
     expect(r.queue).toBe('');
@@ -1402,10 +1402,10 @@ describe('stall-question, relayed permission prompt', () => {
     expect(texts[0]).toContain('asked for permission to continue');
   });
 
-  test('other dialog + paired user → unchanged notice with suffix', async () => {
+  test('other dialog + paired user → the general notice, without the raw reason', async () => {
     const texts = await run('question', ['1']);
-    expect(texts[0]).toContain("can't ask over chat");
-    expect(texts[0]).toContain('question');
+    expect(texts[0]).toContain('waiting for technical intervention');
+    expect(texts[0]).not.toContain('question');
   });
 });
 
@@ -5266,15 +5266,23 @@ describe('watchdog message localization', () => {
 
   test('composeStallQuestionMessage en / pt-PT', () => {
     expect(composeStallQuestionMessage('UTC', EN_MESSAGES)).toMatch(
-      /^Your agent is waiting on a question it can't ask over chat — open the terminal or Claude app to answer \(\d{2}:\d{2}\)\.$/);
-    expect(composeStallQuestionMessage('UTC', EN_MESSAGES, 'input needed'))
-      .toBe(`${composeStallQuestionMessage('UTC', EN_MESSAGES)}\n\ninput needed`);
-    expect(composeStallQuestionMessage('UTC', EN_MESSAGES, 'dialog open')).toMatch(
       /^Your agent is waiting for technical intervention and can't reply in chat right now \(\d{2}:\d{2}\)\.$/);
-    expect(composeStallQuestionMessage('UTC', PT, 'dialog open')).toMatch(
-      /^O seu agente está à espera de intervenção técnica e não pode responder no chat neste momento \(\d{2}:\d{2}\)\.$/);
     expect(composeStallQuestionMessage('UTC', PT)).toMatch(
-      /^O seu agente está à espera de uma pergunta que não pode fazer pelo chat — abra o terminal ou a app Claude para responder \(\d{2}:\d{2}\)\.$/);
+      /^O seu agente está à espera de intervenção técnica e não pode responder no chat neste momento \(\d{2}:\d{2}\)\.$/);
+  });
+
+  test('composeStartupStalledMessage en / pt-PT', () => {
+    expect(composeStartupStalledMessage('UTC', EN_MESSAGES)).toMatch(
+      /^Your agent has started but isn't ready yet \(\d{2}:\d{2}\)\. It may need technical intervention\.$/);
+    expect(composeStartupStalledMessage('UTC', PT)).toMatch(
+      /^O seu agente arrancou mas ainda não está pronto \(\d{2}:\d{2}\)\. Pode precisar de intervenção técnica\.$/);
+  });
+
+  test('composeStartFailedMessage en / pt-PT', () => {
+    expect(composeStartFailedMessage('UTC', EN_MESSAGES)).toMatch(
+      /^Your agent could not be started again and needs technical intervention \(\d{2}:\d{2}\)\. It keeps trying, and you won't get another message until it starts\.$/);
+    expect(composeStartFailedMessage('UTC', PT)).toMatch(
+      /^Não foi possível voltar a iniciar o seu agente, que precisa de intervenção técnica \(\d{2}:\d{2}\)\. Continua a tentar, e não receberá outra mensagem até ele arrancar\.$/);
   });
 
   test('composeStallPermissionMessage en / pt-PT', () => {
@@ -5286,9 +5294,9 @@ describe('watchdog message localization', () => {
 
   test('composeSessionWedgedMessage en / pt-PT', () => {
     expect(composeSessionWedgedMessage('UTC', EN_MESSAGES)).toMatch(
-      /^Your agent has stopped picking up its scheduled work — something on screen is holding it\. Open the terminal or Claude app and clear whatever is waiting there \(\d{2}:\d{2}\)\.$/);
+      /^Your agent has stopped picking up its scheduled work and needs technical intervention \(\d{2}:\d{2}\)\.$/);
     expect(composeSessionWedgedMessage('UTC', PT)).toMatch(
-      /^O seu agente deixou de executar o trabalho agendado — algo no ecrã está a bloqueá-lo\. Abra o terminal ou a app Claude e resolva o que está à espera \(\d{2}:\d{2}\)\.$/);
+      /^O seu agente deixou de executar o trabalho agendado e precisa de intervenção técnica \(\d{2}:\d{2}\)\.$/);
   });
 
   test('composePauseMessage indefinite form is deterministic and localized', () => {
