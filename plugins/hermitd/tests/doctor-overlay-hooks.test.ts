@@ -37,7 +37,7 @@ function scenario({ missingOverlay, corruptOverlay, booted, missingScript, overl
   if (missingScript) fs.unlinkSync(overlay.hooks.PreToolUse[0].hooks[0].args.at(-1)!);
   mutate?.(overlay);
   const overlayFile = path.join(stateDir, 'claude-settings.overlay.json');
-  if (corruptOverlay) fs.writeFileSync(overlayFile, '{"hooks": {');
+  if (corruptOverlay) fs.writeFileSync(overlayFile, '{"hooks":CANARY}');
   else if (!missingOverlay) fs.writeFileSync(overlayFile, JSON.stringify(overlay));
   // runtime.json is the "a boot happened here" marker the check reads; the stamped-trust
   // branch below writes its own, so only seed one when that branch will not.
@@ -76,6 +76,7 @@ describe('doctor overlay-hooks check', () => {
     const result = scenario({ corruptOverlay: true, booted: true });
     expect(result.status).toBe('fail');
     expect(result.detail).toContain('unreadable');
+    expect(result.detail).not.toContain('CANARY');
   });
   test('fail: overlay unreadable even before a first boot', () => {
     expect(scenario({ corruptOverlay: true }).status).toBe('fail');

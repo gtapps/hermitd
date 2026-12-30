@@ -2513,7 +2513,7 @@ function checkOverlayHooks(p: DoctorPaths = PATHS) {
   const result = (status: string, detail: string) => ({ id, status, detail: `${detail}${status === 'ok' ? '' : ' Run hermitd restart on the host.'} ${scope}` });
   let overlay: Json;
   try {
-    overlay = JSON.parse(fs.readFileSync(path.join(p.stateDir, 'claude-settings.overlay.json'), 'utf8'));
+    overlay = parseConfigJson(fs.readFileSync(path.join(p.stateDir, 'claude-settings.overlay.json'), 'utf8'), 'claude-settings.overlay.json');
   } catch (error: any) {
     if (error?.code === 'ENOENT') {
       // The overlay is written by hermitd-start, so an install that has never booted
