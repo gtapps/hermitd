@@ -26,12 +26,12 @@ function folderVersion(root: string): Pick<RunVersions, 'commit' | 'dirty'> {
   const { git } = require('../backup') as typeof import('../backup');
   const deadline = performance.now() + GIT_BUDGET_MS;
   // `timeoutMs: 0` would mean no limit. These calls only read and hold no lock, so SIGKILL is
-  // safe, and Git cannot outlast it.
-  const run = (args: string[]) => git(root, ['--no-optional-locks', ...args],
+  // safe, and Git cannot outlast it. A file watcher hook could, so it is off.
+  const run = (args: string[]) => git(root, ['--no-optional-locks', '-c', 'core.fsmonitor=false', ...args],
     { timeoutMs: Math.max(1, Math.ceil(deadline - performance.now())), killSignal: 'SIGKILL' });
-  // Before the first commit this fails on HEAD and still prints the folder. A plain `HEAD`
-  // could name a file.
-  const head = run(['rev-parse', '--show-toplevel', 'HEAD^{commit}']);
+  // Before the first commit this fails on HEAD and still prints the folder. `--` keeps a file
+  // named HEAD from passing as the commit.
+  const head = run(['rev-parse', '--show-toplevel', 'HEAD', '--']);
   const [top, commit] = head.stdout.trim().split('\n');
   if (!top) return {};
   try {

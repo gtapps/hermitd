@@ -93,6 +93,16 @@ describe('versions on a started row', () => {
       .toEqual({ hermitd: HERMITD, commit, session_id: SESSION });
   }));
 
+  test("the repository's file watcher hook does not run", withDir(async (dir) => {
+    const commit = repository(dir);
+    const hook = path.join(dir, 'bin', 'watch');
+    fs.mkdirSync(path.dirname(hook));
+    fs.writeFileSync(hook, '#!/bin/sh\ntouch "$(dirname "$0")/ran"\n', { mode: 0o755 });
+    git(dir, 'config', 'core.fsmonitor', hook);
+    expect(await start(dir)).toMatchObject({ commit, dirty: false });
+    expect(fs.existsSync(path.join(dir, 'bin', 'ran'))).toBe(false);
+  }));
+
   test('a status that warns and lists nothing leaves dirty unknown', withDir(async (dir) => {
     const commit = repository(dir);
     expect(await start(dir, undefined, fakeGit(dir, '*status*) echo "warning: could not open directory" >&2;;')))
@@ -103,6 +113,7 @@ describe('versions on a started row', () => {
     expect(await start(dir)).not.toHaveProperty('claude_code');
     session(dir, { sessionId: 'session-two' });
     expect(await start(dir)).not.toHaveProperty('claude_code');
+    expect(rows(dir)).toHaveLength(2);
   }));
 
   test('a start outside Claude Code has no session', withDir(async (dir) => {
