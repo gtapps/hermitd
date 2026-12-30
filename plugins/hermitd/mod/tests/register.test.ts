@@ -114,8 +114,8 @@ test('only an eval run takes a channel envelope from another origin', async ($, 
     return (await $.prompt.submit({ ...channel('hello'), origin: { kind: 'composer' } })).drop === undefined;
   };
   expect(await passes({ EVAL_HERMIT_RESIDENT: '1' })).toBe(true);
-  for (const live of [{ HERMIT_RESIDENT: '1', HERMIT_MANAGED: '1' }, { HERMIT_RESIDENT: '1' }, { HERMIT_MANAGED: '1' }, { CLAUDE_JOB_DIR: '/job' }]) {
-    expect(await passes({ EVAL_HERMIT_RESIDENT: '1', ...live } as Record<string, string>)).toBe(false);
+  for (const live of [{ HERMIT_RESIDENT: '1', HERMIT_MANAGED: '1' }, { HERMIT_RESIDENT: '1' }, { HERMIT_MANAGED: '1' }, { CLAUDE_JOB_DIR: '/job' }] as Record<string, string>[]) {
+    expect(await passes({ EVAL_HERMIT_RESIDENT: '1', ...live })).toBe(false);
   }
   expect(await passes({})).toBe(false);
   expect(await passes(null)).toBe(false);
