@@ -4,7 +4,7 @@ import path from 'node:path';
 import { taskFixture } from './helpers/tasks';
 import { runScript } from './helpers/run';
 import { sha256 } from '../scripts/lib/hash';
-import { readTasks } from '../scripts/lib/tasks';
+import { mutateTask, readTasks } from '../scripts/lib/tasks';
 
 const checklist = '# Heartbeat\n- Review `proposals/` for any with `status: proposed`\n';
 
@@ -50,6 +50,35 @@ describe('heartbeat task queue', () => {
       await f.ok('note', [f.record.id, '--done', 'New definition', '--actor', 'operator']);
       expect(JSON.parse(await f.heartbeat('ack-queue', [notice.ack]))).toEqual({ acknowledged: false, reason: 'changed' });
       expect(JSON.parse(await f.heartbeat('tick')).notifications.queue.ack).not.toBe(notice.ack);
+    } finally { f.cleanup(); }
+  });
+
+  test('a second answer to the same question is offered again after the first was picked up', async () => {
+    const f = await queuedFixture();
+    try {
+      await f.ok('note', [f.record.id, '--done', 'Upgrade answered', '--actor', 'operator']);
+      const ask = (decision: string) => mutateTask(f.dir, 'block', f.record.id, {
+        'waiting-on': 'admin', 'status-line': 'Retry or skip?', next: 'Choose Retry or Skip', decision,
+      }, '');
+      const queue = async () => JSON.parse(await f.heartbeat('tick')).notifications.queue;
+      const decision = JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1, options: ['Retry', 'Skip'] });
+      ask(decision);
+      expect(await queue()).toBeUndefined();
+      await f.ok('answer', [f.record.id, '--local', '--reply', 'Retry']);
+      const first = await queue();
+      expect(first.task_id).toBe(f.record.id);
+      expect(JSON.parse(await f.heartbeat('ack-queue', [first.ack]))).toEqual({ acknowledged: true });
+      expect(await queue()).toBeUndefined();
+
+      ask(readTasks(f.dir)[0].decision!);
+      expect(JSON.parse(readTasks(f.dir)[0].decision!).generation).toBe(2);
+      expect(await queue()).toBeUndefined();
+      await f.ok('answer', [f.record.id, '--local', '--reply', 'Skip']);
+      const second = await queue();
+      expect(second.task_id).toBe(f.record.id);
+      expect(second.ack).not.toBe(first.ack);
+      expect(JSON.parse(await f.heartbeat('ack-queue', [second.ack]))).toEqual({ acknowledged: true });
+      expect(await queue()).toBeUndefined();
     } finally { f.cleanup(); }
   });
 

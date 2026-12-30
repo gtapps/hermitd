@@ -10,7 +10,7 @@ import { writeFileAtomic } from '../md-write';
 export interface QueueNotice { task_id: string; handle: string; title: string; ack: string }
 
 function token(record: Task): string {
-  return sha256(record.id + record.opened_at + record.result_rev);
+  return sha256(record.id + record.opened_at + record.result_rev + (record.decision ?? ''));
 }
 
 function acknowledgements(dir: string): Record<string, string> {

@@ -184,8 +184,16 @@ test('upgrade JSON names the open question behind a failed step, also one an ear
   stop(second);
   expect(upgrade()).toMatchObject({ attempt_id: second, reason: 'steps_failed', open_decisions: 0, blocking_questions: [question] });
 
-  mutateTask(dir, 'answer', task.id, { local: true, reply: 'Retry' }, '');
-  expect(upgrade()?.blocking_questions).toEqual([{ ...question, answered: true }]);
+  // A cancelled question gives way to the one that replaces it.
+  mutateTask(dir, 'decide', task.id, { token: 'cancel' }, '');
+  expect(upgrade()?.blocking_questions).toEqual([]);
+  stop(second);
+  const asked = readTasks(dir).find(record => record.status === 'open' && record.dedupe_key?.endsWith(':failure'))!;
+  expect(asked.id).not.toBe(task.id);
+  expect(upgrade()?.blocking_questions).toEqual([{ ...question, task_id: asked.id }]);
+
+  mutateTask(dir, 'answer', asked.id, { local: true, reply: 'Retry' }, '');
+  expect(upgrade()?.blocking_questions).toEqual([{ ...question, task_id: asked.id, answered: true }]);
 
   appendEvent(dir, second, 'blocked', { reason: 'host_behind' });
   expect(upgrade()).toMatchObject({ reason: 'host_behind', blocking_questions: [] });
