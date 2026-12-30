@@ -226,16 +226,15 @@ export function leftoverCheck(hermitDir: string, subjects: Subject[]) {
   const examples: Record<string, Candidate[]> = {};
   const candidates: Candidate[] = [];
   let filesScanned = 0;
-  const token = /[\p{L}\p{N}_-]/u;
-  const occurrences = (line: string, term: string) => {
-    const positions: number[] = [];
-    for (let start = 0; start < line.length;) {
-      const index = line.indexOf(term, start);
-      if (index < 0) break;
-      if ((!index || !token.test(line[index - 1])) && (index + term.length === line.length || !token.test(line[index + term.length]))) positions.push(index);
-      start = index + term.length;
+  // The words of a command also match with quotes, commas or more space between them: a quoted path, an argument list.
+  const patterns = new Map<string, RegExp>();
+  const occurrences = (line: string, term: string): [start: number, end: number][] => {
+    let pattern = patterns.get(term);
+    if (!pattern) {
+      const words = term.trim().split(/\s+/).map(word => RegExp.escape(word)).join(String.raw`["'\x60]*[\s,]+["'\x60]*`);
+      patterns.set(term, pattern = new RegExp(String.raw`(?<![\p{L}\p{N}_-])${words}(?![\p{L}\p{N}_-])`, 'gu'));
     }
-    return positions;
+    return [...line.matchAll(pattern)].map(hit => [hit.index, hit.index + hit[0].length]);
   };
   // A routine rename is live only once its new id is a routine in current config.
   const isLive = (s: Subject) => !routineIds || s.kind !== 'routine_id' || s.to === undefined || routineIds.has(s.to);
@@ -275,9 +274,8 @@ export function leftoverCheck(hermitDir: string, subjects: Subject[]) {
     content.split('\n').forEach((text, index) => {
       let spans: [number, number][] | null = null;
       for (const subject of live) {
-        if (!subject.terms.some(term => text.includes(term))) continue;
-        spans ??= newForms.flatMap(form => occurrences(text, form).map((start): [number, number] => [start, start + form.length]));
-        const hits = subject.terms.map(term => ({ term, positions: occurrences(text, term).filter(pos => !spans!.some(([start, end]) => pos >= start && pos + term.length <= end)) }));
+        spans ??= newForms.flatMap(form => occurrences(text, form));
+        const hits = subject.terms.map(term => ({ term, positions: occurrences(text, term).filter(([from, to]) => !spans!.some(([start, end]) => from >= start && to <= end)).map(([from]) => from) }));
         if (!hits.some(hit => hit.positions.length)) continue;
         // In a routine's reflect wrapper, `--check-id <old-id>` is a check key that stays bare on purpose, not a routine id.
         const checkKey = (pos: number) => file === configFile && subject.kind === 'routine_id' && (text.endsWith('--check-id ', pos) || text.endsWith('--check-id=', pos));

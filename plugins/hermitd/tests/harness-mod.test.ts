@@ -491,6 +491,29 @@ test('an interrupted offline report retries once across boots without running mi
   expect(claim(dir, 'resident', VERSION)?.purpose).toBe(`upgrade-report:${id}`);
 });
 
+test('an upgrade that finished but was not reported before its own restart is reported by the next starts, twice at most', async () => {
+  const { wd, dir } = startUpgradeFixture({ _hermit_versions: { hermitd: '0.0.1' } }, { session_pid: 4242, runtime_mode: 'tmux' });
+  const start = async (boot: string) => {
+    fs.writeFileSync(path.join(dir, 'state/.boot-id'), boot);
+    await call(wd, 'loaded');
+    recover(dir, VERSION);
+    return claim(dir, 'resident', VERSION);
+  };
+  const { attempt_id: id } = mint(dir, { source: 'update', targets: [{ plugin: 'hermitd', from: '0.0.1', to: VERSION }] });
+  appendEvent(dir, id, 'stage', { stage: 'confirmed', state: 'updating' });
+  const run = await start('boot-1');
+  expect(run?.commands).toEqual([{ command: '/hermitd:hermit-evolve', arg: `unattended ${id}` }]);
+  appendEvent(dir, id, 'stage', { stage: 'evolve_started', state: 'migrating' });
+  appendEvent(dir, id, 'note', { text: 'Tell the lab', maintainer_only: true });
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(upgraded({ timezone: 'UTC', channels: {}, _hermit_versions: { hermitd: VERSION } })));
+  appendEvent(dir, id, 'finalized');
+  // The restart it asked for keeps the attempt open, and comes before Step 10.
+  expect(current(dir)?.state).toBe('migrating');
+  finalize(dir, run!.id, { legs: [{ command: '/hermitd:hermit-evolve', status: 'ok', text: 'submitted' }] });
+  for (const boot of ['boot-2', 'boot-3']) expect((await start(boot))?.commands, boot).toEqual([{ command: '/hermitd:hermit-evolve', arg: `report ${id}` }]);
+  expect(await start('boot-4')).toBeNull();
+});
+
 test('offline report pages include every outstanding note and stop after acknowledgment', async () => {
   const { wd, dir, id } = offlineUpgrade(13);
   const page = async (offset: number) => {
