@@ -42,6 +42,8 @@ export interface SessionEntry {
   name: string;
   messagingSocketPath: string;
   sessionId?: string;
+  /** The Claude Code version this session runs, which an update on disk does not change. */
+  version?: string;
   procStart: string;
   pidDomain: string;
 }
@@ -160,6 +162,15 @@ export function residentPeerName(agentDir: string): string {
   return typeof runtime.peer_name === 'string' ? runtime.peer_name : '';
 }
 
+/** The file of one session, its pid not checked. Null on any read failure. */
+function readEntry(pid: number, configDir?: string): SessionEntry | null {
+  try {
+    return parseEntry(fs.readFileSync(path.join(configDir ?? defaultConfigDir(), 'sessions', `${pid}.json`), 'utf-8'));
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Whether the stamped resident has a registry entry from another pid domain, the
  * case where `findResident` returns null without meaning "gone". A shell command
@@ -171,12 +182,19 @@ export function residentInOtherPidNamespace(runtime: any, configDir?: string): b
   const pid = runtime?.session_pid;
   const domain = localPidDomain();
   if (typeof pid !== 'number' || domain === null) return false;
-  try {
-    const entry = parseEntry(fs.readFileSync(path.join(configDir ?? defaultConfigDir(), 'sessions', `${pid}.json`), 'utf-8'));
-    return typeof entry?.pidDomain === 'string' && entry.pidDomain !== domain;
-  } catch {
-    return false;
-  }
+  const entry = readEntry(pid, configDir);
+  return typeof entry?.pidDomain === 'string' && entry.pidDomain !== domain;
+}
+
+/**
+ * The Claude Code version of the resident's session `sessionId`, or null. A sandboxed
+ * shell cannot probe the resident's pid, so the matching session id is the proof here.
+ */
+export function sessionVersion(stateDir: string, sessionId: string): string | null {
+  const runtime = readRuntimeJson(stateDir);
+  if (typeof runtime?.session_pid !== 'number') return null;
+  const entry = readEntry(runtime.session_pid, runtime.config_dir);
+  return entry?.sessionId === sessionId && typeof entry.version === 'string' ? entry.version : null;
 }
 
 /**
