@@ -16,10 +16,9 @@
 // place at the end, so a build that stops leaves the last one as it was.
 //
 // Prints one JSON object: {status:"ready", workspace, plugins, skipped?, loaded,
-// left_out, people, chats, wrote, kept, prompt_changed, run}; {status:"refused",
-// reason:"plugins_not_generated"} when the workspace already has a plugins/ folder
-// this command did not make; or {"error":"<token>"} at exit 1, with the file it
-// could not use after the token.
+// left_out, people, chats, wrote, kept, prompt_changed, run}; or {"error":"<token>"}
+// at exit 1, so the `run` command stops there, with the file it could not use after
+// the token. `plugins_not_generated` is a plugins/ folder this command did not make.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -67,7 +66,7 @@ const workspace = path.resolve(projectRoot, positional[1] ?? 'agent-evals');
 const pluginsDir = path.join(workspace, 'plugins');
 const staging = path.join(workspace, `.plugins-${process.pid}`);
 
-if (fs.existsSync(pluginsDir) && !fs.existsSync(path.join(pluginsDir, MARKER))) emitJson({ status: 'refused', reason: 'plugins_not_generated', path: pluginsDir });
+if (fs.existsSync(pluginsDir) && !fs.existsSync(path.join(pluginsDir, MARKER))) exitError(`plugins_not_generated:${path.relative(projectRoot, pluginsDir)}`);
 
 /** One shell word. */
 const quote = (word: string) => /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
@@ -81,14 +80,15 @@ function copyPlugin(src: string, dst: string, skip = (name: string) => SKIP.has(
   });
 }
 
-/** Give the text files of a copied plugin the ids the rest of the workspace uses. */
-function mapFiles(dir: string, text: (text: string) => string): void {
+/** Give the text files of `dir`, copied from `from`, the ids the rest of the workspace uses. A credential in one stops the build. */
+function mapFiles(dir: string, from: string, text: (text: string) => string): void {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true, recursive: true })) {
     if (!entry.isFile()) continue;
     const file = path.join(entry.parentPath, entry.name);
     const bytes = fs.readFileSync(file);
     if (bytes.includes(0)) continue;
     const before = bytes.toString('utf8');
+    if (scanCredentials(before)) throw new Error(`credential_in:${path.join(from, path.relative(dir, file))}`);
     const after = text(before);
     if (after !== before) fs.writeFileSync(file, after);
   }
@@ -150,8 +150,9 @@ function build(): object {
     && fs.readdirSync(skillsDir).some(n => fs.existsSync(path.join(skillsDir, n, 'SKILL.md')));
   if (hasSkills) {
     const dst = addPlugin('project', null);
-    fs.cpSync(skillsDir, path.join(dst, 'skills'), { recursive: true, dereference: true });
-    mapFiles(dst, ids.text);
+    const skills = path.join(dst, 'skills');
+    fs.cpSync(skillsDir, skills, { recursive: true, dereference: true });
+    mapFiles(skills, '.claude/skills', ids.text);
     fs.mkdirSync(path.join(dst, '.claude-plugin'), { recursive: true });
     fs.writeFileSync(path.join(dst, '.claude-plugin', 'plugin.json'),
       json({ name: 'project', version: '0.0.0', description: "The project's .claude/skills/, packaged for eval runs" }));
@@ -164,7 +165,7 @@ function build(): object {
     // A plugin folder that holds the workspace would be copied into itself.
     else if (workspace === src || workspace.startsWith(src + path.sep)) skipped.push({ path: arg, reason: 'contains_workspace' });
     else if (plugins.some(p => p.name === name)) skipped.push({ path: arg, reason: 'name_taken' });
-    else mapFiles(addPlugin(name, src), ids.text);
+    else mapFiles(addPlugin(name, src), arg, ids.text);
   }
 
   fs.rmSync(pluginsDir, { recursive: true, force: true });

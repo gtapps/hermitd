@@ -26,9 +26,9 @@ type IdMap = {
   text: (text: string) => string;
   /** The same for a settings value, keys included. */
   value: (value: Json) => Json;
-  /** The invented id of a person or chat, by its real `<channel>:<id>`. */
-  person: (key: string) => string | undefined;
-  chat: (key: string) => string | undefined;
+  /** The invented id of each person and chat, by its real `<channel>:<id>`. */
+  people: ReadonlyMap<string, string>;
+  chats: ReadonlyMap<string, string>;
 };
 
 const list = (value: unknown): string[] => Array.isArray(value) ? value.filter(item => typeof item === 'string' || typeof item === 'number').map(String) : [];
@@ -49,7 +49,10 @@ export function idMap(config: Json): IdMap {
   const addChat = (key: unknown) => {
     if (typeof key !== 'string' || !key.includes(':')) return;
     const { source, chat, thread } = parseKey(key);
-    add(chats, `${source}:${chat}`, 'chat');
+    // A direct chat can carry its person's id. One name for both, or its rules would point at a chat no case can be in.
+    const direct = people.get(`${source}:${chat}`);
+    if (direct) chats.set(`${source}:${chat}`, direct);
+    else add(chats, `${source}:${chat}`, 'chat');
     if (thread) add(threads, thread, 'thread');
   };
   const each = (value: Json): [string, Json][] => isDict(value) ? Object.entries(value) : [];
@@ -92,7 +95,7 @@ export function idMap(config: Json): IdMap {
     : Array.isArray(item) ? item.map(value)
     : isDict(item) ? Object.fromEntries(Object.entries(item).map(([key, entry]) => [value(key), value(entry)]))
     : item;
-  return { text, value, person: key => people.get(key), chat: key => chats.get(key) };
+  return { text, value, people, chats };
 }
 
 // --- Settings ----------------------------------------------------------------------------------
@@ -103,16 +106,14 @@ export function seedConfig(config: Json, ids: IdMap, version: string): { config:
   const operators = new Set<string>();
   const instructions: Json[] = [];
   for (const [name, entry] of iterChannelConfigs(config)) {
-    const named = [...list(entry.operators), ...list(entry.allowed_users),
-      ...Object.values(config.groups ?? {}).flatMap(list).filter(item => item.startsWith(`${name}:`)).map(item => item.slice(name.length + 1))];
-    for (const user of named) {
-      const id = ids.person(`${name}:${user}`);
-      if (!id || !admitted(config, name, user)) continue;
+    for (const [key, id] of ids.people) {
+      const user = key.slice(name.length + 1);
+      if (!key.startsWith(`${name}:`) || !admitted(config, name, user)) continue;
       allowed.add(id);
       if (list(entry.operators).includes(user)) operators.add(id);
     }
     for (const rule of Array.isArray(entry.instructions) ? entry.instructions : []) {
-      if (typeof rule?.text === 'string') instructions.push({ chat_id: ids.chat(`${name}:${rule.chat_id}`), text: ids.text(rule.text) });
+      if (typeof rule?.text === 'string') instructions.push({ chat_id: ids.chats.get(`${name}:${rule.chat_id}`), text: ids.text(rule.text) });
     }
   }
   if (![...allowed].some(id => id.startsWith('member-'))) allowed.add('member-1');
@@ -124,7 +125,7 @@ export function seedConfig(config: Json, ids: IdMap, version: string): { config:
   };
   const people = [...allowed].map(id => ({ id, operator: operators.has(id),
     groups: Object.keys(seed.groups ?? {}).filter(name => seed.groups[name].includes?.(`${EVAL_CHANNEL}:${id}`)) }));
-  return { config: seed, people, chats: [...new Set(instructions.map(rule => rule.chat_id))] };
+  return { config: seed, people, chats: [...ids.chats.values()] };
 }
 
 /** The same settings for the two example cases: `tool` open to operators only, and `operator-1` there even when the lab names no operator. */

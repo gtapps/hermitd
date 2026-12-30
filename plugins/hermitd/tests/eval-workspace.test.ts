@@ -121,7 +121,7 @@ describe('eval-workspace', () => {
       expect(json.loaded).toEqual(['CLAUDE.md', 'house/tone.md', '.hermit/INSTRUCTIONS.md', 'resident prompt', 'access settings']);
       expect(json.left_out).toEqual(['memory', 'mods', 'connected tools', 'credentials']);
       expect(json.people).toContainEqual({ id: 'finance-1', operator: false, groups: ['finance'] });
-      expect(json.chats).toEqual(['chat-1']);
+      expect(json.chats).toEqual(['chat-1', 'chat-2', 'chat-3']);
       expect(stdout).not.toMatch(REAL);
       const { 'plugins/hermitd': _, ...written } = tree(path.join(wd.dir, 'agent-evals'));
       for (const [file, text] of Object.entries(written)) if (!file.startsWith('plugins/hermitd/')) expect(text, file).not.toMatch(REAL);
@@ -155,7 +155,9 @@ describe('eval-workspace', () => {
   test('an input it cannot use stops the build with its name and leaves the last one', async () => {
     const wd = project();
     try {
-      await build(wd.dir);
+      fs.mkdirSync(path.join(wd.dir, 'mine/.claude-plugin'), { recursive: true });
+      fs.writeFileSync(path.join(wd.dir, 'mine/.claude-plugin/plugin.json'), '{"name":"mine"}');
+      await build(wd.dir, '--plugin', 'mine');
       const before = tree(path.join(wd.dir, 'agent-evals'));
       const secret = `sk-ant-${'x'.repeat(24)}`;
       const swap = (rel: string, how: 'folder' | string) => {
@@ -174,9 +176,11 @@ describe('eval-workspace', () => {
         ['CLAUDE.md', 'folder', 'unreadable:CLAUDE.md'],
         ['CLAUDE.md', `key ${secret}`, 'credential_in:CLAUDE.md'],
         ['.hermit/INSTRUCTIONS.md', `key ${secret}`, 'credential_in:.hermit/INSTRUCTIONS.md'],
+        ['.claude/skills/refund-policy/notes.txt', `key ${secret}`, 'credential_in:.claude/skills/refund-policy/notes.txt'],
+        ['mine/notes.txt', `key ${secret}`, 'credential_in:mine/notes.txt'],
       ]) {
         const restore = swap(rel, how);
-        const r = await run(wd.dir);
+        const r = await run(wd.dir, ['--plugin', 'mine']);
         restore();
         expect([r.exitCode, JSON.parse(r.stdout)]).toEqual([1, { error }]);
         expect(tree(path.join(wd.dir, 'agent-evals'))).toEqual(before);
@@ -248,14 +252,14 @@ describe('eval-workspace', () => {
     } finally { wd.cleanup(); }
   });
 
-  test('a plugins/ folder it did not make is left alone', async () => {
+  test('a plugins/ folder it did not make is left alone, and the run command stops there', async () => {
     const wd = project();
     try {
       fs.mkdirSync(path.join(wd.dir, 'plugins'));
       fs.writeFileSync(path.join(wd.dir, 'plugins', 'keep.txt'), 'mine');
       const { exitCode, json } = await build(wd.dir, '.');
-      expect(exitCode).toBe(0);
-      expect(json).toMatchObject({ status: 'refused', reason: 'plugins_not_generated' });
+      expect(exitCode).toBe(1);
+      expect(json).toEqual({ error: 'plugins_not_generated:plugins' });
       expect(fs.readFileSync(path.join(wd.dir, 'plugins', 'keep.txt'), 'utf-8')).toBe('mine');
     } finally { wd.cleanup(); }
   });
@@ -273,6 +277,26 @@ describe('invented ids', () => {
     expect(seed.config.channels.evalchannel).toEqual({ allowed_users: ['operator-1', 'finance-1', 'person-1', 'member-1', 'finance-2'], operators: ['operator-1'],
       instructions: [{ chat_id: 'chat-1', text: 'Ask finance-1 first.' }] });
     expect(JSON.stringify(seed)).not.toMatch(REAL);
+  });
+
+  test('a direct chat that carries its person\'s id keeps its own rules', () => {
+    const c = { chat_commands: { $access: 1 },
+      channels: { telegram: { allowed_users: ['700000001'], operators: ['700000001'], instructions: [{ chat_id: '700000001', text: 'Be brief.' }] } },
+      grants: { [PUBLISH]: ['operators'] }, chat_grants: { 'telegram:700000001': { [PUBLISH]: [] } }, routes: { me: { to: 'telegram:700000001' } } };
+    const asks = (config: any, source: string, id: string) => may(config, accessPolicy(config), { source, conversation: `${source}:${id}`, chatId: id, parent: { status: 'none' }, user: id, verified: id, alone: true }, PUBLISH).allowed;
+    const { config, chats } = seedConfig(c, idMap(c), '1');
+    expect([asks(c, 'telegram', '700000001'), asks(config, 'evalchannel', 'operator-1')]).toEqual([false, false]);
+    expect(config.channels.evalchannel.instructions[0].chat_id).toBe('operator-1');
+    expect(config.routes.me.to).toBe('evalchannel:operator-1');
+    expect(chats).toEqual(['operator-1']);
+  });
+
+  test('someone named only in a grant can ask', () => {
+    const c = { channels: { slack: {} }, grants: { [PUBLISH]: ['slack:U0FAKE2'] }, chat_grants: { 'slack:C0FAKE1': { 'agent:pause': ['slack:U0FAKE3'] } } };
+    const { people, chats, config } = seedConfig(c, idMap(c), '1');
+    expect([admitted(c, 'slack', 'U0FAKE2'), admitted(config, 'evalchannel', 'person-1')]).toEqual([true, true]);
+    expect(people.map(person => person.id)).toEqual(['person-1', 'person-2', 'member-1']);
+    expect(chats).toEqual(['chat-1']);
   });
 
   test('adding someone renames nobody', () => {
