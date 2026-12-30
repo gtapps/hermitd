@@ -118,7 +118,7 @@ test('env-auth failure stops before heartbeat escalation', async () => {
 for (const [waitingFor, notice] of [
   ['permission prompt', 'waiting for permission to continue'],
   ['input needed', 'input needed'],
-  ['dialog open', 'hermitd attach'],
+  ['dialog open', 'technical intervention'],
 ]) {
   test(`registry waiting (${waitingFor}) suppresses heartbeat and monitor requests and sends its notice`, async () => {
     const f = watchdogWorld();

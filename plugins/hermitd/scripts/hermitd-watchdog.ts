@@ -319,9 +319,7 @@ export function composeWedgeRecoveredMessage(timezone: string, m: Messages = OPE
  *  `waitingFor` is the session's own account of what it waits on (the registry's `waitingFor`). */
 export function composeStallQuestionMessage(timezone: string, m: Messages = OPERATOR_MESSAGES, waitingFor?: string): string {
   // Claude Code reports `dialog open` for many dialogs and does not say which one.
-  if (waitingFor === 'dialog open') {
-    return m.t('watchdog_stall_dialog', { time: nowHHMM(timezone), command: LOCKED.host_attach });
-  }
+  if (waitingFor === 'dialog open') return m.t('watchdog_stall_dialog', { time: nowHHMM(timezone) });
   const sentence = m.t('watchdog_stall_question', { time: nowHHMM(timezone) });
   if (!waitingFor) return sentence;
   return `${sentence}\n\n${waitingFor}`;
