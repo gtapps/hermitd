@@ -1,6 +1,6 @@
 ---
 name: hermit-settings
-description: View or change configuration and approval rules, and explain or stop a permission prompt. Manages model, channels, who may do what, which chats get costs or technical details, morning brief, heartbeat, routines (including one routine waiting for another's result), compaction, Docker packages, and unattended mode.
+description: View or change configuration and approval rules, explain or stop a permission prompt. Manages model, channels, who may do what, tool use limits, which chats get costs or technical details, morning brief, heartbeat, routines (including one waiting for another's result), compaction, Docker packages, and unattended mode.
 ---
 
 # Hermit Settings
@@ -8,6 +8,8 @@ description: View or change configuration and approval rules, and explain or sto
 View or modify the hermit configuration for this project.
 
 For creating or revising a chat command, use `/hermitd:chat-commands`. Manage who may run it and its enabled state here: `set chat_commands.<name>.enabled false` turns it off, `set grants.<right> '["operators","<group>"]'` says who may do something everywhere, and `set chat_grants.<conversation key>.<right> '[...]'` says it for one chat. An added command's right is `command:<name>`; a built-in's is `area:action`, such as `agent:pause`. Before changing one, run `.hermit/bin/hermitd-run access .hermit show <conversation key> <right>` and tell the person who has it now. The keys are in [the configuration reference](../../docs/config-reference.md#access-and-delivery). To change several at once, use `access`.
+
+No setting counts how often a tool is used. When someone asks for a total number of uses or an end date for a tool, follow [the call limit](../../docs/build-your-agent.md#limit-how-often-a-tool-may-be-called) instead of writing your own, and tell them what it does not do.
 
 ## Commands
 - `accounts`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/accounts.ts`
