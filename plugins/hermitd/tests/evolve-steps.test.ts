@@ -303,6 +303,31 @@ test('undo keeps an edit made between the answer Retry and the next run of a scr
   expect(fs.readFileSync(file, 'utf8')).toBe('lab edit');
 }));
 
+test('undo keeps an edit made after a script saved its record and stopped before its start was logged', withDir(async cwd => {
+  const { dir, id, pluginRoot, step } = fixture(cwd);
+  const file = hermit(cwd, 'HEARTBEAT.md');
+  fs.writeFileSync(file, 'original');
+  startStep(dir, id, step.id);
+  fs.writeFileSync(file, 'lab edit');
+  fs.writeFileSync(path.join(pluginRoot, 'scripts/state-tmp-sweep.ts'), "console.log('OK');");
+  expect(await runScriptStep(dir, id, step, pluginRoot)).toEqual({ status: 'done' });
+  expect(restoreUpgradeFiles(dir, id)).toMatchObject({ files: [], skipped: ['.hermit/HEARTBEAT.md'] });
+  expect(fs.readFileSync(file, 'utf8')).toBe('lab edit');
+}));
+
+test('a retried script that the agent must carry out itself is not blamed for an edit made before it', withDir(async cwd => {
+  const { dir, id, pluginRoot, step } = fixture(cwd);
+  fs.writeFileSync(path.join(pluginRoot, 'scripts/state-tmp-sweep.ts'), 'process.exit(1);');
+  expect(await runScriptStep(dir, id, step, pluginRoot)).toEqual({ status: 'failed' });
+  fs.writeFileSync(hermit(cwd, 'HEARTBEAT.md'), 'lab edit');
+  const retried = { ...step, run: 'settings-edit .hermit/config.json set permission_mode auto' };
+  expect(await runScriptStep(dir, id, retried, pluginRoot)).toEqual({ status: 'prose' });
+  expect(nextStep(dir, id, [retried])).toMatchObject({ id: step.id });
+  expect(recordStep(dir, id, { ...retried, kind: 'prose' }, 'done')).toBe('done');
+  expect(notes(dir, id)).toEqual([]);
+  expect(readReceipt(dir, id).at(-1)).toMatchObject({ touched: [], unlisted_files: [] });
+}));
+
 test('undo keeps an edit made while a script step was interrupted', withDir(async cwd => {
   const { dir, id, pluginRoot, step } = fixture(cwd);
   const file = hermit(cwd, 'HEARTBEAT.md');

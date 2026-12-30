@@ -105,9 +105,10 @@ export function startStep(dir: string, id: string, stepId: string, interrupted =
     snapshotOperatorFiles(dir, id);
     const folder = attemptDir(dir, id);
     const name = stepFile(dir, stepId);
-    // How the files were when an interrupted step was picked up again: anyone may have changed them in between.
-    if (interrupted) save(folder, name + '.found', JSON.stringify(Object.fromEntries([...scan(path.dirname(dir))].map(([file, data]) => [file, data.state]))) + '\n');
-    if (readHashes(path.join(folder, name))) return;
+    const held = readHashes(path.join(folder, name));
+    // How the files were when a started step was picked up again: anyone may have changed them in between.
+    if (held || interrupted) save(folder, name + '.found', JSON.stringify(Object.fromEntries([...scan(path.dirname(dir))].map(([file, data]) => [file, data.state]))) + '\n');
+    if (held) return;
     // Named by content, so a retried step never replaces an earlier copy.
     const keep = (file: string, state: FileState, bytes: () => Buffer | undefined) => {
       const data = savedCopy(folder, file, state) ? undefined : bytes();
