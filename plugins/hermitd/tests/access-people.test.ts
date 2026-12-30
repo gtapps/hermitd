@@ -72,6 +72,7 @@ test('a channel whose policy is disabled drops group messages too, and its appro
   expect(view.people.map((row: any) => row.writes)).toEqual(view.people.map(() => 'no'));
   expect(one(view, 'discord:102').approves).toBe('yes');
   expect(await people(base, { file, args: ['--table'] })).toContain('Nobody, the channel drops every message');
+  expect(await people(base, { args: ['--table'] })).toContain('anyone it lets into a group can also approve a request by typing its code');
 });
 
 test('a browser admin is matched on every channel they are named on', async () => {
@@ -123,6 +124,7 @@ test('settings that cannot be read at all never look like an agent nobody is nam
   const empty = await people({ channels: {}, chat_commands: { $access: 1 } }, { args: ['--table'] });
   expect(empty).toContain('Nobody is named.');
   expect(empty).toContain('No channel is connected.');
+  expect(empty).not.toContain('typing its code');
   expect(empty).not.toContain('Not known');
 });
 

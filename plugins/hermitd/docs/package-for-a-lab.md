@@ -76,8 +76,10 @@ Cover, in this order:
 
 Name a key or password only by what it is for. Write "not known" for anything you could not read, never "none". Mention only rights that differ from the defaults.
 
-When the text is finished, run `.hermit/bin/hermitd-run access .hermit people --table >> .claude.local/access-summary.md` and leave that table as it is. Then tell me which lines I should check. Do not send the page to a chat.
+When the text is finished, run `.hermit/bin/hermitd-run access .hermit people --table >> .claude.local/access-summary.md` and leave that table as it is. If `artifacts.delivery` in the config is `link`, also publish the finished file as a page and give me the link. Then tell me which lines I should check. Do not send the page to a chat.
 ```
+
+The page is a file in the agent's folder. With [page delivery](config-reference.md#artifacts) set to `link` it is also a private artifact, which opens only for the holder of the agent's Claude account until they share it; with another `backend`, that server decides who can open it.
 
 Read the page before you send it. The agent cannot see everything, so add these yourself:
 
@@ -98,4 +100,5 @@ The table names people by their id in each channel. Make a new page after a chan
 2. Ask the agent to remove them from every list the table shows for them: `allowed_users`, `operators`, groups, rights, the senders of each chat and `browser.admins`. If they are the only sender named in a chat, name someone else there first or turn that chat off: the last name cannot be removed.
 3. If the table lists them as `paired approver`, even on a channel that is off, ask the agent to unpair them too. This is a separate list: someone who can no longer write to the agent can still approve.
 4. If they used the connector, run `hermitd connector list` and `hermitd connector revoke <id>` on the host. If they had access to the host, remove that as well.
-5. Run `hermitd run access .hermit people --table` again. They should be gone.
+5. Restart the agent with `hermitd restart`. Until then a channel can go on using its old list.
+6. Run `hermitd run access .hermit people --table` again. They should be gone.

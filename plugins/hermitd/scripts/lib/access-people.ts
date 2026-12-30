@@ -155,6 +155,7 @@ export function peopleTable({ people, browser_only, channels, unknown }: People)
     ...(people.length ? ['| Person | Can write to the agent | Can approve tool use | Listed in |', '|---|---|---|---|',
       ...people.map(row => `| ${code(row.person)} | ${WRITES[row.writes]} | ${APPROVES[row.approves]} | ${row.lists.map(code).join(', ')} |`)]
       : [unknown.length ? 'None found in the lists that could be read.' : 'Nobody is named.']),
+    ...(channels.length ? ['', 'Depending on the channel, anyone it lets into a group can also approve a request by typing its code.'] : []),
     ...(browser_only.length ? ['', `Can also take over the browser, with no chat id on record: ${browser_only.map(code).join(', ')}`] : []),
     '', '### Channels', '',
     ...(channels.length ? ['| Channel | Who the agent accepts | Chats | Can approve tool use |', '|---|---|---|---|',
