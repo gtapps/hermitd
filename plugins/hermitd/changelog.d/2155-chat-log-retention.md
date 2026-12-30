@@ -14,4 +14,4 @@
    run: settings-edit .hermit/config.json migrate chat-retention
    verify: settings-edit .hermit/config.json migrate chat-retention
 
-**Leftover check:** `channel-log.ts` with `prune` is removed. The background timer applies `knowledge.channel_log_retention_days`.
+**Leftover check:** `channel-log.ts` with `prune` is removed, also when it is called as `hermitd-run channel-log <state folder> prune <days>`. The arguments vary, so search for `channel-log.ts` and `hermitd-run channel-log`. Reading `channel-log.sqlite` is not affected. The background timer applies `knowledge.channel_log_retention_days`.

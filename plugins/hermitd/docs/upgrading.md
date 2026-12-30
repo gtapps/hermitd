@@ -133,6 +133,14 @@ What stays as the upgrade left it:
 - The commit `Stop keeping live state in Git`. If 1.4.68 saved the folder in Git each night (`backup.mode` is `workspace`), it tracks `.hermit/state/` again at its next save. With the new `.gitignore` in place, that save fails with `hermit state is gitignored`. Do not revert the commit: that overwrites the live state.
 - The release the marketplace points at. `hermitd update` finds nothing newer until you repeat step 2 with `gtapps/hermitd` in place of `gtapps/hermitd#hermitd--v1.4.68`.
 
+**From 1.5.1 back to 1.5.0.** In a trial, steps 1 to 4 and 8 worked for this pair, with these differences:
+
+- In step 1, take the newest private copy whose `.hermit/config.json` says 1.5.0. Copy that `.hermit/config.json` to `.claude.local/rollback/` too. There is no `OPERATOR.md` to look for.
+- In step 2, use `gtapps/hermitd#hermitd--v1.5.0`.
+- In step 4, put back the `config.json` from step 1. `config-before-access-upgrade.json` is from the upgrade to 1.5.0 and holds the settings of the version before it.
+- Skip steps 5 and 6: 1.5.0 reads `INSTRUCTIONS.md` and those questions. Step 7 was not needed, because the core on the host stayed at 1.5.1.
+- Before step 8, look for tools that were added from chat on 1.5.1. They stay in `.mcp.json`, but the 1.5.0 settings no longer approve them. `hermitd start` reports a normal start, then Claude Code asks about the tool in the terminal ("New MCP server found") and nobody in chat gets an answer until someone answers there. Take the tool's entry out of `.mcp.json` before you start the agent, or start it, run `hermitd attach` and answer the question. After 10 minutes without an answer, the agent sends a notice where technical details go.
+
 For another pair of versions, read in the changelog what the upgrades between them changed. The version under `_hermit_versions` always needs the edit by hand.
 
 **`INSTRUCTIONS.md` in Git.** The upgrade from 1.4.68 or older renames `OPERATOR.md` to `INSTRUCTIONS.md` and leaves your ignore files alone. Where `OPERATOR.md` was ignored, `git status` can now list the new file. In a shared or public repository, check what is in it before you commit.
