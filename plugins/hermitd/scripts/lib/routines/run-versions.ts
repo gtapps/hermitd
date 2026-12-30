@@ -29,8 +29,9 @@ function folderVersion(root: string): Pick<RunVersions, 'commit' | 'dirty'> {
   // safe, and Git cannot outlast it.
   const run = (args: string[]) => git(root, ['--no-optional-locks', ...args],
     { timeoutMs: Math.max(1, Math.ceil(deadline - performance.now())), killSignal: 'SIGKILL' });
-  // Before the first commit this fails on HEAD and still prints the folder.
-  const head = run(['rev-parse', '--show-toplevel', 'HEAD']);
+  // Before the first commit this fails on HEAD and still prints the folder. A plain `HEAD`
+  // could name a file.
+  const head = run(['rev-parse', '--show-toplevel', 'HEAD^{commit}']);
   const [top, commit] = head.stdout.trim().split('\n');
   if (!top) return {};
   try {
@@ -40,7 +41,9 @@ function folderVersion(root: string): Pick<RunVersions, 'commit' | 'dirty'> {
   }
   // The repository's own setting can hide untracked files.
   const status = run(['status', '--porcelain', '--untracked-files=normal']);
-  return { ...(head.ok ? { commit } : {}), ...(status.ok ? { dirty: status.stdout !== '' } : {}) };
+  // Git also exits 0 when it could not read a folder, and only warns: no output is then no proof.
+  const known = status.ok && (status.stdout !== '' || status.stderr === '');
+  return { ...(head.ok ? { commit } : {}), ...(known ? { dirty: status.stdout !== '' } : {}) };
 }
 
 export function runVersions(hermitRoot: string): RunVersions {

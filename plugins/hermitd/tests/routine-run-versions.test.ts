@@ -41,6 +41,14 @@ async function start(dir: string, args = ['precheck', 'brief', 'monitor'], env: 
   return versions;
 }
 
+/** The real Git behind a script that first runs `cases` on its arguments. */
+function fakeGit(dir: string, cases: string): Record<string, string> {
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$*" in ${cases} esac\nexec "${Bun.which('git')}" "$@"\n`, { mode: 0o755 });
+  return { PATH: `${bin}:${process.env.PATH}` };
+}
+
 const rows = (dir: string): any[] =>
   fs.readFileSync(path.join(dir, '.hermit/state/routine-metrics.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
 
@@ -66,6 +74,7 @@ describe('versions on a started row', () => {
     const rest = { hermitd: HERMITD, claude_code: '2.1.358', session_id: SESSION };
     expect(await start(dir)).toEqual(rest);
     git(dir, 'init', '-q');
+    fs.writeFileSync(path.join(dir, 'HEAD'), 'not a commit');
     expect(await start(dir)).toEqual({ ...rest, dirty: true });
   }));
 
@@ -73,18 +82,21 @@ describe('versions on a started row', () => {
     repository(dir);
     const agent = path.join(dir, 'agent');
     fs.mkdirSync(path.join(agent, '.hermit/state'), { recursive: true });
-    fs.writeFileSync(path.join(agent, '.hermit/config.json'), '{}');
+    fs.writeFileSync(path.join(agent, '.hermit/config.json'), JSON.stringify({ routines: [{ id: 'brief', schedule: '0 9 * * *', enabled: true }] }));
     expect(await start(agent)).toEqual({ hermitd: HERMITD, session_id: SESSION });
   }));
 
-  test('a slow git status leaves dirty unknown and does not hold up the run', withDir(async (dir) => {
+  // Each call alone fits in the limit, and status ignores SIGTERM: only one shared, enforced limit stops it.
+  test('a slow Git leaves dirty unknown once the shared limit is spent', withDir(async (dir) => {
     const commit = repository(dir);
-    const bin = path.join(dir, 'bin');
-    fs.mkdirSync(bin);
-    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$*" in *status*) trap '' TERM; sleep 20;; esac\nexec "${Bun.which('git')}" "$@"\n`, { mode: 0o755 });
-    const began = performance.now();
-    expect(await start(dir, undefined, { PATH: `${bin}:${process.env.PATH}` })).toEqual({ hermitd: HERMITD, commit, session_id: SESSION });
-    expect(performance.now() - began).toBeLessThan(15_000);
+    expect(await start(dir, undefined, fakeGit(dir, "*rev-parse*) sleep 0.8;; *status*) trap '' TERM; sleep 1.7;;")))
+      .toEqual({ hermitd: HERMITD, commit, session_id: SESSION });
+  }));
+
+  test('a status that warns and lists nothing leaves dirty unknown', withDir(async (dir) => {
+    const commit = repository(dir);
+    expect(await start(dir, undefined, fakeGit(dir, '*status*) echo "warning: could not open directory" >&2;;')))
+      .toEqual({ hermitd: HERMITD, commit, session_id: SESSION });
   }));
 
   test("another session's file, or none, leaves out the Claude Code version", withDir(async (dir) => {
