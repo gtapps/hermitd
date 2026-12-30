@@ -138,8 +138,10 @@ What stays as the upgrade left it:
 - In step 1, take the newest private copy whose `.hermit/config.json` says 1.5.0. Copy that `.hermit/config.json` to `.claude.local/rollback/` too. There is no `OPERATOR.md` to look for.
 - In step 2, use `gtapps/hermitd#hermitd--v1.5.0`.
 - In step 4, put back the `config.json` from step 1. `config-before-access-upgrade.json` is from the upgrade to 1.5.0 and holds the settings of the version before it.
-- Skip steps 5 and 6: 1.5.0 reads `INSTRUCTIONS.md` and those questions. Step 7 was not needed, because the core on the host stayed at 1.5.1.
-- Before step 8, look for tools that were added from chat on 1.5.1. They stay in `.mcp.json`, but the 1.5.0 settings no longer approve them. `hermitd start` reports a normal start, then Claude Code asks about the tool in the terminal ("New MCP server found") and nobody in chat gets an answer until someone answers there. Take the tool's entry out of `.mcp.json` before you start the agent, or start it, run `hermitd attach` and answer the question. After 10 minutes without an answer, the agent sends a notice where technical details go.
+- Skip step 5: 1.5.0 reads `INSTRUCTIONS.md`.
+- Do step 6. A saved question that names a right new in 1.5.1 (`browser:control` or `browser:save-logins`) hides every task on 1.5.0, also once it is answered. The command also lists questions that 1.5.0 can read: move only the files that name one of those two rights, to `.claude.local/tasks-from-1.5.1/`.
+- Step 7 was not needed, because the core on the host stayed at 1.5.1.
+- Before step 8, check the tools in `.mcp.json`. One added from chat on 1.5.1 can be there without approval in the 1.5.0 settings. `hermitd start` then reports a normal start, but Claude Code asks about the tool in the terminal ("New MCP server found") and nobody in chat gets an answer until someone answers there. After 10 minutes the agent sends a notice where technical details go. Take that tool's entry out of `.mcp.json` before you start the agent, or start it, run `hermitd attach` and answer the question. A tool needs nothing when it is not in `.mcp.json`, or when the settings you put back name it in `enabledMcpjsonServers` or `disabledMcpjsonServers`, or set `enableAllProjectMcpServers` to `true`.
 
 For another pair of versions, read in the changelog what the upgrades between them changed. The version under `_hermit_versions` always needs the edit by hand.
 
