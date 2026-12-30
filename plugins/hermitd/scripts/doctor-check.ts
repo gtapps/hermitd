@@ -834,15 +834,18 @@ function checkDockerApproval(p: DoctorPaths = PATHS) {
 
 // Whether Compose dropped part of a `.env` value while reading its `$`. Names stay out of the
 // row with the values: a name can say which service an agent uses.
-function checkDockerEnv(p: DoctorPaths = PATHS, options: { container?: boolean; environPath?: string } = {}) {
+function checkDockerEnv(p: DoctorPaths = PATHS, options: { container?: boolean; proc?: string } = {}) {
   const id = 'docker-env';
   if (!(options.container ?? isContainer())) return { id, status: 'ok', detail: 'not running in Docker' };
   let lines: number[];
   try {
     const file = path.join(p.hermitDir, '..', '.env');
     if (!fs.existsSync(file)) return { id, status: 'ok', detail: 'no `.env` file' };
-    // PID 1 holds what Docker delivered. This process may have had values changed since.
-    const delivered = fs.readFileSync(options.environPath ?? '/proc/1/environ', 'utf8').split('\0')
+    // PID 1 holds what Docker delivered. This process may have had values changed since. In a fleet
+    // mesh or with `pid: host`, PID 1 is another container's or the host's, which has other mounts.
+    const proc = options.proc ?? '/proc';
+    if (fs.readlinkSync(`${proc}/1/ns/mnt`) !== fs.readlinkSync(`${proc}/self/ns/mnt`)) throw new Error('PID 1 is not this container');
+    const delivered = fs.readFileSync(`${proc}/1/environ`, 'utf8').split('\0')
       .map((entry) => [entry.slice(0, entry.indexOf('=')), entry.slice(entry.indexOf('=') + 1)]);
     lines = shortenedLines(fs.readFileSync(file, 'utf8'), Object.fromEntries(delivered));
   } catch {
