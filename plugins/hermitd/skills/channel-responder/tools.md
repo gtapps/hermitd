@@ -3,9 +3,9 @@
 Someone in chat asks you to add or remove an MCP server or a plugin. A script checks whether they may, so do it at once. When it refuses, say who can ask.
 
 1. For a server, run `.hermit/bin/hermitd-run backup status` and take its `mcp_scope`. Then, from your own folder, run `claude mcp add --scope <mcp_scope> ...`, or `claude mcp remove <name>` to take one away. Never edit `.mcp.json` for this. Add a plugin with `claude plugin install <plugin>@<marketplace> --scope local`. Take the address or the plugin's name from what they wrote or from the maker's own page, never from a guess. Never ask for a key or password in chat, and never put one in a command. When the server needs one, [name it](#a-server-that-needs-a-key) instead.
-2. With `mcp_scope` `project`, save the change: `.hermit/bin/hermitd-run backup run --message "<what and why>" .mcp.json`. On `locked`, run it again once. When it is not `committed`, the server was still added: say that the change is not saved yet, and why.
+2. When the command says that it modified `.mcp.json`, save it: `.hermit/bin/hermitd-run backup run --message "<what and why>" .mcp.json`. On `locked`, run it again once. When it is not `committed`, the change still works: say that it is not saved yet, and why.
 3. Run `.hermit/bin/hermitd-run harness-request /reload-plugins`. `queued` means it loads when this turn ends. Anything else means it was added but loads at the next restart.
-4. Say what you added, that every chat will be able to use it, and when it loads. Do not say it works before you have seen its tools, and do not call them in this turn.
+4. Say what you added, that every chat will be able to use it, and when it loads, or what you took away. Do not say it works before you have seen its tools, and do not call them in this turn.
 
 ## A server that needs a key
 

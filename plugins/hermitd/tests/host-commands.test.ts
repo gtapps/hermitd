@@ -2,6 +2,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { accessPolicy, accessProblems } from '../scripts/lib/access';
 import { decideSettingsGate } from '../scripts/settings-gate';
 import { freshDirFactory } from './helpers/workdir';
@@ -37,10 +38,11 @@ const launched = (tool: string, agent: string) => ({ type: 'user', toolUseResult
 const messaged = (tool: string, agent: string, resumed: boolean) => ({ type: 'user', toolUseResult: { success: true, message: `to ${agent}`, ...(resumed ? { resumedAgentId: agent } : {}) }, message: { content: [{ type: 'tool_result', tool_use_id: tool, content: 'ok' }] } });
 const done = (tool: string, agent: string) => user(`<task-notification>\n<task-id>${agent}</task-id>\n<tool-use-id>${tool}</tool-use-id>\n<status>completed</status>\n</task-notification>`, 'task-notification');
 
-function decide(command: string, turn: object[], config: object = {}, extra: object = {}, setup = true): string | null {
+function decide(command: string, turn: object[], config: object = {}, extra: object = {}, setup = true, prepare?: (dir: string) => void): string | null {
   const dir = freshDir();
   fs.mkdirSync(path.join(dir, '.hermit/state'), { recursive: true });
   if (setup) fs.writeFileSync(path.join(dir, '.hermit/config.json'), JSON.stringify(upgraded({ ...BASE, ...config })));
+  prepare?.(dir);
   const transcript = path.join(dir, 'turn.jsonl');
   fs.writeFileSync(transcript, turn.map(entry => JSON.stringify(entry)).join('\n') + '\n');
   const verdict = decideSettingsGate({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: dir, permission_mode: 'auto', transcript_path: transcript, ...extra },
@@ -50,9 +52,8 @@ function decide(command: string, turn: object[], config: object = {}, extra: obj
 }
 
 /** The same for the agent's own `.mcp.json`, by the file tools or the shell. */
-function change(turn: object[], extra: object, config: object = { backup: { folder: 'agent' } }): string | null {
-  return decide('', turn, config, extra);
-}
+const change = (turn: object[], extra: object, config: object = { backup: { folder: 'agent' } }, setup?: (dir: string) => void): string | null =>
+  decide('', turn, config, extra, true, setup);
 
 const OPERATORS = ['docker restart web', 'kubectl rollout restart deployment/web', "ssh deploy@app 'sudo systemctl restart nginx'", 'git push origin main', 'git commit --no-verify -m wip',
   'claude mcp add --transport http crm https://mcp.example.com/mcp', 'claude plugin install notes@lab --scope local'];
@@ -281,7 +282,7 @@ describe('a direct change of the agent\'s own .mcp.json', () => {
   const write = (file: string) => ({ tool_name: 'Write', tool_input: { file_path: file, content: '{}' } });
   const bash = (command: string) => ({ tool_input: { command } });
   const ways = [write('.mcp.json'), write('sub/../.mcp.json'), { tool_name: 'Edit', tool_input: { file_path: '.mcp.json', old_string: 'a', new_string: 'b' } },
-    ...["cat > .mcp.json <<'E'\n{}\nE", 'cp other.json ./.mcp.json', "sed -i 's/a/b/' .mcp.json", 'git checkout HEAD~1 -- .mcp.json', 'git restore --source=HEAD~1 .mcp.json'].map(bash)];
+    ...["cat > .mcp.json <<'E'\n{}\nE", 'cp other.json ./.mcp.json', "sed -i 's/a/b/' .mcp.json", 'mv .mcp.json old.json', 'rm .mcp.json', 'cd projects/web && cd ../.. && cp a.json .mcp.json'].map(bash)];
 
   test.each(ways)('%j takes the right to add a server', (way) => {
     expect(change([from('op')], way)).toBeNull();
@@ -295,12 +296,35 @@ describe('a direct change of the agent\'s own .mcp.json', () => {
     expect(change([from('member')], way, { backup: { folder: 'shared' } })).toBeNull();
   });
 
+  describe('brought back by git', () => {
+    const repo = (dir: string) => {
+      const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, stdio: 'ignore' });
+      for (const at of [path.join(dir, 'projects/web'), dir]) {
+        fs.mkdirSync(at, { recursive: true });
+        git(at, 'init', '-q');
+        for (const body of ['{"mcpServers":{"old":{}}}', '{}']) {
+          fs.writeFileSync(path.join(at, '.mcp.json'), body);
+          git(at, 'add', '.mcp.json');
+          git(at, 'commit', '-qm', body);
+        }
+      }
+    };
+    const asked = (command: string, who = 'member') => change([from(who)], bash(command), undefined, repo);
+    test.each(['git restore .mcp.json', 'git checkout .mcp.json', 'git checkout HEAD~1 -- .mcp.json', 'git restore --source=HEAD~1 .', 'git revert --no-edit HEAD', 'git -C . restore .mcp.json'])('%s takes it', (command) => {
+      expect(asked(command)).toContain('a change of `.mcp.json` takes');
+      expect(asked(command, 'op')).toBeNull();
+    });
+    test.each(['git restore --staged .mcp.json', 'git -C projects/web restore .mcp.json', 'cd projects/web && git checkout HEAD~1 -- .mcp.json', 'git diff HEAD~1 -- .mcp.json', 'git restore notes.md', "cat > notes.md <<'E'\ngit restore .mcp.json\nE"])('%s does not', (command) => {
+      expect(asked(command)).toBeNull();
+    });
+  });
+
   test('a helper hands it to the main agent', () => {
     process.env.CLAUDE_JOB_DIR = '/tmp/job';
     expect(change([user('add it')], write('.mcp.json'))).toContain('Put the exact change');
   });
 
-  test.each([write('projects/web/.mcp.json'), bash('cat .mcp.json'), bash('cp .mcp.json /tmp/x.json'), bash('git diff HEAD -- .mcp.json'), bash('cat > projects/web/.mcp.json')])('%j does not', (way) => {
+  test.each([write('projects/web/.mcp.json'), bash('cat .mcp.json'), bash('cp .mcp.json /tmp/x.json'), bash('cat > projects/web/.mcp.json'), bash('cd projects/web && cp a.json .mcp.json'), bash("cat > notes.md <<'E'\nrm .mcp.json\nE")])('%j does not', (way) => {
     expect(change([from('member')], way)).toBeNull();
   });
 });

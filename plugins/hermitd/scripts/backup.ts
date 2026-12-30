@@ -402,7 +402,7 @@ function serversNote({ status, reason, kept_false, servers_kept_off: off }: Json
   return [
     kept_false ? '`enableAllProjectMcpServers` is set to false and was left so. An MCP server added from chat stays on this machine only, and a move or a restore loses it.'
       : 'An MCP server added from chat is now saved in `.mcp.json` with the agent, so a backup, a restore and a move keep it. The ones added before still work and are saved on this machine only. To move one, ask the agent to remove it and add it again. If it needs a key, a person first puts the key in `.env` on the host and restarts the agent.',
-    off?.length ? `These servers in \`.mcp.json\` stay off, because nobody approved them or someone refused them: ${off.map((name: string) => `\`${safe(name).slice(0, 80)}\``).join(', ')}. To turn one on, take its name out of \`disabledMcpjsonServers\` in \`.claude/settings.json\`, and in \`.claude/settings.local.json\` when it is there too.` : '',
+    off?.length ? `These servers in \`.mcp.json\` stay off, because nobody approved them or someone refused them: ${off.map((name: string) => `\`${safe(name).slice(0, 80)}\``).join(', ')}. To turn one on, take its name out of \`disabledMcpjsonServers\` in every settings file that has it: \`.claude/settings.json\`, \`.claude/settings.local.json\`, \`.hermit/claude-settings.json\` and Claude Code's own \`settings.json\` for the user.` : '',
   ].filter(Boolean).join(' ');
 }
 

@@ -61,6 +61,19 @@ describe('approving the servers of an agent\'s own folder', () => {
     }
   });
 
+  test('a setting that is true already stays, and takes over a refusal of this machine', () => {
+    const f = folder({ [PROJECT]: { enableAllProjectMcpServers: true, disabledMcpjsonServers: ['gone'] }, [USER]: { disabledMcpjsonServers: ['crm'] } });
+    expect(f.allow()).toEqual({ status: 'allowed', servers_kept_off: ['crm'] });
+    expect(f.read(PROJECT)).toEqual({ enableAllProjectMcpServers: true, disabledMcpjsonServers: ['gone', 'crm'] });
+    expect(f.allow().status).toBe('unchanged');
+  });
+
+  test('a false that another file overrides is not reported', () => {
+    const f = folder({ [PROJECT]: { enableAllProjectMcpServers: true }, [USER]: { enableAllProjectMcpServers: false } });
+    expect(f.allow()).toEqual({ status: 'unchanged' });
+    expect(mcpScope(f.root, f.configDir, true)).toBe('project');
+  });
+
   test('servers that all run already keep running', () => {
     const f = folder({ [LOCAL]: { enableAllProjectMcpServers: true } });
     expect(f.allow()).toEqual({ status: 'allowed' });

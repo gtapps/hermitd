@@ -40,6 +40,9 @@ const servers = (root: string): Record<string, Json> => {
 };
 const named = (all: Json[], list: string): Set<string> => new Set(all.flatMap(settings => Array.isArray(settings[list]) ? settings[list] : []));
 
+/** What the first settings file that says anything says about approving them all. */
+const inEffect = (all: Json[]): unknown => all.map(settings => settings[FLAG]).find(flag => typeof flag === 'boolean');
+
 /** Write a settings file through a link, so a shared file stays shared. */
 export function writeSettings(file: string, settings: Json): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -51,34 +54,36 @@ export function writeSettings(file: string, settings: Json): void {
  * refused on this machine alone, is refused in the same write, so nothing starts that did not. A value someone set stays.
  */
 export function allowProjectServers(root: string, configDir: string): Json {
-  let status = 'unchanged';
-  let off: string[];
-  let flags: unknown[];
   try {
+    let status = 'unchanged';
     const { all, project, file } = scopes(root, configDir);
+    const flags = all.map(settings => settings[FLAG]);
     const names = Object.keys(servers(root));
     const refused = named(all, REFUSED);
-    flags = all.map(settings => settings[FLAG]);
-    if (typeof project[FLAG] !== 'boolean' && !flags.includes(false)) {
+    const isNew = typeof project[FLAG] !== 'boolean' && !flags.includes(false);
+    if (isNew && !flags.includes(true)) {
       const approved = named(all, APPROVED);
-      if (!flags.includes(true)) for (const name of names) if (!approved.has(name)) refused.add(name);
-      const keep = names.filter(name => refused.has(name));
-      if (keep.length) project[REFUSED] = [...new Set([...named([project], REFUSED), ...keep])];
+      for (const name of names) if (!approved.has(name)) refused.add(name);
+    }
+    const off = names.filter(name => refused.has(name));
+    const saved = named([project], REFUSED);
+    const unsaved = off.filter(name => !saved.has(name));
+    if (isNew || (project[FLAG] === true && unsaved.length)) {
+      if (unsaved.length) project[REFUSED] = [...saved, ...unsaved];
       project[FLAG] = true;
       writeSettings(file, project);
       status = 'allowed';
     }
-    off = names.filter(name => refused.has(name));
+    return { status, ...(inEffect(all) === false ? { kept_false: true } : {}), ...(off.length ? { servers_kept_off: off } : {}) };
   } catch {
     return { status: 'waiting', reason: 'settings_unreadable' };
   }
-  return { status, ...(flags.includes(false) ? { kept_false: true } : {}), ...(off.length ? { servers_kept_off: off } : {}) };
 }
 
 /** Where `claude mcp add` saves a server for this agent: `project` only where one saved there also starts. */
 export function mcpScope(root: string, configDir: string, own: boolean): 'project' | 'local' {
   try {
-    return own && scopes(root, configDir).all.map(settings => settings[FLAG]).find(flag => typeof flag === 'boolean') === true ? 'project' : 'local';
+    return own && inEffect(scopes(root, configDir).all) === true ? 'project' : 'local';
   } catch { return 'local'; }
 }
 

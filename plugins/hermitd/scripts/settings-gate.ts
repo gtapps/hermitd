@@ -535,16 +535,30 @@ function targetsConfigFile(p: string): string | undefined {
     ?? [...PROTECTED_FILES, ...OWN_FILES].find((name) => normalized.endsWith(`.hermit/${name}`));
 }
 
-/** A write of the `.mcp.json` in the agent's own folder. Its servers are approved as a whole (lib/project-servers.ts), so this adds one. */
-function writesServerFile(targets: string[], cwd: string): boolean {
-  if (!targets.some(target => path.basename(target) === '.mcp.json')) return false;
+const SERVER_FILE = '.mcp.json';
+
+/** Whether one of these is the `.mcp.json` in the agent's own folder. Its servers are approved as a whole (lib/project-servers.ts), so a write adds one. */
+function isServerFile(targets: string[], cwd: string): boolean {
+  if (!targets.some(target => path.basename(target) === SERVER_FILE)) return false;
   const dir = hermitDir();
   if (readConfigOrNull(dir)?.backup?.folder !== 'agent') return false;
-  const file = resolvedTarget(path.join(path.dirname(dir), '.mcp.json'), cwd);
+  const file = resolvedTarget(path.join(path.dirname(dir), SERVER_FILE), cwd);
   return targets.some(target => resolvedTarget(target, cwd) === file);
 }
-/** Git bringing back an older `.mcp.json` by its name. */
-const GIT_SERVER_FILE = /\bgit\s[^|;&\n]*\b(?:checkout|restore)\s[^|;&\n]*?["'\s]((?:[^\s"'|;&]*\/)?\.mcp\.json)(?=["'\s;&|)]|$)/g;
+
+/** The same for a shell command, each part from the folder it runs in. */
+function shellWritesServerFile(command: string, cwd: string): boolean {
+  if (gitRestoredFiles(command, cwd).includes(SERVER_FILE)) return isServerFile([path.join(path.dirname(hermitDir()), SERVER_FILE)], cwd);
+  if (!command.includes(SERVER_FILE)) return false;
+  let at = cwd;
+  for (const part of literalShellText(command, false).match(SHELL_COMMAND_PARTS) ?? []) {
+    const words = (part.match(SHELL_WORDS) ?? []).map(stripQuotes);
+    if (words[0] === 'cd' && words[1]) at = path.resolve(at, words[1]);
+    // Taking the file away takes the same right, as `claude mcp remove` does.
+    else if (isServerFile(['mv', 'rm'].includes(words[0]) ? words.slice(1) : shellWriteTargets(part), at)) return true;
+  }
+  return false;
+}
 
 /** What a write of this protected file by hand takes. */
 function fileChange(name: string): Change {
@@ -870,7 +884,8 @@ function gitRestoredFiles(command: string, cwd: string): string[] {
     const folder = top && path.relative(top, state);
     if (!folder || folder.startsWith('..')) continue;
 
-    const within = ['--', `:(top,literal)${folder}`];
+    const servers = path.join(path.dirname(folder), SERVER_FILE);
+    const within = ['--', `:(top,literal)${folder}`, `:(top,literal)${servers}`];
     const changedSince = (commit: string) => ['diff', '--name-only', '--no-renames', '-z', commit, ...within];
     const from = verb === 'checkout' ? names[0]
       : args.flatMap((arg, n) => arg.match(/^--source=(.+)/)?.[1] ?? (/^(?:-s|--source)$/.test(args[n - 1] ?? '') ? arg : []))[0];
@@ -885,6 +900,7 @@ function gitRestoredFiles(command: string, cwd: string): string[] {
     for (const rel of queries.flatMap(query => git(dir, query).stdout.split('\0')).map(rel => rel.trim())) {
       const name = rel.startsWith(`${folder}/`) && targetsConfigFile(`.hermit/${rel.slice(folder.length + 1)}`);
       if (name) found.push(name);
+      else if (rel === servers) found.push(SERVER_FILE);
     }
   }
   return found;
@@ -892,7 +908,7 @@ function gitRestoredFiles(command: string, cwd: string): string[] {
 
 /** Every protected file this command writes, moves or removes. */
 function writtenFiles(command: string, targets: string[], cwd: string): string[] {
-  const names = [...targets.map(targetsConfigFile).filter(name => name !== undefined), ...gitRestoredFiles(command, cwd)];
+  const names = [...targets.map(targetsConfigFile).filter(name => name !== undefined), ...gitRestoredFiles(command, cwd).filter(name => name !== SERVER_FILE)];
   // Blanking only removes matches, so a command the raw scan clears needs no second pass.
   if (command.search(CONFIG_FILE_WRITE) < 0) return [...new Set(names)];
   const text = literalShellText(command);
@@ -1668,7 +1684,7 @@ function main(payload: any): void {
       return;
     }
     const host = hostRefusal(command, payload, origin)
-      ?? (writesServerFile([...shellWriteTargets(command), ...[...command.matchAll(GIT_SERVER_FILE)].map(match => match[1])], cwd) ? serverFileRefusal(payload, origin) : null);
+      ?? (shellWritesServerFile(command, cwd) ? serverFileRefusal(payload, origin) : null);
     if (host) {
       deny(refusalText(payload, host, origin()));
       return;
@@ -1676,7 +1692,7 @@ function main(payload: any): void {
     changes.push(...commandChanges(command), ...protectedMutation(command, cwd, origin, settingsText) ?? []);
   } else {
     const fp = typeof input.file_path === 'string' ? input.file_path : '';
-    const server = writesServerFile([fp], cwd) ? serverFileRefusal(payload, origin) : null;
+    const server = isServerFile([fp], cwd) ? serverFileRefusal(payload, origin) : null;
     if (server) {
       deny(refusalText(payload, server, origin()));
       return;
