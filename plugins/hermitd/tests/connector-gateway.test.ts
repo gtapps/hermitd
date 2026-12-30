@@ -10,6 +10,8 @@ import path from 'node:path';
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { Database } from 'bun:sqlite';
 import { startGateway } from '../scripts/connector-gateway';
+import { ISOLATED_BUN } from '../scripts/lib/isolated-bun';
+import { checkConnector } from '../scripts/doctor-check';
 import { adminRequest, socketPath, writeConfig } from '../scripts/lib/connector';
 
 const CALLBACK = 'https://claude.ai/api/mcp/auth_callback';
@@ -116,6 +118,84 @@ const poll = async (env: Env, instance: string, after = 0) =>
 const reply = async (env: Env, grant: string, text: string, reply_to?: string, options?: string[]) =>
   (await (await env.sock('/replies', { method: 'POST', body: JSON.stringify({ chat_id: `c-${grant}`, text, reply_to, options }) })).json() as any).status;
 const status = async (env: Env) => (await env.sock('/status')).json();
+
+async function dispatchMessage(env: Env, kind: 'excluded' | 'passive' | 'allowed', socket = socketPath(env.store)) {
+  const { grant, access } = await pair(env, 'Ana');
+  const dir = path.join(env.store, '.hermit');
+  fs.mkdirSync(path.join(dir, 'state'), { recursive: true });
+  const connector = {
+    allowed_users: kind === 'excluded' ? ['another'] : [grant],
+    passive_chats: kind === 'passive' ? [`c-${grant}`] : [],
+  };
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ channels: { connector } }));
+  await call(env, access, 'agent_message', { text: 'Olá' });
+  const [event] = await poll(env, 'one');
+  const prompt = `<channel source="plugin:hermitd-connector:connector" chat_id="${event.chat_id}" message_id="${event.message_id}" user_id="${grant}">Olá</channel>`;
+  const child = Bun.spawn([process.execPath, ...ISOLATED_BUN, path.resolve(import.meta.dir, '../scripts/user-prompt-pipeline.ts')], {
+    cwd: env.store, env: { ...process.env, AGENT_DIR: dir, HERMIT_CONNECTOR_SOCKET: socket },
+    stdin: new Blob([JSON.stringify({ prompt })]), stdout: 'pipe',
+  });
+  const output = await new Response(child.stdout).text();
+  expect(await child.exited).toBe(0);
+  return { access, output };
+}
+
+test('a missing marker socket preserves the silent prompt decision', async () => {
+  const env = setup({ wait_seconds: 0 });
+  const { output } = await dispatchMessage(env, 'passive', path.join(env.store, 'missing.sock'));
+  expect(JSON.parse(output).decision).toBe('block');
+  expect(await status(env)).toMatchObject({ unanswered: 1 });
+});
+
+test('only the exact dispatched message in the matching chat can be ignored', async () => {
+  const env = setup({ wait_seconds: 0 });
+  const ana = await pair(env, 'Ana');
+  const other = await pair(env, 'Other');
+  for (const text of ['first', 'second']) await call(env, ana.access, 'agent_message', { text });
+  const [, second] = await poll(env, 'one');
+  const ignore = (grant: string) => env.sock('/ignored', {
+    method: 'POST', body: JSON.stringify({ chat_id: `c-${grant}`, message_id: second.message_id }),
+  });
+  await ignore(other.grant);
+  expect(await status(env)).toMatchObject({ unanswered: 2 });
+  await ignore(ana.grant);
+  await ignore(ana.grant);
+  expect(await status(env)).toMatchObject({ unanswered: 1 });
+  using db = new Database(path.join(env.store, 'data/connector.db'), { readonly: true });
+  expect(db.query('SELECT status, text FROM events ORDER BY id').all()).toEqual([
+    { status: 'sent', text: 'first' }, { status: 'ignored', text: null },
+  ]);
+});
+
+// A detached marker can arrive after the hook exits. Observe the same window
+// for allowed messages so a stray marker cannot race the warning assertion.
+async function observeMarker(env: Env) {
+  const deadline = Date.now() + 2000;
+  while ((await status(env) as any).unanswered && Date.now() < deadline) await Bun.sleep(10);
+}
+
+test.each(['excluded', 'passive'] as const)('doctor ignores a deliberately silent %s connector message', async kind => {
+  const env = setup({ wait_seconds: 0 });
+  const { access, output } = await dispatchMessage(env, kind);
+  expect(output).toContain(kind === 'excluded' ? 'not admitted' : 'passive chat');
+  await observeMarker(env);
+  expect(await status(env)).toMatchObject({ unanswered: 0, oldest_unanswered_at: null });
+  expect((await checkConnector(undefined, socketPath(env.store), () => (env.clock.t + 601) * 1000)).status).toBe('ok');
+  const before = await call(env, access, 'agent_replies', { wait_seconds: 0 });
+  expect(before).toContain('Nothing from the agent yet');
+  await poll(env, 'two');
+  expect(await call(env, access, 'agent_replies', { wait_seconds: 0 })).toBe(before);
+});
+
+test('doctor warns after ten minutes for a genuinely unanswered connector message', async () => {
+  const env = setup({ wait_seconds: 0 });
+  const { output } = await dispatchMessage(env, 'allowed');
+  expect(output).toContain('channel reply reminder');
+  await observeMarker(env);
+  const result = await checkConnector(undefined, socketPath(env.store), () => (env.clock.t + 601) * 1000);
+  expect(result.status).toBe('warn');
+  expect(result.detail).toContain('stuck agent');
+});
 
 test('agent_replies renders stored choices and the gateway rejects invalid options', async () => {
   const env = setup();
