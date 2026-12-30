@@ -2777,6 +2777,15 @@ describe('tmux client environment and launch file', () => {
     expect(value(buildLaunchEnv(['DISABLE_LOGIN_COMMAND'], FORWARDED, added, 'login'))).toBe('1');
   });
 
+  test('no launch reads as an eval run, whatever config.env or the tmux server holds', () => {
+    const config = resolveHermitEnv({ env: { EVAL_HERMIT_RESIDENT: '1', HERMIT_RESIDENT: '0', HERMIT_MANAGED: '0' } });
+    const content = buildLaunchEnv([], Object.keys(config), config, 'token');
+    const r = spawnSync('sh', ['-c', `${content}printf %s "\${EVAL_HERMIT_RESIDENT-unset}"`], { encoding: 'utf8', env: { ...process.env, EVAL_HERMIT_RESIDENT: '1' } });
+    expect(r.stdout).toBe('unset');
+    const src = fs.readFileSync(HERMIT_START_TS, 'utf8');
+    expect(src.match(/delete process\.env\.EVAL_HERMIT_RESIDENT;\n\s+process\.env\.HERMIT_RESIDENT = '1';/g)).toHaveLength(2);
+  });
+
   test('a sign-in agent unsets the setup token before the exports', () => {
     const { CLAUDE_CODE_OAUTH_TOKEN: _, ...withoutToken } = added;
     const content = buildLaunchEnv([], FORWARDED, withoutToken, 'login');

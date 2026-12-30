@@ -603,6 +603,7 @@ function auditProject(project: string, args: string[], root: string): number {
   const env: Record<string, string | undefined> = { ...process.env, HERMIT_PLUGIN_ROOT: install, BUN_OPTIONS: bunIsolation };
   delete env.HERMIT_RESIDENT;
   delete env.HERMIT_MANAGED;
+  delete env.EVAL_HERMIT_RESIDENT;
   const configDir = readRuntime(project).config_dir;
   if (configDir) env.CLAUDE_CONFIG_DIR = configDir;
   const result = spawnSync('claude', auditLaunchArgs(install, options, settings, schema), { ...capture, env, stdio: ['ignore', 'pipe', 'pipe'] });

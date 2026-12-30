@@ -59,7 +59,7 @@ if [ -n "\${RECORD_CLAUDE:-}" ]; then if [ -t 2 ]; then s=tty; else s=pipe; fi; 
 [ -z "\${CLAUDE_STDERR:-}" ] || printf '%s\\n' "$CLAUDE_STDERR" >&2
 if [ "$1" = -p ]; then
   for a in "$@"; do printf 'arg:%s\\n' "$a" >> "$CALLS"; done
-  printf 'env:%s|%s|%s|%s|%s\\n' "$PWD" "\${HERMIT_PLUGIN_ROOT-unset}" "\${CLAUDE_CONFIG_DIR-unset}" "\${HERMIT_RESIDENT-unset}" "\${DOTENV_MARK-unset}" >> "$CALLS"
+  printf 'env:%s|%s|%s|%s|%s\\n' "$PWD" "\${HERMIT_PLUGIN_ROOT-unset}" "\${CLAUDE_CONFIG_DIR-unset}" "\${HERMIT_RESIDENT-\${EVAL_HERMIT_RESIDENT-unset}}" "\${DOTENV_MARK-unset}" >> "$CALLS"
   [ -n "\${ENVELOPE:-}" ] && cat "$ENVELOPE"
   exit "\${CLAUDE_EXIT:-0}"
 fi
@@ -1167,7 +1167,7 @@ const launchLine = (install: string, prompt: string, tail: string[] = []) => [
 
 test('audit launches the exact read-only line for a host agent, without the project .env', async () => {
   const f = auditFixture();
-  const env = { ENVELOPE: f.envelope({ type: 'result', subtype: 'success', is_error: false, result: 'Audit report text' }), HERMIT_RESIDENT: '1' };
+  const env = { ENVELOPE: f.envelope({ type: 'result', subtype: 'success', is_error: false, result: 'Audit report text' }), HERMIT_RESIDENT: '1', EVAL_HERMIT_RESIDENT: '1' };
   const result = await f.run(['audit', 'demo'], f.root, env);
   expect(result).toMatchObject({ exitCode: 0, stdout: 'Audit report text\n' });
   expect(f.args()).toEqual(launchLine(f.core, '/hermitd:hermit-audit --inline --days 14'));

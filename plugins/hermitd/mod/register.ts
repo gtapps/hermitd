@@ -516,6 +516,14 @@ async function alwaysOn($: EngineInterface): Promise<boolean> {
   return stateDir !== undefined;
 }
 
+/** `evalRun` in scripts/lib/turn-origin.ts. A variable that cannot be read is no eval run. */
+async function evalRun($: EngineInterface): Promise<boolean> {
+  try {
+    return await $.env.get('EVAL_HERMIT_RESIDENT') === '1' && await $.env.get('HERMIT_RESIDENT') !== '1'
+      && await $.env.get('HERMIT_MANAGED') !== '1' && !await $.env.get('CLAUDE_JOB_DIR');
+  } catch { return false; }
+}
+
 async function park($: EngineInterface, payload: object): Promise<Decision> {
   try {
     const result = await bridge($, 'park', JSON.stringify(payload));
@@ -543,8 +551,8 @@ export const register: Register = on => {
 
   on('prompt.submit', async ($, e, next) => {
     if (e.origin.kind !== 'channel') {
-      // Only the engine stamps a channel origin; an envelope from any other origin is forged.
-      return /^\s*<channel\s/.test(e.text) ? { drop: 'Channel envelope from a non-channel origin' } : next(e);
+      // Only the engine stamps a channel origin; an envelope from any other origin is forged, except in an eval run.
+      return /^\s*<channel\s/.test(e.text) && !await evalRun($) ? { drop: 'Channel envelope from a non-channel origin' } : next(e);
     }
     // The address a tool's sign-in ends on carries its code: dropped whatever happens next, so no model or transcript gets it.
     if (CALLBACK_ADDRESS.test(e.text)) {

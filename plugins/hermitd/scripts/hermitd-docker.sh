@@ -604,7 +604,7 @@ case "$CMD" in
       SCHEMA="$(_dc exec -T "$SERVICE" cat "$install/skills/hermit-audit/report.schema.json")"
       LINE+=(--json-schema "$SCHEMA")
     fi
-    _dc exec -T -e HERMIT_PLUGIN_ROOT="$install" "$SERVICE" env -u HERMIT_RESIDENT -u HERMIT_MANAGED "${LINE[@]}"
+    _dc exec -T -e HERMIT_PLUGIN_ROOT="$install" "$SERVICE" env -u HERMIT_RESIDENT -u HERMIT_MANAGED -u EVAL_HERMIT_RESIDENT "${LINE[@]}"
     ;;
   run|pause|skills|watchdog)
     if [ "$CMD" = watchdog ] && { [ "${1:-}" = install ] || [ "${1:-}" = uninstall ]; }; then

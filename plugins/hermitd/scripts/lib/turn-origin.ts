@@ -111,6 +111,12 @@ function handedBack(origin: RoutineOrigin, joined: boolean): RoutineOrigin {
 export const unattendedSession = (): boolean => process.env.HERMIT_MANAGED === '1' || !!process.env.CLAUDE_JOB_DIR;
 
 /**
+ * A `claude plugin eval` run, where no channel can deliver a message, so a bare envelope counts as from the sender it names.
+ * Never an agent at work: the launcher marks its sessions and unsets the eval variable, and so do the reviews it starts.
+ */
+export const evalRun = (): boolean => process.env.EVAL_HERMIT_RESIDENT === '1' && process.env.HERMIT_RESIDENT !== '1' && !unattendedSession();
+
+/**
  * Text a person typed in an app that leaves the stamp off, as those built on the SDK do. Counts only in a session
  * opened by hand, and never for a routine's own line or a frame Claude Code or another session wrote.
  */
@@ -175,7 +181,7 @@ function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: numbe
   if (env) {
     if (!admitted(config, env.sourceKey, env.userId)) return { kind: 'unknown' };
     // Another session can post text that looks like a channel message.
-    const forged = opener?.origin?.kind !== 'channel';
+    const forged = opener?.origin?.kind !== 'channel' && !evalRun();
     return { kind: 'channel', key: conversationKey(env.sourceKey, env.chatId, env.thread),
       sender: { ...senderOf(env), alone: !joined }, joined, forged, proven: !joined && !forged };
   }

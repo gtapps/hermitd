@@ -51,7 +51,7 @@ export function reviewEnv(env: NodeJS.ProcessEnv = process.env): Record<string, 
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(env)) {
     if (v === undefined) continue;
-    if (k === 'HERMIT_RESIDENT' || k === 'HERMIT_MANAGED' || k === 'CLAUDECODE' || k === 'CLAUDE_PID' || SESSION_LINK.test(k)) continue;
+    if (k === 'HERMIT_RESIDENT' || k === 'HERMIT_MANAGED' || k === 'EVAL_HERMIT_RESIDENT' || k === 'CLAUDECODE' || k === 'CLAUDE_PID' || SESSION_LINK.test(k)) continue;
     out[k] = v;
   }
   return out;

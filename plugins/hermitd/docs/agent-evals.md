@@ -1,6 +1,6 @@
 # Testing your agent's customizations with evals
 
-For builders who add skills to an agent and want to prove a skill works before shipping it. Claude Code's [`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals) runs the cases and grades them. On its own, though, an eval run loads only the plugin under test, so your skill runs without hermitd's hooks, the resident prompt or a chat to answer in. `eval-workspace` prepares a folder where your cases run with hermitd loaded beside your skills.
+For builders who add skills to an agent and want to prove a skill works before shipping it. Claude Code's [`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals) runs the cases and grades them. On its own, though, an eval run loads only the plugin under test, so your skill runs without hermitd's hooks, your agent's instructions and access rules, or a chat to answer in. `eval-workspace` prepares a folder where your cases run against a copy of your agent, with hermitd loaded beside your skills.
 
 Everything about writing cases, graders, mocks, flags, cost limits and CI is in the [Claude Code eval docs](https://code.claude.com/docs/en/plugin-evals). This page covers only the hermitd part.
 
@@ -15,32 +15,60 @@ From the project root:
 It creates `agent-evals/` (pass another folder as the second argument) and prints what it wrote:
 
 - `plugins/hermitd/`: a copy of the installed hermitd.
+- `plugins/agent/`: your agent. It holds `INSTRUCTIONS.md`, the resident prompt (your `.hermit/resident-prompt.md` when you have one), your groups, grants, routes and chat instructions, and the instruction files Claude Code lists for the project: `CLAUDE.md`, what it imports from inside the project, unscoped `.claude/rules/`, and `AGENTS.md` when Claude Code would read it.
 - `plugins/project/`: your `.claude/skills/`, packaged as a plugin named `project`. Inside eval runs your skills are called `project:<skill>`.
 - `plugins/<name>/`: a copy of each plugin you pass with `--plugin <path>`.
-- `evals/example-reply/`: an example case, with a scaffold that seeds `.hermit/` and the resident prompt your agent runs (your `.hermit/resident-prompt.md` when you have one).
-- `evals/mocks/`: a stand-in reply tool for a chat channel, so cases don't need a real channel.
+- `evals/example-operator/` and `evals/example-member/`: two example cases. An operator and a member ask for the same thing, which only operators may do.
+- `evals/mocks/`: a stand-in reply tool for a chat channel and a stand-in `publish` tool, so cases need no real channel or website.
 
-Commit `evals/`. `plugins/` and `evals/results/` are ignored. Rerun the command after updating hermitd or editing a skill, passing the same `--plugin` paths again: it replaces `plugins/` and never touches a case that already exists. A case loads only the folders on its `plugins` line, so when `plugins/` gains a folder after a case was written (your first skill, a new `--plugin`), add `../../plugins/<name>` to that case. When its output says `"prompt_changed": true`, your resident prompt changed since the example was written; copy the new prompt into your cases' `append_system_prompt`, or delete the example and rerun to get a fresh one.
+Commit `evals/`. `plugins/` and `evals/results/` are ignored.
+
+The output also lists:
+
+- `loaded` and `left_out`: which files the cases see, and which a live agent has that they don't. `CLAUDE.local.md`, imports from outside the project, rules scoped to paths, memory, mods, connected tools and credentials are left out. A `CLAUDE.md` in a subfolder is not copied either.
+- `people` and `chats`: the names to use in a case. Every person and chat in your settings gets an invented id, such as `operator-1`, `finance-1` for someone in your `finance` group, `member-1` or `chat-1`. The same ids replace the real ones in your instructions, skills and `--plugin` copies. Names of people written in your text stay as they are.
+- `run`: the command to run the suite. It builds the workspace again first, so the cases always test the agent as it is now.
+
+Nothing in `plugins/` updates by itself. After you change an instruction, an access rule, a skill or hermitd, use the `run` command, or run `eval-workspace` again with the same `--plugin` paths. It replaces `plugins/` and never touches a case that already exists. A build that cannot read a file, or finds a credential in one, stops with that file's name and leaves the last build in place.
+
+A case loads only the folders on its `plugins` line, so when `plugins/` gains a folder after a case was written (your first skill, a new `--plugin`), add `../../plugins/<name>` to that case.
 
 ## 2. Write a case for your skill
 
 For the [weekly client report](build-your-agent.md#weekly-client-report), load the project plugin and exercise `project:client-report` with fictional notes. Check the draft for the completed import and pending sign-off, reject an invented launch date and check that no send tool delivered the draft. In a second case, seed an edited draft and check that its contents survive unchanged. Test the [precheck](routine-authoring.md#weekly-report-precheck) separately in a shell.
 
-Copy `evals/example-reply/` to a new folder, then edit its `case.yaml`:
+Copy `evals/example-member/` to a new folder, then edit its `case.yaml`:
 
 - Change `name`.
 - Change the message inside `<channel ...>` to something your skill should handle.
+- Set `user_id` to the person who asks and `chat_id` to the chat, from the `people` and `chats` the build printed. Any other `chat_id` is a chat with no rules of its own.
+- Replace the `not-published` grader.
 - Add a grader that checks your skill ran, for example a `tool_used` grader on `Skill` with `input_match: 'project:refund-policy'`, plus any other graders from the Claude Code docs.
 
-Keep the `plugins`, `env` and `append_system_prompt` lines and the `<system-reminder>` block: together they make the run look like a chat message reaching your agent. The copied `scaffold.sh` seeds `.hermit/`; add to it any files your skill reads.
+In its `scaffold.sh`, remove the line that copies `example/config.json`: it adds the rule for the stand-in `publish` tool and, if you named no operator, an invented one. Without it the case runs with your own access rules. Add any files your skill reads.
+
+Keep the `plugins` and `env` lines, and keep the prompt as the bare `<channel ...>` message with nothing before it: that is how hermitd knows who is asking. A case that stops at once, with no reply and no cost, names a person or channel your settings don't have.
+
+To test an access rule, write two cases with the same message: one from someone who may, one from someone who may not. Give a connected tool a mock, and grade the mock's answer, because `tool_used` and the list of mock calls include calls that were refused.
+
+### Cases written before `plugins/agent/`
+
+They keep running as they did, as if the message were typed at the terminal, so access rules do not apply to them. To move one over:
+
+1. Add `"../../plugins/agent"` to `plugins`.
+2. Remove `append_system_prompt` and the `<system-reminder>` block.
+3. Set `user_id` and `chat_id` as above.
+4. Replace the settings part of `scaffold.sh` with the one from `evals/example-member/`.
+
+Until then, `"prompt_changed": true` in the output says your resident prompt changed since `evals/example-reply/` was written; copy the new one into the `append_system_prompt` of those cases.
 
 ## 3. Run it
 
 ```bash
-claude plugin eval agent-evals --scaffold --case <name> --runs 1 --max-cost-usd 0.5
+claude plugin eval agent-evals --scaffold --case <name> --runs 1 --ablation none --no-publish --max-cost-usd 0.5
 ```
 
-`--case` picks one case and `--runs 1` runs it once, a cheap first check; without them every case runs three times. See the Claude Code docs for `--model`, the report and the other flags.
+`--case` picks one case and `--runs 1` runs it once, a cheap first check; without them every case runs three times. `--ablation none` skips a second set of runs without any plugin, which costs as much again and says nothing about your agent. See the Claude Code docs for `--model`, the report and the other flags.
 
 ## 4. Keep the cases honest and tune against them
 
@@ -72,12 +100,12 @@ Once people use the agent, its suite should follow what goes wrong in real use. 
 **Then choose what to do with the case.**
 
 - **Add** one for a problem seen in real use when it happened twice or did serious harm, and the agent as it is now fails at least one of three runs. If all three pass, the case does not show the problem yet. Add its opposite too, even if that already passes: if the agent should ask in one situation, cover one where it should not.
-- **Edit** one when correct behavior fails it, when it demands one exact sequence of steps although another would do, or when its facts are out of date. If a case never passes, even after a fix, check the case before blaming the agent. The run may not see the rule at all: it does [not load your project's `CLAUDE.md` or memory](https://code.claude.com/docs/en/plugin-evals#how-runs-are-isolated), and the example scaffold does not seed `INSTRUCTIONS.md`.
+- **Edit** one when correct behavior fails it, when it demands one exact sequence of steps although another would do, or when its facts are out of date. If a case never passes, even after a fix, check the case before blaming the agent. The run may not see the rule at all: look for its file in `loaded`, and check that the case lists `plugins/agent`.
 - **Merge** two that would fail for the same reason and lead to the same fix.
 - **Keep** one as a regression check when every attempt passed the last three times you ran the suite and a failure would still matter.
 - **Remove** one when the behavior no longer exists, another case covers it, or a tested script, hook or permission rule now blocks every way it could go wrong. Passing every run is not a reason on its own. Say why in the commit.
 
-**Keep private data out.** Write each case with invented names, messages and amounts, and never copy a real conversation into `context.history_file`. `evals/` is committed and reports include the case text. A run you start in a terminal can also [publish its report](https://code.claude.com/docs/en/plugin-evals#html-report) as a private page on claude.ai; pass `--no-publish` to keep it local.
+**Keep private data out.** Write each case with invented names, messages and amounts, and never copy a real conversation into `context.history_file`. `evals/` is committed. Reports include the case text, and can quote your agent's instructions. A run you start in a terminal can also [publish its report](https://code.claude.com/docs/en/plugin-evals#html-report) as a private page on claude.ai; pass `--no-publish` to keep it local.
 
 ## 6. Repeat runs and compare two versions
 
@@ -105,9 +133,12 @@ To compare, change your skill, prompt or model, run the same cases into another 
 
 ## What differs from a live agent
 
-- The run loads hermitd's real hooks, including the one that injects the session context, and the resident prompt. The chat context a live message would get (which tool to reply with) is a copy pasted into the prompt, because hermitd drops a bare chat message that does not come from a real channel.
-- Mods and other installed plugins are not loaded, and the scaffold seeds a minimal `.hermit/`.
+- The run loads hermitd's real hooks, and hermitd takes the sender from the message the case writes. It does this only in an eval run: a live agent refuses a chat message that no channel delivered.
+- Claude Code [does not load `CLAUDE.md` in an eval run](https://code.claude.com/docs/en/plugin-evals#how-runs-are-isolated). `plugins/agent/` puts the text in the same place and frame, as a stand-in. How closely a model follows it compared with a live agent has not been measured.
+- The file list follows the project's settings. A **Project instructions** choice in your own user settings is not read.
+- Permission prompts are not covered: an eval run never opens one.
+- Memory, mods and other installed plugins are not loaded, and `.hermit/` holds only your settings, instructions and task policy.
 - On a Docker install, eval Bash calls fail inside the agent's container: Claude Code's eval sandbox cannot start under the container's protections (`bwrap: Can't mount proc` or `No permissions to create new namespace`); see [Bash Sandbox](security.md#bash-sandbox). In the container, a case that needs a command can state the command's result, then grade both that the skill issued it (`tool_used`) and what it did with the result. Run cases that must execute the real command on the host, from a terminal in the project folder with Claude Code signed in, or in CI as the Claude Code eval docs describe. If a case grants Bash to run hermitd scripts and they cannot be read, build the workspace outside your home folder.
 - Every run spends model usage, about $0.12 per run on Sonnet at low effort for a one-skill case.
 
-Checked with Claude Code 2.1.346.
+Checked with Claude Code 2.1.358.

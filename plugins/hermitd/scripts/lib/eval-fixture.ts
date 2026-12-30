@@ -1,7 +1,6 @@
-// The resident scaffold and YAML spelling shared by `claude plugin eval` cases:
-// the maintainers' generators under evals/_generators/ and the builders' eval
-// workspace (scripts/eval-workspace.ts) both write cases with these, so the two
-// cannot drift.
+// The resident scaffold and YAML spelling for `claude plugin eval` cases, used by the
+// maintainers' generators under evals/_generators/. The builders' eval workspace
+// (scripts/eval-workspace.ts) shares the YAML spelling.
 
 import path from 'node:path';
 
@@ -30,20 +29,19 @@ export function heredocs(files: Record<string, string>): string[] {
 
 /**
  * scaffold.sh for a resident install: the live TASKS.md template, `config`, the plugin
- * files named in `copies` (copied at run time), and fixture files. `pluginRel` is the
- * hermitd plugin root relative to the folder holding the script.
+ * files named in `copies` (copied at run time), and fixture files.
  */
-export function residentScaffold(config: object, fixtures: Record<string, string> = {}, copies: [string, string][] = [], pluginRel = '../../..'): string {
+export function residentScaffold(config: object, fixtures: Record<string, string> = {}, copies: [string, string][] = []): string {
   const files = { 'memory/MEMORY.md': '', ...fixtures };
   const sh = ['#!/usr/bin/env bash', '# Seeds a resident hermit state dir for this case (runs only with --scaffold).', 'set -e',
     'here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"', 'mkdir -p .hermit/tasks .hermit/state',
-    `cp "$here/${pluginRel}/state-templates/TASKS.md.template" .hermit/TASKS.md`,
+    'cp "$here/../../../state-templates/TASKS.md.template" .hermit/TASKS.md',
     // Stamp the loaded plugin version so the real SessionStart hook injects no upgrade notice.
-    String.raw`ver=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$here/` + pluginRel + '/.claude-plugin/plugin.json" | head -1)',
+    String.raw`ver=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$here/../../../.claude-plugin/plugin.json" | head -1)`,
     // Unquoted heredoc, so bash expands $ver and only $ver. One line per setting keeps the scripts short.
     'cat > .hermit/config.json <<HERMIT_CONFIG\n{\n' + Object.entries(config).filter(([, value]) => value !== undefined).map(([key, value]) => `  ${JSON.stringify(key)}: ${JSON.stringify(value)},\n`).join('').replaceAll('$', '\\$')
       + '  "_hermit_versions": {"hermitd":"$ver"}\n}\nHERMIT_CONFIG'];
-  for (const [src, dst] of copies) sh.push(`mkdir -p "${path.dirname(dst)}"`, `cp "$here/${pluginRel}/${src}" "${dst}"`);
+  for (const [src, dst] of copies) sh.push(`mkdir -p "${path.dirname(dst)}"`, `cp "$here/../../../${src}" "${dst}"`);
   sh.push(...heredocs(files));
   return sh.join('\n') + '\n';
 }

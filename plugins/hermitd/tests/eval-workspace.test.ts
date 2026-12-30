@@ -1,93 +1,235 @@
-import { describe, test, expect } from 'bun:test';
+import { afterAll, describe, test, expect } from 'bun:test';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
-import { runScript } from './helpers/run';
+import { runScript, walkFiles } from './helpers/run';
 import { setupWorkdir } from './helpers/workdir';
+import { admitted, accessPolicy, may } from '../scripts/lib/access';
+import { exampleConfig, idMap, seedConfig } from '../scripts/lib/eval-agent';
 import { buildResidentPrompt } from '../scripts/lib/resident-prompt';
 
-const EXAMPLE = 'agent-evals/evals/example-reply/case.yaml';
+const EVALS = 'agent-evals/evals';
+const AGENT = 'agent-evals/plugins/agent';
+const PUBLISH = 'mcp__evalpublisher__publish';
 
-function project() {
+// Stands in for the two Claude Code calls: listing the instruction files (saved where the lister mod says) and validating the mod.
+const shim = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-eval-shim-'));
+afterAll(() => fs.rmSync(shim, { recursive: true, force: true }));
+fs.writeFileSync(path.join(shim, 'claude'), `#!${process.execPath}
+const fs = require('node:fs'), path = require('node:path');
+const args = process.argv.slice(2);
+if (args[0] === 'plugin') process.exit(process.env.SHIM_INVALID ? 1 : 0);
+if (process.env.SHIM_LOG) fs.writeFileSync(process.env.SHIM_LOG, JSON.stringify({ args, env: process.env }));
+const register = fs.readFileSync(path.join(args[args.indexOf('--plugin-dir') + 1], 'hooks/register.js'), 'utf8');
+const out = JSON.parse(/fs\\.write\\(("[^"]+")/.exec(register)[1]);
+const files = ['CLAUDE.md', 'house/tone.md', 'AGENTS.md'].map(name => path.resolve(name)).filter(file => { try { fs.readFileSync(file); return true; } catch { return false; } });
+fs.writeFileSync(out, JSON.stringify(files.map(file => ({ path: file, kind: 'project', content: fs.readFileSync(file, 'utf8') }))));
+`, { mode: 0o755 });
+
+const CONFIG = {
+  agent_name: 'ada', timezone: 'Europe/Lisbon', voice: 'terse',
+  channels: {
+    primary: 'discord',
+    discord: { bot_token: 'TOKEN-SHOULD-NOT-LEAK', allowed_users: ['900000000000000001', '900000000000000002', '900000000000000003', '900000000000000004'], operators: ['900000000000000001'],
+      shared_chats: ['800000000000000009'], instructions: [{ chat_id: '800000000000000001', text: 'Ask 900000000000000002 first.' }] },
+    slack: { allowed_users: ['U0FAKE1'] },
+  },
+  chat_commands: { $access: 1 },
+  groups: { finance: ['discord:900000000000000002', 'slack:U0FAKE1'] },
+  grants: { mcp__erp__pay: ['finance', 'routine:weekly', 'watch:mail', 'discord:900000000000000003'] },
+  chat_grants: { 'discord:800000000000000001': { 'agent:pause': ['discord:900000000000000002'] } },
+  routes: { money: { to: 'discord:800000000000000002~777000111' } },
+  send: { spend: ['money'] },
+};
+const REAL = /9000000000|8000000000|777000111|U0FAKE1|TOKEN-SHOULD-NOT-LEAK/;
+
+function project(config: object | string = CONFIG) {
   const wd = setupWorkdir();
-  fs.writeFileSync(path.join(wd.dir, '.hermit', 'config.json'), JSON.stringify({
-    agent_name: 'ada', timezone: 'Europe/Lisbon',
-    channels: { discord: { bot_token: 'TOKEN-SHOULD-NOT-LEAK', allowed_users: ['42'] } },
-  }));
+  fs.writeFileSync(path.join(wd.dir, '.hermit', 'config.json'), typeof config === 'string' ? config : JSON.stringify(config));
+  fs.writeFileSync(path.join(wd.dir, '.hermit', 'INSTRUCTIONS.md'), 'Post in 800000000000000002 and tell <@900000000000000002> or slack:U0FAKE1. Wait 3 days.\n');
+  fs.writeFileSync(path.join(wd.dir, 'CLAUDE.md'), '# House rules\n@house/tone.md\nAsk 900000000000000001.\n');
+  fs.mkdirSync(path.join(wd.dir, 'house'));
+  fs.writeFileSync(path.join(wd.dir, 'house/tone.md'), 'Be brief.\n');
   const skill = path.join(wd.dir, '.claude', 'skills', 'refund-policy');
   fs.mkdirSync(skill, { recursive: true });
-  fs.writeFileSync(path.join(skill, 'SKILL.md'), '---\nname: refund-policy\ndescription: Answer refund questions.\n---\nRefunds within 17 days.\n');
+  fs.writeFileSync(path.join(skill, 'SKILL.md'), '---\nname: refund-policy\ndescription: Answer refund questions.\n---\nRefunds within 17 days. Ask 900000000000000001.\n');
   return wd;
 }
 
+const PATH = `${shim}:${process.env.PATH}`;
+const run = (dir: string, args: string[] = [], env: Record<string, string> = {}) => runScript('eval-workspace.ts', { cwd: dir, args: ['.hermit', ...args], env: { PATH, ...env } });
 async function build(dir: string, ...args: string[]) {
-  const r = await runScript('eval-workspace.ts', { cwd: dir, args: ['.hermit', ...args] });
+  const r = await run(dir, args);
   expect(r.stderr).toBe('');
   expect(r.stdout.trim().split('\n')).toHaveLength(1);
   return { ...r, json: JSON.parse(r.stdout) };
 }
 
-const caseOf = (dir: string) => Bun.YAML.parse(fs.readFileSync(path.join(dir, EXAMPLE), 'utf-8')) as any;
+const read = (dir: string, rel: string) => fs.readFileSync(path.join(dir, rel), 'utf-8');
+const caseOf = (dir: string, name: string) => Bun.YAML.parse(read(dir, `${EVALS}/${name}/case.yaml`)) as any;
+const modData = (dir: string) => import(path.join(dir, AGENT, 'hooks/agent.js')) as Promise<{ FILES: { path: string; content: string }[]; RESIDENT: string }>;
+function tree(dir: string): Record<string, string> {
+  return Object.fromEntries(walkFiles(dir, () => true).sort().map(file => [path.relative(dir, file), fs.readFileSync(file, 'utf8')]));
+}
 
 describe('eval-workspace', () => {
-  test('writes the workspace: plugin copies, example case, mock and ignore file', async () => {
+  test('writes the workspace: plugin copies, both examples, mocks and ignore files', async () => {
     const wd = project();
     try {
       const { exitCode, json } = await build(wd.dir);
       expect(exitCode).toBe(0);
       expect(json.status).toBe('ready');
-      expect(json.plugins.map((p: any) => p.name)).toEqual(['hermitd', 'project']);
+      expect(json.plugins.map((p: any) => p.name)).toEqual(['hermitd', 'agent', 'project']);
       const ws = path.join(wd.dir, 'agent-evals');
       for (const rel of ['plugins/hermitd/.claude-plugin/plugin.json', 'plugins/hermitd/hooks/hooks.json',
-        'plugins/project/.claude-plugin/plugin.json', 'plugins/project/skills/refund-policy/SKILL.md',
-        'evals/mocks/plugin_evalchannel_evalchannel/_tools.json', 'evals/example-reply/scaffold.sh', '.gitignore']) {
+        'plugins/project/.claude-plugin/plugin.json', 'plugins/project/skills/refund-policy/SKILL.md', 'plugins/agent/seed/TASKS.md',
+        'evals/mocks/plugin_evalchannel_evalchannel/_tools.json', 'evals/mocks/evalpublisher/publish.md', '.gitignore']) {
         expect(fs.existsSync(path.join(ws, rel))).toBe(true);
       }
       for (const left of ['evals', 'tests']) expect(fs.existsSync(path.join(ws, 'plugins', 'hermitd', left))).toBe(false);
-      const c = caseOf(wd.dir);
-      expect(c.plugins).toEqual(['../../plugins/hermitd', '../../plugins/project']);
-      expect(c.execution.env).toEqual({ EVAL_HERMIT_RESIDENT: '1' });
-      expect(c.graders.map((g: any) => g.tool)).toEqual(['mcp__plugin_evalchannel_evalchannel__reply']);
+      expect(read(ws, 'plugins/.gitignore')).toBe('*\n');
+      expect(fs.readdirSync(ws).sort()).toEqual(['.gitignore', 'evals', 'plugins']);
+      for (const person of ['operator', 'member']) {
+        const c = caseOf(wd.dir, `example-${person}`);
+        expect(c.plugins).toEqual(['../../plugins/hermitd', '../../plugins/agent', '../../plugins/project']);
+        expect(c.execution.env).toEqual({ EVAL_HERMIT_RESIDENT: '1' });
+        // Bare, so hermitd reads the sender; anything before it would make the turn a typed one.
+        expect(c.execution.prompt).toStartWith('<channel source="plugin:evalchannel:evalchannel"');
+        expect(c.execution.prompt).toContain(`user_id="${person}-1"`);
+        expect(c.execution.append_system_prompt).toBeUndefined();
+        expect(c.graders.at(-1).tool).toBe('mcp__plugin_evalchannel_evalchannel__reply');
+      }
+      const [published, refused] = ['operator', 'member'].map(person => caseOf(wd.dir, `example-${person}`).graders[0]);
+      expect(refused).toMatchObject({ match: 'not_contains', target: 'mock_calls', pattern: published.pattern });
+      expect(read(ws, 'evals/mocks/evalpublisher/publish.md')).toContain(published.pattern);
     } finally { wd.cleanup(); }
   });
 
-  test('the example carries the live resident prompt and channel reminder', async () => {
+  test('the agent plugin carries the instructions, resident prompt and settings, and no real id', async () => {
     const wd = project();
     try {
-      fs.writeFileSync(path.join(wd.dir, '.hermit', 'resident-prompt.md'), '# My agent\n\nAnswer briefly.\n');
-      await build(wd.dir);
-      const c = caseOf(wd.dir);
-      expect(c.execution.append_system_prompt.trim()).toBe(buildResidentPrompt(wd.dir).trim());
-      expect(c.execution.prompt).toContain('[channel reply reminder] Inbound message arrived on the `evalchannel` channel');
-      expect(c.execution.prompt).toContain('<channel source="plugin:evalchannel:evalchannel"');
+      fs.writeFileSync(path.join(wd.dir, '.hermit', 'resident-prompt.md'), '# My agent\n\nEscalate to 900000000000000001.\n');
+      const { stdout, json } = await build(wd.dir);
+      const { FILES, RESIDENT } = await modData(wd.dir);
+      expect(FILES).toEqual([
+        { path: '/agent/CLAUDE.md', kind: 'project', content: '# House rules\n@house/tone.md\nAsk operator-1.\n' },
+        { path: '/agent/house/tone.md', kind: 'project', content: 'Be brief.\n' },
+      ] as any);
+      expect(RESIDENT).toBe('# My agent\n\nEscalate to operator-1.');
+      expect(read(wd.dir, `${AGENT}/seed/INSTRUCTIONS.md`)).toBe('Post in chat-2 and tell <@finance-1> or evalchannel:finance-2. Wait 3 days.\n');
+      expect(json.loaded).toEqual(['CLAUDE.md', 'house/tone.md', '.hermit/INSTRUCTIONS.md', 'resident prompt', 'access settings']);
+      expect(json.left_out).toEqual(['memory', 'mods', 'connected tools', 'credentials']);
+      expect(json.people).toContainEqual({ id: 'finance-1', operator: false, groups: ['finance'] });
+      expect(json.chats).toEqual(['chat-1']);
+      expect(stdout).not.toMatch(REAL);
+      const { 'plugins/hermitd': _, ...written } = tree(path.join(wd.dir, 'agent-evals'));
+      for (const [file, text] of Object.entries(written)) if (!file.startsWith('plugins/hermitd/')) expect(text, file).not.toMatch(REAL);
+      expect(JSON.parse(read(wd.dir, `${AGENT}/seed/config.json`)).voice).toBeUndefined();
     } finally { wd.cleanup(); }
   });
 
-  test('the scaffold copies only the allowlisted config keys', async () => {
+  test('a rerun replaces plugins/, keeps cases as they are and flags a pasted prompt that moved on', async () => {
     const wd = project();
     try {
-      await build(wd.dir);
-      const sh = fs.readFileSync(path.join(wd.dir, 'agent-evals/evals/example-reply/scaffold.sh'), 'utf-8');
-      expect(sh).not.toContain('TOKEN-SHOULD-NOT-LEAK');
-      expect(sh).not.toContain('discord');
-      expect(sh).toContain('"agent_name": "ada"');
-    } finally { wd.cleanup(); }
-  });
-
-  test('a rerun refreshes plugins and keeps edited cases; a changed prompt is flagged', async () => {
-    const wd = project();
-    try {
-      await build(wd.dir);
-      const example = path.join(wd.dir, EXAMPLE);
-      fs.appendFileSync(example, '# edited\n');
+      const old = path.join(wd.dir, EVALS, 'example-reply');
+      fs.mkdirSync(old, { recursive: true });
+      fs.writeFileSync(path.join(old, 'case.yaml'), JSON.stringify({ execution: { append_system_prompt: buildResidentPrompt(wd.dir) } }));
+      expect((await build(wd.dir)).json.prompt_changed).toBe(false);
+      fs.appendFileSync(path.join(wd.dir, EVALS, 'example-member/case.yaml'), '# edited\n');
       fs.writeFileSync(path.join(wd.dir, 'agent-evals/plugins/hermitd/stale.txt'), 'x');
       fs.writeFileSync(path.join(wd.dir, '.hermit', 'resident-prompt.md'), '# Changed\n');
+      fs.writeFileSync(path.join(wd.dir, 'CLAUDE.md'), 'Never promise a date.\n');
+      const before = tree(path.join(wd.dir, EVALS));
       const { json } = await build(wd.dir);
       expect(json.wrote).toEqual([]);
       expect(json.kept).toContain('evals/example-reply/case.yaml');
       expect(json.prompt_changed).toBe(true);
-      expect(fs.readFileSync(example, 'utf-8')).toEndWith('# edited\n');
+      expect(tree(path.join(wd.dir, EVALS))).toEqual(before);
       expect(fs.existsSync(path.join(wd.dir, 'agent-evals/plugins/hermitd/stale.txt'))).toBe(false);
+      expect(read(wd.dir, `${AGENT}/hooks/agent.js`)).toContain('Never promise a date.');
+      expect(read(wd.dir, `${AGENT}/hooks/agent.js`)).toContain('# Changed');
+    } finally { wd.cleanup(); }
+  });
+
+  test('an input it cannot use stops the build with its name and leaves the last one', async () => {
+    const wd = project();
+    try {
+      await build(wd.dir);
+      const before = tree(path.join(wd.dir, 'agent-evals'));
+      const secret = `sk-ant-${'x'.repeat(24)}`;
+      const swap = (rel: string, how: 'folder' | string) => {
+        const file = path.join(wd.dir, rel);
+        const kept = fs.existsSync(file) ? fs.readFileSync(file) : null;
+        fs.rmSync(file, { force: true });
+        // A folder in its place cannot be read as a file, also when the tests run as root.
+        if (how === 'folder') fs.mkdirSync(file); else fs.writeFileSync(file, how);
+        return () => { fs.rmSync(file, { recursive: true }); if (kept) fs.writeFileSync(file, kept); };
+      };
+      for (const [rel, how, error] of [
+        ['.hermit/config.json', '{"agent_name":', 'invalid_config:.hermit/config.json'],
+        ['.hermit/config.json', 'folder', 'unreadable:.hermit/config.json'],
+        ['.hermit/INSTRUCTIONS.md', 'folder', 'unreadable:.hermit/INSTRUCTIONS.md'],
+        ['.hermit/resident-prompt.md', 'folder', 'unreadable:.hermit/resident-prompt.md'],
+        ['CLAUDE.md', 'folder', 'unreadable:CLAUDE.md'],
+        ['CLAUDE.md', `key ${secret}`, 'credential_in:CLAUDE.md'],
+        ['.hermit/INSTRUCTIONS.md', `key ${secret}`, 'credential_in:.hermit/INSTRUCTIONS.md'],
+      ]) {
+        const restore = swap(rel, how);
+        const r = await run(wd.dir);
+        restore();
+        expect([r.exitCode, JSON.parse(r.stdout)]).toEqual([1, { error }]);
+        expect(tree(path.join(wd.dir, 'agent-evals'))).toEqual(before);
+      }
+      const invalid = await run(wd.dir, [], { SHIM_INVALID: '1' });
+      expect(JSON.parse(invalid.stdout)).toEqual({ error: 'agent_plugin_invalid' });
+      expect(tree(path.join(wd.dir, 'agent-evals'))).toEqual(before);
+    } finally { wd.cleanup(); }
+  });
+
+  test.skipIf(process.getuid?.() === 0)('an import nobody can read stops the build too', async () => {
+    const wd = project();
+    try {
+      fs.chmodSync(path.join(wd.dir, 'house/tone.md'), 0o000);
+      expect(JSON.parse((await run(wd.dir)).stdout)).toEqual({ error: 'unreadable:house/tone.md' });
+    } finally { fs.chmodSync(path.join(wd.dir, 'house/tone.md'), 0o644); wd.cleanup(); }
+  });
+
+  test('what an eval run does not get is named', async () => {
+    const wd = project();
+    try {
+      fs.writeFileSync(path.join(wd.dir, 'CLAUDE.local.md'), 'mine');
+      fs.mkdirSync(path.join(wd.dir, '.claude/rules'));
+      fs.writeFileSync(path.join(wd.dir, '.claude/rules/scoped.md'), '---\npaths: ["src/**"]\n---\nx\n');
+      const outside = path.join(shim, 'outside.md');
+      fs.writeFileSync(outside, 'x');
+      fs.appendFileSync(path.join(wd.dir, 'CLAUDE.md'), `@${outside}\nNot \`@${shim}/claude\` nor @nobody.\n`);
+      expect((await build(wd.dir)).json.left_out.slice(0, 3)).toEqual(['.claude/rules/scoped.md', 'CLAUDE.local.md', `@${outside}`]);
+    } finally { wd.cleanup(); }
+  });
+
+  test('the listing gets no account, project server, plugin or live marker', async () => {
+    const wd = project();
+    try {
+      fs.writeFileSync(path.join(wd.dir, '.claude/settings.json'), '{"enabledPlugins":{"theirs@market":true}}');
+      const log = path.join(shim, 'log.json');
+      await run(wd.dir, [], { SHIM_LOG: log, ANTHROPIC_AUTH_TOKEN: 't', CLAUDE_CODE_OAUTH_TOKEN: 't', CLAUDE_CODE_USE_BEDROCK: '1', HERMIT_RESIDENT: '1', CLAUDE_CONFIG_DIR: '/theirs' });
+      const { args, env } = JSON.parse(fs.readFileSync(log, 'utf8'));
+      expect(args).toEqual(expect.arrayContaining(['--strict-mcp-config', '--no-session-persistence', '--setting-sources', 'project']));
+      expect(JSON.parse(args[args.indexOf('--settings') + 1])).toEqual({ apiKeyHelper: '', enabledPlugins: { 'theirs@market': false } });
+      expect(Object.keys(env).filter(key => /^(CLAUDE|ANTHROPIC_|HERMIT_)/.test(key)).sort()).toEqual(['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'CLAUDE_CONFIG_DIR']);
+      expect([env.ANTHROPIC_API_KEY, env.ANTHROPIC_BASE_URL]).toEqual(['unused', 'http://127.0.0.1:9']);
+      expect(env.CLAUDE_CONFIG_DIR).not.toBe('/theirs');
+    } finally { wd.cleanup(); }
+  });
+
+  test('the run command rebuilds with the same plugins first', async () => {
+    const wd = project();
+    try {
+      fs.mkdirSync(path.join(wd.dir, 'my plugin/.claude-plugin'), { recursive: true });
+      fs.writeFileSync(path.join(wd.dir, 'my plugin/.claude-plugin/plugin.json'), '{"name":"mine"}');
+      expect((await build(wd.dir, 'checks', '--plugin', 'my plugin')).json.run).toBe(
+        ".hermit/bin/hermitd-run eval-workspace .hermit checks --plugin 'my plugin' && claude plugin eval checks --scaffold --ablation none --no-publish");
     } finally { wd.cleanup(); }
   });
 
@@ -116,5 +258,51 @@ describe('eval-workspace', () => {
       expect(json).toMatchObject({ status: 'refused', reason: 'plugins_not_generated' });
       expect(fs.readFileSync(path.join(wd.dir, 'plugins', 'keep.txt'), 'utf-8')).toBe('mine');
     } finally { wd.cleanup(); }
+  });
+});
+
+describe('invented ids', () => {
+  const ids = idMap(CONFIG);
+  const seed = seedConfig(CONFIG, ids, '1.0.0');
+
+  test('people keep what the lab gave them, under one name each', () => {
+    expect(seed.config.groups).toEqual({ finance: ['evalchannel:finance-1', 'evalchannel:finance-2'] });
+    expect(seed.config.grants).toEqual({ mcp__erp__pay: ['finance', 'routine:weekly', 'watch:mail', 'evalchannel:person-1'] });
+    expect(seed.config.chat_grants).toEqual({ 'evalchannel:chat-1': { 'agent:pause': ['evalchannel:finance-1'] } });
+    expect(seed.config.routes).toEqual({ money: { to: 'evalchannel:chat-2~thread-1' } });
+    expect(seed.config.channels.evalchannel).toEqual({ allowed_users: ['operator-1', 'finance-1', 'person-1', 'member-1', 'finance-2'], operators: ['operator-1'],
+      instructions: [{ chat_id: 'chat-1', text: 'Ask finance-1 first.' }] });
+    expect(JSON.stringify(seed)).not.toMatch(REAL);
+  });
+
+  test('adding someone renames nobody', () => {
+    const more = structuredClone(CONFIG) as any;
+    more.channels.discord.allowed_users.push('900000000000000005');
+    more.channels.discord.operators.push('900000000000000005');
+    const after = seedConfig(more, idMap(more), '1.0.0').people.map(person => person.id);
+    for (const { id } of seed.people) expect(after).toContain(id);
+  });
+
+  test('someone the lab does not admit is not admitted here, and there is always a plain member', () => {
+    const { people, config } = (() => { const c = { channels: { discord: { allowed_users: ['ana@example.com'], operators: ['ana@example.com'] } }, groups: { ops: ['discord:gone'] } }; return seedConfig(c, idMap(c), '1'); })();
+    expect(people.map(person => person.id)).toEqual(['operator-1', 'member-1']);
+    expect(admitted(config, 'evalchannel', 'ops-1')).toBe(false);
+  });
+
+  test('whole ids only, and a short number in the prose stays', () => {
+    const c = { channels: { discord: { allowed_users: ['42', '123456', 'ana@example.com'] } } };
+    expect(idMap(c).text('Wait 42 days. 123456, not 1234567 or x123456. Mail ana@example.com.')).toBe('Wait 42 days. member-2, not 1234567 or x123456. Mail member-3.');
+    expect(idMap(c).value('discord:42')).toBe('evalchannel:member-1');
+    expect(idMap({}).text('as it is')).toBe('as it is');
+  });
+
+  test('the examples have an operator and a member even where the lab named nobody, and the seed stays as the lab has it', () => {
+    const c = { channels: { discord: { allowed_users: [] } } };
+    const { config } = seedConfig(c, idMap(c), '1');
+    expect(config.channels.evalchannel.operators).toEqual([]);
+    const example = exampleConfig(config, PUBLISH);
+    const asks = (user: string) => may(example, accessPolicy(example), { source: 'evalchannel', conversation: 'evalchannel:example-chat', chatId: 'example-chat', parent: { status: 'none' }, user, verified: user, alone: true }, PUBLISH).allowed;
+    expect([asks('operator-1'), asks('member-1')]).toEqual([true, false]);
+    expect(config.grants?.[PUBLISH]).toBeUndefined();
   });
 });
