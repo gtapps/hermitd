@@ -20,7 +20,9 @@ import { readSettledConfig, specAt } from './lib/config-read';
 import { round4 } from './lib/format';
 
 type Json = any;
-interface State { window_start: string; running: { run_dir: string; started_at: string } | null; behind_notified_at?: string }
+interface State { window_start: string; running: { run_dir: string; started_at: string } | null; behind_notified_at?: string;
+  /** Topic page → line → when it last changed outside the dream, in ms; 0 once the window has passed that change. */
+  lines?: Record<string, Record<string, number>> }
 interface Evidence { entry: Json; session: string; agent: string | null; audience: string; prompt?: string }
 interface Manifest { memory_dir: string; compiled_dir: string; files: Record<string, string> }
 const HOUR = 3_600_000;
@@ -293,12 +295,66 @@ function facts(text: string): string[] {
   const body = text.replace(/^---[^]*?\n---(?:\n|$)/, '');
   return body.split('\n').map(line => line.trim().replace(/\s+/g, ' ')).filter(line => line && !line.startsWith('MOVED TO '));
 }
+/**
+ * The lines of a topic page that state something, each after the heading it stands under, so the same value in two
+ * sections is two lines. Rules are left out, and the frontmatter gives only its summary.
+ */
+export function pageLines(text: string): string[] {
+  const summary = parseFrontmatter(text)?.summary, lines = summary ? [`\nsummary: ${summary}`] : [];
+  let heading = '';
+  for (const line of facts(text)) {
+    if (line.startsWith('#')) heading = line;
+    else if (/[\p{L}\p{N}]/u.test(line)) lines.push(`${heading}\n${line}`);
+  }
+  return lines;
+}
+/**
+ * Marks the lines changed outside the dream, which dream-fence keeps the workers from undoing. A line stays marked
+ * until the window passes its change: until then a run may still read the older value in the evidence. A line not
+ * seen before takes the page's modification time, or none when a worker of the closing `run` wrote it.
+ */
+function markLines(value: State, compiled: string, run?: string): void {
+  const written = new Set(run ? jsonLines(path.join(run, 'written.jsonl')).flatMap(row => row.lines.map((line: string) => `${row.page}\n${line}`)) : []);
+  const marked: NonNullable<State['lines']> = {};
+  for (const key of Object.keys(targetFiles('', compiled))) {
+    const name = path.basename(key), file = path.join(compiled, name), changed = fs.statSync(file).mtimeMs;
+    marked[name] = Object.fromEntries(pageLines(fs.readFileSync(file, 'utf8')).map(line => {
+      const at = value.lines?.[name]?.[line] ?? (written.has(`${name}\n${line}`) ? 0 : changed);
+      return [line, at >= Date.parse(value.window_start) ? at : 0];
+    }));
+  }
+  value.lines = marked;
+}
 // A provenance swap or a fold of repeated run sections rewrites lines without losing a fact, so
 // the loss check reads lines without headings, list markers, session ids or dates.
-const FACT_NOISE = /^(?:[-*+]|\d+\.) |\(session [^)]*\)|\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}[^\s)]*)?/gi;
+const FACT_NOISE = /^(?:[-*+]|\d+\.) |\(session [^)]*\)|\b[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}(?=[,\s]+\d{4}-\d{2}-\d{2})|\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}[^\s)]*)?/gi;
 function factKeys(text: string): string[] {
   return facts(text).filter(line => !line.startsWith('#'))
     .map(line => line.replace(FACT_NOISE, '').replace(/\s+/g, ' ').trim().toLowerCase()).filter(Boolean);
+}
+const WORDS = new Intl.Segmenter(undefined, { granularity: 'word' });
+function words(line: string): Set<string> {
+  return new Set([...WORDS.segment(line)].filter(part => part.isWordLike).map(part => part.segment));
+}
+/**
+ * The lines no written line rewords. A rewording keeps every number and most of the words, and one written line
+ * accounts for one old line, matched so that the order of the lines does not matter.
+ */
+function unmatched(lines: string[], written: string[]): string[] {
+  const now = written.map(words), taken = new Map<number, number[]>();
+  const fits = lines.map(line => {
+    const old = [...words(line)];
+    return now.flatMap((has, at) => old.every(word => has.has(word) || !/^[\p{N}.,]+$/u.test(word)) && old.filter(word => has.has(word)).length > old.length / 2 ? [at] : []);
+  });
+  const place = (at: number[], seen: Set<number>): boolean => at.some(slot => {
+    if (seen.has(slot)) return false;
+    seen.add(slot);
+    const other = taken.get(slot);
+    if (other && !place(other, seen)) return false;
+    taken.set(slot, at);
+    return true;
+  });
+  return lines.filter((_, i) => !place(fits[i], new Set()));
 }
 function validation(run: string, manifest: Manifest, changes: Change[]): string[] {
   const failures: string[] = [];
@@ -308,7 +364,9 @@ function validation(run: string, manifest: Manifest, changes: Change[]): string[
   const allFacts = new Set([...current.values()].flatMap(factKeys));
   // A fold keeps a restated line inside the line it folded into; a short line would match by accident.
   const corpus = [...allFacts].join('\n');
-  const lost = [...oldFacts].filter(line => !allFacts.has(line) && !(line.length >= 20 && corpus.includes(line)));
+  const gone = [...oldFacts].filter(line => !allFacts.has(line)), folded = gone.filter(line => line.length >= 20 && corpus.includes(line));
+  const written = [...allFacts].filter(line => !oldFacts.has(line) && !folded.some(old => line.includes(old)));
+  const lost = unmatched(gone.filter(line => !folded.includes(line)), written);
   if (oldFacts.size && lost.length / oldFacts.size > 0.25) failures.push('fact_loss');
   for (const change of changes) {
     if (path.basename(change.file).startsWith('feedback_role_')) failures.push('role_file');
@@ -373,6 +431,8 @@ function closeRun(dir: string, value: State, result: Json, abandoned = false): J
   fs.rmSync(path.join(run, 'inputs'), { recursive: true, force: true });
   writeFileAtomic(path.join(run, 'finished.json'), JSON.stringify(digest) + '\n', 0o600);
   appendJsonlLine(path.join(dir, 'state/dream-log.jsonl'), JSON.stringify(digest));
+  // An abandoned run closes the next night, after a day of other edits, so its record settles nothing.
+  markLines(value, manifest.compiled_dir, abandoned ? undefined : run);
   value.running = null;
   saveState(dir, value);
   retainRuns(dir);
@@ -487,6 +547,7 @@ export function exportDream(dir: string, now = Date.now()): Json {
   pending ||= limited || truncated;
   const est_tokens = Math.ceil(total / 4);
   writeFileAtomic(path.join(run, 'export.json'), JSON.stringify({ window_end: windowEnd, inputs, pending, over_budget, est_tokens }) + '\n', 0o600);
+  markLines(value, compiled);
   value.running = { run_dir: run, started_at: started };
   saveState(dir, value);
   return { status: 'ready', run_dir: run, inputs, memory_dir: memory, compiled_dir: compiled, est_tokens,

@@ -388,6 +388,32 @@ describe('dream finish and undo', () => {
       { agent_id: 'o1', agent_type: 'hermitd:dream-organizer' }, { agent_id: 'o2', agent_type: 'hermitd:dream-organizer' }].map(r => JSON.stringify(r)).join('\n') + '\n');
     expect(finishDream(f.dir, {})).toMatchObject({ status: 'complete', failures: [] });
   });
+  // Pages as small as one chat's: a few reworded lines are more than a quarter of the store.
+  const reworking = (before: string, after: string) => {
+    const f = fixture(), file = path.join(f.dir, 'compiled/topic-chat.md');
+    fs.writeFileSync(file, before); f.lines('one.jsonl', [user('evidence'), agent('reply')]); f.run();
+    fs.writeFileSync(file, after);
+    return finishDream(f.dir, {}).failures;
+  };
+  const chat = '- Flour takes 11 days from order (session a, 2026-11-01)\n- Ana prefers answers in Portuguese (session a, 2026-11-01)\n- Next order planned for Friday (session a, 2026-11-01)\n';
+  test('a small page reworded with every fact kept is not a loss', () => {
+    expect(reworking(chat, '- Flour took 11 days from order, replaced: see [[topic-lead]] (session b, 2026-11-08)\n- Ana prefers to get answers in Portuguese (session b, 2026-11-08)\n- Next order is planned for Friday (session b, 2026-11-08)\n')).toEqual([]);
+    expect(reworking('面粉从下单到交货需要11天\n', '面粉以前从下单到交货需要11天，已更改\n')).toEqual([]);
+  });
+  test('a source in another shape and the order of the lines do not matter', () => {
+    const source = (id: string) => `- Caixas: 6 dias. Fonte: ${id}, 2026-11-01\n`;
+    expect(reworking(source('0b1d9f5e-1111-4222-8333-444455556666'), source('7c2e8a4d-9999-4888-8777-666655554444'))).toEqual([]);
+    const lines = ['Rui prefers private email\n', 'Ana likes email\n'];
+    for (const after of [lines, lines.toReversed()]) expect(reworking('Ana prefers email\nRui prefers email\n', after.join(''))).toEqual([]);
+  });
+  test('a dropped number, a dropped line and a different fact are still losses', () => {
+    expect(reworking('Flour takes 11 days from order\n', 'Flour takes 9 days from order\n')).toEqual(['fact_loss']);
+    expect(reworking('Ana prefers email\nRui prefers email\nEva prefers email\n', 'Leo prefers email\n')).toEqual(['fact_loss']);
+    expect(reworking('Ana prefers email updates\nRui prefers email updates\n', 'Ana prefers email updates weekly\n')).toEqual(['fact_loss']);
+    expect(reworking('Project ID: 0b1d9f5e-1111-4222-8333-444455556666\n', 'Project ID: 7c2e8a4d-9999-4888-8777-666655554444\n')).toEqual(['fact_loss']);
+    expect(reworking('Flour comes from Ana\nRice comes from Rui\n', 'Rice comes from Rui\n')).toEqual(['fact_loss']);
+    expect(reworking(chat, '- Rice arrives on Monday\n')).toEqual(['fact_loss']);
+  });
   test('missing stop keeps the window and changes despite self-reported completion', () => {
     const f = prepare(); const start = f.readState().window_start;
     fs.appendFileSync(path.join(f.memory, 'fact.md'), 'Additional fact\n'); f.stops(0);

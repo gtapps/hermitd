@@ -126,6 +126,7 @@ Workers submit operator-facing text through `task report`, inline for auto-mode 
 | Stop pipeline | Stop | Runs cost tracking, permission-mode and doctor delivery, and the heartbeat stamp; a channel checkpoint (intake or reply) may block the stop |
 | StopFailure stamp | StopFailure | Records the turn's typed upstream failure to `state/stop-failure.json`; the watchdog classifies from it and notifies |
 | Subagent cost | SubagentStop | Captures async-dispatched subagent token cost from the subagent transcript |
+| Dream fence | PreToolUse `Edit\|Write`, SubagentStart `^hermitd:dream-` | Keeps nightly dream workers to memory and topic pages and refuses a write that undoes a topic page line changed since the last dream; workers start with the list of those lines on shared pages |
 | PreCompact stamp | PreCompact | Marks the resident execution unknown and stamps its context reset |
 | Pause gate | PreToolUse `*` (launch overlay) | Binding pause/stop/resume gate: while `state/pause.json` says paused, denies every tool call except channel `reply` and PushNotification |
 | Ask gate | PreToolUse `AskUserQuestion` (launch overlay) | Denies AskUserQuestion on unattended sessions with a redirect to the channel reply tool and a task record holding an `input` decision for whoever must answer, answered with `task answer` |

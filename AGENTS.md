@@ -67,7 +67,7 @@ Use Context7 for library/API docs, code generation, and setup/configuration. Con
 - `### Upgrade Instructions` holds executable steps for installed project state, never plugin-tree edits. Use `[script]` steps with `run:` and `verify:` for model-free core steps; prose steps go to the evolve runner; the release lint checks both. Preserve operator edits. Follow [Upgrade steps that change or remove what operators call](plugins/hermitd/docs/build-your-agent.md#upgrade-steps-that-change-or-remove-what-operators-call).
 - Releases and version bumps are operator-initiated; never suggest them in plans, summaries, or next steps. Tags are `<slug>--vX.Y.Z`. Installed users update only when `plugin.json`'s version changes ([docs](https://code.claude.com/docs/en/plugins-reference#version-management)), so `main` is safe as staging; new installs and direct-source tests get `main` HEAD, so don't leave it knowingly broken.
 - PRs explain behavior, rationale, affected plugins, the public issue, and verification. This is a public repo: keep proposal IDs (`PROP-NNN`) out of changelogs, commits, PRs, and branch names, and keep session or transcript content and Claude Code session, share, or session-tied artifact URLs out of every external surface. No em dashes in added text or PR descriptions.
-- This repo's own maintainer skills exist twice, in `.claude/skills/` for Claude Code and `.agents/skills/` for Codex, each worded for its harness. Carry a procedure change to both.
+- For paired maintainer skills in `.claude/skills/` and `.agents/skills/`, update shared procedures in both, using each harness's wording.
 
 ## Worktrees and environment
 
