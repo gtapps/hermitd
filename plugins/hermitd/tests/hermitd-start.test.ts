@@ -918,6 +918,16 @@ describe('buildClaudeCommand channel resolution', () => {
     }
   });
 
+  test('remote off turns Remote Control off for helpers, never for the gate', async () => {
+    const boot = async (config: any) => {
+      await runBuildClaudeCommand(config, CLAUDE_FETCH_FAILS);
+      expect(JSON.parse(fs.readFileSync('.hermit/state/remote-control-settings.json', 'utf8'))).toEqual({ enabledPlugins: {} });
+      return JSON.parse(fs.readFileSync('.hermit/state/helper-settings.json', 'utf8'));
+    };
+    for (const remote of [false, null]) expect((await boot({ remote })).disableRemoteControl).toBe(true);
+    for (const config of [{ remote: true }, {}]) expect(await boot(config)).not.toContainKey('disableRemoteControl');
+  });
+
   test('helpers refuse a prompt at once unless the lab lets them wait', async () => {
     for (const [own, waits] of [[undefined, false], [{ permissions: { denyInsteadOfPrompting: true } }, false], [{ permissions: { ask: ['Bash(x)'] } }, false], [{ permissions: { denyInsteadOfPrompting: false } }, true]] as const) {
       if (own) fs.writeFileSync('.hermit/claude-settings.json', JSON.stringify(own));
@@ -1759,6 +1769,27 @@ describe('renderLaunchOverlay', () => {
     expect(JSON.stringify(hooks)).not.toContain('${CLAUDE_PLUGIN_ROOT}');
     renderLaunchOverlay({});
     expect(readOverlay().hooks).toEqual(hooks);
+  });
+
+  test('remote off turns Remote Control off, and turning it back on drops the key', () => {
+    for (const remote of [false, null]) {
+      renderLaunchOverlay({ remote });
+      expect(readOverlay().disableRemoteControl).toBe(true);
+    }
+    for (const config of [{ remote: true }, {}]) {
+      renderLaunchOverlay(config);
+      expect(readOverlay()).not.toContainKey('disableRemoteControl');
+    }
+  });
+
+  test("the operator's own disableRemoteControl survives while remote is on, and cannot undo remote off", () => {
+    fs.mkdirSync('.hermit', { recursive: true });
+    fs.writeFileSync('.hermit/claude-settings.json', JSON.stringify({ disableRemoteControl: true }));
+    renderLaunchOverlay({ remote: true });
+    expect(readOverlay().disableRemoteControl).toBe(true);
+    fs.writeFileSync('.hermit/claude-settings.json', JSON.stringify({ disableRemoteControl: false }));
+    renderLaunchOverlay({ remote: false });
+    expect(readOverlay().disableRemoteControl).toBe(true);
   });
 
   test('always carries the settings soft_deny guard, with $defaults intact', () => {
