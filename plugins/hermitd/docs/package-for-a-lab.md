@@ -62,9 +62,11 @@ Before it accepts an agent, a company's IT asks what it can reach, with whose ac
 Open the running agent with `hermitd attach` or in the Claude app and send this. A second session in the same folder may have other tools.
 
 ```text
-Write a one-page access summary of this agent for [who will read it, such as our client's IT], in [language], as .claude.local/access-summary.md. They have never used hermitd: say "the agent" and explain each term.
+Write a one-page access summary (at most 400 words) of this agent for [who will read it, such as our client's IT], in [language], as .claude.local/access-summary.md. They have never used hermitd: say "the agent" and explain each term.
 
-Read the real settings. Run `.hermit/bin/hermitd-run access .hermit people` for who is named and what is not known, `access .hermit show <channel>:<chat id>` for the rights in a chat, and `access .hermit routes` for where approval questions go. For a channel not known because of `plugin_access_script`, run `.hermit/bin/hermitd-run channel-access .hermit show <channel> <chat id>` for each of its chats you know, and say that other chats may exist. For connected tools use your own tool list, never `claude mcp list` or `claude mcp get`, which can print keys.
+Read the real settings. Run `.hermit/bin/hermitd-run access .hermit people` for who is named and what is not known, `access .hermit show <channel>:<chat id>` for the rights in a chat, and `access .hermit routes` for where approval questions go. For a channel not known because of `plugin_access_script`, run `.hermit/bin/hermitd-run channel-access .hermit show <channel> <chat id>` for each of its chats you know, and say that other chats may exist. For connected tools use your own tool list; if that is not enough, `jq -r '.mcpServers | keys[]' .mcp.json` prints only the server names. Never run `claude mcp list` or `claude mcp get`, and never open a file that can hold keys (`.mcp.json`, `.env`, `~/.claude.json`, a settings file, `.hermit/config.json` or a tool's own config), not even to mask its output.
+
+For the network limit and the permission rules, run `jq '{sandbox, autoMode, deny: .permissions.deny, ask: .permissions.ask}' .claude/settings*.json ~/.claude/settings.json .hermit/claude-settings.json /etc/claude-code/managed-settings.d/*.json`; some of these files may not exist. For `routines`, `monitors` and `artifacts`, run `.hermit/bin/hermitd-run settings-edit .hermit/config.json get <name>`.
 
 Cover, in this order:
 1. Date, and what the agent is for.
@@ -74,7 +76,7 @@ Cover, in this order:
 5. Limits. Say "enforced" only for a rule that blocks the action: a permission rule, a right, a network limit. A saved auto mode rule is "enforced in auto mode only". A line in INSTRUCTIONS.md, a skill or a chat is "only instructed".
 6. How to stop it and how to remove someone, from the section "What the client's IT will ask" in package-for-a-lab.md.
 
-Name a key or password only by what it is for. Write "not known" for anything you could not read, never "none". Mention only rights that differ from the defaults.
+Name a key or password only by what it is for. Write "not known" for anything you could not read, never "none". Leave out every right that `show` marks `"from": "default"`.
 
 When the text is finished, run `.hermit/bin/hermitd-run access .hermit people --table >> .claude.local/access-summary.md` and leave that table as it is. If `artifacts.delivery` in the config is `link`, also publish the finished file with the configured `artifacts.backend`, always as a new page and never over an earlier one, and give me the link. If that fails, keep only the file. Then tell me which lines I should check. Do not send the page to a chat.
 ```
