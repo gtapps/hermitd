@@ -377,3 +377,24 @@ test('a cancelled question keeps one successor and never reruns its step over ma
   expect(await agent.upgrade(last)).toMatchObject({ state: 'finalized' });
   expect(agent.open()).toEqual([]);
 }), 60_000);
+
+test('every question about a failed step closes with it, also after a cancel, a failed retry and many upgrades', withDir(async cwd => {
+  const agent = await failedUpgrade(cwd);
+  agent.decide('cancel');
+  await agent.upgrade(agent.later());
+  const [retried] = agent.open();
+  agent.decide('1');
+  const attempt = agent.later();
+  expect(resumeStep(agent.dir, attempt, agent.step)).toMatchObject({ task_id: retried.id, answer: 'Retry' });
+  const [step] = pendingStepWork(agent.dir, buildPlan({ hermitDir: agent.dir, pluginRoot: agent.root, pluginListJsonPath: agent.list }), agent.root);
+  expect(await runScriptStep(agent.dir, attempt, step, agent.root)).toMatchObject({ status: 'failed' });
+  await agent.upgrade(attempt);
+  const waiting = agent.open().filter(task => task.waiting_on);
+  expect(waiting).toHaveLength(1);
+  let last = attempt;
+  for (let i = 0; i < 22; i++) last = agent.later();
+  mutateTask(agent.dir, 'decide', waiting[0].id, { token: '2' }, '');
+  expect(resumeStep(agent.dir, last, agent.step)).toMatchObject({ status: 'skipped' });
+  expect(await agent.upgrade(last)).toMatchObject({ state: 'finalized' });
+  expect(agent.open()).toEqual([]);
+}), 30_000);

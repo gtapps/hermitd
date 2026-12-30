@@ -7,7 +7,7 @@ import { acquireLock, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
 import { readBootId } from './routines/registry';
 import { readTasks } from './tasks';
-import { latestLedgerRows } from './upgrade-ledger';
+import { readLedger } from './upgrade-ledger';
 
 export const EVENTS = [
   'attempt_started', 'stage', 'plan', 'no_work', 'blocked', 'cancelled', 'failed', 'apply',
@@ -273,8 +273,8 @@ function prune(dir: string, id: string, now: number): void {
   // The answer to an open upgrade question is found through the receipt of the attempt that asked.
   let asking: (string | undefined)[];
   try { asking = readTasks(dir).filter(task => task.status === 'open').map(task => /^upgrade:(U-[^:]+):/.exec(task.dedupe_key ?? '')?.[1])
-    // A failed step is known through the receipt of the attempt it failed in, which need not be the one that asked.
-    .concat([...latestLedgerRows(dir).values()].filter(row => row.status === 'failed').map(row => row.attempt_id)); }
+    // While a step is failed, its questions are matched through the receipt of every attempt it failed in.
+    .concat(readLedger(dir).filter((row, _, rows) => rows.findLast(r => r.step_id === row.step_id)!.status === 'failed').map(row => row.attempt_id)); }
   catch { return; }
   const retained = new Set([id, ...asking, ...attempts.filter(attempt => attempt.attempt_id !== id).slice(0, 19).map(attempt => attempt.attempt_id)]);
   for (const attempt of attempts) {
