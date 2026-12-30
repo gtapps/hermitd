@@ -483,7 +483,7 @@ On a re-init, first run `bun ${CLAUDE_PLUGIN_ROOT}/scripts/backup.ts status`. Wh
 .hermit/bin/hermitd-run backup adopt
 ```
 
-They record that this folder is the agent's, make it a Git repository or keep the one that is here, write `.gitignore` and commit the folder. On `adopted` or `unchanged`, say that everything in this folder is saved in Git each night on this machine and nothing is sent anywhere unless a remote is set. On `waiting`, give `detail` and what to do about it, and that the same command tries again. Name any `refused` path that is the operator's own work.
+They record that this folder is the agent's, make it a Git repository or keep the one that is here, write `.gitignore` and commit the folder. On `adopted` or `unchanged`, say that everything in this folder is saved in Git each night on this machine and nothing is sent anywhere unless a remote is set. On `waiting`, give `detail` and what to do about it, and that the same command tries again. Name any `refused` path that is the operator's own work. Name the MCP servers in `servers_kept_off`: they were already in `.mcp.json`, nobody had approved them or someone refused them, and each stays off until its name is taken out of `disabledMcpjsonServers` in every settings file that has it (`.claude/settings.json`, `.claude/settings.local.json`, `.hermit/claude-settings.json` and Claude Code's own `settings.json` for the user). On `servers_not_allowed`, say that `.mcp.json` or a settings file is not valid JSON, and run `backup adopt` again once it is repaired.
 
 ### Hand off pending domain hatches
 

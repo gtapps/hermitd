@@ -49,6 +49,9 @@ function decide(command: string, turn: object[], config: object = {}, extra: obj
   return verdict?.reason ?? null;
 }
 
+/** The same for another call, in the agent's own folder. */
+const change = (turn: object[], extra: object, config: object = { backup: { folder: 'agent' } }): string | null => decide('', turn, config, extra);
+
 const OPERATORS = ['docker restart web', 'kubectl rollout restart deployment/web', "ssh deploy@app 'sudo systemctl restart nginx'", 'git push origin main', 'git commit --no-verify -m wip',
   'claude mcp add --transport http crm https://mcp.example.com/mcp', 'claude plugin install notes@lab --scope local'];
 const CLOSED = ['git push --force-with-lease origin fix', 'git push -f', 'git reset --hard HEAD~1', 'npm publish'];
@@ -269,5 +272,33 @@ describe('changing a routine or watch a rule names takes that right', () => {
     const start = [starts('t1', 'Monitor')];
     expect(decide('docker logs -f web', [from('op'), ...start])).toBeNull();
     expect(decide('docker logs -f web', [from('member'), ...start])).toContain('operators');
+  });
+});
+
+describe('a direct change of the agent\'s own .mcp.json', () => {
+  const write = (file: string) => ({ tool_name: 'Write', tool_input: { file_path: file, content: '{}' } });
+  const bash = (command: string) => ({ tool_input: { command } });
+  const ways = [write('.mcp.json'), write('sub/../.mcp.json'), { tool_name: 'Edit', tool_input: { file_path: '.mcp.json', old_string: 'a', new_string: 'b' } }];
+
+  test.each(ways)('%j takes the right to add a server', (way) => {
+    expect(change([from('op')], way)).toBeNull();
+    expect(change([TYPED], way)).toBeNull();
+    const told = change([from('member')], way);
+    expect(told).toContain('a change of `.mcp.json` takes `Bash(claude mcp add*)`: it is open only to operators');
+    expect(told).toContain('Nothing was changed.');
+    expect(change([fire('nightly')], way)).not.toBeNull();
+    expect(change([from('member')], way, { backup: { folder: 'agent' }, chat_grants: { 'discord:100': { 'Bash(claude mcp add*)': ['members'] } } })).toBeNull();
+    expect(change([from('member')], way, {})).toBeNull();
+    expect(change([from('member')], way, { backup: { folder: 'shared' } })).toBeNull();
+  });
+
+  test('a helper hands it to the main agent', () => {
+    process.env.CLAUDE_JOB_DIR = '/tmp/job';
+    expect(change([user('add it')], write('.mcp.json'))).toContain('Put the exact change');
+  });
+
+  // Auto mode reviews a shell command, and knows this file.
+  test.each([write('projects/web/.mcp.json'), bash('cat .mcp.json'), bash('git restore --staged .mcp.json')])('%j does not', (way) => {
+    expect(change([from('member')], way)).toBeNull();
   });
 });

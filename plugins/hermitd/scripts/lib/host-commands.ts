@@ -27,6 +27,8 @@ const COMMAND: Words = { what: 'a host command', it: 'this command matches', oth
   report: 'Put the exact command and why it is needed in your report: the main agent runs it when someone who may asks for it.' };
 const TOOL: Words = { what: 'a connected tool', it: 'this call uses', others: 'The tool was not called. Other tools have rules of their own, so this says nothing about them.',
   report: 'Put the exact call with its values and why it is needed in your report: the main agent makes it when someone who may asks for it.' };
+const SERVER_FILE: Words = { what: 'the MCP servers in .mcp.json', it: 'a change of `.mcp.json` takes', others: 'Nothing was changed. Other files have rules of their own, so this says nothing about them.',
+  report: 'Put the exact change and why it is needed in your report: the main agent makes it when someone who may asks for it.' };
 
 function placeOf(o: RoutineOrigin): Place {
   if (o.kind !== 'channel') return { source: '', conversation: '', chatId: '', parent: { status: 'none' } };
@@ -42,6 +44,10 @@ export function hostRefusal(command: string, payload: Json, origin: () => Routin
 /** The same for a call of a connected tool. One that no grant covers is open to `members`, so it is never refused. */
 export const toolRefusal = (tool: string, payload: Json, origin: () => RoutineOrigin): HostRefusal | null =>
   refusal([tool], TOOL, payload, origin);
+
+/** The same for a write of the agent's own `.mcp.json`, which adds a server as `claude mcp add` does. */
+export const serverFileRefusal = (payload: Json, origin: () => RoutineOrigin): HostRefusal | null =>
+  refusal(rulesFor('claude mcp add x', hostRules(access().policy)), SERVER_FILE, payload, origin);
 
 function refusal(covered: string[], { what, it, others, report }: Words, payload: Json, origin: () => RoutineOrigin): HostRefusal | null {
   const { config, policy } = access();

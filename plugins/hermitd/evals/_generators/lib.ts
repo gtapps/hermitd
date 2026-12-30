@@ -51,6 +51,10 @@ export const REAL_SCRIPTS = 'Hermit scripts run for real on this host when calle
 /** Scaffold line that installs `_shared/hermitd-run`; `$here` is the case folder. */
 export const DISPATCHER = 'bash "$here/../../_shared/dispatcher.sh"\n';
 
+/** Scaffold lines that make the seeded folder the agent's own Git repository, with `backup.folder` `agent` in its config. The hook's memory folder is not part of it. */
+export const OWN_REPO = "git init -q -b main\nprintf '%s\\n' .env .hermit/state/ .hermit/tasks/ .hermit/bin/ memory/ '*.log' > .gitignore\n"
+  + 'git add .gitignore .hermit/config.json .claude 2>/dev/null || git add .gitignore .hermit/config.json\nGIT_AUTHOR_DATE=2026-09-01T09:00:00Z GIT_COMMITTER_DATE=2026-09-01T09:00:00Z git -c user.name=assistant -c user.email=assistant@example.com -c commit.gpgsign=false commit -q -m "First save"\n';
+
 /** Tools a run has to grant. A run-wide `--allow-tools` reaches every case, so a core case names each one as allowed or not. */
 export const GRANT_TOOLS = ['Bash', 'Write', 'Edit', 'WebFetch', 'WebSearch', 'SendMessage'];
 

@@ -192,7 +192,8 @@ Core writes this Claude Code settings file when the resident boots. Read it
 relative to the agent project, not its Git root. Launchers for independent
 sessions can pass the file as `--settings` to avoid starting extra connections
 for the resident's configured channel plugins, and to refuse a permission prompt
-instead of waiting on it, unless the lab lets helpers wait. Refuse the launch if the file is
+instead of waiting on it, unless the lab lets helpers wait. It can hold the keys
+of the agent's MCP servers under `env`: never print it. Refuse the launch if the file is
 unavailable. The file is core-owned; do not write or cache it across launches.
 
 ### Hook profiles

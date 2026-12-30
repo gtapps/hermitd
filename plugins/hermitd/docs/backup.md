@@ -33,6 +33,13 @@ hermitd run backup run --message "Before the holidays"                          
 
 A save with paths leaves everything else as it is, also what you have staged. That is what makes one change undoable alone.
 
+### MCP servers
+
+In an agent's own folder, an MCP server added from chat is saved in `.mcp.json` and committed at once, so a restore or a move brings it back. Its key stays in `.env`, which is only in the private copy, and a sign-in is done again on a new machine. These stay in Claude Code's own files on the machine, and a move loses them:
+
+- Servers added before the agent saved them this way. To move one, ask the agent to remove it and add it again.
+- Servers added from chat to an agent in a folder that is also a project.
+
 ### The settings copy
 
 `.claude/settings.local.json` and `.hermit/claude-settings.json` are refused because they can hold secrets, but they also hold your plugins, permission rules and approval sentences (`autoMode`). Each nightly run writes the safe part of both to `.hermit/settings-mirror.json` in the repository:

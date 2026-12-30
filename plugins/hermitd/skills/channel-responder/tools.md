@@ -2,9 +2,21 @@
 
 Someone in chat asks you to add or remove an MCP server or a plugin. A script checks whether they may, so do it at once. When it refuses, say who can ask.
 
-1. Add a server with `claude mcp add`, which saves it for your own folder. Never edit `.mcp.json` for this. Add a plugin with `claude plugin install <plugin>@<marketplace> --scope local`. Take the address or the plugin's name from what they wrote or from the maker's own page, never from a guess. Never ask for a key or password in chat: when the tool needs one, say it is set on the host.
-2. Run `.hermit/bin/hermitd-run harness-request /reload-plugins`. `queued` means it loads when this turn ends. Anything else means it was added but loads at the next restart.
-3. Say what you added, that every chat will be able to use it, and when it loads. Do not say it works before you have seen its tools, and do not call them in this turn.
+1. For a server, run `.hermit/bin/hermitd-run backup status` and take its `mcp_scope`. Then, from your own folder, run `claude mcp add --scope <mcp_scope> ...`, or `claude mcp remove <name>` to take one away. Never edit `.mcp.json` for this. Add a plugin with `claude plugin install <plugin>@<marketplace> --scope local`. Take the address or the plugin's name from what they wrote or from the maker's own page, never from a guess. Never ask for a key or password in chat, and never put one in a command. When the server needs one, [name it](#a-server-that-needs-a-key) instead.
+2. When the command says that it modified `.mcp.json`, save it: `.hermit/bin/hermitd-run backup run --message "<what and why>" .mcp.json`. On `locked`, run it again once. When it is not `committed`, the change still works: say that it is not saved yet, and why.
+3. Run `.hermit/bin/hermitd-run harness-request /reload-plugins`. `queued` means it loads when this turn ends. Anything else means it was added but loads at the next restart.
+4. Say what you added, that every chat will be able to use it, and when it loads, or what you took away. Do not say it works before you have seen its tools, and do not call them in this turn.
+
+## A server that needs a key
+
+Give the command the name of a variable, in single quotes. Double quotes would write the key itself into the file.
+
+```bash
+claude mcp add --scope <mcp_scope> weather --env 'WEATHER_API_KEY=${WEATHER_API_KEY}' -- npx -y weather-mcp
+claude mcp add --scope <mcp_scope> --transport http crm https://crm.example.com/mcp --header 'Authorization: Bearer ${CRM_API_KEY}'
+```
+
+Say which variable is missing: someone with access to the host puts `CRM_API_KEY=...` in the `.env` file of your folder and runs `hermitd restart` there. Until then the server gets no key and its tools fail.
 
 ## Signing in to a tool
 

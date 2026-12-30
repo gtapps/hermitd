@@ -36,7 +36,7 @@ import { channelStateDirs } from './lib/channel-config';
 import { BYPASS_KEY } from './lib/bypass-acceptance';
 import { accessScript } from './lib/plugin-access';
 import { isContainer } from './lib/container';
-import { hostRefusal, standingWorkRights, type HostRefusal } from './lib/host-commands';
+import { hostRefusal, serverFileRefusal, standingWorkRights, type HostRefusal } from './lib/host-commands';
 import { isWatchKey } from './lib/watch-text';
 import { PROJECT_ENV_FILES } from './lib/project-env';
 import { clip, safeForLLM } from './lib/sanitize';
@@ -533,6 +533,17 @@ function targetsConfigFile(p: string): string | undefined {
   const normalized = path.posix.normalize(p.replace(/\\/g, '/'));
   return PROTECTED_FOLDERS.find((folder) => normalized.includes(`.hermit/${folder}`))
     ?? [...PROTECTED_FILES, ...OWN_FILES].find((name) => normalized.endsWith(`.hermit/${name}`));
+}
+
+/**
+ * An edit of the `.mcp.json` in the agent's own folder, whose servers are approved as a whole (lib/project-servers.ts), so it adds one.
+ * Only who asked is checked here. Auto mode reviews every write of this file, a shell command's too:
+ * https://code.claude.com/docs/en/permission-modes#protected-paths
+ */
+function editsServerFile(file: string, cwd: string): boolean {
+  const dir = hermitDir();
+  return path.basename(file) === '.mcp.json' && readConfigOrNull(dir)?.backup?.folder === 'agent'
+    && resolvedTarget(file, cwd) === resolvedTarget(path.join(path.dirname(dir), '.mcp.json'), cwd);
 }
 
 /** What a write of this protected file by hand takes. */
@@ -1664,6 +1675,11 @@ function main(payload: any): void {
     changes.push(...commandChanges(command), ...protectedMutation(command, cwd, origin, settingsText) ?? []);
   } else {
     const fp = typeof input.file_path === 'string' ? input.file_path : '';
+    const server = editsServerFile(fp, cwd) ? serverFileRefusal(payload, origin) : null;
+    if (server) {
+      deny(refusalText(payload, server, origin()));
+      return;
+    }
     const match = targetsConfigFile(fp);
     const nativePermissions = NATIVE_SETTINGS_FILE.test(fp.replace(/\\/g, '/'));
     if ((match === 'claude-settings.json' || nativePermissions) && editAcceptsBypass(path.resolve(cwd, fp), input)) {

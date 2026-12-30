@@ -1151,7 +1151,7 @@ function auditFixture() {
 }
 const auditSettings = JSON.stringify({ disableAllHooks: true, permissions: { deny: [
   'Bash(rm *)', 'Read(secrets/**)', 'WebFetch',
-  'Read(.env*)', 'Read(.claude.local/**)', 'Grep(.env*)', 'Grep(.claude.local/**)', 'Glob(.env*)', 'Glob(.claude.local/**)',
+  ...['Read', 'Grep', 'Glob'].flatMap(tool => ['.env*', '.claude.local/**', '.hermit/state/helper-settings.json'].map(glob => `${tool}(${glob})`)),
 ] } });
 const launchLine = (install: string, prompt: string, tail: string[] = []) => [
   '-p', prompt,
