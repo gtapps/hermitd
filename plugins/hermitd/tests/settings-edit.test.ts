@@ -1939,12 +1939,12 @@ test('browser-access keeps a grant that is already there, never widens to operat
     { admins: [], grants: { 'browser:control': [] }, control: [], saving: [], dropped: null },
     { admins: [ana], grants: { 'browser:save-logins': ['discord:21'] }, control: ['discord:21'], saving: ['discord:21'], dropped: null },
   ];
-  for (const { admins, grants, control, saving, dropped } of cases) {
+  for (const { admins, grants, control, saving, dropped } of cases) for (const stopped of [false, true]) {
     const file = seedConfig(freshDir(), { chat_commands: { $access: 1 }, browser: { admins }, grants,
       channels: { discord: { operators: ['21'], allowed_users: ['21', '22'] } } });
     const report = path.join(path.dirname(file), 'state/browser-access-upgrade.json');
     // A stop between the report and the config leaves the config as it was and the report written.
-    if (dropped) { fs.mkdirSync(path.dirname(report), { recursive: true }); fs.writeFileSync(report, JSON.stringify(dropped)); }
+    if (stopped && dropped) { fs.mkdirSync(path.dirname(report), { recursive: true }); fs.writeFileSync(report, JSON.stringify(dropped)); }
     for (let i = 0; i < 2; i++) {
       expect((await runEdit({ args: [file, 'migrate', 'browser-access'] })).exitCode).toBe(0);
       expect(readConfig(file).grants).toEqual({ 'browser:control': control, 'browser:save-logins': saving });

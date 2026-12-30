@@ -13,7 +13,7 @@ import { CALLBACK_ADDRESS } from '../mod/callback-address';
 import { accessPolicy, may, openToWords, type Sender } from './lib/access';
 import { hermitDir } from './lib/cc-compat';
 import { isPassiveChat, isSelfMentioned } from './lib/channel-auth';
-import { parentChat } from './lib/channel-chats';
+import { classifyChat, parentChat } from './lib/channel-chats';
 import { parseChannelEnvelope, type ChannelEnvelope } from './lib/channel-envelope';
 import { sendToChannel, targetOf, type SendOptions } from './lib/channel-send';
 import { envelopeSender } from './lib/chat-commands';
@@ -128,12 +128,17 @@ async function hold(dir: string, server: string, sender: Sender, message: string
   }
 }
 
-/** Whether the agent would stay out of this message: a chat set to listen or a muted task thread, and nothing says it is for the agent. */
+/** Whether the agent would stay out of this message, as the conversation and reply stages decide it for any other: a muted task thread, or a chat set to listen with no work of its own. */
 async function overheard(dir: string, config: any, env: ChannelEnvelope, chat: string): Promise<boolean> {
-  let open: Task[] = [];
-  try { open = conversationRecords(dir).filter(task => task.status === 'open' && task.conversation === chat); } catch { /* an unreadable task file: the chat's own setting decides */ }
-  return (open.some(task => task.muted) || (!open.length && await isPassiveChat(dir, config, env.sourceKey, env.chatId)))
-    && !await isSelfMentioned(dir, config, env.sourceKey, env.chatId, env.body, env);
+  let here: Task[] = [];
+  try { here = conversationRecords(dir).filter(task => task.conversation === chat); } catch { /* an unreadable task file: the chat's own setting decides */ }
+  const open = here.filter(task => task.status === 'open');
+  let quiet: boolean;
+  if (here.length && await classifyChat(dir, config, env.sourceKey, env.chatId, env.thread) === 'thread') {
+    // A task's own thread stays the agent's after the task closes.
+    quiet = open.length ? open.every(task => task.muted) : here.sort((a, b) => a.closed_at!.localeCompare(b.closed_at!)).at(-1)!.muted;
+  } else quiet = !open.some(task => task.kind !== 'proposal') && await isPassiveChat(dir, config, env.sourceKey, env.chatId);
+  return quiet && !await isSelfMentioned(dir, config, env.sourceKey, env.chatId, env.body, env);
 }
 
 /** A pasted address, from the mod. It counts once, in time, and only from the person who asked, in the same chat. */
@@ -170,7 +175,8 @@ export async function takeAddress(dir: string, prompt: string): Promise<void> {
       }
     } catch { /* used already, or it ended meanwhile */ }
   }
-  if (taken || (waiting?.chat !== sender.conversation && await overheard(dir, config, env, sender.conversation))) return;
+  const waitsHere = waiting?.chat === sender.conversation && Date.now() < waiting.until;
+  if (taken || (!waitsHere && await overheard(dir, config, env, sender.conversation))) return;
   await tell(dir, sender.conversation, 'mcp_login_no_match', {}, { replyTo: env.messageId ?? undefined, final: true });
 }
 

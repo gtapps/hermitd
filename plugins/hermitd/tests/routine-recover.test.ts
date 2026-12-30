@@ -111,11 +111,16 @@ for (const state of ['interrupted', 'lost']) test(`an entry 1.5.0 left as ${stat
 
 test('a notice with no chat to reach keeps its text on the host, in the result the skill ends it on', async () => {
   const dir = fixture();
+  const file = path.join(dir, 'config.json');
+  // The lab's own chat is named but nothing can send there.
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), channels: { telegram: { enabled: true } }, routes: { lab: { to: 'telegram:9' } }, send: { technical: ['lab'] } }));
+  const technical = await runScript('channel-send.ts', { args: [dir, '--notice', '--routine', 'r'], env: { AGENT_DIR: dir }, stdin: JSON.stringify({ maintainer: 'The nightly upkeep did not finish.', fallback: 'findings' }) });
+  expect(JSON.parse(technical.stdout)).toMatchObject({ reason: 'no_reachable_channel', result: { maintainer: { ok: true, route: 'findings' } } });
   const { stdout } = await runScript('channel-send.ts', { args: [dir, '--notice', '--routine', 'r'], env: { AGENT_DIR: dir }, stdin: JSON.stringify({ kind: 'briefing', client: 'The nightly check did not finish.' }) });
   expect(JSON.parse(stdout)).toMatchObject({ reason: 'no_reachable_channel', result: { client: { undelivered_saved: true } } });
   expect(fs.readFileSync(path.join(dir, 'state/watchdog-events.jsonl'), 'utf8')).toContain('The nightly check did not finish.');
   const skill = fs.readFileSync(path.join(import.meta.dir, '../skills/hermit-routines/reference.md'), 'utf8');
-  expect(skill).toContain('returns `reason: "no_reachable_channel"` with `result.client.undelivered_saved: true`');
+  expect(skill).toContain('returns `reason: "no_reachable_channel"` and the text is kept on the host (`result.client.undelivered_saved: true`, or `result.maintainer` has `ok: true` and `route: "findings"`)');
 });
 
 test('a queued dispatch gets a notice even after a later fire and a long pause', () => {

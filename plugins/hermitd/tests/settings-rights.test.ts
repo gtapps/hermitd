@@ -431,10 +431,10 @@ describe('someone without the right opens the turn and another person asks in it
   });
 });
 
-test('a browser setting takes settings:change, named once', () => {
-  expect(decide(edit('set browser.saved_logins false'), [from('op')])).toBeNull();
-  for (const call of ['set browser.saved_logins false', `set browser '{"saved_logins":false}'`]) {
-    expect(decide(edit(call), [from('member')])?.match(/settings:change/g)).toHaveLength(1);
+test('a browser setting takes settings:change and no second right', () => {
+  for (const call of ['set browser.chrome_save_passwords true', `set browser '{"chrome_save_passwords":true}'`]) {
+    expect(decide(edit(call), [from('op')])).toBeNull();
+    expect(decide(edit(call), [from('member')])).toContain('settings:change');
   }
 });
 

@@ -167,7 +167,7 @@ test('only the person who asked, in the same chat, with the address of this sign
 
 for (const channel of ['telegram', 'custom'] as const) test(`where the agent only listens on ${channel}, an address that is not for it gets no answer`, async () => {
   const entry = { enabled: true, allowed_users: ['op'], operators: ['op'], passive_chats: ['1'], bot_username: 'bot', bot_user_id: '777',
-    ...(channel === 'custom' ? { send_script: 'send.sh', attributes: { mentioned: 'mentioned' } } : {}) };
+    attributes: { thread_id: 'thread_id', ...(channel === 'custom' ? { mentioned: 'mentioned' } : {}) }, ...(channel === 'custom' ? { send_script: 'send.sh' } : {}) };
   const a = agent({ channels: { [channel]: entry } });
   fs.writeFileSync(path.join(a.cwd, 'send.sh'), '#!/bin/bash\necho "$HERMIT_CHAT_ID" >> "$HERMIT_DIR/../sent"\n', { mode: 0o755 });
   const answers = () => channel === 'telegram' ? a.said().length : (() => { try { return fs.readFileSync(path.join(a.cwd, 'sent'), 'utf8').trim().split('\n').length; } catch { return 0; } })();
@@ -184,12 +184,29 @@ for (const channel of ['telegram', 'custom'] as const) test(`where the agent onl
   expect(await paste('1')).toBe(0);
   wait('1');
   expect(await paste('1')).toBe(1);
-  fs.rmSync(a.waiting);
-  // A task open in the chat makes its messages the agent's, until its thread is muted.
-  const { id } = seedTask(a.dir, 'open', undefined, ['--title', 'Work', '--requester', `${channel}:op`, '--done', 'Done', '--conversation', `${channel}:1`]);
-  expect(await paste('1')).toBe(1);
-  seedTask(a.dir, 'note', id, ['--muted', 'true']);
+  // One a killed sign-in left behind waits for nothing.
+  fs.writeFileSync(a.waiting, JSON.stringify({ ...JSON.parse(fs.readFileSync(a.waiting, 'utf8')), until: Date.now() - 1 }));
   expect(await paste('1')).toBe(0);
+  fs.rmSync(a.waiting);
+  const open = (chat: string) => seedTask(a.dir, 'open', undefined, ['--title', 'Work', '--requester', `${channel}:op`, '--done', 'Done', '--conversation', chat]).id;
+  const file = (id: string) => path.join(a.dir, 'tasks', `${id}.md`);
+  const inThread = (chat: string) => paste(chat, '', ' thread_id="7"');
+  // Work open in the chat makes its messages the agent's; a proposal that waits there does not.
+  const shared = open(`${channel}:1`);
+  expect(await paste('1')).toBe(1);
+  fs.writeFileSync(file(shared), fs.readFileSync(file(shared), 'utf8').replace(/^kind: .*$/m, 'kind: "proposal"'));
+  expect(await paste('1')).toBe(0);
+  // A task's own thread is the agent's, open or closed, until it is muted.
+  for (const chat of ['1', '2']) {
+    const id = open(`${channel}:${chat}~7`);
+    expect(await inThread(chat)).toBe(1);
+    seedTask(a.dir, 'note', id, ['--muted', 'true']);
+    expect(await inThread(chat)).toBe(0);
+    seedTask(a.dir, 'cancel', id, ['--actor', 'host'], 'over');
+    expect(await inThread(chat)).toBe(0);
+    seedTask(a.dir, 'cancel', open(`${channel}:${chat}~7`), ['--actor', 'host'], 'over');
+    expect(await inThread(chat)).toBe(1);
+  }
   expect(everything(a.cwd)).not.toContain('SECRETCODE');
 });
 
