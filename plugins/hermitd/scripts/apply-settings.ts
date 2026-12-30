@@ -145,7 +145,6 @@ const HERMIT_ALLOW = [
   'Bash(bun */scripts/messages.ts*)',
   'Bash(bun */scripts/manifest-seed.ts*)',
   'Bash(bun */scripts/apply-settings.ts*)',
-  'Bash(bun */scripts/channel-log.ts*)',
   'Bash(bun */scripts/channel-send.ts*)',
   // The binding store's only writer. channel-responder, watch and SessionStart all
   // reach for it on an ordinary inbound message, with no operator present to answer
@@ -311,6 +310,8 @@ const HERMIT_OBSOLETE = [
   'Bash(.hermit/bin/hermitd-run rc-server stop)',
   'Bash(.hermit/bin/hermitd-run rc-server status)',
   'Bash(.hermit/bin/hermitd-run rc-server gc)',
+  // Only the watchdog starts it, and a spawned script needs no permission rule.
+  'Bash(bun */scripts/channel-log.ts*)',
   // hermitd-start passes the publish permission with the launch settings.
   'Artifact',
 ];

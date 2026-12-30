@@ -6,7 +6,7 @@ import { readSettledConfig } from '../config-read';
 import { readTailLines } from '../cc-compat';
 import { isPaused } from '../pause';
 import { logRoutineEvent } from './event';
-import { clearEntries, readUnfinished, withUnfinished, type Unfinished } from './unfinished';
+import { clearEntries, isOldEntry, readUnfinished, withUnfinished, type Unfinished } from './unfinished';
 import type { QueueRequest } from '../harness-mod';
 
 function ledger(dir: string): any[] {
@@ -65,9 +65,23 @@ export function abortStartedRoutines(dir: string, session: string, endedAt: numb
 }
 
 export function reconcileRoutines(dir: string, now: number): { entries: QueueRequest[]; pending: boolean } {
-  const store = readUnfinished(dir);
   const entries: QueueRequest[] = [];
-  if (!deferred(dir, now)) {
+  const held = deferred(dir, now);
+  // The limit is read each time, so a new one also counts for a notice that already waits.
+  const days = readSettledConfig(dir).routine_interrupt_notice_days;
+  const window = (Number.isInteger(days) && days >= 1 ? days : 3) * 86400000;
+  const stale = (entry: Unfinished) => isOldEntry(entry) || (!held && entry.state === 'unfinished' && !(entry.notice_since! + window > now));
+  if (Object.values(readUnfinished(dir)).some(stale)) {
+    withUnfinished(dir, store => {
+      for (const [key, entry] of Object.entries(store)) {
+        if (!stale(entry)) continue;
+        if (isOldEntry(entry) || entry.notice_since !== undefined) delete store[key];
+        else entry.notice_since = now;
+      }
+    });
+  }
+  const store = readUnfinished(dir);
+  if (!held) {
     for (const [key, entry] of Object.entries(store)) {
       if (entry.state !== 'unfinished' || (entry.not_before ?? 0) > now || !noticeRecipient(dir, entry)) continue;
       entries.push({ source: 'recovery', purpose: 'routine-lost:' + key,

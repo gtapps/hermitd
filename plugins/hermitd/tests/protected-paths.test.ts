@@ -39,6 +39,7 @@ const EXPECTED_PATHS = {
   shutdown_skill: 'settings:change',
   backup: 'settings:change',
   'knowledge.channel_log_retention_days': 'settings:change',
+  routine_interrupt_notice_days: 'settings:change',
   chrome: 'settings:change',
   browser: 'settings:change',
   transcription: 'settings:change',

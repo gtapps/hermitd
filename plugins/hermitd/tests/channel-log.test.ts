@@ -273,7 +273,9 @@ describe('channel-log', () => {
       const run = (...args: string[]) => runPinnedScript('channel-log.ts', root, [root, ...args]);
       for (const age of [200, 120, 1]) logMessage(root, { source: 'discord', chat_id: 'C1', direction: 'in',
         text: 'word' + age, ts: new Date(Date.now() - age * 86400000).toISOString() });
-      for (const bad of ['0', '-1', '0.5', '30days']) expect((await run('prune', bad)).exitCode).toBe(1);
+      // The limit is a protected setting, so no command takes one of its own.
+      expect((await run('prune', '1')).exitCode).toBe(1);
+      expect(channelRows(root).rows).toHaveLength(3);
       const config = (days?: unknown) => JSON.stringify({ _hermit_versions: { hermitd: version }, knowledge: { channel_log_retention_days: days } });
       for (const raw of ['{', '{}', ...[null, 0, -1, 0.5, '365'].map(config)]) {
         write(hermit(dir, 'config.json'), raw);
@@ -294,8 +296,9 @@ describe('channel-log', () => {
       expect(await Bun.file(hermit(dir, 'state', 'watchdog-events.jsonl')).json()).toMatchObject({ reason: 'prune_failed' });
     }));
 
-    test('prune: no DB -> exit 0 (not a failure)', withDir(async (dir) => {
-      const r = await runPinnedScript('channel-log.ts', hermit(dir), [hermit(dir), 'prune', '90']);
+    test('scheduled: no DB -> exit 0 (not a failure)', withDir(async (dir) => {
+      write(hermit(dir, 'config.json'), JSON.stringify({ _hermit_versions: { hermitd: version } }));
+      const r = await runPinnedScript('channel-log.ts', hermit(dir), [hermit(dir), 'scheduled']);
       expect(r.exitCode).toBe(0);
       expect(JSON.parse(r.stdout.trim())).toEqual({ deleted: 0 });
     }));
@@ -306,17 +309,14 @@ describe('channel-log', () => {
       expect(r.stdout).toBe('{"error":"usage"}\n');
     }));
 
-    // channel-log.ts is reachable through a pre-approved
-    // `Bash(bun */scripts/channel-log.ts*)` grant that covers every argument,
-    // and prune mutates (docs/security.md § Script
-    // Argument Trust).
+    // It deletes rows, so it may only touch its own project (docs/security.md § Script Argument Trust).
     test('state-dir pin: refuses a log belonging to another project', withDir(async (mine) => {
       await withDir(async (victim) => {
         const victimPath = hermit(victim);
         logMessage(victimPath, { source: 'discord', chat_id: 'C1', direction: 'in', text: 'victim message' });
         // AGENT_DIR pins hermitDir() to `mine`; argv still names `victim`.
         const r = await runScript('channel-log.ts', {
-          args: [victimPath, 'prune', '0'],
+          args: [victimPath, 'scheduled'],
           env: { AGENT_DIR: hermit(mine) },
         });
         expect(r.exitCode).toBe(1);

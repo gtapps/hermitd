@@ -17,6 +17,7 @@ export type Unfinished = {
   state: 'dispatched' | 'started' | 'awaiting' | 'unfinished';
   cause?: 'unclean' | 'planned' | 'api' | 'update';
   not_before?: number;
+  notice_since?: number;
   chat?: string | null;
 };
 export type UnfinishedStore = Record<string, Unfinished>;
@@ -81,6 +82,9 @@ export function stampUpdateInterruption(stateDir: string): void {
   stampInterrupted(path.dirname(stateDir), 'update');
 }
 
+/** An entry 1.5.0 had already closed or meant to retry. It is dropped, never reported as a new interruption. */
+export const isOldEntry = (entry: Unfinished): boolean => !['dispatched', 'started', 'awaiting', 'unfinished'].includes(entry.state);
+
 const delegated = new Set(['subagent', 'workflow', 'teammate', 'cloud session', 'MCP task']);
 export function delegatedRunning(tasks: any[]): boolean {
   return tasks.some(task => task.status === 'running' && delegated.has(task.type));
@@ -91,6 +95,7 @@ export function stampInterrupted(dir: string, cause: Unfinished['cause'], sessio
   withUnfinished(dir, store => {
     const queued = new Set<string>();
     for (const [key, entry] of Object.entries(store).sort(([, a], [, b]) => Date.parse(b.mark) - Date.parse(a.mark))) {
+      if (isOldEntry(entry)) { delete store[key]; continue; }
       if (entry.state === 'unfinished') continue;
       // A stopped resident owns all open work, including workers that survived /clear.
       if (cause === 'api') {

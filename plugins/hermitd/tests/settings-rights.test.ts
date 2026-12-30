@@ -90,6 +90,7 @@ const OPEN: [string, Call][] = [
   ['chat:listen-any', edit(`set channels.discord.passive_chats ${json(['7'])}`)],
   ['access:unpair', '.hermit/bin/hermitd-run channel-access .hermit unpair discord 3'],
   ['settings:change', edit('set knowledge.channel_log_retention_days 30')],
+  ['settings:change', edit('set routine_interrupt_notice_days 5')],
   ['settings:change', edit('set agent_name Rex')],
   ['settings:instructions', edit(`set voice.prose ${json('be brief')}`)],
   ['settings:change', edit('set boot_skill /a:b')],

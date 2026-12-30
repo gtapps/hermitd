@@ -40,7 +40,7 @@ import { directPerson } from './lib/channel-chats';
 import { validate, ROUTINE_ID_RE } from './validate-config';
 import { foreignArtifactBackend, specAt, settleConfig, isWrittenPath, dropDefaults, isPlainObject, acceptsNull, TABLE, REQUIRED_KEYS, type Spec } from './lib/config-read';
 import { isDeepStrictEqual } from 'node:util';
-import { isConverted } from './lib/access';
+import { accessPolicy, isConverted, may, type Sender } from './lib/access';
 import { flagValue, flagEq, emit, emitJson, exitError, failJson, readJson, isHelp, printUsage } from './lib/cli';
 import { safeForLLM } from './lib/sanitize';
 import { resolveGate, projectRootOf } from './lib/routines/gate';
@@ -179,27 +179,34 @@ const migrations: Record<string, Migration> = {
   'browser-access': {
     run: config => {
       if (!isConverted(config)) throw new Error('access_not_converted');
-      if (Object.hasOwn(config.grants ?? {}, 'browser:control')) { if (config.browser) delete config.browser.admins; return; }
-      const controllers = new Set<string>(), unmatched: string[] = [];
-      for (const { login, mentions } of config.browser?.admins ?? []) {
+      const admins = config.browser?.admins ?? [];
+      const controllers = new Map<string, string>(), unmatched: string[] = [];
+      for (const { login, mentions } of admins) {
         const before = controllers.size;
-        if (config.browser.port && /^[^\s<>]+@[^\s<>]+$/.test(login)) controllers.add('tailscale:' + login);
+        if (config.browser.port && /^[^\s<>]+@[^\s<>]+$/.test(login)) controllers.set('tailscale:' + login, login);
         for (const [source, handle] of Object.entries(mentions ?? {})) {
           const value = String(handle).trim();
           const id = source === 'discord' ? /^(?:<@!?(\d+)>|(\d+))$/.exec(value)?.slice(1).find(Boolean)
             : source === 'telegram' ? /^(?:tg:\/\/user\?id=)?([1-9]\d*)$/.exec(value)?.[1] : value;
           const channel = config.channels?.[source];
           if (id && channel && channel.enabled !== false && (!channel.allowed_users || channel.allowed_users.includes(id))
-            && (['discord', 'telegram'].includes(source) || channel.operators?.includes(id) || channel.allowed_users?.includes(id))) controllers.add(source + ':' + id);
+            && (['discord', 'telegram'].includes(source) || channel.operators?.includes(id) || channel.allowed_users?.includes(id))) controllers.set(source + ':' + id, login);
           else unmatched.push(login + ' (' + source + ')');
         }
         if (controllers.size === before) unmatched.push(login);
       }
       config.grants ??= {};
-      config.grants['browser:control'] = [...controllers];
-      config.grants['browser:save-logins'] = [];
+      config.grants['browser:control'] ??= admins.length ? [...controllers.keys()] : ['operators'];
+      config.grants['browser:save-logins'] ??= [];
+      // A grant that was already there wins, so say which old admins it leaves out.
+      const policy = accessPolicy(config);
+      for (const [person, login] of controllers) {
+        const source = person.slice(0, person.indexOf(':')), id = person.slice(source.length + 1);
+        const sender: Sender = { source, conversation: person, chatId: id, parent: { status: 'none' }, user: id, verified: id, alone: true };
+        if (!may(config, policy, sender, 'browser:control').allowed) unmatched.push(`${login} (${source})`);
+      }
       if (config.browser) delete config.browser.admins;
-      return { unmatched, controllers: [...controllers] };
+      if (unmatched.length) return { unmatched };
     },
   },
   'browser-default-on': {

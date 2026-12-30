@@ -5,7 +5,7 @@
 ### Changed
 
 - The agent no longer opens a tool's own sign-in from a chat request, because that showed it the link.
-- A pasted sign-in address for this machine is always kept from the model, also when no sign-in is waiting.
+- A pasted sign-in address for this machine is always kept from the model, also when no sign-in is waiting. Where the agent only listens, it says nothing about one unless a sign-in waits in that chat.
 
 ### Fixed
 
