@@ -63,6 +63,7 @@ import { findResident, residentInOtherPidNamespace } from './lib/session-registr
 import { bootMismatch } from './lib/monitor-health';
 import { routineHealth } from './lib/routines/arm';
 import { hasController } from './lib/browser-link';
+import { shortenedLines } from './lib/docker-env';
 import { browserHostDrift } from './browser-host';
 import { handbackWatched, linkHost, linkReach, linkRoute } from './lib/browser-link';
 import { heartbeatHealth } from './lib/heartbeat/monitor-cmd';
@@ -829,6 +830,27 @@ function checkDockerApproval(p: DoctorPaths = PATHS) {
     default:
       return { id, status: 'ok', detail: 'no Docker change waiting for approval' };
   }
+}
+
+// Whether Compose dropped part of a `.env` value while reading its `$`. Names stay out of the
+// row with the values: a name can say which service an agent uses.
+function checkDockerEnv(p: DoctorPaths = PATHS, options: { container?: boolean; environPath?: string } = {}) {
+  const id = 'docker-env';
+  if (!(options.container ?? isContainer())) return { id, status: 'ok', detail: 'not running in Docker' };
+  let lines: number[];
+  try {
+    const file = path.join(p.hermitDir, '..', '.env');
+    if (!fs.existsSync(file)) return { id, status: 'ok', detail: 'no `.env` file' };
+    // PID 1 holds what Docker delivered. This process may have had values changed since.
+    const delivered = fs.readFileSync(options.environPath ?? '/proc/1/environ', 'utf8').split('\0')
+      .map((entry) => [entry.slice(0, entry.indexOf('=')), entry.slice(entry.indexOf('=') + 1)]);
+    lines = shortenedLines(fs.readFileSync(file, 'utf8'), Object.fromEntries(delivered));
+  } catch {
+    return { id, status: 'ok', detail: 'could not check the values in `.env`' };
+  }
+  if (!lines.length) return { id, status: 'ok', detail: 'no value in `.env` lost text to a `$`' };
+  const where = lines.length === 1 ? `line ${lines[0]} of \`.env\` shows` : `lines ${lines.join(', ')} of \`.env\` show`;
+  return { id, status: 'warn', detail: `The agent has a different value than ${where}, probably because Docker reads the \`$\` in it. If the \`$\` is part of the value, put the value in single quotes and run \`hermitd restart\` on the host. Otherwise define the variable it refers to.` };
 }
 
 // Whether the configured permission mode and rules can take effect. Read-only.
@@ -2809,6 +2831,7 @@ async function runAllChecks(p: DoctorPaths = PATHS, repair = true, outbound = tr
     checkPermissionRules(p),
     checkDockerSecurity(p),
     checkDockerApproval(p),
+    checkDockerEnv(p),
     checkReflectLoop(p),
     checkScheduler(p),
     checkWatchdog(p),
@@ -3075,7 +3098,7 @@ export {
   checkPermissionRules,
   checkRuntime, checkConfig, checkAccounts, checkHooks, checkStateFiles,
   checkCost, checkProposals, checkDependencies, checkVersionCurrency,
-  checkDockerSecurity, checkDockerApproval, checkReflectLoop, checkScheduler,
+  checkDockerSecurity, checkDockerApproval, checkDockerEnv, checkReflectLoop, checkScheduler,
   checkWatchdog, checkLinger, checkTmux, checkContextAge, checkRoutineCost, checkKeepalive, checkHeartbeat, checkRoutineMonitor,
   checkRoutinePrecheck, checkScriptPins, checkStalePluginPath, checkRawSize, hostDriftRow,
   checkCredentialExpiry, checkChromeAuth, checkBrowser, checkBrowserLink, checkTranscription, checkModelPricingKnown, checkMemorySize, checkContextScan, checkVoiceCarrier, checkMessageCatalog, checkOverlayHooks, checkHarnessMod, upgradeStalled, checkClassifierDenials, checkChannelLiveness, checkPeerInbox, checkConnector, checkBackup,
