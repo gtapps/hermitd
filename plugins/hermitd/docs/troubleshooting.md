@@ -84,6 +84,27 @@ Skills therefore use the braced `${CLAUDE_PLUGIN_ROOT}` form in their command te
 
 Claude Code can ask a question before a session begins, for example to approve an `ANTHROPIC_API_KEY` it has not seen (it remembers that answer). Nobody can answer it from chat. When the session has not begun ten minutes after a start, the agent's watchdog sends one alert and leaves the agent alone for up to a day. Run `hermitd attach` in a terminal and answer what is on screen, then detach with `Ctrl+B, D`. If there is no question on screen, run `hermitd restart`.
 
+## Agent Stopped at a Question on Its Computer
+
+Claude Code can open a question that only its own terminal can answer, and chat messages wait until someone does. The agent's watchdog sends one alert, but Claude Code does not tell it which question is open. Run `hermitd attach` in a terminal on that computer, answer what is on screen, then detach with `Ctrl+B, D`.
+
+No chat gets the alert unless [`send.technical`](config-reference.md#access-and-delivery) names one. The watchdog always records `stall-question-detected` in `.hermit/state/watchdog-events.jsonl`. Choose a chat whose people can reach the computer.
+
+## Agent Stopped Picking Up Scheduled Work
+
+The session is running, but queued work has waited for 30 minutes. The watchdog sends one alert and records `session-wedged`. Something on screen is usually holding the agent. Run `hermitd attach` in a terminal on that computer, answer or close what is there, then detach with `Ctrl+B, D`. If nothing is on screen, run `hermitd restart`.
+
+## Agent Could Not Be Started Again
+
+The watchdog restarted the agent, but the session never began. It sends one alert and keeps trying. To see why, run `hermitd start` in a terminal on that computer and fix what it reports.
+
+## Agent Continues After an Account Change
+
+When the computer is signed in to a different Claude account than the one the conversation started with, the agent continues the conversation by default. The new account then gets the old conversation's history. A sign-in through the agent's own `reauth` flow that switches accounts is different: the agent restarts with a new conversation.
+
+- **Start over:** run `hermitd restart --fresh` for a new conversation on the new account.
+- **Be asked first:** set [`CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG`](config-reference.md#env-environment-variables) to `"0"` and restart the agent before the account changes. Claude Code then asks on that computer, unless someone chose there not to be asked again, and chat messages wait until someone answers.
+
 ## Agent Runs in Auto Mode Instead of Bypass Mode
 
 On a host, `permission_mode: "bypassPermissions"` takes effect once a person has accepted it for that agent. Until then an unattended start, such as one by the watchdog, uses auto mode and sends one notice. Run `hermitd restart` in a terminal on the host and answer `y`. The answer is saved, so later restarts keep bypass mode, and it also covers Claude Code's own warning. See [Bypass mode on a host](security.md#bypass-mode-on-a-host).
@@ -131,7 +152,7 @@ After a survivor-blocked stop the shutdown gate keeps the channel silent, becaus
 - Check the `routines` array in config.json — each routine must have `enabled: true`.
 - Run `/hermitd:hermit-routines status` to see monitor liveness and interval, or the fallback CronCreates tagged with `[hermit-routine:<id>]`.
 - If `status` shows nothing loaded: confirm `always_on: true` in config.json (only always-on hermits auto-register on launch). Manual fix: run `/hermitd:hermit-routines load`.
-- Inspect fire history: `tail .hermit/state/routine-metrics.jsonl` — a `started` (or `fired`) event means the routine ran; `skipped-paused` means the hermit was paused; `skipped-late` means the occurrence was past `routine_max_lateness_minutes` when the monitor reached it. The `delivery` field is `monitor` or `cron-create`.
+- Inspect fire history: `tail .hermit/state/routine-metrics.jsonl` — a `started` (or `fired`) event means the routine ran; `skipped-paused` means the hermit was paused; `skipped-late` means the occurrence was past `routine_max_lateness_minutes` when the monitor reached it. The `delivery` field is `monitor` or `cron-create`. A `started` row also says [which versions ran](routine-authoring.md#which-version-ran).
 - A `failed-artifact-missing` / `failed-artifact-unchanged` / `failed-verification-error` event means the routine declared an `expect_artifact` contract and its run did not satisfy it: the file was never written, was left byte-identical to what was there before the fire, or could not be checked. The routine ran — this is not a scheduling problem. Check the skill that was supposed to write the file, and confirm the declared path still matches what it produces (`expect_artifact` in `config.json`).
 - A `failed-reported` event is a run that said it could not do its job; its `detail` is the reason. `skipped-auto-paused` means the routine paused itself after `max_consecutive_failures` failed runs in a row (default 3) and is consumed without waking the session under the routine monitor; `routines.ts health` shows it under `paused`. Fix the cause, then reply to the agent asking to resume it, or run `/hermitd:hermit-routines resume <id>`; a `resumed` event marks it. Editing a routine field other than `on_interrupt` also lifts the pause.
 - **Monitor mode** defers only while an operator turn is genuinely open, indicated by a `state/operator-turn-open.json` marker written on operator prompts and cleared at Stop (60-min TTL backstop against an orphaned marker). An open task record does not starve routines. Time an occurrence spends deferred by an open turn does not count toward lateness, so it fires at the first poll after the turn clears; an occurrence already past the limit when the turn opens, or one whose deferral was interrupted by downtime, still records `skipped-late`. After downtime, only the latest missed occurrence is eligible, and only within `routine_max_lateness_minutes` (default 60). Older occurrences within the 24-hour scan window record `skipped-late`; occurrences outside that window are abandoned without a skip row. The routine waits for its next scheduled run. Set the limit to `1440` to retain the previous 24-hour catch-up window; CronCreate fallback does not enforce this limit.

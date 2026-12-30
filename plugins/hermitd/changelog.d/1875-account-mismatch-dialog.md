@@ -1,0 +1,4 @@
+### Changed
+
+- When its computer switches to another Claude account, an always-on agent now continues its conversation instead of waiting for someone to answer Claude Code's question there. The new account gets the old conversation's history. To let Claude Code ask again, set `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG` to `"0"` in `config.json` `env` and restart the agent. To start over, run `hermitd restart --fresh`.
+- Shorter watchdog alerts when a question holds the agent, when it isn't ready after a start, when it stops picking up scheduled work and when it can't be started again. They say that the agent needs technical intervention. What to run is in the troubleshooting guide, and what the agent waits for stays in `state/watchdog-events.jsonl`. Custom wording for `watchdog_startup_stalled` or `watchdog_start_failed` that contains `{command}` is no longer used, and `hermitd doctor` names it.

@@ -1,10 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { withConfigLock } from './config-write';
 import { sha256 } from './hash';
 import { writeFileAtomic } from './md-write';
-import { appendEvent, attemptDir, join, readReceipt, withLock } from './upgrade-attempt';
-import { latestLedgerRows, recordLedgerRow } from './upgrade-ledger';
+import { appendEvent, attemptDir, join, listAttempts, readReceipt, withLock } from './upgrade-attempt';
+import { latestLedgerRows, readLedger, readRows, recordLedgerRow } from './upgrade-ledger';
 import { OPERATOR_OWNED_FILES } from './upgrade-steps';
 
 const REFRESH_MS = 30_000;
@@ -15,7 +14,8 @@ const CONFIG = '.hermit/config.json';
 type FileState = { hash: string; mode: number };
 export type FileHashes = Record<string, FileState>;
 type Capture = { state: FileState; bytes: Buffer };
-type Change = { file: string; before: FileState | null; after: Capture | null };
+/** `copy` holds the file as the step found it, null for a new file. */
+export type UnlistedFile = { file: string; copy: string | null };
 
 function checkedPath(root: string, file: string): string {
   const full = path.resolve(root, file);
@@ -91,100 +91,93 @@ export function snapshotOperatorFiles(dir: string, id: string): string {
   }, { attemptId: id, refreshMs: REFRESH_MS });
 }
 
-function track(folder: string, hashes: FileHashes, changes: Change[]): void {
-  if (!changes.length) return;
-  for (const { file, after } of changes) {
-    if (after) {
-      save(folder, path.join('last', file), after.bytes);
-      hashes[file] = after.state;
-    } else delete hashes[file];
-  }
-  save(folder, 'hashes.json', JSON.stringify(hashes) + '\n');
-}
-
 function stateEqual(a: FileState | null, b: FileState | null): boolean {
   return a?.hash === b?.hash && a?.mode === b?.mode;
 }
 
+// One record for each run of a step: every recorded outcome adds a ledger row, so a record a crash left behind is not used again.
+const stepFile = (dir: string, stepId: string) => path.join('steps',
+  `${sha256(stepId).slice(0, 20)}-${readRows(dir).filter(row => row.step_id === stepId).length}.json`);
+
+/** Records the operator's files as a step finds them, so it answers only for later changes. A step picked up again keeps its first record. */
+export function startStep(dir: string, id: string, stepId: string, interrupted = false): void {
+  withLock(dir, 'step_start', () => {
+    snapshotOperatorFiles(dir, id);
+    const folder = attemptDir(dir, id);
+    const name = stepFile(dir, stepId);
+    const held = readHashes(path.join(folder, name));
+    // How the files were when a started step was picked up again: anyone may have changed them in between.
+    if (held || interrupted) save(folder, name + '.found', JSON.stringify(Object.fromEntries([...scan(path.dirname(dir))].map(([file, data]) => [file, data.state]))) + '\n');
+    if (held) return;
+    // Named by content, so a retried step never replaces an earlier copy.
+    const keep = (file: string, state: FileState, bytes: () => Buffer | undefined) => {
+      const data = savedCopy(folder, file, state) ? undefined : bytes();
+      if (data) save(folder, path.join('copies', state.hash), data);
+    };
+    let start: FileHashes = {};
+    if (interrupted) {
+      const from = listAttempts(dir).map(attempt => attemptDir(dir, attempt.attempt_id)).find(other => readHashes(path.join(other, name)));
+      // Started by a version that kept no record.
+      if (!from) return;
+      start = readHashes(path.join(from, name))!;
+      for (const [file, state] of Object.entries(start)) {
+        keep(file, state, () => {
+          const copy = savedCopy(from, file, state);
+          return copy ? capture(from, copy)?.bytes : undefined;
+        });
+      }
+    } else {
+      for (const [file, data] of scan(path.dirname(dir))) {
+        start[file] = data.state;
+        keep(file, data.state, () => data.bytes);
+      }
+    }
+    save(folder, name, JSON.stringify(start) + '\n');
+  }, { attemptId: id, refreshMs: REFRESH_MS });
+}
+
+// `last/` holds copies in attempts begun by an earlier version.
+function savedCopy(folder: string, file: string, state: FileState): string | null {
+  return [path.join('before', file), path.join('copies', state.hash), path.join('last', file)]
+    .find(copy => capture(folder, copy)?.state.hash === state.hash) ?? null;
+}
+
+/** What changed during a step, and which of those files it did not declare. */
 export function auditScope(dir: string, id: string, stepId: string, touches: string[], kind: string) {
   return withLock(dir, 'scope_audit', () => {
     const folder = attemptDir(dir, id);
     const baseline = readHashes(path.join(folder, 'hashes.json'));
     if (!baseline) throw new Error('missing_upgrade_snapshot');
+    const name = stepFile(dir, stepId);
+    const record = readHashes(path.join(folder, name));
+    const found = readHashes(path.join(folder, name + '.found'));
+    const start = record ?? baseline;
     const live = scan(path.dirname(dir));
-    const changes = [...new Set([...Object.keys(baseline), ...live.keys()])].flatMap(file => {
-      const before = baseline[file] ?? null;
-      const after = live.get(file) ?? null;
-      return stateEqual(before, after?.state ?? null) ? [] : [{ file, before, after }];
+    const changes = [...new Set([...Object.keys(start), ...live.keys()])].flatMap(file => {
+      const before = start[file] ?? null;
+      const after = live.get(file)?.state ?? null;
+      return stateEqual(before, after) ? [] : [{ file, before, after }];
     });
     const allowed = touches.map(pattern => new Bun.Glob(pattern));
-    const violations = kind === 'script' ? [] : changes.filter(change => !allowed.some(glob => glob.match(change.file)));
-    const outside = new Set(violations.map(change => change.file));
-    const inside = changes.filter(change => !outside.has(change.file));
-    let saved_to: string | null = null;
-    if (violations.length) {
-      const bucket = path.join('violations', sha256(stepId).slice(0, 20));
-      const found: Record<string, FileState | null> = {};
-      for (const change of violations) {
-        found[change.file] = change.after?.state ?? null;
-        if (change.after) save(folder, path.join(bucket, change.file), change.after.bytes);
-      }
-      save(folder, path.join(bucket, 'manifest.json'), JSON.stringify(found) + '\n');
-      saved_to = path.join(folder, bucket);
+    // Script steps do not declare their files, so what changed while one ran counts as its own.
+    const outside = kind === 'script' ? [] : changes.filter(change => !allowed.some(glob => glob.match(change.file)));
+    // Undo takes back only what the upgrade alone changed. A file someone else changed first stays out, and so does an
+    // unlisted one or one that changed while the step was interrupted, which someone else may have done, and everything when no
+    // record shows how the step found the files.
+    const own = record ? changes.filter(change => !outside.includes(change) && stateEqual(baseline[change.file] ?? null, change.before) &&
+      (!found || stateEqual(found[change.file] ?? null, change.before))) : [];
+    for (const { file, after } of own) {
+      if (after) baseline[file] = after;
+      else delete baseline[file];
     }
-    track(folder, baseline, inside);
-    return { touched: inside.map(change => change.file), files: violations.map(change => change.file), saved_to };
-  }, { attemptId: id, refreshMs: REFRESH_MS });
-}
-
-function sourceCopy(folder: string, file: string, expected: FileState): string {
-  for (const source of ['last', 'before']) {
-    const rel = path.join(source, file);
-    if (capture(folder, rel)?.state.hash === expected.hash) return path.join(folder, rel);
-  }
-  throw new Error('missing_upgrade_copy');
-}
-
-export function resolveScope(dir: string, id: string, stepId: string, keep: boolean, sourceAttempt = id) {
-  return withLock(dir, 'scope_decision', () => {
-    const folder = attemptDir(dir, sourceAttempt);
-    const root = path.dirname(dir);
-    const found = readHashes(path.join(folder, 'violations', sha256(stepId).slice(0, 20), 'manifest.json'));
-    const baseline = readHashes(path.join(folder, 'hashes.json'));
-    if (!found || !baseline) throw new Error('missing_upgrade_snapshot');
-    const changes: Change[] = [];
-    for (const [file, observed] of Object.entries(found)) {
-      if (!OPERATOR_OWNED_FILES.some(pattern => new Bun.Glob(pattern).match(file))) throw new Error('unsafe_upgrade_path');
-      const before = baseline[file] ?? null;
-      const after = capture(root, file);
-      if (!stateEqual(observed, after?.state ?? null) && (keep || !stateEqual(before, after?.state ?? null))) {
-        throw new Error('scope_files_changed');
-      }
-      changes.push({ file, before, after });
-    }
-    if (keep) {
-      track(folder, baseline, changes);
-      return { status: 'done' as const, files: changes.map(change => change.file) };
-    }
-    const operator = changes.find(change => INSTRUCTIONS.includes(change.file) && !stateEqual(change.before, change.after?.state ?? null));
-    if (operator) return { status: 'operator_edit_required' as const, file: operator.file, source: operator.before && sourceCopy(folder, operator.file, operator.before) };
-
-    for (const { file, before, after } of changes) {
-      if (stateEqual(before, after?.state ?? null)) continue;
-      const restore = () => {
-        if (!stateEqual(capture(root, file)?.state ?? null, after?.state ?? null)) throw new Error('scope_files_changed');
-        const destination = checkedPath(root, file);
-        if (!before) {
-          fs.unlinkSync(destination);
-          return;
-        }
-        ensureDirectories(root, file, 0o755);
-        writeFileAtomic(destination, fs.readFileSync(sourceCopy(folder, file, before)), before.mode, { enforceMode: true });
-      };
-      if (file === CONFIG) withConfigLock(dir, restore);
-      else restore();
-    }
-    return { status: 'reverted' as const, files: changes.map(change => change.file) };
+    if (own.length) save(folder, 'hashes.json', JSON.stringify(baseline) + '\n');
+    return {
+      touched: changes.map(change => change.file),
+      unlisted: outside.map(({ file, before }): UnlistedFile => {
+        const copy = before && savedCopy(folder, file, before);
+        return { file, copy: copy && path.relative(path.dirname(dir), path.join(folder, copy)) };
+      }),
+    };
   }, { attemptId: id, refreshMs: REFRESH_MS });
 }
 
@@ -208,11 +201,19 @@ export function restoreUpgradeFiles(dir: string, id: string) {
     const files: string[] = [];
     const skipped: string[] = [];
     const operator_edits: { file: string; source: string | null }[] = [];
-    for (const file of new Set([...Object.keys(before), ...Object.keys(last)])) {
+    const latest = latestLedgerRows(dir);
+    // A retry can succeed without touching again what an earlier try changed.
+    const rows = readLedger(dir).filter(row => row.attempt_id === id);
+    const stepped = new Set(rows.flatMap(row => row.touched));
+    for (const file of new Set([...Object.keys(before), ...Object.keys(last), ...stepped])) {
       if (file === CONFIG || !OPERATOR_OWNED_FILES.some(pattern => new Bun.Glob(pattern).match(file))) continue;
       const original = before[file] ?? null;
       const final = last[file] ?? null;
-      if (stateEqual(original, final)) continue;
+      if (stateEqual(original, final)) {
+        // Not the upgrade's alone: left as it is, but named.
+        if (stepped.has(file) && !stateEqual(original, capture(root, file)?.state ?? null)) skipped.push(file);
+        continue;
+      }
 
       const destination = checkedPath(root, file);
       const live = capture(root, file);
@@ -236,10 +237,10 @@ export function restoreUpgradeFiles(dir: string, id: string) {
       files.push(file);
     }
 
-    const latest = latestLedgerRows(dir);
     const restored = new Set(files);
     for (const row of latest.values()) {
-      if (row.attempt_id === id && row.status !== 'reverted' && row.touched.some(file => restored.has(file))) {
+      if (row.attempt_id === id && row.status !== 'reverted' &&
+          rows.some(other => other.step_id === row.step_id && other.touched.some(file => restored.has(file)))) {
         recordLedgerRow(dir, { ...row, status: 'reverted', at: new Date().toISOString() });
       }
     }

@@ -4,7 +4,7 @@ import { ASKED_COMMANDS } from '../scripts/lib/access-migrate';
 import { chatRetentionDays } from '../scripts/lib/config-read';
 import { finalize } from '../scripts/evolve-finalize';
 import { acquireLock, releaseLock } from '../scripts/lib/lockfile';
-import { snapshotOperatorFiles } from '../scripts/lib/upgrade-scope';
+import { restoreUpgradeFiles, snapshotOperatorFiles, startStep } from '../scripts/lib/upgrade-scope';
 import { expect, setSystemTime, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,7 +12,8 @@ import { execute, nextStep, recordStep, resumeStep, runScriptStep, scriptDisposi
 import { appendEvent, CLAIM_STALE_MS, claimStep, mint, pendingNotePage, readReceipt } from '../scripts/lib/upgrade-attempt';
 import { listTasks, mutateTask, readTasks } from '../scripts/lib/tasks';
 import { attemptDir } from '../scripts/lib/upgrade-attempt';
-import { ledgerPath, openStepDecision, planLedger, recordLedgerRow, readLedger, type PendingStep } from '../scripts/lib/upgrade-ledger';
+import { sha256 } from '../scripts/lib/hash';
+import { isInterrupted, ledgerPath, openStepDecision, planLedger, recordLedgerRow, readLedger, type PendingStep } from '../scripts/lib/upgrade-ledger';
 import { hermit, withDir } from './helpers/workdir';
 
 function fixture(cwd: string) {
@@ -222,7 +223,7 @@ test('a stale claim can be recovered, while a missing decision cannot be resumed
   expect(() => resumeStep(dir, id, step.id)).toThrow('decision_not_recorded');
 }));
 
-test('records an in-scope prompt edit in the last mirror', withDir(cwd => {
+test('records an in-scope prompt edit and keeps the first copy', withDir(cwd => {
   const { dir, id, step } = fixture(cwd);
   const file = 'resident-prompt.md';
   fs.writeFileSync(hermit(cwd, file), 'original');
@@ -232,53 +233,248 @@ test('records an in-scope prompt edit in the last mirror', withDir(cwd => {
   expect(recordStep(dir, id, prose, 'done')).toBe('done');
   const attempt = attemptDir(dir, id);
   expect(fs.readFileSync(path.join(attempt, 'before/.hermit', file), 'utf8')).toBe('original');
-  expect(fs.readFileSync(path.join(attempt, 'last/.hermit', file), 'utf8')).toBe('new');
+  expect(readReceipt(dir, id).some(event => event.event === 'note')).toBe(false);
   expect(readLedger(dir)).toMatchObject([{ touched: ['.hermit/resident-prompt.md'], status: 'done' }]);
 }));
 
-for (const choice of ['Keep changes', 'Revert changes'] as const) {
-  test(`an undeclared file edit stays live pending the operator's ${choice} decision`, withDir(cwd => {
-    const { dir, id, step } = fixture(cwd);
-    const file = hermit(cwd, 'resident-prompt.md');
-    fs.writeFileSync(file, 'original');
-    const prose = { ...step, kind: 'prose' as const };
-    nextStep(dir, id, [prose]);
-    fs.writeFileSync(file, 'outside scope');
-    expect(recordStep(dir, id, prose, 'done')).toBe('failed');
-    expect(fs.readFileSync(file, 'utf8')).toBe('outside scope');
-    const violation = readReceipt(dir, id).find(event => event.event === 'scope_violation');
-    expect(violation?.files).toEqual(['.hermit/resident-prompt.md']);
-    expect(fs.readFileSync(path.join(String(violation?.saved_to), '.hermit/resident-prompt.md'), 'utf8')).toBe('outside scope');
-    const task = readTasks(dir)[0];
-    expect(task).toMatchObject({ requester: 'agent', waiting_on: 'admin' });
-    expect(mutateTask(dir, 'answer', task.id, { local: true, reply: choice }, '')).toMatchObject({ status: 'match' });
-    const keep = choice === 'Keep changes';
-    expect(resumeStep(dir, id, step.id)).toMatchObject({ status: keep ? 'done' : 'reverted' });
-    expect(fs.readFileSync(file, 'utf8')).toBe(keep ? 'outside scope' : 'original');
-    expect(readLedger(dir).at(-1)?.status).toBe(keep ? 'done' : 'reverted');
-    expect(readTasks(dir)[0].status).toBe('closed');
-  }));
-}
+const notes = (dir: string, id: string) => readReceipt(dir, id).filter(event => event.event === 'note');
+const proseOf = (step: PendingStep, touches: string[] = []) => ({ ...step, kind: 'prose' as const, touches });
 
-test('reverting INSTRUCTIONS.md requires a separate Edit before resolving the step', withDir(cwd => {
+test('an unlisted edit is reported with the exact path of its earlier copy, and the step keeps its outcome', withDir(cwd => {
   const { dir, id, step } = fixture(cwd);
-  const file = hermit(cwd, 'INSTRUCTIONS.md');
-  fs.writeFileSync(file, 'standing instructions');
-  const prose = { ...step, kind: 'prose' as const };
-  nextStep(dir, id, [prose]);
-  fs.writeFileSync(file, 'outside scope');
-  expect(recordStep(dir, id, prose, 'done')).toBe('failed');
-  const task = readTasks(dir)[0];
-  expect(mutateTask(dir, 'answer', task.id, { local: true, reply: 'Revert changes' }, '')).toMatchObject({ status: 'match' });
-  expect(resumeStep(dir, id, step.id)).toMatchObject({
-    status: 'operator_edit_required', file: '.hermit/INSTRUCTIONS.md',
-    source: path.join(attemptDir(dir, id), 'before/.hermit/INSTRUCTIONS.md'),
-  });
-  expect(fs.readFileSync(file, 'utf8')).toBe('outside scope');
-  expect(listTasks(dir).total).toBe(1);
-  fs.writeFileSync(file, 'standing instructions');
-  expect(resumeStep(dir, id, step.id)).toMatchObject({ status: 'reverted' });
-  expect(listTasks(dir).total).toBe(0);
+  const file = hermit(cwd, 'HEARTBEAT.md');
+  fs.writeFileSync(file, 'original');
+  snapshotOperatorFiles(dir, id);
+  fs.writeFileSync(file, 'lab edit before the step');
+  nextStep(dir, id, [proseOf(step)]);
+  fs.writeFileSync(file, 'changed by the step');
+  fs.writeFileSync(hermit(cwd, 'knowledge-schema.md'), 'made by the step');
+  expect(recordStep(dir, id, proseOf(step), 'done')).toBe('done');
+  expect(fs.readFileSync(file, 'utf8')).toBe('changed by the step');
+  expect(readTasks(dir)).toEqual([]);
+  const unlisted = readReceipt(dir, id).at(-1)!.unlisted_files as { file: string; copy: string | null }[];
+  expect(unlisted).toMatchObject([{ file: '.hermit/HEARTBEAT.md' }, { file: '.hermit/knowledge-schema.md', copy: null }]);
+  expect(fs.readFileSync(path.join(cwd, unlisted[0].copy!), 'utf8')).toBe('lab edit before the step');
+  expect(notes(dir, id)).toMatchObject([{ step_id: step.id, maintainer_only: true, operator_action: false }]);
+  expect(notes(dir, id)[0].text).toContain(`.hermit/HEARTBEAT.md (as it was: ${unlisted[0].copy}), .hermit/knowledge-schema.md (new)`);
+  // Someone else may have made an unlisted change, so undo names it and leaves it.
+  expect(restoreUpgradeFiles(dir, id)).toMatchObject({ files: [], skipped: ['.hermit/HEARTBEAT.md', '.hermit/knowledge-schema.md'] });
+  expect(fs.readFileSync(file, 'utf8')).toBe('changed by the step');
+  expect(fs.readFileSync(hermit(cwd, 'knowledge-schema.md'), 'utf8')).toBe('made by the step');
+}));
+
+test('undo takes back what only the upgrade changed, and names a shared file that a retry did not touch again', withDir(cwd => {
+  const { dir, id, step } = fixture(cwd);
+  const shared = hermit(cwd, 'HEARTBEAT.md');
+  const own = hermit(cwd, 'knowledge-schema.md');
+  const listed = { ...proseOf(step), touches: ['.hermit/*.md'] };
+  fs.writeFileSync(own, 'original');
+  snapshotOperatorFiles(dir, id);
+  fs.writeFileSync(shared, 'lab file');
+  nextStep(dir, id, [listed]);
+  fs.writeFileSync(shared, 'lab file and step');
+  fs.writeFileSync(own, 'changed by the step');
+  recordStep(dir, id, listed, 'failed');
+  nextStep(dir, id, [listed]);
+  recordStep(dir, id, listed, 'done');
+  expect(notes(dir, id)).toEqual([]);
+  expect(restoreUpgradeFiles(dir, id)).toMatchObject({ files: ['.hermit/knowledge-schema.md'], skipped: ['.hermit/HEARTBEAT.md'] });
+  expect(fs.readFileSync(own, 'utf8')).toBe('original');
+  expect(fs.readFileSync(shared, 'utf8')).toBe('lab file and step');
+  expect(readLedger(dir).at(-1)).toMatchObject({ step_id: step.id, status: 'reverted' });
+}));
+
+test('undo keeps an edit made between the answer Retry and the next run of a script', withDir(async cwd => {
+  const { dir, id, pluginRoot, step } = fixture(cwd);
+  const file = hermit(cwd, 'HEARTBEAT.md');
+  const script = path.join(pluginRoot, 'scripts/state-tmp-sweep.ts');
+  fs.writeFileSync(file, 'original');
+  fs.writeFileSync(script, 'process.exit(1);');
+  expect(await runScriptStep(dir, id, step, pluginRoot)).toEqual({ status: 'failed' });
+  const options = ['Retry', 'Skip'];
+  const task_id = openStepDecision(dir, id, step.id, 'failure', 'Retry?', options);
+  appendEvent(dir, id, 'deferred', { source: 'hermitd@1.4.52', step_id: step.id, instruction: 'Retry?', options, task_id, generation: 1, decision_kind: 'failure' });
+  mutateTask(dir, 'answer', task_id, { local: true, reply: 'Retry' }, '');
+  expect(resumeStep(dir, id, step.id)).toMatchObject({ answer: 'Retry', kind: 'script' });
+  fs.writeFileSync(file, 'lab edit');
+  fs.writeFileSync(script, "console.log('OK');");
+  expect(await runScriptStep(dir, id, step, pluginRoot)).toEqual({ status: 'done' });
+  expect(restoreUpgradeFiles(dir, id)).toEqual({ files: [], skipped: [], operator_edits: [] });
+  expect(fs.readFileSync(file, 'utf8')).toBe('lab edit');
+}));
+
+test('undo keeps an edit made after a script saved its record and stopped before its start was logged', withDir(async cwd => {
+  const { dir, id, pluginRoot, step } = fixture(cwd);
+  const file = hermit(cwd, 'HEARTBEAT.md');
+  fs.writeFileSync(file, 'original');
+  startStep(dir, id, step.id);
+  fs.writeFileSync(file, 'lab edit');
+  fs.writeFileSync(path.join(pluginRoot, 'scripts/state-tmp-sweep.ts'), "console.log('OK');");
+  expect(await runScriptStep(dir, id, step, pluginRoot)).toEqual({ status: 'done' });
+  expect(restoreUpgradeFiles(dir, id)).toMatchObject({ files: [], skipped: ['.hermit/HEARTBEAT.md'] });
+  expect(fs.readFileSync(file, 'utf8')).toBe('lab edit');
+}));
+
+test('a retried script that the agent must carry out itself is not blamed for an edit made before it', withDir(async cwd => {
+  const { dir, id, pluginRoot, step } = fixture(cwd);
+  fs.writeFileSync(path.join(pluginRoot, 'scripts/state-tmp-sweep.ts'), 'process.exit(1);');
+  expect(await runScriptStep(dir, id, step, pluginRoot)).toEqual({ status: 'failed' });
+  fs.writeFileSync(hermit(cwd, 'HEARTBEAT.md'), 'lab edit');
+  const retried = { ...step, run: 'settings-edit .hermit/config.json set permission_mode auto' };
+  expect(await runScriptStep(dir, id, retried, pluginRoot)).toEqual({ status: 'prose' });
+  expect(nextStep(dir, id, [retried])).toMatchObject({ id: step.id });
+  expect(recordStep(dir, id, { ...retried, kind: 'prose' }, 'done')).toBe('done');
+  expect(notes(dir, id)).toEqual([]);
+  expect(readReceipt(dir, id).at(-1)).toMatchObject({ touched: [], unlisted_files: [] });
+}));
+
+test('undo keeps an edit made while a script step was interrupted', withDir(async cwd => {
+  const { dir, id, pluginRoot, step } = fixture(cwd);
+  const file = hermit(cwd, 'HEARTBEAT.md');
+  const own = hermit(cwd, 'knowledge-schema.md');
+  fs.writeFileSync(file, 'original');
+  fs.writeFileSync(own, 'original');
+  startStep(dir, id, step.id);
+  appendEvent(dir, id, 'step_started', { step_id: step.id, kind: 'script' });
+  fs.writeFileSync(file, 'lab edit');
+  fs.writeFileSync(path.join(pluginRoot, 'scripts/state-tmp-sweep.ts'),
+    `const fs = require('node:fs'); if (process.argv.includes('--check')) process.exit(fs.readFileSync(${JSON.stringify(own)}, 'utf8') === 'script' ? 0 : 1); fs.writeFileSync(${JSON.stringify(own)}, 'script');`);
+  await runScriptStep(dir, id, { ...step, interrupted: true }, pluginRoot);
+  expect(fs.readFileSync(own, 'utf8')).toBe('script');
+  expect(restoreUpgradeFiles(dir, id)).toMatchObject({ files: ['.hermit/knowledge-schema.md'], skipped: ['.hermit/HEARTBEAT.md'] });
+  expect(fs.readFileSync(file, 'utf8')).toBe('lab edit');
+}));
+
+test('a resumed step cut off before its outcome is still checked by the next attempt', withDir(cwd => {
+  const { dir, id, step } = fixture(cwd);
+  const file = hermit(cwd, 'HEARTBEAT.md');
+  ordinary(dir, id, proseOf(step), undefined, () => fs.writeFileSync(file, 'lab file'));
+  fs.writeFileSync(file, 'made by the step');
+  const later = mint(dir, { source: 'evolve' }).attempt_id;
+  expect(isInterrupted(dir, step.id)).toBe(true);
+  expect(resumeStep(dir, later, step.id)).toMatchObject({ answer: 'Manter' });
+  recordStep(dir, later, proseOf(step), 'done');
+  const [{ copy }] = readReceipt(dir, later).at(-1)!.unlisted_files as { copy: string }[];
+  expect(fs.readFileSync(path.join(cwd, copy), 'utf8')).toBe('lab file');
+  expect(isInterrupted(dir, step.id)).toBe(false);
+}));
+
+test('a start record left behind by a crash is not used for the next try', withDir(cwd => {
+  const { dir, id, step } = fixture(cwd);
+  const file = hermit(cwd, 'HEARTBEAT.md');
+  nextStep(dir, id, [proseOf(step)]);
+  // The crash came after the outcome was saved and before its receipt.
+  recordLedgerRow(dir, { step_id: step.id, kind: 'prose', status: 'failed', hash: step.hash, attempt_id: id, touched: [], at: new Date().toISOString() });
+  fs.writeFileSync(file, 'lab file');
+  nextStep(dir, id, [proseOf(step)]);
+  recordStep(dir, id, proseOf(step), 'done');
+  expect(notes(dir, id)).toEqual([]);
+}));
+
+test('a step picked up by a later attempt is checked against its first start', withDir(cwd => {
+  const { dir, id, step } = fixture(cwd);
+  const file = hermit(cwd, 'HEARTBEAT.md');
+  snapshotOperatorFiles(dir, id);
+  fs.writeFileSync(file, 'lab file');
+  nextStep(dir, id, [proseOf(step)]);
+  fs.writeFileSync(file, 'made by the step');
+  const later = mint(dir, { source: 'evolve' }).attempt_id;
+  expect(later).not.toBe(id);
+  nextStep(dir, later, [{ ...proseOf(step), interrupted: true }]);
+  recordStep(dir, later, proseOf(step), 'done');
+  const [{ copy }] = readReceipt(dir, later).at(-1)!.unlisted_files as { copy: string }[];
+  expect(copy).toContain(later);
+  expect(fs.readFileSync(path.join(cwd, copy), 'utf8')).toBe('lab file');
+}));
+
+test('a change made before a step starts is not put down to it', withDir(async cwd => {
+  const { dir, id, pluginRoot, step } = fixture(cwd);
+  snapshotOperatorFiles(dir, id);
+  fs.writeFileSync(hermit(cwd, 'config.json'), '{"always_on":true}');
+  fs.writeFileSync(hermit(cwd, 'HEARTBEAT.md'), 'lab file');
+  nextStep(dir, id, [proseOf(step)]);
+  expect(recordStep(dir, id, proseOf(step), 'done')).toBe('done');
+  fs.writeFileSync(path.join(pluginRoot, 'scripts/state-tmp-sweep.ts'), "console.log('OK');");
+  expect(await runScriptStep(dir, id, { ...step, id: 'hermitd@1.4.52#2' }, pluginRoot)).toEqual({ status: 'done' });
+  expect(readLedger(dir).map(row => row.touched)).toEqual([[], []]);
+  expect(notes(dir, id)).toEqual([]);
+  expect(restoreUpgradeFiles(dir, id)).toEqual({ files: [], skipped: [], operator_edits: [] });
+  expect(fs.readFileSync(hermit(cwd, 'HEARTBEAT.md'), 'utf8')).toBe('lab file');
+}));
+
+test('a file changed while a step waits for its answer is not put down to it', withDir(cwd => {
+  const { dir, id, step } = fixture(cwd);
+  nextStep(dir, id, [proseOf(step)]);
+  const task = ordinary(dir, id, proseOf(step), undefined, () => fs.writeFileSync(hermit(cwd, 'HEARTBEAT.md'), 'lab file'));
+  expect(recordStep(dir, id, { ...proseOf(step), resume_task_id: task }, 'done')).toBe('done');
+  expect(notes(dir, id)).toEqual([]);
+}));
+
+test('a retried step never replaces the copy of an earlier edit', withDir(cwd => {
+  const { dir, id, step } = fixture(cwd);
+  const file = hermit(cwd, 'HEARTBEAT.md');
+  snapshotOperatorFiles(dir, id);
+  fs.writeFileSync(file, 'lab edit');
+  nextStep(dir, id, [proseOf(step)]);
+  fs.writeFileSync(file, 'first try');
+  recordStep(dir, id, proseOf(step), 'failed');
+  nextStep(dir, id, [proseOf(step)]);
+  fs.writeFileSync(file, 'second try');
+  recordStep(dir, id, proseOf(step), 'done');
+  const copies = readReceipt(dir, id).filter(event => event.event === 'step')
+    .map(event => fs.readFileSync(path.join(cwd, (event.unlisted_files as { copy: string }[])[0].copy), 'utf8'));
+  expect(copies).toEqual(['lab edit', 'first try']);
+}));
+
+test('an interrupted step keeps its first record, and without one undo leaves its files alone', withDir(cwd => {
+  const { dir, id, step } = fixture(cwd);
+  const file = hermit(cwd, 'HEARTBEAT.md');
+  nextStep(dir, id, [proseOf(step)]);
+  fs.writeFileSync(file, 'made by the step');
+  nextStep(dir, id, [{ ...proseOf(step), interrupted: true }]);
+  recordStep(dir, id, proseOf(step), 'done');
+  expect(notes(dir, id)).toHaveLength(1);
+
+  // Started by a version that kept no record.
+  const other = mint(dir, { source: 'evolve' }).attempt_id;
+  fs.rmSync(file);
+  snapshotOperatorFiles(dir, other);
+  fs.writeFileSync(file, 'lab file');
+  nextStep(dir, other, [{ ...proseOf(step), interrupted: true }]);
+  recordStep(dir, other, proseOf(step), 'done');
+  expect(restoreUpgradeFiles(dir, other)).toMatchObject({ files: [], skipped: ['.hermit/HEARTBEAT.md'] });
+  expect(fs.readFileSync(file, 'utf8')).toBe('lab file');
+}));
+
+test('a step interrupted under an earlier version finds the copy that version kept in last/', withDir(cwd => {
+  const { dir, id, step } = fixture(cwd);
+  const file = hermit(cwd, 'HEARTBEAT.md');
+  snapshotOperatorFiles(dir, id);
+  const folder = attemptDir(dir, id);
+  fs.writeFileSync(file, 'accepted by an earlier step');
+  fs.mkdirSync(path.join(folder, 'last/.hermit'), { recursive: true });
+  fs.copyFileSync(file, path.join(folder, 'last/.hermit/HEARTBEAT.md'));
+  fs.writeFileSync(path.join(folder, 'hashes.json'), JSON.stringify({ '.hermit/HEARTBEAT.md': { hash: sha256('accepted by an earlier step'), mode: fs.statSync(file).mode & 0o777 } }));
+  fs.writeFileSync(file, 'made by the step');
+  nextStep(dir, id, [{ ...proseOf(step), interrupted: true }]);
+  recordStep(dir, id, proseOf(step), 'done');
+  const [{ copy }] = readReceipt(dir, id).at(-1)!.unlisted_files as { copy: string }[];
+  expect(fs.readFileSync(path.join(cwd, copy), 'utf8')).toBe('accepted by an earlier step');
+}));
+
+test('evolve-steps record returns the unlisted files, so a chat reply can name them', withDir(cwd => {
+  const { dir, id } = fixture(cwd);
+  fs.writeFileSync(path.join(dir, 'config.json'), '{"_hermit_versions":{"hermitd":"1.5.0"}}');
+  const cli = (...args: string[]) => {
+    const run = Bun.spawnSync([process.execPath, path.resolve(import.meta.dir, '../scripts/evolve-steps.ts'), ...args, '--attempt', id],
+      { cwd, env: { ...process.env, AGENT_DIR: dir, CLAUDE_CONFIG_DIR: cwd } });
+    return JSON.parse(run.stdout.toString());
+  };
+  const first = cli('next');
+  fs.writeFileSync(hermit(cwd, 'HEARTBEAT.md'), 'made by the step');
+  expect(cli('record', first.id, 'done')).toEqual({ id: first.id, status: 'done', unlisted_files: [{ file: '.hermit/HEARTBEAT.md', copy: null }] });
+  const second = cli('next');
+  expect(cli('record', second.id, 'skipped')).toEqual({ id: second.id, status: 'skipped' });
 }));
 
 test('a step reads its own plugin root, not the runner core', withDir(cwd => {
@@ -287,17 +483,17 @@ test('a step reads its own plugin root, not the runner core', withDir(cwd => {
   expect(nextStep(dir, id, [prose])).toMatchObject({ text: `Read ${pluginRoot}/skills/hatch/SKILL.md and ${pluginRoot}/x`, plugin_root: pluginRoot });
 }));
 
-test('a prose step written before the step grammar records operator edits without a scope violation', withDir(cwd => {
+test('a prose step written before the step grammar records operator edits without a report', withDir(cwd => {
   const { dir, id, step } = fixture(cwd);
   const legacy: PendingStep = { ...step, kind: 'prose', run: undefined, verify: undefined, legacy_scope: true, text: 'Edit the operator rules' };
   nextStep(dir, id, [legacy]);
   fs.writeFileSync(hermit(cwd, 'INSTRUCTIONS.md'), 'edited by the migration');
   expect(recordStep(dir, id, legacy, 'done')).toBe('done');
   expect(readLedger(dir).at(-1)).toMatchObject({ status: 'done', touched: ['.hermit/INSTRUCTIONS.md'] });
-  expect(readReceipt(dir, id).some(event => event.event === 'scope_violation')).toBe(false);
+  expect(notes(dir, id)).toEqual([]);
 }));
 
-function ordinary(dir: string, id: string, step: PendingStep, resume = 'hermit-evolve/deferred-step.md#resume') {
+function ordinary(dir: string, id: string, step: PendingStep, resume = 'hermit-evolve/deferred-step.md#resume', whileOpen = () => {}) {
   snapshotOperatorFiles(dir, id);
   const options = ['Manter', 'Remover'];
   recordStep(dir, id, step, 'deferred', { deferred: { options } });
@@ -308,6 +504,7 @@ function ordinary(dir: string, id: string, step: PendingStep, resume = 'hermit-e
       resume }),
   }, '') as { id: string };
   appendEvent(dir, id, 'deferred', { step_id: step.id, task_id, generation: 1 });
+  whileOpen();
   mutateTask(dir, 'answer', task_id, { local: true, reply: 'Manter' }, '');
   expect(resumeStep(dir, id, step.id)).toMatchObject({ answer: 'Manter' });
   expect(listTasks(dir, { id: task_id }).total).toBe(1);
@@ -361,23 +558,16 @@ test('a question about an earlier failure is not used for a later one in the sam
   expect(readLedger(dir).map(row => row.status)).toEqual(['failed', 'failed']);
 })));
 
-test('a sparse ordinary link survives another attempt and a second scope question', withDir(cwd => {
+test('a sparse ordinary link survives another attempt', withDir(cwd => {
   const { dir, id, step } = fixture(cwd);
-  const prose = { ...step, kind: 'prose' as const };
-  const task = ordinary(dir, id, prose);
+  const task = ordinary(dir, id, proseOf(step));
   const other = mint(dir, { source: 'evolve' }).attempt_id;
-  nextStep(dir, other, [prose]);
-  fs.writeFileSync(hermit(cwd, 'resident-prompt.md'), 'extra');
-  expect(recordStep(dir, other, { ...prose, resume_task_id: task }, 'done')).toBe('failed');
-  expect(listTasks(dir).total).toBe(2);
-  const scope = readTasks(dir).find(t => t.id !== task)!;
-  mutateTask(dir, 'answer', scope.id, { local: true, reply: 'Keep changes' }, '');
-  resumeStep(dir, other, step.id);
+  nextStep(dir, other, [proseOf(step)]);
+  expect(recordStep(dir, other, { ...proseOf(step), resume_task_id: task }, 'done')).toBe('done');
   expect(listTasks(dir).total).toBe(0);
-  for (const t of readTasks(dir)) {
-    expect(t.closed_actor).toBe('hermit');
-    expect(t.body.split(`Upgrade ${step.id}: done`)).toHaveLength(2);
-  }
+  const [closed] = readTasks(dir);
+  expect(closed.closed_actor).toBe('hermit');
+  expect(closed.body.split(`Upgrade ${step.id}: done`)).toHaveLength(2);
 }));
 
 for (const change of ['done', 'note', 'generation', 'origin', 'unrelated', 'history', 'none']) {
@@ -407,15 +597,12 @@ for (const change of ['done', 'note', 'generation', 'origin', 'unrelated', 'hist
   }));
 }
 
-test('CLI retries a failed task write without restoring or recording twice', withDir(cwd => {
+test('CLI retries a failed task write without recording twice', withDir(cwd => {
   const { dir, id, step } = fixture(cwd);
-  const prose = { ...step, kind: 'prose' as const };
-  const file = hermit(cwd, 'resident-prompt.md');
-  fs.writeFileSync(file, 'original');
-  nextStep(dir, id, [prose]);
-  fs.writeFileSync(file, 'extra');
-  recordStep(dir, id, prose, 'done');
-  mutateTask(dir, 'answer', readTasks(dir)[0].id, { local: true, reply: 'Revert changes' }, '');
+  ordinary(dir, id, step);
+  // The step was recorded and the task write after it was lost.
+  recordLedgerRow(dir, { ...readLedger(dir)[0], status: 'done', at: new Date().toISOString() });
+  appendEvent(dir, id, 'step', { step_id: step.id, status: 'done', hash: step.hash });
   const resume = (key: string, attempt: string) => {
     const run = Bun.spawnSync([process.execPath, path.resolve(import.meta.dir, '../scripts/evolve-steps.ts'),
       'resume', key, '--attempt', attempt], { cwd, env: { ...process.env, AGENT_DIR: dir } });
@@ -426,18 +613,15 @@ test('CLI retries a failed task write without restoring or recording twice', wit
   let result;
   try { result = resume(step.id, id); } finally { releaseLock(lock); }
   expect(result).toEqual({ exit: 1, data: { error: `decision_close_failed:${step.id} ${id}` } });
-  expect(fs.readFileSync(file, 'utf8')).toBe('original');
   expect(listTasks(dir).total).toBe(1);
   const ledger = readLedger(dir);
   const receipt = readReceipt(dir, id);
-  fs.writeFileSync(file, 'later');
   const [key, attempt] = result.data.error.split(':')[1].split(' ');
-  for (let i = 0; i < 2; i++) expect(resume(key, attempt)).toMatchObject({ exit: 0, data: { status: 'reverted' } });
+  for (let i = 0; i < 2; i++) expect(resume(key, attempt)).toMatchObject({ exit: 0, data: { status: 'done' } });
   expect(listTasks(dir).total).toBe(0);
   expect(readTasks(dir)[0].body.split('Upgrade ')).toHaveLength(2);
   expect(readLedger(dir)).toEqual(ledger);
   expect(readReceipt(dir, id)).toEqual(receipt);
-  expect(fs.readFileSync(file, 'utf8')).toBe('later');
 }));
 
 for (const proof of ['complete', 'missing', 'wrong hash', 'rollback', 'late answer']) {
@@ -459,31 +643,6 @@ for (const proof of ['complete', 'missing', 'wrong hash', 'rollback', 'late answ
     expect(readLedger(dir)).toHaveLength(2);
   }));
 }
-
-test('reverting a second audit leaves the first protected restoration open', withDir(cwd => {
-  // Mint in reverse order to exercise the protected branch independently of creation time.
-  const { dir, id: other, step } = fixture(cwd);
-  const id = mint(dir, { source: 'evolve' }).attempt_id;
-  const prose = { ...step, kind: 'prose' as const };
-  const operator = hermit(cwd, 'INSTRUCTIONS.md');
-  fs.writeFileSync(operator, 'original');
-  function violate(attempt: string, file: string) {
-    nextStep(dir, attempt, [prose]);
-    fs.writeFileSync(file, 'outside scope');
-    expect(recordStep(dir, attempt, prose, 'done')).toBe('failed');
-    const task = readTasks(dir).find(t => t.waiting_on)!;
-    mutateTask(dir, 'answer', task.id, { local: true, reply: 'Revert changes' }, '');
-    return task.id;
-  }
-  const first = violate(id, operator);
-  expect(resumeStep(dir, id, step.id)).toMatchObject({ status: 'operator_edit_required' });
-  const second = violate(other, hermit(cwd, 'resident-prompt.md'));
-  expect(resumeStep(dir, other, step.id)).toMatchObject({ status: 'reverted' });
-  resumeStep(dir, other, step.id);
-  expect(fs.readFileSync(operator, 'utf8')).toBe('outside scope');
-  expect(listTasks(dir).rows.map(t => t.id)).toEqual([first]);
-  expect(listTasks(dir, { all: true, id: second }).rows[0].closed_by).toBe('confirmed');
-}));
 
 test('each ordinary deferral binds to the application immediately following it', withDir(cwd => {
   const { dir, id, pluginRoot } = fixture(cwd);

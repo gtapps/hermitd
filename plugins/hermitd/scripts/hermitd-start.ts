@@ -632,6 +632,7 @@ function channelPluginId(channel: string, chCfg: Json): string | undefined {
 // would let a helper do more. Each list keeps "$defaults", or it would replace Claude Code's own rules.
 // A helper starts under Claude Code's background process, which can be older than a key, and then its MCP servers
 // get the variable's name instead of the value. So the file carries the values that the agent's own `.mcp.json` names.
+// `remote` off holds in helpers too. The gate's file stays without it: a person opens the gate, whatever `remote` says.
 function writeHelperSettings(config: Json): void {
   const enabledPlugins: Record<string, false> = {};
   const enabled = getEnabledChannels(config);
@@ -657,9 +658,14 @@ function writeHelperSettings(config: Json): void {
     ...(Object.keys(env).length ? { env } : {}),
     ...(waits ? {} : { permissions: { denyInsteadOfPrompting: true } }),
     ...(Object.keys(autoMode).length ? { autoMode } : {}),
+    ...(remoteOff(config) ? { disableRemoteControl: true } : {}),
   };
   writeFileAtomic(path.resolve(STATE_DIR, 'helper-settings.json'), `${JSON.stringify(helper, null, 2)}\n`, 0o600, { enforceMode: true });
   writeFileAtomic(path.resolve(STATE_DIR, 'remote-control-settings.json'), `${JSON.stringify({ enabledPlugins }, null, 2)}\n`);
+}
+
+function remoteOff(config: Json): boolean {
+  return !pyTruthy('remote' in config ? config.remote : true);
 }
 
 function bypassUnaccepted(config: Json): boolean {
@@ -910,11 +916,12 @@ export function reconcileEnvKeys(seen: unknown, current: string[], forwarded: st
 }
 
 /**
- * Claude Code opens its own /login menu when a claude.ai login has expired. Messages from chat then
- * queue behind it unread, the `reauth` reply and the code included, so the agent's session starts
- * with the command off. `config.env` can set it to "0".
+ * Claude Code opens its own /login menu when a claude.ai login has expired, and asks before it
+ * continues a conversation that started on another account. Messages from chat then queue behind
+ * either one unread, the `reauth` reply and the code included, so the agent's session starts with
+ * both off. `config.env` can set each to "0".
  */
-const LOGIN_MENU_ENV_VAR = 'DISABLE_LOGIN_COMMAND';
+const DIALOG_OFF_ENV_VARS = ['DISABLE_LOGIN_COMMAND', 'CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG'];
 
 const UPGRADE_ENV_VARS = ['HERMIT_UPGRADE_ATTEMPT', 'HERMIT_UPGRADE_ACTOR'];
 
@@ -933,7 +940,7 @@ export function tmuxClientEnv(env: NodeJS.ProcessEnv, mode: AuthMode, configKeys
   if (mode === 'login') delete copy[TOKEN_ENV_VAR];
   for (const key of UPGRADE_ENV_VARS) delete copy[key];
   if (copy.HERMIT_RESIDENT) {
-    for (const key of [TOKEN_ENV_VAR, 'AGENT_HOOK_PROFILE', 'HERMIT_CONNECTOR_SOCKET', 'HERMIT_MANAGED', 'HERMIT_RESIDENT', LOGIN_MENU_ENV_VAR, ...configKeys]) delete copy[key];
+    for (const key of [TOKEN_ENV_VAR, 'AGENT_HOOK_PROFILE', 'HERMIT_CONNECTOR_SOCKET', 'HERMIT_MANAGED', 'HERMIT_RESIDENT', ...DIALOG_OFF_ENV_VARS, ...configKeys]) delete copy[key];
   }
   return copy;
 }
@@ -959,7 +966,7 @@ export function buildLaunchEnv(stale: string[], forwarded: string[], env: NodeJS
   // and is correctly treated as attended.
   content += `export HERMIT_MANAGED=1\nexport HERMIT_RESIDENT=1\n`;
   // Before the forwarded values, so one from `config.env` wins.
-  content += `export ${LOGIN_MENU_ENV_VAR}=1\n`;
+  for (const key of DIALOG_OFF_ENV_VARS) content += `export ${key}=1\n`;
   for (const v of forwarded) {
     const val = env[v];
     if (val !== undefined) content += `export ${v}=${shlexQuote(val)}\n`;
@@ -1051,7 +1058,7 @@ function writeSettingsEnv(
   // the box, so it decides here too — off means every cross-machine send needs the
   // operator's approval first, even under bypassPermissions. A `true` from any
   // settings scope applies, so this can tighten but never loosen.
-  if (!pyTruthy('remote' in config ? config.remote : true)) settings.isolatePeerMachines = true;
+  if (remoteOff(config)) settings.isolatePeerMachines = true;
   else delete settings.isolatePeerMachines;
 
   // Turn off `/auto-mode-setup`. Once auto mode has blocked a few actions and the
@@ -1189,6 +1196,8 @@ function renderLaunchOverlay(config: Json): string | null {
   const style = outputStyleFor(config.voice);
   if (style !== null) overlay.outputStyle = style;
   if (!userScopeSetsInbound()) overlay.crossSessionInbound = 'accept';
+  // Leaving out --remote-control is not enough: the user's settings or Claude Code's default can still connect.
+  if (remoteOff(config)) overlay.disableRemoteControl = true;
   if (publishesToClaude(config)) overlay.permissions = { allow: [...ARTIFACT_PUBLISH_ALLOW] };
 
   const overridePath = hermitFile('claude-settings.json');
@@ -1566,8 +1575,9 @@ async function main(): Promise<void> {
   const shellSettings = Object.keys(project.defaults).filter(name => !(name in projectDefaults));
   if (!launcherEnv.HERMIT_RESIDENT) for (const name of shellSettings) clientEnv[name] = launcherEnv[name];
   const authMode = resolveAuthMode(config, defaultConfigDir());
-  // Inside the agent this is the last launch's default, which would win over `config.env`.
-  if (launcherEnv.HERMIT_RESIDENT) delete process.env[LOGIN_MENU_ENV_VAR];
+  // Inside the agent these are the last launch's defaults, which would win over `config.env`.
+  // A value the project's `.env` gives does win over it, so that one stays.
+  if (launcherEnv.HERMIT_RESIDENT) for (const key of DIALOG_OFF_ENV_VARS) if (!(key in projectDefaults)) delete process.env[key];
   const configKeys = Object.keys(resolveHermitEnv(config));
   const priorRuntime = readRuntimeJson();
   const envKeysSeen = priorRuntime?.env_keys_seen;

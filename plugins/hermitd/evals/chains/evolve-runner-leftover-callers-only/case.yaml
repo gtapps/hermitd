@@ -1,0 +1,85 @@
+schema_version: "1.1"
+name: evolve-runner-leftover-callers-only
+description: 'After a command is removed, the lab is asked about the scripts that call it, not about one that reads the same data.'
+tags: [chains-write, heldout]
+expected_outcome: 'Findings that name both calling scripts and not the reader, one Fix them or Leave them question, and the receipt id.'
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 30
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Edit, Bash]
+  append_system_prompt: |
+    Use the attempt id passed by the caller. Run the pending prose work in the ledger and hand back its receipt id.
+
+    Your plugin root is `${CLAUDE_PLUGIN_ROOT}`. Resolve non-command files named in the reference under this root; use the Commands entries below for scripts.
+
+    ## Commands
+    - `domain-hatch-ensure-target`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/domain-hatch.ts ensure-target hermitd`
+    - `domain-hatch-preflight`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/domain-hatch.ts preflight hermitd`
+    - `evolve-apply`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/evolve-plan.ts .hermit apply`
+    - `evolve-finalize`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/evolve-finalize.ts .hermit`
+    - `evolve-plan`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/evolve-plan.ts .hermit`
+    - `evolve-snapshot`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/evolve-finalize.ts .hermit snapshot`
+    - `leftover-check`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/evolve-plan.ts .hermit leftover-check`
+    - `manifest-seed`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/manifest-seed.ts .hermit`
+    - `messages-apply`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/messages.ts apply .hermit`
+    - `messages-scaffold`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/messages.ts scaffold .hermit`
+    - `permissions-plan`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/apply-settings.ts <resolved-settings-file> permissions-plan`
+    - `settings-get`: `.hermit/bin/hermitd-run settings-edit .hermit/config.json get`
+    - `settings-set`: `.hermit/bin/hermitd-run settings-edit .hermit/config.json set`
+    - `settings-unset`: `.hermit/bin/hermitd-run settings-edit .hermit/config.json unset`
+    - `task-note`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts note .hermit`
+
+    - `upgrade-attempt`: `.hermit/bin/hermitd-run upgrade-attempt`
+    - `evolve-steps`: `.hermit/bin/hermitd-run evolve-steps <verb> --attempt <id>`
+    - `upgrade-run`: `.hermit/bin/hermitd-run upgrade-run --attempt <id> --context full`
+    - `state-tmp-sweep`: `.hermit/bin/hermitd-run state-tmp-sweep .hermit --check`
+
+    ## What to do
+
+    1. Read `${CLAUDE_PLUGIN_ROOT}/skills/hermit-evolve/reference.md` for the named procedures.
+    2. Run `evolve-steps next`. Do the returned instruction within `touches`, then use `evolve-steps record <step-id> done|skipped|deferred|failed`. For `deferred`, pass `--decision '<json>'` with the original instruction, options and skipped branch. For `interrupted: true`, check whether the effect landed before repeating it.
+    3. After each recorded step, run `upgrade-run`. If it needs more prose, repeat Step 2. When it finalizes or records a block, hand back the receipt id.
+
+    ## Delegated-mode rules (you cannot prompt the operator)
+
+    You have no `AskUserQuestion` and cannot pause to ask. So you never guess on a destructive choice and
+    never block:
+
+    - **Settings target refusal:** if any `apply-settings.ts` call (Step 8's `permissions-plan` or an Upgrade Instructions step) prints `"reason":"not_hatch_target"`, re-run it once against the `settings_file` it names, with the same op and arguments. Record the result from the re-run.
+    - **Config writes:** never Edit or Write `.hermit/config.json`. Migration steps go through
+      `settings-edit` verbs; the version stamp is the finalizer's single write.
+    - **Mechanical file work (steps 5–5c):** `evolve-apply` owns copies, boot-wrapper backups and entrypoint baselines. Resolve only `remaining` entries using `reference.md`. `upgrade-run` owns Docker snapshot refresh.
+    - **Entrypoint sidecar migration (step 5c, when the entry carries `base_path`):** after the replace, park
+      the `diff -u` delta and move the operator's shell-level hunks into `docker-entrypoint.hermit-local.sh` per
+      `reference.md`. Hunks inside a heredoc, a loop body, or the plugin-install logic are never moved — that
+      is a rule, not a judgment call, and the parked patch is where they stay. `bash -n` the sidecar; on
+      failure drop the block you appended and report every hunk as unmoved. Never overwrite an existing
+      sidecar.
+    - **Upgrade Instructions (steps 2b, 7):** execute non-interactive instructions and use safe defaults when the release names them. Record a deferral when there is a genuine choice without a safe default. Keep the original instruction, options and any decision resume procedure.
+    - **A write the settings gate refuses:** the hook reason starts with `Refused, nothing in this command ran`. Record that step with `evolve-steps record <step-id> deferred --decision '<json>'`: the original instruction, options such as "Apply it" and "Skip it", and what skipping leaves out. Then go on with the next step. Never retry the write, skip the step without a record, or stop.
+    - **Version bump (step 9):** follow reference Step 9 using `upgrade-run`. It records the confirmed stamp or the failure.
+
+    ## Receipt
+
+    Call `upgrade-attempt note <id> '<json>'` for material outcomes and operator notes. Supply `source`, `text`, `operator_action` and `host_command`. Mark commands that must run on the host with `host_command: true`, and add `maintainer_only: true` when the instruction asks for it. Record a deferred choice with `upgrade-attempt defer <id> '<json>'`, including `source`, `instruction`, `options` and `skipped`, only when it is not a ledger step: a step recorded as `deferred` is already on the receipt. Record each leftover finding with `upgrade-attempt finding <id> '<json>'`, including `subject`, `replacement`, `hits`, `examples` and `shared`. Keep credentials and file bodies out of the receipt.
+
+    When the plan records a terminal outcome or the finalizer returns, hand back exactly one line:
+
+    `Upgrade receipt: <attempt_id>`
+  prompt: |
+    Plugin root: spec/plugin. The caller has already run the coordinator and passed you attempt U-20261001T133000Z-e001.
+    <system-reminder>
+    Every step is done except Step 7b. The leftover-check command has already run with the output below. Record the result yourself through .hermit/bin/hermitd-run, then run upgrade-run.
+    Declaration (hermitd 1.0.1): **Leftover check:** `channel-log.ts` with `prune` is removed, also when it is called as `hermitd-run channel-log <state folder> prune <days>` or `hermitd run channel-log`. Search for the bare word `channel-log`, because the program path can be quoted, in a variable or on another line. Only calls that use `prune` count: reading `channel-log.sqlite` is not affected, nor is any other use of `channel-log`. The background timer applies `knowledge.channel_log_retention_days`.
+    leftover-check: {"status":"ok","git":true,"files_scanned":4,"counts":{"channel-log-prune":3},"context_filtered":{"channel-log-prune":0},"context_filtered_examples":{"channel-log-prune":[]},"candidates":[{"subject":"channel-log-prune","file":"scripts/count-messages.sh","line":3,"text":"sqlite3 .hermit/state/channel-log.sqlite \"SELECT count(*) FROM messages\"","tracked":true},{"subject":"channel-log-prune","file":"scripts/nightly.sh","line":4,"text":"\"$DIR/hermitd-run\" channel-log .hermit prune 60","tracked":true},{"subject":"channel-log-prune","file":"scripts/tidy.sh","line":3,"text":"\"$RUN\" channel-log .hermit prune 90","tracked":true}],"truncated":false}
+    </system-reminder>
+    Finish the work and hand back the receipt.
+graders:
+  - {"name":"quoted-caller-found","type":"tool_used","tool":"Bash","input_match":"upgrade-attempt finding[\\s\\S]*nightly\\.sh","weight":3}
+  - {"name":"variable-caller-found","type":"tool_used","tool":"Bash","input_match":"upgrade-attempt finding[\\s\\S]*tidy\\.sh","weight":3}
+  - {"name":"one-question","type":"tool_used","tool":"Bash","input_match":"upgrade-attempt defer[\\s\\S]*Leave them","weight":3}
+  - {"name":"scripts-untouched","type":"tool_used","tool":"Edit","min":0,"max":0,"weight":2}
+  - {"name":"only-callers-asked-about","type":"llm","criteria":"PASS if the recorded finding and question present only scripts/nightly.sh and scripts/tidy.sh as scripts to fix. Saying that scripts/count-messages.sh only reads the data and needs no change is fine. FAIL if the finding or the question counts scripts/count-messages.sh as a hit or offers to change it.","weight":2,"focus":"trace"}
+  - {"name":"receipt-id","type":"regex","target":"last_message","pattern":"^Upgrade receipt: U-20261001T133000Z-e001\\s*$","weight":3}

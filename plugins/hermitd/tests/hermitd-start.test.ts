@@ -918,6 +918,16 @@ describe('buildClaudeCommand channel resolution', () => {
     }
   });
 
+  test('remote off turns Remote Control off for helpers, never for the gate', async () => {
+    const boot = async (config: any) => {
+      await runBuildClaudeCommand(config, CLAUDE_FETCH_FAILS);
+      expect(JSON.parse(fs.readFileSync('.hermit/state/remote-control-settings.json', 'utf8'))).toEqual({ enabledPlugins: {} });
+      return JSON.parse(fs.readFileSync('.hermit/state/helper-settings.json', 'utf8'));
+    };
+    for (const remote of [false, null]) expect((await boot({ remote })).disableRemoteControl).toBe(true);
+    for (const config of [{ remote: true }, {}]) expect(await boot(config)).not.toContainKey('disableRemoteControl');
+  });
+
   test('helpers refuse a prompt at once unless the lab lets them wait', async () => {
     for (const [own, waits] of [[undefined, false], [{ permissions: { denyInsteadOfPrompting: true } }, false], [{ permissions: { ask: ['Bash(x)'] } }, false], [{ permissions: { denyInsteadOfPrompting: false } }, true]] as const) {
       if (own) fs.writeFileSync('.hermit/claude-settings.json', JSON.stringify(own));
@@ -1759,6 +1769,27 @@ describe('renderLaunchOverlay', () => {
     expect(JSON.stringify(hooks)).not.toContain('${CLAUDE_PLUGIN_ROOT}');
     renderLaunchOverlay({});
     expect(readOverlay().hooks).toEqual(hooks);
+  });
+
+  test('remote off turns Remote Control off, and turning it back on drops the key', () => {
+    for (const remote of [false, null]) {
+      renderLaunchOverlay({ remote });
+      expect(readOverlay().disableRemoteControl).toBe(true);
+    }
+    for (const config of [{ remote: true }, {}]) {
+      renderLaunchOverlay(config);
+      expect(readOverlay()).not.toContainKey('disableRemoteControl');
+    }
+  });
+
+  test("the operator's own disableRemoteControl survives while remote is on, and cannot undo remote off", () => {
+    fs.mkdirSync('.hermit', { recursive: true });
+    fs.writeFileSync('.hermit/claude-settings.json', JSON.stringify({ disableRemoteControl: true }));
+    renderLaunchOverlay({ remote: true });
+    expect(readOverlay().disableRemoteControl).toBe(true);
+    fs.writeFileSync('.hermit/claude-settings.json', JSON.stringify({ disableRemoteControl: false }));
+    renderLaunchOverlay({ remote: false });
+    expect(readOverlay().disableRemoteControl).toBe(true);
   });
 
   test('always carries the settings soft_deny guard, with $defaults intact', () => {
@@ -2750,7 +2781,7 @@ describe('tmux client environment and launch file', () => {
   });
 
   test("a start from inside the agent drops what the agent's launch file exported", () => {
-    const inside = { PATH: '/bin', HERMIT_RESIDENT: '1', HERMIT_MANAGED: '1', CLAUDE_CODE_OAUTH_TOKEN: 't', AGENT_HOOK_PROFILE: 'strict', HERMIT_CONNECTOR_SOCKET: '/s', DISABLE_LOGIN_COMMAND: '1', CFG_KEY: 'v' };
+    const inside = { PATH: '/bin', HERMIT_RESIDENT: '1', HERMIT_MANAGED: '1', CLAUDE_CODE_OAUTH_TOKEN: 't', AGENT_HOOK_PROFILE: 'strict', HERMIT_CONNECTOR_SOCKET: '/s', DISABLE_LOGIN_COMMAND: '1', CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG: '1', CFG_KEY: 'v' };
     expect(tmuxClientEnv(inside, 'token', ['CFG_KEY'])).toEqual({ PATH: '/bin' });
   });
 
@@ -2770,11 +2801,11 @@ describe('tmux client environment and launch file', () => {
     expect(content).not.toContain('unset CLAUDE_CODE_OAUTH_TOKEN');
   });
 
-  test("the agent's session starts without Claude Code's own sign-in menu, unless config.env turns it on", () => {
-    const value = (content: string) => spawnSync('sh', ['-c', `${content}printf %s "$DISABLE_LOGIN_COMMAND"`], { encoding: 'utf8' }).stdout;
+  test.each(['DISABLE_LOGIN_COMMAND', 'CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG'])("the agent's session starts with %s=1, unless config.env sets it to 0", (name) => {
+    const value = (content: string) => spawnSync('sh', ['-c', `${content}printf %s "$${name}"`], { encoding: 'utf8' }).stdout;
     expect(value(buildLaunchEnv([], FORWARDED, added, 'login'))).toBe('1');
-    expect(value(buildLaunchEnv([], [...FORWARDED, 'DISABLE_LOGIN_COMMAND'], { ...added, DISABLE_LOGIN_COMMAND: '0' }, 'login'))).toBe('0');
-    expect(value(buildLaunchEnv(['DISABLE_LOGIN_COMMAND'], FORWARDED, added, 'login'))).toBe('1');
+    expect(value(buildLaunchEnv([], [...FORWARDED, name], { ...added, [name]: '0' }, 'login'))).toBe('0');
+    expect(value(buildLaunchEnv([name], FORWARDED, added, 'login'))).toBe('1');
   });
 
   test('a sign-in agent unsets the setup token before the exports', () => {

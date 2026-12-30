@@ -378,6 +378,11 @@ test('worktree_gate must be a boolean', () => {
   expect(validate({ worktree_gate: 'off' }).errors).toContain('worktree_gate: expected boolean, got string');
 });
 
+test('notices.auto_mode must be a boolean', () => {
+  expect(validate({ notices: { auto_mode: true } }).errors.filter(e => e.startsWith('notices'))).toEqual([]);
+  expect(validate({ notices: { auto_mode: 'on' } }).errors).toContain('notices.auto_mode: expected boolean, got string');
+});
+
 test('notices.prompt_waiting must be a boolean', () => {
   expect(validate({ notices: { prompt_waiting: false } }).errors.filter(e => e.startsWith('notices'))).toEqual([]);
   expect(validate({ notices: { prompt_waiting: 'off' } }).errors).toContain('notices.prompt_waiting: expected boolean, got string');

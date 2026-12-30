@@ -29,7 +29,7 @@ try {
   };
   for (;;) {
     // The prompt it answers is over, so the relay's late delivery decides. A chat without one gets it as an ordinary reply.
-    const late = process.env.HERMIT_LATE === '1' ? await deferredReply(feeder, { chat_id: chatId, text, reply_to, thread_id: thread }) : undefined;
+    const late = process.env.HERMIT_LATE === '1' ? await deferredReply(config, feeder, { chat_id: chatId, text, reply_to, thread_id: thread }) : undefined;
     if (typeof late === 'string') {
       if (late !== 'pending' && !late.startsWith('sent')) throw new Error(late);
       break;
