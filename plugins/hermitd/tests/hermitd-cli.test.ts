@@ -36,6 +36,7 @@ exit \${WRAPPER_EXIT:-0}
   const p = project('demo');
   for (const [dir, label] of [[core, 'old'], [fresh, 'fresh']]) {
     write(path.join(dir, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'hermitd', version: '1' }));
+    fs.mkdirSync(path.join(dir, 'state-templates/bin'), { recursive: true });
     write(path.join(dir, 'scripts/hermitd-docker.sh'), `printf '%s|%s|%s\\n' '${label}' "$PWD" "$*" >> "$CALLS"\n`);
     write(path.join(dir, 'scripts/hermitd-update.sh'), `printf 'host|%s|%s\\n' "$PWD" "$*" >> "$CALLS"\n`);
     const approval = path.resolve(import.meta.dir, '../scripts/approve.ts');
@@ -128,6 +129,12 @@ test('a clone gets its missing commands back from its own installed core, and ke
   await f.run(['stop', 'demo']);
   expect(f.calls()).toContain('restored-hermitd-stop|\n');
   expect(fs.readFileSync(path.join(bin, 'hermitd-run'), 'utf8')).toBe('mine');
+
+  // A folder that lost only some of them is completed too.
+  fs.rmSync(path.join(bin, 'hermitd-run')); await f.run(['stop', 'demo']);
+  expect(fs.readFileSync(path.join(bin, 'hermitd-run'), 'utf8')).toContain('restored-hermitd-run');
+  fs.rmSync(path.join(bin, 'hermitd-start')); await f.run(['install'], f.p);
+  expect(fs.existsSync(path.join(bin, 'hermitd-start'))).toBe(true);
 
   fs.rmSync(bin, { recursive: true });
   expect((await f.run(['install'], f.p)).stdout).toBe('OK\n');

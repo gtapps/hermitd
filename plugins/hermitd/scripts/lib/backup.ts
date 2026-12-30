@@ -515,6 +515,8 @@ export function syncMemoryMirror(hermitDir: string, configDir: string, root: str
   // A missing source says nothing about the saved copy, which may then be the only one left.
   const memSrc = location.kind === 'default' && fs.existsSync(location.dir) ? location.dir : null;
   const transcripts = include.includes('transcripts');
+  // Only the link goes, never what it leads to.
+  if (fs.lstatSync(dest, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(dest);
   for (const name of fs.existsSync(dest) ? fs.readdirSync(dest) : []) {
     const replaced = name === 'memory' ? memSrc !== null : !transcripts || fs.existsSync(src);
     if (replaced) fs.rmSync(path.join(dest, name), { recursive: true, force: true });

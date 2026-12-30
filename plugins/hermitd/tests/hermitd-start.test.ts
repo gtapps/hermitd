@@ -2869,6 +2869,31 @@ test('--no-tmux interactive launch drops the upgrade attempt and actor', () => {
   expect(fs.readFileSync('launch-env', 'utf8')).toBe('unset:unset');
 }, 15000);
 
+test('a first start that cannot put the saved memory back starts nothing, and the next one tries again', () => {
+  fs.writeFileSync('.hermit/config.json', '{"timezone":"UTC","auto_session":false,"backup":{"folder":"agent"}}');
+  fs.mkdirSync('.hermit/memory-mirror/memory', { recursive: true });
+  fs.writeFileSync('.hermit/memory-mirror/memory/MEMORY.md', 'saved\n');
+  fs.writeFileSync('claude', '#!/bin/sh\n[ "$HERMIT_RESIDENT" = 1 ] && touch launched\nexit 0\n', { mode: 0o755 });
+  const start = () => {
+    const child = Bun.spawnSync([process.execPath, HERMIT_START_TS, '--no-tmux'], {
+      cwd: tmpdir,
+      env: { HOME: tmpdir, CLAUDE_CONFIG_DIR: path.join(tmpdir, 'profile'), PATH: `${tmpdir}:${path.dirname(process.execPath)}:/usr/bin:/bin` },
+    });
+    return { code: child.exitCode, output: child.stdout.toString() + child.stderr.toString() };
+  };
+  const projects = path.join(tmpdir, 'profile/projects');
+  fs.mkdirSync(path.dirname(projects), { recursive: true });
+  fs.writeFileSync(projects, 'in the way');
+  const failed = start();
+  expect(failed.code, failed.output).toBe(1);
+  expect(failed.output).toContain('The saved memory could not be put back');
+  expect(fs.existsSync('launched')).toBe(false);
+  fs.rmSync(projects);
+  const second = start();
+  expect(second.output).toContain('Memory: restored');
+  expect(fs.existsSync('launched')).toBe(true);
+}, 15000);
+
 for (const previous of ['no record', 'a previous session'] as const) {
   test(`tmux launch over ${previous} marks the session as not begun, and a failed launch undoes it`, () => {
     const file = '.hermit/state/runtime.json';

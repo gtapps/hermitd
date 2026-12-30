@@ -243,7 +243,7 @@ Claude Code keeps the memory in its own configuration folder, and the nightly sa
 | Where it is | What happens |
 |---|---|
 | Inside the agent's folder, for example `.hermit/memory/` | Git carries it like any other file, so there is no second copy, and a clone has it already. |
-| Outside the agent's folder, or in a folder Git ignores | It is not saved, put back or tidied by the nightly dream, because other projects may keep their notes there. The start output, `hermitd doctor --full` and `hermitd run backup status` say so. Back it up yourself. |
+| Outside the agent's folder, or in a folder Git ignores | It is not saved, put back or tidied by the nightly dream, because other projects may keep their notes there. The start output, `hermitd doctor --full` and `hermitd run backup status` say so. Back it up yourself. A folder Git ignores inside the agent's folder is still in the [private copy](#the-private-copy). |
 
 Set it in `.claude/settings.json` or `.claude/settings.local.json`. A value in `.hermit/claude-settings.json` reaches only the main session, so helpers would use another folder. The path must be absolute or start with `~/`: Claude Code ignores any other, without a warning. A folder that an organization sets in its managed settings is not recognized here.
 

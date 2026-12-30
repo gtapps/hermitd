@@ -140,6 +140,16 @@ describe('backup run', () => {
     expect(fs.readdirSync(path.join(saved, 'memory'))).toEqual(['new.md']);
   });
 
+  test('a linked memory-mirror loses only the link', async () => {
+    const f = fixture();
+    const archive = freshDir();
+    write(archive, 'memory/notes.md', 'mine\n');
+    fs.symlinkSync(archive, path.join(f.hermit, 'memory-mirror'));
+    expect((await run(f)).exitCode).toBe(0);
+    expect(fs.readdirSync(path.join(archive, 'memory'))).toEqual(['notes.md']);
+    expect(trackedFiles(f.root)).toContain('.hermit/memory-mirror/memory/MEMORY.md');
+  });
+
   test('a chosen memory folder is never copied: Git carries one inside, and one outside is named as not saved', async () => {
     const f = fixture();
     await run(f);

@@ -59,6 +59,9 @@ describe('doctor: backup', () => {
     try {
       expect(fixture({ ...HOURLY, remote: null }, { version: 1, last_success_at: iso(10 * 60_000) }))
         .toMatchObject({ status: 'ok', detail: expect.stringContaining('the memory is in /srv/notes') });
+      // Another backup problem does not hide it.
+      expect(fixture({ ...HOURLY, remote: null }, { version: 1, last_success_at: iso(10 * 60_000), copy_low_disk: true }))
+        .toMatchObject({ status: 'warn', detail: expect.stringMatching(/nearly full.*the memory is in \/srv\/notes/) });
     } finally {
       if (prior === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = prior;
     }

@@ -1546,7 +1546,9 @@ function settleMemory(config: Json, firstStart: boolean): void {
   try {
     if (restoreMemoryMirror(dir, defaultConfigDir(), config)) console.log('[hermit] Memory: restored from .hermit/memory-mirror/');
   } catch (error: any) {
-    console.log(`[hermit] WARNING: the saved memory was not restored: ${error?.message ?? error}. Copy it before the next nightly save (docs/backup.md).`);
+    // A start without it would count as the first one, and the nightly save would replace the saved copy.
+    console.log(`[hermit] The saved memory could not be put back: ${error?.message ?? error}. The agent was not started. Fix this and start it again, or remove .hermit/memory-mirror/ to start without that memory.`);
+    process.exit(1);
   }
 }
 

@@ -2903,29 +2903,29 @@ function checkBackup(p: DoctorPaths = PATHS) {
       if (missed) {
         const what = status?.last_result ? `${status.last_result}${status.last_error ? `: ${status.last_error}` : ''}` : 'no run recorded';
         const since = Number.isFinite(successMs) ? `last success ${Math.round((Date.now() - successMs) / 3600000)}h ago` : 'never succeeded';
-        return { id, status: 'warn', detail: `backup: two scheduled runs missed; ${since} (${what}). Run .hermit/bin/hermitd-run backup run (docs/backup.md)` };
+        return { id, status: 'warn', detail: `backup: two scheduled runs missed; ${since} (${what}). Run .hermit/bin/hermitd-run backup run (docs/backup.md)${memory}` };
       }
     }
 
     if (pushBroken) {
       const detail = status.push === 'diverged'
-        ? 'backup: commits are landing locally but the remote has diverged — reconcile manually (docs/backup.md)'
-        : `backup: push failing (${status.consecutive_push_failures}× in a row); ${status.last_push_error ?? 'no detail'}. Run .hermit/bin/hermitd-run backup run (docs/backup.md)`;
+        ? `backup: commits are landing locally but the remote has diverged: reconcile manually (docs/backup.md)${memory}`
+        : `backup: push failing (${status.consecutive_push_failures}× in a row); ${status.last_push_error ?? 'no detail'}. Run .hermit/bin/hermitd-run backup run (docs/backup.md)${memory}`;
       return { id, status: 'warn', detail };
     }
 
     if (backup.remote && backup.push === true && repo !== 'own') {
-      return { id, status: 'warn', detail: `backup: backup.remote is set but nothing is sent there${only}. Unset backup.remote if that is meant` };
+      return { id, status: 'warn', detail: `backup: backup.remote is set but nothing is sent there${only}. Unset backup.remote if that is meant${memory}` };
     }
 
     if (!Number.isFinite(successMs)) {
       return { id, status: 'ok', detail: `backup: first run pending${only}${memory}` };
     }
     if (status.copy_low_disk) {
-      return { id, status: 'warn', detail: 'backup: the disk is nearly full, so the private copy holds only the agent\'s own files and state. Free some space (docs/backup.md)' };
+      return { id, status: 'warn', detail: `backup: the disk is nearly full, so the private copy holds only the agent's own files and state. Free some space (docs/backup.md)${memory}` };
     }
     if (status.copy_skipped?.length) {
-      return { id, status: 'warn', detail: `backup: ${status.copy_skipped.length} path(s) could not be read for the private copy, first ${status.copy_skipped[0]}. No older copy is removed until they can be (docs/backup.md)` };
+      return { id, status: 'warn', detail: `backup: ${status.copy_skipped.length} path(s) could not be read for the private copy, first ${status.copy_skipped[0]}. No older copy is removed until they can be (docs/backup.md)${memory}` };
     }
     const ageH = (Date.now() - successMs) / 3600000;
     return { id, status: 'ok', detail: `backup: last success ${ageH < 1 ? `${Math.round(ageH * 60)}m` : `${ageH.toFixed(1)}h`} ago${only || `, push ${status.push ?? 'disabled'}`}${status.copy_too_large?.length ? `; ${status.copy_too_large.length} file(s) over 100 MB are not in the private copy, first ${status.copy_too_large[0]}` : ''}${memory}` };

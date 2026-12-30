@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { parseEnv } from 'node:util';
-import { ensureBin, installHost, hostInstall, hostPlugins, hostRemedy, type Host } from './lib/host-install';
+import { installHost, restoreBin, hostInstall, hostPlugins, hostRemedy, type Host } from './lib/host-install';
 import { isContainer } from './lib/container';
 export { hostInstall } from './lib/host-install';
 import { isDockerProject, marketplace, readRegistry, registerProject, prune } from './lib/host-registry';
@@ -58,7 +58,8 @@ function execute(command: string, args: string[], project: string, env: Record<s
   return result.status ?? 1;
 }
 function wrapper(project: string, name: string, args: string[], stdout: 'inherit' | 2 = 'inherit'): number {
-  ensureBin(project, name, () => hostInstall(project));
+  // Every command runs through hermitd-run.
+  if ([name, 'hermitd-run'].some(file => !fs.existsSync(path.join(project, '.hermit/bin', file)))) restoreBin(project, hostInstall(project));
   return execute('bash', [path.join(project, '.hermit/bin', name), ...args], project, {}, false, stdout);
 }
 function findProject(cwd: string): string | undefined {
@@ -107,7 +108,7 @@ function enterDockerFolder(project: string, typed?: string): string | undefined 
 }
 function dockerScript(project: string, args: string[], host: Host, env: Record<string, string> = {}, stdout: 'inherit' | 2 = 'inherit'): number {
   // The container runs the agent from these too.
-  if (['up', 'restart'].includes(args[0])) ensureBin(project, 'hermitd-run', () => host);
+  if (['up', 'restart'].includes(args[0])) restoreBin(project, host);
   return execute('bash', [path.join(host.installPath, 'scripts/hermitd-docker.sh'), ...args], project,
     { ...env, HERMIT_HOST_REMEDY: hostRemedy(host) }, false, stdout);
 }
@@ -622,7 +623,7 @@ function install(args: string[], cwd: string, root: string): number {
     if (!marketplace(root)) { printJson({ status: 'skip', reason: 'no_marketplace' }); return 0; }
     const host = hostInstall(project);
     const { id, scope, projectPath } = host;
-    ensureBin(project, 'hermitd-run', () => host);
+    restoreBin(project, host);
     const skipped = installHost(project, root, { id, scope, projectPath });
     if (skipped) printJson(skipped); else console.log('OK');
     return 0;
