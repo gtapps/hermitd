@@ -24,6 +24,7 @@ import { costLogPath, resolveProjection, transcriptDirFor, memoryDirFor } from '
 import { readSettledConfig, readConfigOrNull, readConfigRaw, configExists } from './lib/config-read';
 import { resolvePricing, PRICING_VERIFIED } from './lib/pricing';
 import { HERMIT_OUTPUT_STYLE, VOICE_FILE_REL, voiceFileExists, resolvePersistedStyle, outputStyleFor } from './lib/voice';
+import { readToolList, toolList } from './lib/saved-tools';
 import { claudeStateFile } from './lib/setup-token';
 import { readRuntimeJson } from './lib/runtime';
 import { overlayHooks } from './lib/settings/overlay-hooks';
@@ -2842,6 +2843,7 @@ async function runAllChecks(p: DoctorPaths = PATHS, repair = true, outbound = tr
     ...(outbound ? await Promise.all([checkChannelLiveness(p), checkPeerInbox(p), checkConnector(p), checkBrowserLink(p)]) : []),
     checkBackup(p),
     ...backupFolderRow(p),
+    ...lostToolsRow(p),
   ].map(row => row.detail.startsWith('check failed:')
     ? { ...row, detail: row.detail + '. Run hermitd update on the host. Report it if it persists.' }
     : row).concat(await custom);
@@ -2927,6 +2929,21 @@ function checkBackup(p: DoctorPaths = PATHS) {
   } catch (e: any) {
     return { id, status: 'fail', detail: `check failed: ${e.message}` };
   }
+}
+
+/** Tools added with `claude mcp add` that a move or a restore left behind, and no row when there are none. */
+function lostToolsRow(p: DoctorPaths = PATHS) {
+  const { backup } = readSettledConfig(p.hermitDir);
+  if (backup.enabled !== true || backup.folder !== 'agent') return [];
+  const row = (detail: string) => [{ id: 'lost-tools', status: 'warn', detail: `${detail} (docs/backup.md#tools-that-were-lost)` }];
+  let before: Json;
+  try { before = readToolList(p.hermitDir); } catch { return row('.hermit/added-tools.json is not valid, so a lost tool may go unnoticed. Repair it, or take the last good one from Git'); }
+  const list = toolList(before, fs.realpathSync(path.dirname(p.hermitDir)), claudeStateFile(readRuntimeJson(p.stateDir)?.config_dir || undefined));
+  const lost = Object.entries(list?.servers ?? {}).filter(([, tool]) => tool.missing)
+    .map(([name, tool]) => `${name} (${tool.type === 'stdio' ? 'local program' : tool.host ?? tool.type})`);
+  if (!lost.length) return [];
+  const names = [...lost.slice(0, 10), ...(lost.length > 10 ? [`${lost.length - 10} more`] : [])].join(', ');
+  return row(`${lost.length} tool(s) the agent had before a move or a restore are gone: ${names}. Add back the ones still needed, and say which are not`);
 }
 
 /** One line while `backup.folder` is `shared`, and no row otherwise. Never a warning: it works as before. */
@@ -3075,7 +3092,7 @@ export {
   checkDockerSecurity, checkDockerApproval, checkReflectLoop, checkScheduler,
   checkWatchdog, checkLinger, checkTmux, checkContextAge, checkRoutineCost, checkKeepalive, checkHeartbeat, checkRoutineMonitor,
   checkRoutinePrecheck, checkScriptPins, checkStalePluginPath, checkRawSize, hostDriftRow,
-  checkCredentialExpiry, checkChromeAuth, checkBrowser, checkBrowserLink, checkTranscription, checkModelPricingKnown, checkMemorySize, checkContextScan, checkVoiceCarrier, checkMessageCatalog, checkOverlayHooks, checkHarnessMod, upgradeStalled, checkClassifierDenials, checkChannelLiveness, checkPeerInbox, checkConnector, checkBackup,
+  checkCredentialExpiry, checkChromeAuth, checkBrowser, checkBrowserLink, checkTranscription, checkModelPricingKnown, checkMemorySize, checkContextScan, checkVoiceCarrier, checkMessageCatalog, checkOverlayHooks, checkHarnessMod, upgradeStalled, checkClassifierDenials, checkChannelLiveness, checkPeerInbox, checkConnector, checkBackup, lostToolsRow,
   satisfiesRange, cidrOverlap,
   // Tests build their own paths for a scratch dir; the CLI runs on the argv-derived default.
   resolvePaths,

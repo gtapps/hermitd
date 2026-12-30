@@ -19,6 +19,8 @@ Help me keep a copy of my hermitd agent in a private Git repository, using https
 | `.hermit/tasks/`, `proposals/`, `sessions/`, `raw/`, `helper-reports/`, and what else `.gitignore` lists | only if you remove the line from `.gitignore`, or added the file to Git yourself | yes |
 | `.hermit/state/`, `.env*`, `.claude.local/`, the local settings files, other files that look like a secret | never | yes |
 | Files over 10 MB | no | yes, up to 100 MB. In `.hermit/`, `.claude/` and `.claude.local/`, any size |
+| MCP servers added with `claude mcp add` | [a list, without keys](#added-tools) | yes, whole, in `claude-tools/` |
+| Claude Code's own `.claude.json`, for example when its config folder is inside the agent's folder | never | no, it holds sign-ins |
 | Dependencies and caches (`node_modules`, `.venv`, `venv`, `__pycache__`, `.cache` and similar) | no | no |
 | Repositories inside the folder, such as `projects/<name>/` | no, they have their own | no, except under `.hermit/`, `.claude/` and `.claude.local/` |
 
@@ -44,6 +46,14 @@ A save with paths leaves everything else as it is, also what you have staged. Th
 
 **Approval sentences and command rules are not in it.** They are free text, and no check can find every password in it. The [private copy](#the-private-copy) has both settings files whole.
 
+### Added tools
+
+Claude Code keeps the MCP servers added with `claude mcp add` in its own `.claude.json`, outside the agent's folder. `.hermit/added-tools.json` lists the ones this agent uses, its own (`local`) and those of the whole user account (`user`): name, type and host. `left_out` names what else the entry has, such as `path`, `env` or `headers`, never a value. A host that looks like a key is left out, and such a name is replaced by `unnamed-` and a code. A short plain word cannot be recognized as a key, so do not put one in a name or a host.
+
+A tool you remove leaves the list the next night. One that is gone because Claude Code's file is new, or because the folder has moved, is marked `missing` and stays until it is [back or not needed](#tools-that-were-lost). When the file is absent or cannot be read, the list stays as it was and is marked `skipped`.
+
+A project's `.mcp.json` is in Git like any other file. Plugins installed for the whole user account are not listed.
+
 ### What gets refused
 
 Some paths are never committed, whatever `.gitignore` says:
@@ -54,6 +64,7 @@ Some paths are never committed, whatever `.gitignore` says:
 | `secret-filename` | `.env` and every suffixed variant of it, `*.pem`, `*.key`, `*.p12` and other key stores, SSH keys, `credentials.json`, `token.json`, `client_secret*.json`, service account files, `.npmrc`, `.netrc`, `.pypirc`, `.git-credentials`, anything under `.claude.local/` |
 | `local-settings` | `.claude/settings.local.json` and `.hermit/claude-settings.json`, which can hold `env` values |
 | `chat-history` | Claude Code's transcripts and prompt history, when its config folder is inside the agent's folder |
+| `claude-state` | Claude Code's `.claude.json` and its `backups/`, when its config folder is inside the agent's folder. It holds sign-ins and the keys of MCP servers |
 | `worktree` | `.claude/worktrees/`, the checkouts of helper sessions |
 | `report-attachment` | `.hermit/helper-reports/<id>.files/`, the copies of files a helper attached, which may come from anywhere on the host |
 | `credential-marker` | A file whose text contains a private key or a recognizable token shape (Anthropic, AWS, GitHub, GitLab, Google, OpenAI, Slack, Stripe, Telegram) |
@@ -63,7 +74,7 @@ Some paths are never committed, whatever `.gitignore` says:
 | `dependencies` | Installs and caches, such as `node_modules` and `.venv`, at any depth |
 | `transient` | Lock and temporary files, such as `*.tmp`, `*.swp` and `*.pyc` |
 
-**This is a screen, not a boundary.** It catches the obvious shapes and nothing else. A credential in a file with an ordinary name, or in a format the patterns don't know, will be committed. It is also not retroactive: a refused file that is already tracked stays at its last committed version, and anything already in history stays in history. `live-state`, `local-settings`, `chat-history` and `worktree` paths stop being tracked and stay on disk, but earlier commits still contain them.
+**This is a screen, not a boundary.** It catches the obvious shapes and nothing else. A credential in a file with an ordinary name, or in a format the patterns don't know, will be committed. It is also not retroactive: a refused file that is already tracked stays at its last committed version, and anything already in history stays in history. `live-state`, `local-settings`, `chat-history`, `claude-state` and `worktree` paths stop being tracked and stay on disk, but earlier commits still contain them.
 
 `config.env` is free-form and is committed with `config.json`. Credentials belong in `.env`.
 
@@ -79,7 +90,7 @@ Each night before anything is committed, and before each upgrade, the agent's wh
 
 Only your user can open it. Copies older than 7 days are removed, and the newest is always kept. While a file cannot be read, no older copy is removed, and `/hermit-doctor` says which file it is. In Docker the folder is on the `claude-config` volume, so it survives a rebuild. A file that did not change is shared between copies, so a week costs little more than one copy. When less than 2 GB would stay free on the disk, only the agent's known files are copied, state included, and `/hermit-doctor` says so. Below 256 MB no copy is made. `hermitd run backup status` prints the newest copy's path as `newest_copy`.
 
-It is on the same machine, so it does not help when the disk is lost. To cover that, point your own backup tool at the `hermit-backups` folder. It holds secrets, so the tool must encrypt it. A tool that does not keep hard links stores each day in full.
+It is on the same machine, so it does not help when the disk is lost. To cover that, point your own backup tool at the `hermit-backups` folder. It holds secrets, so the tool must encrypt it. In Docker it is on the same volume as Claude Code's own file, so a lost volume takes both. A tool that does not keep hard links stores each day in full.
 
 A copy can hold a file caught half-written, because the agent keeps running. The next night's copy has it whole.
 
@@ -195,9 +206,29 @@ Run `hermitd doctor` for the `backup` check, or `hermitd run backup status` for 
    1. Run `/hermitd:hatch` to add the hermitd rules back.
    2. For each file under `files`, add the entries under `copied` that you still want. Do not copy `settings-mirror.json` over the real file.
    3. Install the plugins that `enabledPlugins` sets to `true`. If `extraKnownMarketplaces` is under `keys`, add that marketplace first.
-   4. Put back your approval sentences and command rules, which are only counted there, and what else `left_out` names. A `deny` or `ask` count above zero can include a command rule you wrote yourself, so add those before starting the agent.
+   4. Reinstall the plugins you had for the whole user account. No list has them.
+   5. Put back your approval sentences and command rules, which are only counted there, and what else `left_out` names. A `deny` or `ask` count above zero can include a command rule you wrote yourself, so add those before starting the agent.
 4. Set aside stale files under `.hermit/state/`: `*.lock`, `runtime.json`, `.heartbeat`, `*-liveness.json`, `backup-status.json` and `backup-schedule.json`.
 5. Run `/hermitd:hermit-evolve`, then `/hermitd:hermit-doctor`. Check `backup.remote` and the schedule before you start the agent, then ask it about a known task or memory.
+6. Put back the [tools that were lost](#tools-that-were-lost). The doctor names them once Claude Code has run in the new place.
+
+### Tools that were lost
+
+After a move, a restore or a lost Docker volume, `/hermit-doctor` names the added tools that are gone. The weekly run sends that once.
+
+- **No key in it** (`left_out` in `.hermit/added-tools.json` is absent or only has `path`): ask the agent to add it back. It asks for the address when it needs it.
+- **With a key, or a local program:** do it at a terminal, because Claude Code refuses this command inside a session. `hermitd run backup status` prints the newest private copy as `newest_copy`. In the agent's folder, for a tool named `stock`:
+
+  ```bash
+  claude mcp add-json 'stock' - < '<newest_copy>/claude-tools/stock.json'
+  ```
+
+  Add `--scope user` after `add-json` when the list says `"scope": "user"`. In Docker, run it inside `hermitd docker bash`. For a file named `unnamed-...`, choose the name yourself. Then restart the agent.
+- **Not needed any more:** tell the agent, or delete the tool's entry under `servers` in that file. The next night it also leaves the newest private copy.
+
+Sign-ins are in no copy, so [sign in again](access-model.md#tool-sign-in).
+
+**On a new machine, or after a lost Docker volume, only the list in Git is left**, unless you kept `hermit-backups` elsewhere: the private copy was in the same place as Claude Code's file. Add those tools again from their makers' pages. After moving the folder on one machine, the whole entries are in the newest private copy of the old path, in another folder under `hermit-backups/`.
 
 ## Configuration
 

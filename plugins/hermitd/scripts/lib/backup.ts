@@ -14,7 +14,7 @@ import { lockHeld } from './lockfile';
 import { scanCredentials, scanWith } from './sanitize';
 import { transcriptPathKey } from './cc-compat';
 import { readJson, snakeToken } from './cli';
-import { defaultConfigDir } from './setup-token';
+import { claudeStateFile, defaultConfigDir } from './setup-token';
 import { writeFileAtomic } from './md-write';
 
 export type Json = any;
@@ -36,6 +36,9 @@ export function ownPaths(root: string): string[] {
   return [...OWN_PATHS, ...fs.readdirSync(root).filter(name => /^docker-.+\.hermit-local\.sh$/.test(name))];
 }
 
+/** Claude Code's own state file, which holds its sign-in and the keys of MCP servers, and the copies it makes of it. */
+export const CLAUDE_STATE_RE = /^\.claude\.json(?:\.|$)/;
+
 // Refusal screen, not a secret boundary — see docs/backup.md. Filename shapes
 // only: `*TOKEN*`-style content globs were removed from deny-patterns.json as
 // trivially bypassable and noisy, and the same reasoning applies here.
@@ -49,6 +52,7 @@ export const SECRET_NAME_RES: RegExp[] = [
   /^\.?credentials(?:\.json)?$/i,
   /^(?:token|client_secret.*|service[-_]?account.*)\.json$/i,
   /^\.(?:npmrc|netrc|pypirc|pgpass|git-credentials)$/,
+  CLAUDE_STATE_RE,
 ];
 
 // Shapes nothing but a credential has. `key = <long text>` is left out: ordinary code is full of it.
@@ -81,12 +85,23 @@ const LOCAL_FOLDERS: Record<string, string> = { [path.posix.basename(WORKTREES)]
 /** Never tracked by a backup, whatever .gitignore says. */
 const LOCAL_ONLY = [...LOCAL_SETTINGS, WORKTREES, STATE];
 
-/** Claude Code's transcripts and prompt history, when its config folder is inside the agent's: they hold every chat. */
-function chatHistory(root: string): string[] {
+/** What Claude Code's config folder may not put in Git when it is inside the agent's, and why: every chat, and its state file. */
+function claudeFiles(root: string): Record<string, string> {
+  const inside = (file: string) => {
+    const rel = path.relative(fs.realpathSync(root), file).split(path.sep).join('/');
+    return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : null;
+  };
+  const out: Record<string, string> = {};
   try {
-    const dir = path.relative(fs.realpathSync(root), fs.realpathSync(defaultConfigDir())).split(path.sep).join('/');
-    return dir && !dir.startsWith('..') && !path.isAbsolute(dir) ? [`${dir}/projects`, `${dir}/history.jsonl`] : [];
-  } catch { return []; }
+    const dir = inside(fs.realpathSync(defaultConfigDir()));
+    if (dir) Object.assign(out, { [`${dir}/projects`]: 'chat-history', [`${dir}/history.jsonl`]: 'chat-history', [`${dir}/backups`]: 'claude-state' });
+  } catch { /* no config folder */ }
+  try {
+    const file = claudeStateFile();
+    const state = inside(path.join(fs.realpathSync(path.dirname(file)), path.basename(file)));
+    if (state) out[state] = 'claude-state';
+  } catch { /* no such folder */ }
+  return out;
 }
 
 /**
@@ -94,7 +109,7 @@ function chatHistory(root: string): string[] {
  * inside the project, or when a local-only folder is itself such a link. A settings file that
  * is itself a link may point at an ordinary project file, which stays tracked.
  */
-function localOnlyPaths(root: string, rels = [...LOCAL_ONLY, ...chatHistory(root)]): string[] {
+function localOnlyPaths(root: string, rels = [...LOCAL_ONLY, ...Object.keys(claudeFiles(root))]): string[] {
   const out = new Set(rels);
   const add = (abs: string) => {
     const real = path.relative(fs.realpathSync(root), abs);
@@ -129,8 +144,8 @@ export function nestedRepo(root: string, rel: string): string | null {
 /** Refusal screen over candidate paths (repo-root-relative, POSIX separators). */
 export function scanRefusedPaths(root: string, relPaths: string[]): RefusedPath[] {
   const out: RefusedPath[] = [];
-  const localOnly = localOnlyPaths(root);
-  const chats = chatHistory(root);
+  const claude = claudeFiles(root);
+  const localOnly = localOnlyPaths(root, [...LOCAL_ONLY, ...Object.keys(claude)]);
   const folders = new Set<string>();
   // One entry for a whole folder: each refusal becomes a git argument.
   const refuseFolder = (folder: string, reason: string) => {
@@ -140,7 +155,7 @@ export function scanRefusedPaths(root: string, relPaths: string[]): RefusedPath[
   for (const rel of relPaths) {
     const local = localOnly.find(p => rel === p || rel.startsWith(`${p}/`));
     // Only a folder holds more paths; under another name it is what a linked one points to.
-    const folder = local && (chats.includes(local) ? 'chat-history' : LOCAL_FOLDERS[path.posix.basename(local)] ?? (rel === local ? undefined : 'live-state'));
+    const folder = local && (claude[local] ?? LOCAL_FOLDERS[path.posix.basename(local)] ?? (rel === local ? undefined : 'live-state'));
     if (folder) { refuseFolder(local, folder); continue; }
     if (local) { out.push({ path: rel, reason: 'local-settings' }); continue; }
     // Not UTF-8: the decoded name opens no file, so its content cannot be checked.

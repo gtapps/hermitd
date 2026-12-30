@@ -93,7 +93,7 @@ export function mirrorSettings(settings: Json): { copied: Json; left_out: Json }
 }
 
 /** True when `dir` resolves to a folder outside `root`. Throws when either is absent. */
-function linkedOutside(root: string, dir: string): boolean {
+export function linkedOutside(root: string, dir: string): boolean {
   return path.relative(fs.realpathSync(root), fs.realpathSync(dir)).split(path.sep)[0] === '..';
 }
 

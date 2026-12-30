@@ -5,8 +5,9 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { LEFTOVER_DIRS, STATE, WORKTREES, ownPaths } from './backup';
+import { CLAUDE_STATE_RE, LEFTOVER_DIRS, STATE, WORKTREES, ownPaths } from './backup';
 import { memoryDirFor, transcriptPathKey } from './cc-compat';
+import type { toolFiles } from './saved-tools';
 import { utcISOStamp } from './time';
 
 const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
@@ -48,7 +49,7 @@ export function latestSnapshot(configDir: string, root: string): string | null {
 }
 
 export function takeSnapshot(
-  root: string, configDir: string, { whole = false, now = new Date(), freeBytes }: { whole?: boolean; now?: Date; freeBytes?: number } = {},
+  root: string, configDir: string, { whole = false, now = new Date(), freeBytes, tools }: { whole?: boolean; now?: Date; freeBytes?: number; tools?: ReturnType<typeof toolFiles> } = {},
 ): SnapshotResult {
   const dir = snapshotsDir(configDir, root);
   // An agent folder can hold the config folder itself, or a link to it, so both sides are real paths.
@@ -59,7 +60,7 @@ export function takeSnapshot(
   const tooLarge: string[] = [];
 
   const walk = (from: string, rel: string, own: boolean) => {
-    if (SKIP_NAMES.has(path.basename(rel)) || SKIP_PATHS.has(rel)) return;
+    if (SKIP_NAMES.has(path.basename(rel)) || CLAUDE_STATE_RE.test(path.basename(rel)) || SKIP_PATHS.has(rel)) return;
     // The agent's own folders can be links elsewhere, and so can the state folder.
     const follow = rel === STATE || (own && !rel.includes('/'));
     try {
@@ -85,8 +86,8 @@ export function takeSnapshot(
     const names = fs.readdirSync(root);
     const known = [...ownPaths(root), 'CLAUDE.local.md', '.claude.local', ...names.filter(name => /^\.env(?:\..+)?$/.test(name))];
     for (const rel of known) walk(path.join(root, rel), rel, true);
-    let memory = 'claude-memory';
-    while (names.includes(memory)) memory += '-copy';
+    const freeName = (name: string) => { while (names.includes(name)) name += '-copy'; return name; };
+    const memory = freeName('claude-memory');
     walk(memoryDirFor(root, configDir), memory, true);
     for (const rel of whole ? names.filter(name => !known.includes(name)) : []) walk(path.join(root, rel), rel, false);
 
@@ -145,6 +146,18 @@ export function takeSnapshot(
       } catch (e: any) {
         if (e?.code === 'ENOSPC') throw e;
         if (e?.code !== 'ENOENT') skipped.push(entry.rel);
+      }
+    }
+    if (tools) {
+      const folder = freeName('claude-tools');
+      const dest = path.join(tmp, folder);
+      fs.mkdirSync(dest, { mode: 0o700 });
+      for (const [id, body] of tools.files) fs.writeFileSync(path.join(dest, `${id}.json`), body, { mode: 0o600 });
+      // A lost tool may be nowhere else by the time someone asks for it, so the newest copy always has it.
+      const from = previous && path.join(previous, folder);
+      if (from && fs.existsSync(from)) for (const file of fs.readdirSync(from)) {
+        const id = file.replace(/\.json$/, '');
+        if (!tools.files.has(id) && tools.keep(id)) fs.copyFileSync(path.join(from, file), path.join(dest, file));
       }
     }
     fs.renameSync(tmp, path.join(dir, name));
