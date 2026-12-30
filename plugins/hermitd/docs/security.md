@@ -247,7 +247,7 @@ For tmux, the operator may use `sudo` to create the same root-owned, mode 644 fi
 
 ---
 
-`hermitd run upgrade-attempt restore <id>` uses the attempt's saved copies for operator-owned files whose upgrade-time contents still match. It reports a changed `INSTRUCTIONS.md` with its saved copy for the agent to apply through Edit, where the usual check of who asked applies. An undo of the upgrade that renames `OPERATOR.md` keeps `INSTRUCTIONS.md` in place and offers the saved copy under the old name. The upgrade stamp and plugin pins stay in place.
+`hermitd run upgrade-attempt restore <id>` uses the attempt's saved copies for operator-owned files whose upgrade-time contents still match. It reports a changed `INSTRUCTIONS.md` with its saved copy for the agent to apply through Edit, where the usual check of who asked applies. It leaves alone, and names, files that someone else changed first and files a step changed without listing them. An undo of the upgrade that renames `OPERATOR.md` keeps `INSTRUCTIONS.md` in place and offers the saved copy under the old name. The upgrade stamp and plugin pins stay in place.
 
 ## Defense in Depth
 

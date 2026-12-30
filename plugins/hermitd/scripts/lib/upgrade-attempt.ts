@@ -10,7 +10,7 @@ import { readTasks } from './tasks';
 
 export const EVENTS = [
   'attempt_started', 'stage', 'plan', 'no_work', 'blocked', 'cancelled', 'failed', 'apply',
-  'render', 'note', 'deferred', 'finding', 'step', 'scope_violation', 'step_started',
+  'render', 'note', 'deferred', 'finding', 'step', 'step_started',
   'finalize_started', 'finalized', 'deploy_pending', 'handback_denied', 'report_started', 'reported',
   'resume_queued', 'restart_requested', 'restart_dropped', 'health', 'restored',
 ] as const;
@@ -278,7 +278,7 @@ function prune(dir: string, id: string, now: number): void {
     const folder = attemptDir(dir, attempt.attempt_id);
     if (!retained.has(attempt.attempt_id)) fs.rmSync(folder, { recursive: true, force: true });
     else if (isTerminal(attempt) && attempt.attempt_id !== latestTerminal && age(attempt.updated_at, now) > 14 * 24 * 60 * 60_000) {
-      for (const name of ['before', 'last', 'violations']) fs.rmSync(path.join(folder, name), { recursive: true, force: true });
+      for (const name of ['before', 'last', 'violations', 'steps', 'copies']) fs.rmSync(path.join(folder, name), { recursive: true, force: true });
     }
   }
 }
@@ -398,7 +398,7 @@ export function appendEvent(
     }
     if (event === 'finalized' || event === 'no_work') {
       const restartExpected = readReceipt(dir, id).some(entry => entry.event === 'restart_requested');
-      if (!restartExpected || attempt.stages.second_restart) attempt.state = 'finalized';
+      if (!restartExpected || attempt.stages.second_restart || previous === 'blocked') attempt.state = 'finalized';
       if (event === 'finalized') {
         attempt.stage = 'finalized';
         attempt.stages.finalized ??= ts;
@@ -496,7 +496,7 @@ function unreportedNotes(events: ReceiptEvent[]) {
 
 export function pendingUpgradeReport(dir: string, id: string): boolean {
   const events = readReceipt(dir, id);
-  const starts = events.filter(row => row.event === 'report_started');
+  const starts = events.slice(events.findLastIndex(row => row.event === 'reported') + 1).filter(row => row.event === 'report_started');
   const bootId = readBootId(dir);
   // One initial turn and one retry. A session reload can happen within the same boot.
   return runnerEnd(events) === 'finalized' && unreportedNotes(events).length > 0 &&

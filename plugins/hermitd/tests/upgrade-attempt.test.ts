@@ -5,7 +5,7 @@ import {
   appendEvent, attemptDir, claimStep, current, join, listAttempts, mint, readReceipt,
   releaseClaim, runnerEnd, stalled, updateAttempt, upgradeRoot, withLock,
 } from '../scripts/lib/upgrade-attempt';
-import { auditScope, snapshotOperatorFiles } from '../scripts/lib/upgrade-scope';
+import { auditScope, snapshotOperatorFiles, startStep } from '../scripts/lib/upgrade-scope';
 import { readLedger, recordLedgerRow } from '../scripts/lib/upgrade-ledger';
 import { recordStep, resumeStep } from '../scripts/evolve-steps';
 import { mutateTask } from '../scripts/lib/tasks';
@@ -159,7 +159,7 @@ test('retention trims attempt folders and old snapshots of earlier terminal atte
     const folder = attemptDir(dir, attempt_id);
     const file = path.join(folder, 'attempt.json');
     fs.writeFileSync(file, JSON.stringify({ ...join(dir, attempt_id), created_at: stamp, updated_at: stamp }));
-    for (const name of ['before', 'last', 'violations']) fs.mkdirSync(path.join(folder, name));
+    for (const name of ['before', 'last', 'violations', 'steps', 'copies']) fs.mkdirSync(path.join(folder, name));
     return folder;
   };
   const earlier = pastTerminal(2);
@@ -167,6 +167,8 @@ test('retention trims attempt folders and old snapshots of earlier terminal atte
   mint(dir, { source: 'evolve' });
   expect(fs.existsSync(path.join(earlier, 'before'))).toBe(false);
   expect(fs.existsSync(path.join(earlier, 'last'))).toBe(false);
+  expect(fs.existsSync(path.join(earlier, 'steps'))).toBe(false);
+  expect(fs.existsSync(path.join(earlier, 'copies'))).toBe(false);
   expect(fs.existsSync(path.join(earlier, 'violations'))).toBe(false);
   expect(fs.existsSync(path.join(latest, 'before'))).toBe(true);
   expect(fs.existsSync(path.join(latest, 'last'))).toBe(true);
@@ -230,9 +232,9 @@ test('restore keeps newer edits, protects the config and lists the operator rule
   const { attempt_id: id } = mint(dir, { source: 'evolve' });
   const fixtures = ['resident-prompt.md', 'helper-prompt.md', 'INSTRUCTIONS.md', 'config.json'];
   for (const name of fixtures) fs.writeFileSync(hermit(cwd, name), 'before');
-  snapshotOperatorFiles(dir, id);
-  for (const name of fixtures) fs.writeFileSync(hermit(cwd, name), 'upgraded');
   const step = 'hermitd@1.4.52#1';
+  startStep(dir, id, step);
+  for (const name of fixtures) fs.writeFileSync(hermit(cwd, name), 'upgraded');
   const scope = auditScope(dir, id, step, fixtures.map(name => '.hermit/' + name), 'prose');
   recordLedgerRow(dir, { step_id: step, kind: 'prose', status: 'done', hash: 'fixture', attempt_id: id, touched: scope.touched, at: new Date().toISOString() });
   fs.writeFileSync(hermit(cwd, 'helper-prompt.md'), 'new operator edit');
