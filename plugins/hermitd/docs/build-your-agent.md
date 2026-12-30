@@ -314,7 +314,7 @@ Without a plugin, put the same entry in the project's `.claude/settings.json`, w
 
 What it does not do:
 
-- It counts attempts, not deliveries. A failed or blocked call uses one, because a timeout may still have sent something.
+- It counts attempts, not deliveries. A call it lets through uses one even if it then fails or is blocked, because a timeout may still have sent something. A call it refuses uses none.
 - A bulk call counts once, however many people it reaches. Cap those in the tool's own server, or close the bulk tool.
 - It covers one tool by name. A renamed tool, a second tool, a shell command, a script, or a session without your plugin is not counted.
 - Nobody can lift it from chat, and no question is sent. The agent reads why it was refused and is told to say so.
