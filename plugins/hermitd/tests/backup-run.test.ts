@@ -133,6 +133,7 @@ describe('backup run', () => {
     // Claude Code makes the folder, and can make the index, before it remembers something.
     write(path.join(source, 'memory'), 'MEMORY.md', '');
     write(path.join(source, 'memory'), '.DS_Store', 'x');
+    fs.symlinkSync(path.join(f.root, '.hermit/config.json'), path.join(source, 'memory/link.md'));
     expect((await run(f)).exitCode).toBe(0);
     expect(fs.readFileSync(path.join(saved, 'memory/MEMORY.md'), 'utf8')).toBe('- a remembered fact\n');
     fs.rmSync(path.join(source, 'memory'), { recursive: true });

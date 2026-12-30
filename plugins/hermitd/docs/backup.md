@@ -242,7 +242,7 @@ A clone is trusted as much as its repository. The restored memory, and the scrip
 
 ### Put the saved memory back
 
-Do this with the agent stopped, in its folder. It is the same on a host and in Docker.
+Do this with the agent stopped, in its folder. It is the same on a host and in Docker. An agent that never had notes needs none of it: Git then has no notes in `.hermit/memory-mirror/memory/` or in a memory folder of its own, in no commit.
 
 1. **See whether the memory had its own folder:**
 
@@ -260,12 +260,12 @@ Do this with the agent stopped, in its folder. It is the same on a host and in D
    bun -e 'const fs = require("fs"), f = ".claude/settings.local.json"; const s = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : {}; s.autoMemoryDirectory = process.cwd() + "/.hermit/memory"; fs.mkdirSync(".claude", { recursive: true }); fs.writeFileSync(f, JSON.stringify(s, null, 2) + "\n")'
    ```
 
-   The second command keeps the other settings. If `.hermit/memory` exists already and holds something else, use another name in both. If `.hermit/memory-mirror/memory/` is not there, look for it in an older commit. If the agent never had one, skip steps 2 and 3.
+   The second command keeps the other settings. If `.hermit/memory` exists already and holds something else, use another name in both. If `.hermit/memory-mirror/memory/` is not there, look for it in an older commit.
 3. **Check:**
 
    ```bash
    .hermit/bin/hermitd-run memory-dir
-   find <dir> -name '*.md' -size +0 | wc -l
+   find <dir> -type f -name '[!.]*.md' -size +0 | wc -l
    ```
 
    The first must print the folder you chose, inside this agent's folder, with `"exists":true` and no `reason`. Put its `dir` in the second, which must print more than 0. Do not start the agent before both do.

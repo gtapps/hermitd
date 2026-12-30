@@ -885,7 +885,8 @@ export function hasMemory(dir: string): boolean {
   return (fs.readdirSync(dir, { recursive: true }) as string[]).some(name => {
     // Its notes are Markdown. A system can leave other files, such as `.DS_Store`.
     if (!name.endsWith('.md') || path.basename(name).startsWith('.')) return false;
-    const stat = fs.statSync(path.join(dir, name), { throwIfNoEntry: false });
+    // The save copies a link as a link, so one holds nothing.
+    const stat = fs.lstatSync(path.join(dir, name), { throwIfNoEntry: false });
     return stat?.isFile() && stat.size > 0;
   });
 }
