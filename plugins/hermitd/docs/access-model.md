@@ -209,7 +209,7 @@ These do not carry over by themselves. Set them with `/hermitd:hermit-settings a
 | On the list | What happens now | To restore it |
 |---|---|---|
 | `send.agent_login` | The agent asks to be signed in on the host, where it asked in the home chat before. | `send.agent_login` with a chat, and `grants.login:agent` with who may answer |
-| `send.operator_question` | The agent's questions wait on the host. | `send.operator_question` with a chat |
+| `send.operator_question` | Questions from a chat request go to that chat when someone there may answer; other questions wait on the host. | `send.operator_question` with a chat (or `["host"]` to keep all on the host) |
 | `chat_commands.permission-mode` | Nobody can use `!permission-mode` in chat. | `grants.security:permission-mode` |
 | `channels.<name>.operators` | That channel has no operators, so nobody there runs the agent. | `channels.<name>.operators` |
 | `channels.<name>.members_only` | The people in that channel's `operators` now run the agent from there. | An empty `channels.<name>.operators` |
