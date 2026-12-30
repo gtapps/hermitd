@@ -58,7 +58,7 @@ For a single value, [settings-edit.ts](../scripts/settings-edit.ts) with `get he
 | `ask_gate` | boolean | `true` | See [`ask_gate`](#ask_gate) below. |
 | `worktree_gate` | boolean | `true` | See [`worktree_gate`](#worktree_gate) below. |
 | `channel_mcp_gate` | boolean | `true` | See [`channel_mcp_gate`](#channel_mcp_gate) below. |
-| `notices` | object | `{"prompt_waiting": true}` | Built-in operator notices. See [`notices`](#notices). |
+| `notices` | object | `{"prompt_waiting": true, "auto_mode": false}` | Built-in operator notices. See [`notices`](#notices). |
 | `quality_gate` | object | `{"tier": "budget"}` | Post-implementation quality gate at step (e.5) of the shared proposal task apply procedure. `tier` is one of: `"budget"` (never runs `/simplify`; default), `"balanced"` (makes an inline per-implementation run/skip decision from the proposal category and touched files), `"quality"` (always runs `/simplify`). Cleanup cost depends on the native command, selected models, and target. Anything outside the enum or a missing key resolves to `budget` at runtime (default-safe). The run/skip decision itself is owned by `proposal.ts quality-gate`, which reads this key and the proposal's `category` and returns one verdict to every caller — the tiers above describe intent, the verb is the authority. Tune via `/hermit-settings quality-gate`. |
 | `budget` | object | `{"daily_usd": null, "weekly_usd": null, "monthly_usd": null, "action": "alert"}` | Spend caps checked at every Stop. See [`budget`](#budget) below. |
 | `telemetry_export` | object | `{"enabled": false, ...}` | Optional health/cost bundle export to a webhook. See [`telemetry_export`](#telemetry_export) below. |
@@ -541,11 +541,12 @@ Recovery stops after two attempts. API outages refund attempts and defer the nex
 
 ## `notices`
 
-Built-in notices the agent sends where `send.technical` says, by default its event log on the host. Set one to `false` to silence it or to replace it with your own hook.
+Built-in notices the agent sends where `send.technical` says, by default its event log on the host. Set one to `true` or `false` to turn it on or off.
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `prompt_waiting` | boolean | `true` | When a permission prompt has waited a few seconds unanswered and no enabled channel's `access.json` lists a paired user, sends one notice saying what step waits and to answer it in the chat that shows the request, else at the terminal or in the Claude app, at most once a minute. A channel plugin that keeps its own access list may have relayed the prompt already. With a paired user this notice is not sent, since the relay already shows Allow / Deny. A chat message sent while a prompt is open is not seen until the prompt closes. Replace it with your own `Notification` hook by setting `false`; put that hook in the project's `.claude/settings.json`, since the agent's generated hooks replace the `hooks` key of `.hermit/claude-settings.json`. |
+| `auto_mode` | boolean | `false` | When auto mode denies a call, sends one notice per tool every 30 minutes with the tool, the reason and how many denials it stood in for. Off by default because the agent tries another way and asks in chat when it is stuck. Every denial is recorded in `state/permission-denied-events.jsonl` either way, and the weekly doctor check reports repeated ones. To get it in a chat, also set `send.technical`. A change applies to the next denial. |
 
 ## `context_hygiene`
 

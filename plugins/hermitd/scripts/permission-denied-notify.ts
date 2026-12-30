@@ -5,15 +5,16 @@ process.stdout.on('error', () => {});
 // classifier (or the permissions system) has already denied a tool call. The
 // payload carries tool_name, tool_input, tool_use_id, and reason (usually the
 // fixed text "Blocked by classifier"). This hook cannot block or retry the call;
-// it records a deduped diagnostic for the chats the lab sends technical detail to,
-// kept in state/watchdog-events.jsonl when it picked none
-// or whenever the channel is absent or unreachable.
+// it appends every denial to state/permission-denied-events.jsonl. With
+// `notices.auto_mode` on it also sends a deduped diagnostic to the chats the lab
+// sends technical detail to, kept in state/watchdog-events.jsonl when it picked
+// none or whenever the channel is absent or unreachable.
 //
 // Gating mirrors ask-gate.ts: only the managed unattended session
 // (HERMIT_MANAGED, stamped into the tmux env-file by hermitd-start) with
 // always_on config records anything — an attended session sees the denial
-// natively in its own transcript. Channel reachability gates the POST only;
-// the record itself always happens.
+// natively in its own transcript. The setting and channel reachability gate the
+// notice only; the denial log is always written.
 //
 // Fail-open and side-effect-only: every path exits 0. The harness ignores
 // this hook's stdout/stderr and its exit code; it never emits
@@ -139,19 +140,22 @@ function withAlertsLock<T>(dir: string, fn: () => T): T {
 }
 
 /**
- * Record the denial and open or extend this tool's 30-minute window, in one
- * critical section. Returns whether this denial opens a window (and so sends),
- * plus how many the previous window absorbed — the only place that count can be
- * truthful, since a burst's size isn't known when the window opens.
+ * Record the denial and, with notices on, open or extend this tool's 30-minute
+ * window, in one critical section. With notices off the window stays untouched, so
+ * the first denial after turning them on sends at once. Returns whether this denial
+ * opens a window (and so sends), plus how many the previous window absorbed: the
+ * only place that count can be truthful, since a burst's size isn't known when the
+ * window opens.
  *
  * The append rides inside the lock rather than outside it so the record does not
  * depend on the filesystem serializing concurrent `O_APPEND` writes. Linux does;
  * a FUSE-backed mount (a bind-mounted project tree under Docker Desktop for macOS)
  * is not guaranteed to, and an interleaved line is a denial silently lost.
  */
-function recordDenial(dir: string, key: string, prog: string | null, now: number): { send: boolean; suppressed: number } {
+function recordDenial(dir: string, key: string, prog: string | null, now: number, notify: boolean): { send: boolean; suppressed: number } {
   return withAlertsLock(dir, () => {
     appendDenial(dir, key, prog); // swallows its own errors — never breaks the claim below
+    if (!notify) return { send: false, suppressed: 0 };
     const alerts = readAlerts(dir);
 
     // Prune before reading this tool's window, so a stale one can neither hold the
@@ -198,7 +202,6 @@ async function main(raw: string): Promise<void> {
   }
   if (!payload || typeof payload !== 'object') return;
 
-  if (process.env.HERMIT_DENY_NOTIFY === 'off') return; // explicit per-session escape hatch
   if (process.env.HERMIT_MANAGED !== '1') return; // attended session sees the denial natively
 
   const dir = hermitDir();
@@ -217,8 +220,8 @@ async function main(raw: string): Promise<void> {
   const reason = typeof payload.reason === 'string' ? clip(safe(payload.reason), REASON_MAX_LEN) : '';
 
   const now = Date.now();
-  const claim = recordDenial(dir, key, bashProgram(payload), now);
-  if (!claim.send) return; // inside an open window — counted, and stays quiet
+  const claim = recordDenial(dir, key, bashProgram(payload), now, config.notices.auto_mode === true);
+  if (!claim.send) return; // notices off, or inside an open window (counted, and stays quiet)
 
   const m = loadMessages(dir, config.language);
   let maintainerText = m.t('deny_base', { tool: key });
@@ -227,7 +230,7 @@ async function main(raw: string): Promise<void> {
   const tail = m.t('deny_tail');
   maintainerText = maintainerText.slice(0, Math.max(0, MESSAGE_MAX_LEN - tail.length)) + tail;
 
-  // The diagnostic is recorded whatever the channel is doing: a send that fails or has no chat keeps it in
+  // With notices on, the diagnostic is recorded whatever the channel is doing: a send that fails or has no chat keeps it in
   // Findings (state/watchdog-events.jsonl), and an absent or dead channel is a reason not to POST, never a
   // reason to lose the record.
   if (kindLikelyDown(dir, config, 'technical')) appendMaintainerFindings(dir, maintainerText);

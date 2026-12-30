@@ -86,7 +86,7 @@ export const TABLE: Record<string, Spec> = {
   ask_gate: bool(true),
   worktree_gate: bool(true),
   channel_mcp_gate: bool(true),
-  notices: shape({ prompt_waiting: bool(true) }),
+  notices: shape({ prompt_waiting: bool(true), auto_mode: bool(false) }),
   routine_max_lateness_minutes: count(60, 1, 1440),
   // Days an interrupted-run notice is tried, once a day. No value means forever: each try is a model turn.
   routine_interrupt_notice_days: count(3, 1),
