@@ -280,6 +280,23 @@ A run that could not do its job (the skill is missing, a credential was rejected
 
 Failed runs in a row, reported or contract misses, count toward `max_consecutive_failures` (default 3). The run that reaches it pauses the routine: later fires are consumed as `skipped-auto-paused` (without waking the session under the routine monitor; the CronCreate fallback wakes it to skip), and that run's one notice says the routine is paused and that a reply resumes it. A `fired` run resets the count. `routines.ts resume <id>` (or a reply asking for it in chat) lifts the pause and resets the count. Editing a routine field other than `on_interrupt` lifts it too, though the next failure then pauses again. Interrupted runs neither count nor reset. `routines.ts health` shows `paused` per routine. Set `max_consecutive_failures: 0` for a routine that should keep firing however often it fails. Disabling and re-enabling a routine leaves the pause in place; resume it instead. A blocker the precheck can detect on its own is better handled by `HOLD` (above), which needs no resume.
 
+## Which version ran
+
+Each `started` row in the ledger, and `last_run` in `routines.ts health`, says what the run started on, so you can compare runs before and after an update. A field that could not be read is left out.
+
+| Field | Meaning |
+|---|---|
+| `hermitd` | Version of the core plugin |
+| `claude_code` | Version of Claude Code the session was running |
+| `commit` | Commit of the agent's folder, when that folder is its own Git repository |
+| `dirty` | `true` when the folder had files not saved in Git, new ones included |
+| `session_id` | Claude Code's session, the same value as `session.id` in its telemetry |
+
+- **A new commit is not always a new agent.** The [nightly backup](backup.md) commits too, and a routine's own reports set `dirty`. Compare two commits with `git diff` to see whether the skill changed.
+- **What the row does not have:** the version of a domain plugin whose skill ran, and the model.
+
+With [Claude Code telemetry](https://code.claude.com/docs/en/monitoring-usage) on, find a run's events by `session.id` between `started` and `ended` in `last_run`. Anything else the session did in that time is included. `/clear` starts a new session id, so a run that continues past one has later events under another id.
+
 ## Routines that prepare the next step
 
 A routine that only reports leaves the real work to the operator. When you know why a routine exists, write that goal into its skill so each run delivers the prepared work instead of a list.

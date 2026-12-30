@@ -2,12 +2,9 @@
 // `expect_artifact` contract. `precheck` writes the record at fire time;
 // `finish` reads it to decide the terminal outcome.
 //
-// Why a sidecar and not extra columns on routine-metrics.jsonl: that ledger's
-// row shape is pinned to exactly (ts, routine_id, event, delivery), asserted by
-// tests/routine-precheck.test.ts, and every consumer is written against those
-// four keys. state/ is the documented bucket for cross-invocation
-// coordination (docs/artifact-naming.md), so the run record lives there and
-// the ledger keeps its frozen shape.
+// Why a sidecar and not extra columns on routine-metrics.jsonl: `finish` updates
+// this record, and the ledger is append-only. state/ is the documented bucket for
+// cross-invocation coordination (docs/artifact-naming.md), so the run record lives there.
 //
 // The baseline is a filesystem identity, not a timestamp comparison:
 // utcISOStamp() truncates to whole seconds, so a file written before precheck

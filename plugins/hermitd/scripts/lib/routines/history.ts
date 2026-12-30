@@ -27,6 +27,7 @@
 // boundary; only in-window events increment counters.
 
 import fs from 'node:fs';
+import type { RunVersions } from './run-versions';
 
 export type RoutineHistoryEntry = {
   id: string;
@@ -78,6 +79,11 @@ export type RoutineHistoryEntry = {
    * `failed-interrupted` rows carry a close reason instead and never set it.
    */
   last_outcome: { ts: string; detail: string } | null;
+  /**
+   * The newest `started` in-window with the versions its row recorded, and when its
+   * attempt closed (null while open). A field the row does not have is unknown.
+   */
+  last_run: ({ started: string; ended: string | null } & RunVersions) | null;
   /** `dispatched` rows in-window: one per monitor emit, wrapper or not. */
   dispatches: number;
   /**
@@ -101,7 +107,7 @@ export type RoutineHistory = {
   source: 'ok' | 'missing' | 'unreadable';
 };
 
-type ParsedRow = { ts: number; tsRaw: string; id: string; event: string; seq: number; detail?: string };
+type ParsedRow = { ts: number; tsRaw: string; id: string; event: string; seq: number; detail?: string; versions?: RunVersions };
 
 /** A routine with no events yet. Also used by health.ts for a cost-only routine. */
 export function emptyEntry(id: string): RoutineHistoryEntry {
@@ -123,10 +129,16 @@ export function emptyEntry(id: string): RoutineHistoryEntry {
     last_chat_undelivered: null,
     last_fire: null,
     last_outcome: null,
+    last_run: null,
     dispatches: 0,
     unhandled: 0,
     unhandled_open: false,
   };
+}
+
+function versionsOf(e: any): RunVersions {
+  const { hermitd, claude_code, commit, dirty, session_id } = e;
+  return { hermitd, claude_code, commit, dirty, session_id };
 }
 
 /**
@@ -166,6 +178,7 @@ function parseRows(lines: string[]): { rows: ParsedRow[]; malformed: number } {
     rows.push({
       ts, tsRaw: e.ts, id: e.routine_id, event: e.event, seq,
       detail: typeof e.detail === 'string' ? e.detail : undefined,
+      versions: e.event === 'started' ? versionsOf(e) : undefined,
     });
   }
   rows.sort((a, b) => (a.ts - b.ts) || (a.seq - b.seq));
@@ -214,14 +227,24 @@ export function foldRoutineHistory(
       // reaching for, measured directly.
       // Older ledgers recorded a recovered start before closing the original attempt.
       if (open.has(row.id) && inWindow && row.detail !== 'retry') entry.incomplete += 1;
-      if (inWindow) entry.starts += 1;
+      if (inWindow) {
+        entry.starts += 1;
+        entry.last_run = { started: row.tsRaw, ended: null, ...row.versions };
+      }
       open.set(row.id, row.ts);
       dispatchedOpen.delete(row.id);
       continue;
     }
 
+    // Only the attempt still open can end: a stray second terminal does not move `ended`.
+    const close = (): boolean => {
+      const wasOpen = open.delete(row.id);
+      if (wasOpen && entry.last_run) entry.last_run.ended = row.tsRaw;
+      return wasOpen;
+    };
+
     if (row.event === 'failed-interrupted') {
-      open.delete(row.id);
+      close();
       dispatchedOpen.delete(row.id);
       if (inWindow) {
         const cause = row.detail?.split(':').at(-1) || '-';
@@ -232,8 +255,7 @@ export function foldRoutineHistory(
     const isFired = row.event === 'fired';
     const isFailure = row.event.startsWith('failed-');
     if (isFired || isFailure) {
-      const wasOpen = open.has(row.id);
-      open.delete(row.id);
+      const wasOpen = close();
       dispatchedOpen.delete(row.id);
       if (!inWindow) continue;
       if (!wasOpen) entry.orphan_terminals += 1;

@@ -1,0 +1,101 @@
+// The versions a `started` row records (lib/routines/run-versions.ts), through the
+// real scripts: both ways a routine starts, and each fact that cannot be read.
+//
+// Usage: bun run test hermitd -- tests/routine-run-versions.test.ts   (from the repo root)
+
+import { describe, test, expect } from 'bun:test';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { writeRegistryEntry } from './helpers/registry-fixture';
+import { runScript } from './helpers/run';
+import { withDir } from './helpers/workdir';
+
+const HERMITD = JSON.parse(fs.readFileSync(path.join(import.meta.dir, '../.claude-plugin/plugin.json'), 'utf8')).version;
+const SESSION = 'session-one';
+/** No process has it, so the version is found without probing one, as from a sandboxed shell. */
+const PID = 2147483646;
+
+const git = (dir: string, ...args: string[]) =>
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@localhost', ...args], { cwd: dir, encoding: 'utf8', stdio: 'pipe' }).trim();
+
+/** The agent's folder as its own repository; `.hermit/state/` is ignored, as an install does. */
+function repository(dir: string): string {
+  git(dir, 'init', '-q');
+  fs.writeFileSync(path.join(dir, '.gitignore'), '.hermit/state/\nconfig-dir/\nbin/\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-qm', 'one');
+  return git(dir, 'rev-parse', 'HEAD');
+}
+
+function session(dir: string, patch: Record<string, unknown> = {}): void {
+  const configDir = path.join(dir, 'config-dir');
+  writeRegistryEntry(configDir, PID, { sessionId: SESSION, version: '2.1.358', ...patch });
+  fs.writeFileSync(path.join(dir, '.hermit/state/runtime.json'), JSON.stringify({ session_pid: PID, config_dir: configDir }));
+}
+
+async function start(dir: string, args = ['precheck', 'brief', 'monitor'], env: Record<string, string> = {}) {
+  await runScript('routines.ts', { args, cwd: dir, env: { CLAUDE_CODE_SESSION_ID: SESSION, ...env } });
+  const { ts, routine_id, event, delivery, ...versions } = rows(dir).findLast(r => r.event === 'started');
+  return versions;
+}
+
+const rows = (dir: string): any[] =>
+  fs.readFileSync(path.join(dir, '.hermit/state/routine-metrics.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
+
+describe('versions on a started row', () => {
+  test.each([['monitor'], ['cron-create']])('a %s start carries them and its end does not', withDirArg(async (dir, delivery) => {
+    const commit = repository(dir);
+    session(dir);
+    expect(await start(dir, ['precheck', 'brief', delivery]))
+      .toEqual({ hermitd: HERMITD, claude_code: '2.1.358', commit, dirty: false, session_id: SESSION });
+    await runScript('routines.ts', { args: ['finish', 'brief', delivery], cwd: dir, env: { CLAUDE_CODE_SESSION_ID: SESSION } });
+    expect(Object.keys(rows(dir).at(-1)).sort()).toEqual(['delivery', 'event', 'routine_id', 'ts']);
+  }));
+
+  test('a new file sets dirty', withDir(async (dir) => {
+    const commit = repository(dir);
+    fs.writeFileSync(path.join(dir, 'new-skill.md'), 'x');
+    expect(await start(dir)).toMatchObject({ commit, dirty: true });
+  }));
+
+  test('no Git, or a repository with no commit, leaves out only the Git fields', withDir(async (dir) => {
+    session(dir);
+    const rest = { hermitd: HERMITD, claude_code: '2.1.358', session_id: SESSION };
+    expect(await start(dir)).toEqual(rest);
+    git(dir, 'init', '-q');
+    expect(await start(dir)).toEqual(rest);
+  }));
+
+  test('a folder inside a larger repository does not claim its commit', withDir(async (dir) => {
+    repository(dir);
+    const agent = path.join(dir, 'agent');
+    fs.mkdirSync(path.join(agent, '.hermit/state'), { recursive: true });
+    fs.writeFileSync(path.join(agent, '.hermit/config.json'), '{}');
+    expect(await start(agent)).toEqual({ hermitd: HERMITD, session_id: SESSION });
+  }));
+
+  test('a slow git status leaves dirty unknown and does not hold up the run', withDir(async (dir) => {
+    const commit = repository(dir);
+    const bin = path.join(dir, 'bin');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$*" in *status*) exec sleep 30;; esac\nexec "${Bun.which('git')}" "$@"\n`, { mode: 0o755 });
+    expect(await start(dir, undefined, { PATH: `${bin}:${process.env.PATH}` })).toEqual({ hermitd: HERMITD, commit, session_id: SESSION });
+  }));
+
+  test("another session's file, or none, leaves out the Claude Code version", withDir(async (dir) => {
+    expect(await start(dir)).not.toHaveProperty('claude_code');
+    session(dir, { sessionId: 'session-two' });
+    expect(await start(dir)).not.toHaveProperty('claude_code');
+  }));
+
+  test('a start outside Claude Code has no session', withDir(async (dir) => {
+    session(dir);
+    expect(await start(dir, undefined, { CLAUDE_CODE_SESSION_ID: '' })).toEqual({ hermitd: HERMITD });
+  }));
+});
+
+function withDirArg(fn: (dir: string, arg: string) => Promise<void>) {
+  return (arg: string) => withDir((dir: string) => fn(dir, arg))();
+}

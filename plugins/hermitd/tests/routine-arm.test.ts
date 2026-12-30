@@ -150,9 +150,10 @@ test('anchor HEALTHY stamps started and fired', async () => {
   const result = await arm(f.hermit, ['anchor']);
   expect(result.exitCode).toBe(0);
   expect(out(result)).toEqual({ status: 'healthy', routines: { mode: 'monitor', scheduled: 1 }, heartbeat: 'ok' });
-  const events = fs.readFileSync(path.join(f.state, 'routine-metrics.jsonl'), 'utf8')
-    .trim().split('\n').map(line => JSON.parse(line).event);
-  expect(events).toEqual(['started', 'fired']);
+  const rows = fs.readFileSync(path.join(f.state, 'routine-metrics.jsonl'), 'utf8')
+    .trim().split('\n').map(line => JSON.parse(line));
+  expect(rows.map(row => row.event)).toEqual(['started', 'fired']);
+  expect(rows[0].hermitd).toBeString();
 });
 
 test('anchor arms only the stale leg and stamps started without fired', async () => {
