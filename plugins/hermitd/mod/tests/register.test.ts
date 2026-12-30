@@ -452,8 +452,23 @@ test('stdout classification recognizes observed success and failures', () => {
     ['/mcp', 'MCP server "computer-use" not found', 'failed'],
     ['/mcp', 'Turned on MCP server "good"', 'ok'],
     ['/mcp', 'Turned off MCP server "good"', 'ok'],
+    ['/mcp', 'crm needs sign-in. Use /mcp to sign in.', 'failed'],
     ['/mcp', '', 'failed'],
   ] as const) expect(classifyStdout(command, text)).toBe(expected);
+});
+
+test('a pasted sign-in address is dropped, also when the bridge fails, and other text is not', async ($, on) => {
+  const clock = mock.clock(on);
+  const r = rig(on, { handlers: { 'sign-in-address': () => { throw new Error('down'); } } });
+  const passed: string[] = [];
+  on('prompt.submit', ($, e) => { passed.push(e.text); return { text: e.text }; });
+  for (const address of ['http://localhost:3118/callback?code=abc&state=x', 'localhost:3118/callback?state=x&amp;code=abc', 'feito: <http://127.0.0.1:3118/cb?code=abc>', '[::1]:3118/callback?code=abc']) {
+    expect((await $.prompt.submit(channel(address))).drop).toBeDefined();
+  }
+  await clock.settle();
+  expect(r.calls).toEqual(Array(4).fill('sign-in-address'));
+  for (const text of ['http://localhost:3000/orders?page=2', 'see https://example.com/callback?code=abc', 'the code is 1234']) expect((await $.prompt.submit(channel(text))).drop).toBeUndefined();
+  expect(passed).toHaveLength(3);
 });
 
 test('an /mcp run reports from its plugin-origin stdout row', async ($, on) => {

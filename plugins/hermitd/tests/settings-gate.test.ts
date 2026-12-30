@@ -1710,6 +1710,18 @@ describe('task sender binding', () => {
   }
   const expectOpaque = (result: { exitCode: number; stdout: string }) => expectDeny(result, 'could not be read');
 
+  test('a sign-in starts only for someone who wrote in this turn, joined messages included', async () => {
+    const start = (user: string, chat = 'discord:100') => `.hermit/bin/hermitd-run mcp-login crm --chat ${chat} --user ${user}`;
+    expectSilent(await gate(start('admin'), [opener(channel('admin'))], 'auto'));
+    expectSilent(await gate(start('admin'), [opener(channel('member')), queued(channel('admin'))], 'auto'));
+    expectDeny(await gate(start('admin'), [opener(channel('member'))], 'auto'));
+    expectDeny(await gate(start('admin', 'discord:999'), [opener(channel('admin'))], 'auto'));
+    const fired = opener('<task-notification>\n<event>ROUTINE_DUE [hermit-routine:nightly]</event>\n</task-notification>', { kind: 'task-notification' });
+    expectDeny(await gate(start('admin'), [fired], 'auto'));
+    expectDeny(await gate('.hermit/bin/hermitd-run mcp-login crm', [opener(channel('admin'))], 'auto'), 'for the person who asks for it in chat');
+    expectOpaque(await gate('.hermit/bin/hermitd-run mcp-login crm --chat discord:100 --user "$WHO"', [opener(channel('admin'))], 'auto'));
+  });
+
   test('plugin recovery opener grants no sender authority for task answers or closes', async () => {
     const entries = [opener('<command-name>/hermitd:channel-responder</command-name>\n<command-args>recover discord:100</command-args>', { kind: 'plugin', name: 'hermitd' })];
     for (const user of ['member', 'admin']) {

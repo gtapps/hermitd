@@ -101,7 +101,7 @@
         ]
       },
       {
-        "matcher": "^mcp__.*__complete_authentication$",
+        "matcher": "^mcp__.*__(?:complete_authentication|authenticate)$",
         "hooks": [
           {
             "type": "command",
@@ -186,22 +186,6 @@
             "command": "bun",
             "args": ["--no-install", "--no-env-file", "--config=/dev/null", "${CLAUDE_PLUGIN_ROOT}/scripts/elicitation-gate.ts"],
             "timeout": 5
-          }
-        ]
-      },
-      {
-        "matcher": "^mcp__.*__authenticate$",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bun",
-            "args": [
-              "--no-install",
-              "--no-env-file",
-              "--config=/dev/null",
-              "${CLAUDE_PLUGIN_ROOT}/scripts/mcp-auth-gate.ts"
-            ],
-            "timeout": 3
           }
         ]
       },

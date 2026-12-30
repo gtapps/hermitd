@@ -97,6 +97,7 @@ describe('parseHarnessCommand grammar', () => {
     for (const action of ['reconnect', 'enable', 'disable']) {
       expect(parseHarnessCommand(`/mcp ${action} github`)).toEqual({ command: '/mcp', arg: `${action} github` });
     }
+    expect(parseHarnessCommand('/mcp login crm')).toEqual({ command: '/mcp', arg: 'login crm' });
     expect(parseHarnessCommand('/mcp  Reconnect   claude.ai Slack ')).toEqual({ command: '/mcp', arg: 'reconnect claude.ai Slack' });
     expect(parseHarnessCommand('/mcp disable plugin:discord:discord')).toEqual({ command: '/mcp', arg: 'disable plugin:discord:discord' });
     expect(parseHarnessCommand('/mcp mcp mcp')).toEqual({ command: '/mcp', arg: null });

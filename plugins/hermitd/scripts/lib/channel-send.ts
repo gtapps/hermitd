@@ -73,6 +73,8 @@ export interface SendResult {
 export interface SendOptions {
   replyTo?: string;
   final?: boolean;
+  /** An answer to a message whose turn is over. A relay then keeps the text until it can be shown, so never with a secret. */
+  late?: boolean;
   target?: { id: string; chat_id: string; thread?: string | null };
   timeoutMs?: number;
   sensitive?: boolean;
@@ -241,6 +243,8 @@ async function sendScript(
       HERMIT_CHAT_ID: target.chat_id,
       CHANNEL_STATE_DIR: path.resolve(channelStateDir(hermitDir, channelId, channel)),
     };
+    // Always set: a wrapper's own Bun would else take it from the project's `.env`, and a relay stores a late text.
+    env.HERMIT_LATE = opts.late ? '1' : '0';
     if (target.thread != null) env.HERMIT_THREAD_ID = target.thread;
     if (opts.replyTo !== undefined) {
       env.HERMIT_REPLY_TO = opts.replyTo;
@@ -263,6 +267,9 @@ async function sendScript(
     return { ok: false, error: e?.message || String(e) };
   }
 }
+
+/** Can a script send to this channel, or only the agent through its reply tool? */
+export const sendsDirectly = (config: any, channel: string): boolean => channel in SENDERS || !!config?.channels?.[channel]?.send_script;
 
 /** A conversation key as a send target. */
 export function targetOf(key: string): { id: string; chat_id: string; thread?: string } {

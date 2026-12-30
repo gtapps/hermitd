@@ -326,7 +326,7 @@ function creatorProblem(o: RoutineOrigin, list: 'routines' | 'monitors', dotted:
 }
 
 /** The hermitd scripts a chat turn may run only with a right, and their arguments. */
-const RIGHTS_SCRIPT = new RegExp(String.raw`${RUNNER}["']?\s+(?:["'][^"'\n]*|\S*)(?<![\w-])(access|cost-report|doctor-check|harness-request|search|settings-edit|skills)(?:\.ts)?["']?(?=[\s;&|)]|$)((?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|[^;&|\n'"])*)`, 'g');
+const RIGHTS_SCRIPT = new RegExp(String.raw`${RUNNER}["']?\s+(?:["'][^"'\n]*|\S*)(?<![\w-])(access|cost-report|doctor-check|harness-request|mcp-login|search|settings-edit|skills)(?:\.ts)?["']?(?=[\s;&|)]|$)((?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|[^;&|\n'"])*)`, 'g');
 const rightsScripts = (command: string): { name: string; args: string[] }[] => [...literalShellText(command).matchAll(RIGHTS_SCRIPT)]
   .map(([, name, rest]) => ({ name, args: (rest.match(/(?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|[^\s'"])+/g) ?? []).map(arg => arg.replace(/['"]/g, '')) }));
 
@@ -1124,17 +1124,17 @@ function channelAccessChanges(command: string, settingsText: string): Change[] {
   return changes;
 }
 
-/** Quoting cannot hide a task decision call that names, or could be fed, a sender. */
+/** Quoting cannot hide a task decision or a tool's sign-in that names, or could be fed, a sender. */
 function claimsSender(text: string): boolean {
   const plain = text.replace(/['"\\]/g, '');
-  return /\btask(?:\.ts)?\s+(?:answer|close|cancel|note)\b/.test(plain) && /--user\b|--chat\b|\bxargs\b/.test(plain);
+  return /\btask(?:\.ts)?\s+(?:answer|close|cancel|note)\b|\bmcp-login(?:\.ts)?\s/.test(plain) && /--user\b|--chat\b|\bxargs\b/.test(plain);
 }
 
 function taskSenderClaims(command: string): SenderClaim[] | null {
   if (!claimsSender(command)) return [];
   const commands = command.match(SHELL_COMMAND_PARTS) ?? [];
   // Only expansions that can reach a task invocation or a --user flag are opaque; piped text such as `echo "$5"` is not.
-  if (commands.some(part => /\btask(?:\.ts)?\b|--user\b/.test(part.replace(/['"\\]/g, ''))
+  if (commands.some(part => /\b(?:task|mcp-login)(?:\.ts)?\b|--user\b/.test(part.replace(/['"\\]/g, ''))
     && SHELL_EXPANDS.test(part.replace(/'[^']*'/g, '')))) return null;
   const claims: SenderClaim[] = [];
   for (const part of commands) {
@@ -1143,7 +1143,7 @@ function taskSenderClaims(command: string): SenderClaim[] | null {
     // A quoted heredoc delimiter (`<<'EOF'`) is a redirection, not a spliced word.
     if (raw.some(token => !/^(?:'[^']*'|"[^"]*"|[^\s'"\\]+|\d*<<-?(?:'\w+'|"\w+"))$/.test(token))) return null;
     const tokens = raw.map(stripQuotes);
-    const taskIndexes = tokens.flatMap((token, index) => /(?:^|\/)task(?:\.ts)?$/.test(token) ? [index] : []);
+    const taskIndexes = tokens.flatMap((token, index) => /(?:^|\/)(?:task|mcp-login)(?:\.ts)?$/.test(token) ? [index] : []);
     if (!taskIndexes.length) return null;
     // xargs, or a --chat with no visible --user, can hand task.ts a sender this text never shows.
     if (tokens.slice(0, taskIndexes[0]).some(token => /(?:^|\/)xargs$/.test(token))) return null;
@@ -1554,7 +1554,7 @@ function main(payload: any): void {
     // Quoted heredoc bodies are stdin data: a note that mentions a decision call answers nothing.
     // Only a command that could reach task.ts pays for the scan (quotes cannot hide the name).
     // A substitution left after blanking can splice a blanked body back in as arguments, so it keeps the raw command.
-    const blanked = /\btask(?:\.ts)?\b/.test(command.replace(/['"\\]/g, '')) ? literalShellText(command) : '';
+    const blanked = /\b(?:task|mcp-login)(?:\.ts)?\b/.test(command.replace(/['"\\]/g, '')) ? literalShellText(command) : '';
     const taskText = COMMAND_SUBSTITUTION.test(blanked) ? command : blanked;
     const settingsText = settingsScriptText(command, blanked);
     if (/\btask(?:\.ts)?\s+decide\b/.test(command.replace(/['"\\]/g, ''))) {
@@ -1572,7 +1572,7 @@ function main(payload: any): void {
     }
     const claims = taskSenderClaims(taskText);
     if (!claims) {
-      deny('The task call\'s --chat/--user claim could not be read; rerun it as one plain task command with literal values.');
+      deny('The --chat/--user claim could not be read; rerun it as one plain command with literal values.');
       return;
     }
     const senders = claims.length ? turnChannelSenders(payload) : [];
@@ -1588,6 +1588,11 @@ function main(payload: any): void {
         return may(config, policy, { ...sender, verified: sender.user }, action).allowed && !may(config, policy, sender, action).allowed;
       })))) {
       deny('The channel gave a display name but no user id for this sender, so their right to answer cannot be shown. The owner can answer on the host with /hermitd:task-decide.');
+      return;
+    }
+    // The script checks the right of the person it names, so here they only have to have written in this turn.
+    if (!claims.length && rightsScripts(command).some(({ name }) => name === 'mcp-login')) {
+      deny('A sign-in starts for the person who asks for it in chat: run mcp-login <server> --chat <key> --user <their id>. At the terminal they use /mcp.');
       return;
     }
     // `task dismiss` can only cancel a proposal (task.ts enforces that), so it needs no parsing:
