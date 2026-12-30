@@ -284,6 +284,25 @@ test('undo takes back what only the upgrade changed, and names a shared file tha
   expect(readLedger(dir).at(-1)).toMatchObject({ step_id: step.id, status: 'reverted' });
 }));
 
+test('undo keeps an edit made between the answer Retry and the next run of a script', withDir(async cwd => {
+  const { dir, id, pluginRoot, step } = fixture(cwd);
+  const file = hermit(cwd, 'HEARTBEAT.md');
+  const script = path.join(pluginRoot, 'scripts/state-tmp-sweep.ts');
+  fs.writeFileSync(file, 'original');
+  fs.writeFileSync(script, 'process.exit(1);');
+  expect(await runScriptStep(dir, id, step, pluginRoot)).toEqual({ status: 'failed' });
+  const options = ['Retry', 'Skip'];
+  const task_id = openStepDecision(dir, id, step.id, 'failure', 'Retry?', options);
+  appendEvent(dir, id, 'deferred', { source: 'hermitd@1.4.52', step_id: step.id, instruction: 'Retry?', options, task_id, generation: 1, decision_kind: 'failure' });
+  mutateTask(dir, 'answer', task_id, { local: true, reply: 'Retry' }, '');
+  expect(resumeStep(dir, id, step.id)).toMatchObject({ answer: 'Retry' });
+  fs.writeFileSync(file, 'lab edit');
+  fs.writeFileSync(script, "console.log('OK');");
+  expect(await runScriptStep(dir, id, step, pluginRoot)).toEqual({ status: 'done' });
+  expect(restoreUpgradeFiles(dir, id)).toEqual({ files: [], skipped: [], operator_edits: [] });
+  expect(fs.readFileSync(file, 'utf8')).toBe('lab edit');
+}));
+
 test('a resumed step cut off before its outcome is still checked by the next attempt', withDir(cwd => {
   const { dir, id, step } = fixture(cwd);
   const file = hermit(cwd, 'HEARTBEAT.md');

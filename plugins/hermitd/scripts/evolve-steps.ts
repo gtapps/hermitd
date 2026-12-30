@@ -331,10 +331,12 @@ export function resumeStep(dir: string, id: string, stepId: string) {
       recordStep(dir, id, recordedStep(latest, event), 'skipped', { touched: latest.touched });
       return { id: stepId, task_id: event.task_id, status: 'skipped' };
     }
-    const interrupted = isInterrupted(dir, stepId);
-    startStep(dir, id, stepId, interrupted);
-    // A script leaves its own start when it runs.
-    if (!interrupted && latest?.kind !== 'script') appendEvent(dir, id, 'step_started', { step_id: stepId, kind: 'prose' });
+    // A script records its own start just before it runs, which can be much later.
+    if (latest?.kind !== 'script') {
+      const interrupted = isInterrupted(dir, stepId);
+      startStep(dir, id, stepId, interrupted);
+      if (!interrupted) appendEvent(dir, id, 'step_started', { step_id: stepId, kind: 'prose' });
+    }
     return { id: stepId, task_id: event.task_id, generation, answer, instruction: event.instruction };
   }, { attemptId: id });
 }
