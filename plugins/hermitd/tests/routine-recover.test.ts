@@ -88,6 +88,30 @@ test('a notice nobody acknowledges ends after three tries, and so does one whose
   expect(reconcileRoutines(gone, now + 3 * 86400000)).toEqual({ pending: false, entries: [] });
 });
 
+for (const [saved, turns] of [[undefined, 3], [1, 1], [5, 5], [0, 3], [1.5, 3], ['5', 3], [null, 3]] as const) test(`routine_interrupt_notice_days ${JSON.stringify(saved)} gives ${turns} tries`, () => {
+  const dir = fixture();
+  const file = path.join(dir, 'config.json');
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), routine_interrupt_notice_days: saved }));
+  let tries = 0;
+  for (let hour = 0; hour <= 10 * 24; hour++) {
+    const at = now + hour * 3600000;
+    for (const _ of reconcileRoutines(dir, at).entries) if (claimLostRoutine(dir, key, at)) tries++;
+  }
+  expect(tries).toBe(turns);
+  expect(readUnfinished(dir)).toEqual({});
+});
+
+test('a new number of days applies at once to a notice that already waits', () => {
+  const dir = fixture();
+  const file = path.join(dir, 'config.json');
+  const save = (days: number) => fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), routine_interrupt_notice_days: days }));
+  reconcileRoutines(dir, now);
+  save(5);
+  expect(reconcileRoutines(dir, now + 4 * 86400000).entries).toHaveLength(1);
+  save(2);
+  expect(reconcileRoutines(dir, now + 4 * 86400000)).toEqual({ pending: false, entries: [] });
+});
+
 test('a notice held by a long pause still gets its three days', () => {
   const dir = fixture();
   setPause(dir, { reason: 'operator', by: 'test' });

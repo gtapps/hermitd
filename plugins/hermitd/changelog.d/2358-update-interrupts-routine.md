@@ -1,6 +1,6 @@
 ### Changed
 
-- Interrupted routines no longer retry automatically, even with `retry_after_crash: true`. The agent reports uncertain results and offers to check and finish missing work on request. Routines with `"on_interrupt": "technical"` notify only the maintainer, including the five shipped upkeep routines by default.
+- Interrupted routines no longer retry automatically, even with `retry_after_crash: true`. The agent reports uncertain results and offers to check and finish missing work on request. Routines with `"on_interrupt": "technical"` notify only the maintainer, including the five shipped upkeep routines by default. The agent tries a notice once a day for three days, or as many as `routine_interrupt_notice_days` says, and then drops it.
 
 ### Fixed
 

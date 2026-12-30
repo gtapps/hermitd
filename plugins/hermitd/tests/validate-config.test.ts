@@ -172,6 +172,7 @@ test('number limits come from the row', () => {
   const ok = (dotted: string, value: number) => messagesFor(dotted, value).errors.length === 0;
   for (const [dotted, good, bad] of [
     ['routine_max_lateness_minutes', [1, 1440], [0, 1.5, 1441]], ['browser.port', [1, 65535], [0, 80.5, 65536]],
+    ['routine_interrupt_notice_days', [1, 14], [0, -1, 1.5]],
     ['knowledge.compiled_budget_chars', [500, 6000], [499, 500.5, 6001]], ['watchdog.escalate_after', [1], [0, 1.5]],
     ['budget.daily_usd', [0.01], [0, -1, Infinity]], ['doctor.routine_cost_floor_usd', [0], [-1]],
     ['reflection.graduation_min_sessions', [1, 2], [0, 1.5]],

@@ -17,7 +17,7 @@ export type Unfinished = {
   state: 'dispatched' | 'started' | 'awaiting' | 'unfinished';
   cause?: 'unclean' | 'planned' | 'api' | 'update';
   not_before?: number;
-  notice_ends?: number;
+  notice_since?: number;
   chat?: string | null;
 };
 export type UnfinishedStore = Record<string, Unfinished>;

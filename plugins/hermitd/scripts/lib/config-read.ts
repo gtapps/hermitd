@@ -88,6 +88,8 @@ export const TABLE: Record<string, Spec> = {
   channel_mcp_gate: bool(true),
   notices: shape({ prompt_waiting: bool(true) }),
   routine_max_lateness_minutes: count(60, 1, 1440),
+  // Days an interrupted-run notice is tried, once a day. No value means forever: each try is a model turn.
+  routine_interrupt_notice_days: count(3, 1),
   // Headless review of a changed gate or send script, and of a watch (lib/script-review.ts).
   script_review: shape({ enabled: bool(true), watches: bool(true), model: str(null), timeout_s: num(120, { range: [10, 240] }) }),
   routines: arr,

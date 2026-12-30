@@ -9,9 +9,6 @@ import { logRoutineEvent } from './event';
 import { clearEntries, isOldEntry, readUnfinished, withUnfinished, type Unfinished } from './unfinished';
 import type { QueueRequest } from '../harness-mod';
 
-/** How long a notice is tried, once a day, from the first time the agent is free to send it. */
-const NOTICE_WINDOW_MS = 3 * 86400000;
-
 function ledger(dir: string): any[] {
   try {
     return readTailLines(path.join(dir, 'state/routine-metrics.jsonl'), 512 * 1024).lines.flatMap(line => {
@@ -70,13 +67,16 @@ export function abortStartedRoutines(dir: string, session: string, endedAt: numb
 export function reconcileRoutines(dir: string, now: number): { entries: QueueRequest[]; pending: boolean } {
   const entries: QueueRequest[] = [];
   const held = deferred(dir, now);
-  const stale = (entry: Unfinished) => isOldEntry(entry) || (!held && entry.state === 'unfinished' && !(entry.notice_ends! > now));
+  // The limit is read each time, so a new one also counts for a notice that already waits.
+  const days = readSettledConfig(dir).routine_interrupt_notice_days;
+  const window = (Number.isInteger(days) && days >= 1 ? days : 3) * 86400000;
+  const stale = (entry: Unfinished) => isOldEntry(entry) || (!held && entry.state === 'unfinished' && !(entry.notice_since! + window > now));
   if (Object.values(readUnfinished(dir)).some(stale)) {
     withUnfinished(dir, store => {
       for (const [key, entry] of Object.entries(store)) {
         if (!stale(entry)) continue;
-        if (isOldEntry(entry) || entry.notice_ends !== undefined) delete store[key];
-        else entry.notice_ends = now + NOTICE_WINDOW_MS;
+        if (isOldEntry(entry) || entry.notice_since !== undefined) delete store[key];
+        else entry.notice_since = now;
       }
     });
   }
