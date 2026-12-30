@@ -221,9 +221,9 @@ Run the commands in the agent's new folder, unless a step says otherwise. Go on 
 3. **Install the other plugins** listed under `enabledPlugins` in `.claude/settings.json` and `.hermit/settings-mirror.json`, channels included: `claude plugin install <name>@<marketplace> --scope project`. Add a missing marketplace first with `claude plugin marketplace add <source>`. In Docker, the container installs channels and recommended plugins itself.
 
    Check: `claude plugin list` shows each one.
-4. **Bring back what Git does not have (a person has the secrets):** `.env`, `.claude.local/`, `.claude/settings.local.json` and `.hermit/claude-settings.json`. `.claude.local/channels/<name>/access.json` says who may write to the agent. Without a private copy, rebuild the two settings files from `.hermit/settings-mirror.json`:
+4. **Bring back what Git does not have (a person has the secrets):** `.env`, `.claude.local/`, `.claude/settings.local.json` and `.hermit/claude-settings.json`. `.claude.local/channels/<name>/access.json` says who may write to the agent. Without a private copy, rebuild the two settings files from the settings copy. Keep the saved one aside first, because the setup writes a new one: `mkdir -p .claude.local && cp .hermit/settings-mirror.json .claude.local/`.
    1. A person runs `/hermitd:hatch` in Claude Code to add the hermitd rules back.
-   2. For each file under `files`, add the entries under `copied` that you still want. Do not copy `settings-mirror.json` over the real file.
+   2. For each file under `files` in `.claude.local/settings-mirror.json`, add the entries under `copied` that you still want. Do not copy it over the real file.
    3. If `extraKnownMarketplaces` is under `keys`, add that marketplace, then install the plugins that `enabledPlugins` sets to `true`.
    4. A person puts back the approval sentences and command rules, which are only counted there, and what else `left_out` names. A `deny` or `ask` count above zero can include a command rule you wrote yourself, so add those before starting the agent.
 
@@ -247,11 +247,11 @@ Do this with the agent stopped, in its folder. It is the same on a host and in D
 1. **See whether the memory had its own folder:**
 
    ```bash
-   grep -s autoMemoryDirectory .hermit/claude-settings.json .claude/settings.local.json .claude/settings.json
+   grep -os '"autoMemoryDirectory"[^,}]*' .hermit/claude-settings.json .claude/settings.local.json .claude/settings.json
    ```
 
    - No output: go on with step 2.
-   - A folder inside the old agent folder: that memory is in the clone already. Change the path to the new folder in that file, and go to the check.
+   - A folder inside the old agent folder: that memory is in the clone already. Change the path to the new folder in that file, and go to step 3.
    - A folder elsewhere: Git never had that memory. Bring the folder back yourself, and skip the rest.
 2. **Move the saved memory and point Claude Code to it:**
 
@@ -260,15 +260,15 @@ Do this with the agent stopped, in its folder. It is the same on a host and in D
    bun -e 'const fs = require("fs"), f = ".claude/settings.local.json"; const s = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : {}; s.autoMemoryDirectory = process.cwd() + "/.hermit/memory"; fs.mkdirSync(".claude", { recursive: true }); fs.writeFileSync(f, JSON.stringify(s, null, 2) + "\n")'
    ```
 
-   The second command keeps the other settings. If `.hermit/memory` exists already and holds something else, use another name in both. If there is no saved memory, look for `.hermit/memory-mirror/memory/` in an older commit.
+   The second command keeps the other settings. If `.hermit/memory` exists already and holds something else, use another name in both. If `.hermit/memory-mirror/memory/` is not there, look for it in an older commit. If the agent never had one, skip steps 2 and 3.
 3. **Check:**
 
    ```bash
    .hermit/bin/hermitd-run memory-dir
-   find .hermit/memory -type f -size +0 | wc -l
+   find <dir> -name '*.md' -size +0 | wc -l
    ```
 
-   The first must print this folder's `.hermit/memory` with `"exists":true` and no `reason`. The second must print more than 0. Do not start the agent before both do.
+   The first must print the folder you chose, inside this agent's folder, with `"exists":true` and no `reason`. Put its `dir` in the second, which must print more than 0. Do not start the agent before both do.
 
 From then on the memory is part of the agent's folder, so Git carries it directly and a Docker volume no longer holds the only live copy. The local settings file is not in Git, so a later clone needs the second command and the check again.
 
@@ -283,7 +283,7 @@ Claude Code keeps the memory in its own configuration folder, and the nightly sa
 | Where it is | What happens |
 |---|---|
 | Inside the agent's folder, for example `.hermit/memory/` | Git carries it like any other file, so there is no second copy, and a clone has it already. The path in the setting must be right for the clone. |
-| Outside the agent's folder, or in a folder Git ignores | It is not saved, or tidied by the nightly dream, because other projects may keep their notes there. The start output, `hermitd doctor --full` and `hermitd run backup status` say so. Back it up yourself. A folder Git ignores inside the agent's folder is still in the [private copy](#the-private-copy). |
+| Outside the agent's folder, in a folder Git ignores, or in another Git repository | It is not saved, or tidied by the nightly dream, because other projects may keep their notes there. The start output, `hermitd doctor --full` and `hermitd run backup status` say so. Back it up yourself. A folder Git ignores inside the agent's folder is still in the [private copy](#the-private-copy). |
 
 Set it in `.claude/settings.json` or `.claude/settings.local.json`. A value in `.hermit/claude-settings.json` reaches only the main session, so helpers would use another folder. The path must be absolute or start with `~/`: Claude Code ignores any other, without a warning. A folder that an organization sets in its managed settings is not recognized here.
 

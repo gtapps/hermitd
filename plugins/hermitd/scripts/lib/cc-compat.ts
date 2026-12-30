@@ -837,7 +837,7 @@ function transcriptDirFor(projectRoot: string, configDir?: string): string {
 
 /** `agent`: a folder a lab chose inside the agent's own, which Git carries. `outside`: any other chosen folder. */
 export type MemoryLocation = { kind: 'default' | 'agent'; dir: string }
-  | { kind: 'outside'; dir: string; reason: 'outside_agent_folder' | 'ignored_by_git' }
+  | { kind: 'outside'; dir: string; reason: 'outside_agent_folder' | 'ignored_by_git' | 'own_repository' }
   | { kind: 'unknown'; dir: null; reason: 'project_dir_name_set' | 'inside_larger_repository' | 'linked_worktree' };
 
 /**
@@ -864,6 +864,10 @@ export function memoryLocation(dir: string, configDir: string = defaultConfigDir
 function chosenMemory(root: string, dir: string): MemoryLocation {
   const rel = path.relative(realOf(root), realOf(dir));
   if (!rel || !isWithin(root, dir)) return { kind: 'outside', dir, reason: 'outside_agent_folder' };
+  // The save leaves out a folder that is its own repository.
+  for (let folder = path.join(realOf(root), rel); folder !== realOf(root); folder = path.dirname(folder)) {
+    if (fs.existsSync(path.join(folder, '.git'))) return { kind: 'outside', dir, reason: 'own_repository' };
+  }
   // The agent's files can belong to another user inside a container.
   const ignored = spawnSync('git', ['-c', `safe.directory=${root}`, '-C', root, 'check-ignore', '-q', '--', path.join(rel, 'MEMORY.md')], { timeout: 5000 });
   return ignored.status === 0 ? { kind: 'outside', dir, reason: 'ignored_by_git' } : { kind: 'agent', dir };
@@ -875,10 +879,12 @@ export function isWithin(folder: string, file: string): boolean {
   return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 
-/** Whether a memory folder holds any text. Claude Code makes the folder before it has something to remember. */
+/** Whether a memory folder holds any note. Claude Code makes the folder before it has something to remember. */
 export function hasMemory(dir: string): boolean {
   if (!fs.existsSync(dir)) return false;
   return (fs.readdirSync(dir, { recursive: true }) as string[]).some(name => {
+    // Its notes are Markdown. A system can leave other files, such as `.DS_Store`.
+    if (!name.endsWith('.md') || path.basename(name).startsWith('.')) return false;
     const stat = fs.statSync(path.join(dir, name), { throwIfNoEntry: false });
     return stat?.isFile() && stat.size > 0;
   });
@@ -936,6 +942,7 @@ export function memoryNotSaved(memory: MemoryLocation): string | null {
   const where = {
     outside_agent_folder: `the memory is in ${memory.dir}, outside the agent's folder`,
     ignored_by_git: `the memory is in ${memory.dir}, which Git ignores`,
+    own_repository: `the memory is in ${memory.dir}, which belongs to another Git repository`,
     project_dir_name_set: 'CLAUDE_CODE_PROJECT_DIR_NAME is set, so other projects may share the memory',
     inside_larger_repository: 'the memory is shared with the rest of the repository this folder is in',
     linked_worktree: 'the memory is shared with the main checkout of this worktree',

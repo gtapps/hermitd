@@ -113,6 +113,7 @@ function enterDockerFolder(project: string, typed?: string): string | undefined 
 function dockerScript(project: string, args: string[], host: Host, env: Record<string, string> = {}, stdout: 'inherit' | 2 = 'inherit'): number {
   // The container runs the agent from these too.
   if (['up', 'restart'].includes(args[0])) requireBin(project, ['hermitd-start', 'hermitd-run']);
+  if (['run', 'pause', 'skills', 'watchdog'].includes(args[0])) requireBin(project, [`hermitd-${args[0]}`, 'hermitd-run']);
   return execute('bash', [path.join(host.installPath, 'scripts/hermitd-docker.sh'), ...args], project,
     { ...env, HERMIT_HOST_REMEDY: hostRemedy(host) }, false, stdout);
 }
@@ -807,6 +808,8 @@ export async function main(argv = process.argv.slice(2), cwd = process.cwd(), ro
     // Restart keeps the conversation unless --fresh; --resume is accepted as a no-op.
     const fresh = args.includes('--fresh');
     const rest = args.filter((a) => a !== '--fresh' && a !== '--resume');
+    // Before the stop: an agent that cannot start again keeps running.
+    requireBin(project, ['hermitd-stop', 'hermitd-start', 'hermitd-run']);
     const code = wrapper(project, 'hermitd-stop', []);
     return code === 0 ? wrapper(project, 'hermitd-start', fresh ? rest : ['--resume', ...rest]) : code;
   }

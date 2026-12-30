@@ -126,11 +126,14 @@ test('only install puts missing commands back, and every other command says so',
   fs.rmSync(path.join(bin, 'hermitd-watchdog'));
   expect((await f.run(['stop', 'demo'])).exitCode).toBe(0);
   expect(f.calls()).toBe(`stop|${f.p}|\n`);
+  // A restart that could not start again stops nothing.
+  fs.renameSync(path.join(bin, 'hermitd-start'), path.join(f.root, 'aside')); await refused(['restart', 'demo']);
+  fs.renameSync(path.join(f.root, 'aside'), path.join(bin, 'hermitd-start'));
   fs.rmSync(path.join(bin, 'hermitd-run')); await refused(['stop', 'demo']);
   fs.rmSync(bin, { recursive: true });
   for (const args of [['start', 'demo'], ['stop', 'demo'], ['restart', 'demo'], ['run', 'backup', 'status']]) await refused(args);
   write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
-  for (const args of [['up', 'demo'], ['docker', 'restart']]) await refused(args);
+  for (const args of [['up', 'demo'], ['docker', 'restart'], ['pause', 'demo', 'on'], ['run', 'backup', 'status']]) await refused(args);
   expect(fs.existsSync(bin)).toBe(false);
   expect(f.calls()).toBe(`stop|${f.p}|\n`);
   // A container that runs can always be stopped.

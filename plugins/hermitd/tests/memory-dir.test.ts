@@ -116,6 +116,10 @@ describe('the configured memory folder', () => {
     expect(await f.ask()).toEqual({ dir: path.join(f.root, '.hermit/memory'), exists: false });
     f.choose('project', path.join(f.root, '.claude.local/memory'));
     expect((await f.ask()).reason).toBe('ignored_by_git');
+    fs.mkdirSync(path.join(f.root, 'notes/memory'), { recursive: true });
+    git(path.join(f.root, 'notes'), 'init', '-q');
+    f.choose('project', path.join(f.root, 'notes/memory'));
+    expect((await f.ask()).reason).toBe('own_repository');
     // A link leads out of the folder, and a sibling only shares its first letters.
     fs.symlinkSync(freshDir(), path.join(f.root, 'linked'));
     for (const dir of [path.join(f.root, 'linked/memory'), `${f.root}-notes`]) {

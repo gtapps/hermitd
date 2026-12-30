@@ -9,6 +9,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { checkBackup, resolvePaths } from '../scripts/doctor-check';
 import { evaluateBackupDue } from '../scripts/lib/backup';
+import { memoryDirFor } from '../scripts/lib/cc-compat';
 import { PLUGIN_ROOT } from './helpers/run';
 import { freshDirFactory } from './helpers/workdir';
 
@@ -71,6 +72,9 @@ describe('doctor: backup', () => {
     const saved = path.join(dir, '.hermit/memory-mirror/memory');
     fs.mkdirSync(saved, { recursive: true });
     fs.writeFileSync(path.join(saved, 'MEMORY.md'), '- saved\n');
+    const live = memoryDirFor(dir, configDir);
+    fs.mkdirSync(live, { recursive: true });
+    fs.writeFileSync(path.join(live, '.DS_Store'), 'x');
     const prior = process.env.CLAUDE_CONFIG_DIR;
     process.env.CLAUDE_CONFIG_DIR = configDir;
     try {

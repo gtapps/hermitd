@@ -132,9 +132,10 @@ describe('backup run', () => {
 
     // Claude Code makes the folder, and can make the index, before it remembers something.
     write(path.join(source, 'memory'), 'MEMORY.md', '');
+    write(path.join(source, 'memory'), '.DS_Store', 'x');
     expect((await run(f)).exitCode).toBe(0);
     expect(fs.readFileSync(path.join(saved, 'memory/MEMORY.md'), 'utf8')).toBe('- a remembered fact\n');
-    fs.rmSync(path.join(source, 'memory/MEMORY.md'));
+    fs.rmSync(path.join(source, 'memory'), { recursive: true });
 
     // It holds something again: what went from it goes from the copy, and transcripts turned off go too.
     write(path.join(source, 'memory'), 'new.md', 'new\n');
