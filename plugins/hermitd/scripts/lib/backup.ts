@@ -12,7 +12,7 @@ import { latestFires } from './cron';
 import { validateCronSchedule } from '../validate-config';
 import { lockHeld } from './lockfile';
 import { scanCredentials, scanWith } from './sanitize';
-import { transcriptPathKey } from './cc-compat';
+import { memoryLocation, transcriptPathKey } from './cc-compat';
 import { readJson, snakeToken } from './cli';
 import { claudeStateFile, defaultConfigDir } from './setup-token';
 import { writeFileAtomic } from './md-write';
@@ -510,9 +510,11 @@ export function evaluateBackupDue(config: Json, hermitDir: string, now: Date): b
 export function syncMemoryMirror(hermitDir: string, configDir: string, root: string, include: string[]): void {
   const src = path.join(configDir, 'projects', transcriptPathKey(root));
   const dest = path.join(hermitDir, 'memory-mirror');
-  const memSrc = path.join(src, 'memory');
+  const location = memoryLocation(path.join(root, '.hermit'), configDir);
+  // Git already carries a folder a lab chose inside the agent's, and one outside may hold other projects' notes.
+  const memSrc = location.kind === 'default' ? location.dir : null;
   // A missing source says nothing about the saved copy, which may then be the only one left.
-  const memory = fs.existsSync(memSrc);
+  const memory = memSrc !== null && fs.existsSync(memSrc);
   const transcripts = include.includes('transcripts');
   for (const name of fs.existsSync(dest) ? fs.readdirSync(dest) : []) {
     if (name === 'memory' ? memory : !transcripts || fs.existsSync(src)) fs.rmSync(path.join(dest, name), { recursive: true, force: true });
@@ -532,6 +534,23 @@ export function syncMemoryMirror(hermitDir: string, configDir: string, root: str
       }
     }
   }
+}
+
+/**
+ * On an agent's first start in a clone, put the saved memory where Claude Code reads it.
+ * Only into its default folder, and never over memory that is already there.
+ */
+export function restoreMemoryMirror(hermitDir: string, configDir: string, config: Json): boolean {
+  const location = memoryLocation(hermitDir, configDir);
+  const saved = path.join(hermitDir, 'memory-mirror', 'memory');
+  const files = (folder: string) => { try { return fs.readdirSync(folder).length; } catch { return 0; } };
+  if (config?.backup?.folder !== 'agent' || location.kind !== 'default' || !files(saved) || files(location.dir)) return false;
+  // Complete before it is visible, so an interrupted start tries again.
+  const tmp = `${location.dir}.restoring`;
+  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.cpSync(saved, tmp, { recursive: true, dereference: false, preserveTimestamps: true });
+  fs.renameSync(tmp, location.dir);
+  return true;
 }
 
 // ---------------------------------------------------------------------------

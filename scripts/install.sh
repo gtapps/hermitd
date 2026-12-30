@@ -24,6 +24,7 @@ PLUGIN="hermitd"
 PLUGIN_JSON_URL="https://raw.githubusercontent.com/gtapps/hermitd/main/plugins/hermitd/.claude-plugin/plugin.json"
 META_URL="https://raw.githubusercontent.com/gtapps/hermitd/main/plugins/hermitd/.claude-plugin/hermit-meta.json"
 DOCS_URL="https://github.com/gtapps/hermitd#quick-start"
+RESTORE_URL="https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/backup.md#restore"
 
 ORIG_PATH="$PATH"   # the operator's own PATH, before this script adds install folders
 PATH_NOTES=""       # installer setup text to show when a new tool is not on ORIG_PATH
@@ -285,6 +286,22 @@ install_plugin() {
   ok "plugin" "hermitd ($(pwd))"
 }
 
+# ------------------------------------------------------------- host command ----
+
+# A folder that already holds an agent, such as a clone on a new machine, never runs
+# the setup that installs `hermitd`. Install it from the marketplace copy just added.
+install_host_command() {
+  local exec_sh="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/marketplaces/hermitd/plugins/hermitd/scripts/hermitd-exec.sh"
+  local out=""
+  if [ -f "$exec_sh" ]; then out="$(bash "$exec_sh" hermitd-cli install)" || true; fi
+  # It prints OK alone, or one JSON object that says why it did nothing.
+  if [ "$out" = "OK" ]; then
+    ok "hermitd" "$HOME/.local/bin/hermitd"
+  else
+    warn "hermitd" "command not installed: ${out:-the marketplace copy was not found}"
+  fi
+}
+
 # ------------------------------------------------------------ closing block ----
 
 # Credential detection is best-effort. On macOS Claude Code may hold credentials
@@ -304,9 +321,16 @@ closing_block() {
   path_notes
 
   if [ -f ".hermit/config.json" ]; then
-    say "Prerequisites set. This folder is already hatched, so update instead:"
-    printf '\n'
-    say "    .hermit/bin/hermitd-update"
+    if [ -d ".hermit/state" ]; then
+      say "Prerequisites set. This folder is already hatched, so update instead:"
+      printf '\n'
+      say "    .hermit/bin/hermitd-update"
+    else
+      say "Prerequisites set. This folder is a copy of an agent from Git. Before you"
+      say "start it, stop the old one and follow the restore guide:"
+      printf '\n'
+      say "    $RESTORE_URL"
+    fi
     printf '\n'
     rule
     return
@@ -372,6 +396,7 @@ main() {
   ensure_bun
   ensure_tmux
   install_plugin
+  if [ -f ".hermit/config.json" ]; then install_host_command; fi
 
   if [ ! -f ".hermit/config.json" ] && can_launch; then
     hatch_countdown

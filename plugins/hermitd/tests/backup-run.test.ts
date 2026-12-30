@@ -140,6 +140,30 @@ describe('backup run', () => {
     expect(fs.readdirSync(path.join(saved, 'memory'))).toEqual(['new.md']);
   });
 
+  test('a chosen memory folder is never copied: Git carries one inside, and one outside is named as not saved', async () => {
+    const f = fixture();
+    await run(f);
+    const saved = path.join(f.hermit, 'memory-mirror/memory');
+    const copied = () => {
+      const newest = fs.readdirSync(copies(f)).filter(name => /^\d/.test(name)).sort().at(-1)!;
+      return fs.existsSync(path.join(copies(f), newest, 'claude-memory'));
+    };
+    expect(copied()).toBe(true);
+    const outside = freshDir();
+    write(outside, 'MEMORY.md', 'other projects\n');
+    const inside = path.join(f.root, '.hermit/memory');
+    write(inside, 'MEMORY.md', 'inside\n');
+    for (const [dir, named] of [[outside, true], [inside, false]] as const) {
+      write(f.root, '.claude/settings.json', JSON.stringify({ autoMemoryDirectory: dir }));
+      fs.rmSync(copies(f), { recursive: true });
+      expect((await run(f)).exitCode).toBe(0);
+      expect(fs.readFileSync(path.join(saved, 'MEMORY.md'), 'utf8')).toBe('- a remembered fact\n');
+      expect(copied()).toBe(false);
+      expect((JSON.parse((await run(f, 'status')).stdout).memory_not_saved ?? '').includes(outside)).toBe(named);
+    }
+    expect(trackedFiles(f.root)).toContain('.hermit/memory/MEMORY.md');
+  });
+
   test('commits agent files plus the memory mirror and pushes to the remote', async () => {
     const f = fixture();
     const res = await run(f);

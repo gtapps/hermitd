@@ -19,10 +19,11 @@
 //   - Monitor sentinel constants (HEARTBEAT_EVALUATE is hermit's own protocol)
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { defaultConfigDir } from './setup-token';
-import { exitError } from './cli';
+import { exitError, readJson } from './cli';
 
 type Json = any;
 type TriState = { state: string; count: number; entries: Json[] };
@@ -834,29 +835,90 @@ function transcriptDirFor(projectRoot: string, configDir?: string): string {
   return path.join(configDir ?? defaultConfigDir(), 'projects', transcriptPathKey(projectRoot));
 }
 
-/** Refuse derivations Claude Code may key elsewhere; never guess another memory directory. */
-export function resolvedMemoryDir(dir: string): string | null {
+/** `agent`: a folder a lab chose inside the agent's own, which Git carries. `outside`: any other chosen folder. */
+export type MemoryLocation = { kind: 'default' | 'agent'; dir: string } | { kind: 'outside'; dir: string; reason: string }
+  | { kind: 'unknown'; dir: null; reason: string };
+
+/**
+ * Where Claude Code keeps this agent's auto-memory, by its documented settings
+ * (https://code.claude.com/docs/en/memory#storage-location). A folder set by an
+ * organization's managed settings is not seen here.
+ */
+export function memoryLocation(dir: string, configDir: string = defaultConfigDir()): MemoryLocation {
   const root = path.dirname(dir);
-  if (process.env.CLAUDE_CODE_PROJECT_DIR_NAME) return null;
-  let ancestor = root;
-  while (true) {
+  // Highest precedence first. The first one is what hermitd-start passes as --settings.
+  for (const file of [path.join(dir, 'claude-settings.json'), path.join(root, '.claude', 'settings.local.json'),
+    path.join(root, '.claude', 'settings.json'), path.join(configDir, 'settings.json')]) {
+    let value: unknown;
+    // Claude Code skips a file it cannot read, and a value that is not text.
+    try { value = JSON.parse(fs.readFileSync(file, 'utf8')).autoMemoryDirectory; } catch { continue; }
+    if (typeof value !== 'string') continue;
+    const chosen = value.startsWith('~/') ? path.join(os.homedir(), value.slice(2)) : value;
+    // It ignores a relative path and uses the default folder, whatever a lower file says.
+    return path.isAbsolute(chosen) ? chosenMemory(root, path.resolve(chosen)) : defaultMemory(dir, configDir);
+  }
+  return defaultMemory(dir, configDir);
+}
+
+function chosenMemory(root: string, dir: string): MemoryLocation {
+  const rel = path.relative(realOf(root), realOf(dir));
+  if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return { kind: 'outside', dir, reason: 'outside_agent_folder' };
+  const ignored = spawnSync('git', ['-C', root, 'check-ignore', '-q', '--', path.join(rel, 'MEMORY.md')], { timeout: 5000 });
+  return ignored.status === 0 ? { kind: 'outside', dir, reason: 'ignored_by_git' } : { kind: 'agent', dir };
+}
+
+/** The real path of a file that may not exist yet. */
+function realOf(file: string): string {
+  try { return fs.realpathSync(file); }
+  catch { return file === path.dirname(file) ? file : path.join(realOf(path.dirname(file)), path.basename(file)); }
+}
+
+function defaultMemory(dir: string, configDir: string): MemoryLocation {
+  const root = path.dirname(dir);
+  // It counts only beside CLAUDE_CONFIG_DIR, and only the session has it: startup-context.ts
+  // records it for the backup timer.
+  if ((process.env.CLAUDE_CONFIG_DIR && process.env.CLAUDE_CODE_PROJECT_DIR_NAME)
+    || readJson(path.join(dir, 'state', 'runtime.json'))?.project_dir_name) {
+    return { kind: 'unknown', dir: null, reason: 'project_dir_name_set' };
+  }
+  // Every folder and linked worktree of one repository shares the main checkout's memory.
+  for (let ancestor = root; ; ancestor = path.dirname(ancestor)) {
     const git = path.join(ancestor, '.git');
     if (fs.existsSync(git)) {
-      if (ancestor !== root || !fs.statSync(git).isDirectory()) return null;
+      if (ancestor !== root) return { kind: 'unknown', dir: null, reason: 'inside_larger_repository' };
+      if (isLinkedWorktree(git)) return { kind: 'unknown', dir: null, reason: 'linked_worktree' };
       break;
     }
-    const parent = path.dirname(ancestor);
-    if (parent === ancestor) break;
-    ancestor = parent;
+    if (ancestor === path.dirname(ancestor)) break;
   }
-  const configDir = defaultConfigDir();
-  for (const file of [path.join(configDir, 'settings.json'), path.join(root, '.claude', 'settings.json'),
-    path.join(root, '.claude', 'settings.local.json'), path.join(dir, 'claude-settings.json')]) {
-    try {
-      if (JSON.parse(fs.readFileSync(file, 'utf8')).autoMemoryDirectory) return null;
-    } catch (error: any) { if (error.code !== 'ENOENT') return null; }
-  }
-  return memoryDirFor(root);
+  return { kind: 'default', dir: memoryDirFor(root, configDir) };
+}
+
+/** Submodules and separate git directories also have a `.git` file, but keep their own memory. */
+function isLinkedWorktree(git: string): boolean {
+  if (fs.statSync(git).isDirectory()) return false;
+  const target = path.resolve(path.dirname(git), /^gitdir: (.+)$/m.exec(fs.readFileSync(git, 'utf8'))?.[1].trim() ?? '');
+  // One that leads nowhere cannot be told apart, so it counts as shared.
+  return !fs.existsSync(path.join(target, 'HEAD')) || fs.existsSync(path.join(target, 'commondir'));
+}
+
+/** The memory hermitd may tidy: null for a folder other projects may share, or one it cannot name. */
+export function resolvedMemoryDir(dir: string): string | null {
+  const memory = memoryLocation(dir);
+  return 'reason' in memory ? null : memory.dir;
+}
+
+/** One sentence for the operator while Git does not carry the memory, else null. */
+export function memoryNotSaved(memory: MemoryLocation): string | null {
+  if (!('reason' in memory)) return null;
+  const where = {
+    outside_agent_folder: `the memory is in ${memory.dir}, outside the agent's folder`,
+    ignored_by_git: `the memory is in ${memory.dir}, which Git ignores`,
+    project_dir_name_set: 'CLAUDE_CODE_PROJECT_DIR_NAME is set, so other projects may share the memory',
+    inside_larger_repository: 'the memory is shared with the rest of the repository this folder is in',
+    linked_worktree: 'the memory is shared with the main checkout of this worktree',
+  }[memory.reason] ?? memory.reason;
+  return `${where}: it is not saved, and the nightly dream does not tidy it`;
 }
 /**
  * The auto-memory directory for a project root: `memory/` inside the project's

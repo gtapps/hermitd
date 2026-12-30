@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { LEFTOVER_DIRS, STATE, WORKTREES, ownPaths } from './backup';
-import { memoryDirFor, transcriptPathKey } from './cc-compat';
+import { memoryLocation, transcriptPathKey } from './cc-compat';
 import { utcISOStamp } from './time';
 
 const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
@@ -87,7 +87,11 @@ export function takeSnapshot(
     for (const rel of known) walk(path.join(root, rel), rel, true);
     let memory = 'claude-memory';
     while (names.includes(memory)) memory += '-copy';
-    walk(memoryDirFor(root, configDir), memory, true);
+    const location = memoryLocation(path.join(root, '.hermit'), configDir);
+    // A folder inside the agent's own is in the copy already, unless only the known paths are copied.
+    if (location.kind === 'default' || (location.kind === 'agent' && !whole && !entries.some(({ src }) => src === location.dir))) {
+      walk(location.dir, memory, true);
+    }
     for (const rel of whole ? names.filter(name => !known.includes(name)) : []) walk(path.join(root, rel), rel, false);
 
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });

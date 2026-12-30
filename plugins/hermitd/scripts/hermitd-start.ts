@@ -42,7 +42,8 @@ import { generatedAutoMode, mergeOperatorAutoMode, operatorAutoModeFingerprint }
 import { overlayHooks } from './lib/settings/overlay-hooks';
 import { registerProject } from './lib/host-registry';
 import { writeFileAtomic } from './lib/md-write';
-import { repoState } from './lib/backup';
+import { repoState, restoreMemoryMirror } from './lib/backup';
+import { memoryLocation, memoryNotSaved } from './lib/cc-compat';
 import { serverVariables } from './lib/project-servers';
 import { renderHelperPrompt, renderReportProtocol, withReportProtocol } from './lib/helper-prompt';
 import { buildResidentPrompt, resolveResumeTarget } from './lib/resident-prompt';
@@ -1536,6 +1537,19 @@ export function bootstrapPrompt(opts: {
   return `Always-on bootstrap. Invoke these skills in order: ${numbered}.`;
 }
 
+/** Bring the saved memory back on an agent's first start here, and say when none is saved. */
+function settleMemory(config: Json, firstStart: boolean): void {
+  const dir = path.resolve(path.dirname(CONFIG_PATH));
+  const notSaved = memoryNotSaved(memoryLocation(dir));
+  if (notSaved && config.backup?.enabled === true) console.log(`[hermit] Memory: ${notSaved} (docs/backup.md)`);
+  if (!firstStart) return;
+  try {
+    if (restoreMemoryMirror(dir, defaultConfigDir(), config)) console.log('[hermit] Memory: restored from .hermit/memory-mirror/');
+  } catch (error: any) {
+    console.log(`[hermit] WARNING: the saved memory was not restored: ${error?.message ?? error}. Copy it before the next nightly save (docs/backup.md).`);
+  }
+}
+
 async function main(): Promise<void> {
   const noTmuxFlag = process.argv.includes('--no-tmux');
   const resumeIndex = process.argv.indexOf('--resume');
@@ -1578,6 +1592,7 @@ async function main(): Promise<void> {
   // branch chosen further down.
   const bootMode = noTmuxFlag || !pyTruthy(tools.tmux) ? 'interactive' : 'tmux';
   refuseIfAnotherInstanceAlive(bootMode);
+  settleMemory(config, !priorRuntime?.runtime_mode);
 
   let resumeId: string | undefined;
   let promptChanged = false;

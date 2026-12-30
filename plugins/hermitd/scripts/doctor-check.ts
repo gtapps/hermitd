@@ -20,7 +20,7 @@ import { globDir, readFrontmatter } from './lib/frontmatter';
 import { accessMarkError, inactiveAccessWarning, validate } from './validate-config';
 import { kStr } from './lib/format';
 import { costIndexPath, readCostIndex, scanKeepaliveWindow, scanRoutineLedger } from './lib/cost-log';
-import { costLogPath, resolveProjection, transcriptDirFor, memoryDirFor } from './lib/cc-compat';
+import { costLogPath, resolveProjection, transcriptDirFor, memoryDirFor, memoryLocation, memoryNotSaved } from './lib/cc-compat';
 import { parseConfigJson, readSettledConfig, readConfigOrNull, readConfigRaw, configExists } from './lib/config-read';
 import { resolvePricing, PRICING_VERIFIED } from './lib/pricing';
 import { HERMIT_OUTPUT_STYLE, VOICE_FILE_REL, voiceFileExists, resolvePersistedStyle, outputStyleFor } from './lib/voice';
@@ -2878,9 +2878,11 @@ function checkBackup(p: DoctorPaths = PATHS) {
       undecided: 'nobody has said yet whether this folder is only for the agent (backup.folder)',
       no_git: backup.folder === 'agent' ? 'the Git repository is gone; run .hermit/bin/hermitd-run backup adopt' : 'this folder has no Git repository',
     }[repo];
+    const notSaved = memoryNotSaved(memoryLocation(p.hermitDir));
     const only = why && `, private copy only: ${why} (docs/backup.md)`;
+    const memory = notSaved ? `; ${notSaved}` : '';
     // Its first watchdog tick writes the schedule, so without one nothing runs at night here.
-    if (!schedule && !status) return { id, status: 'ok', detail: `backup: the nightly run starts with the always-on agent${only}` };
+    if (!schedule && !status) return { id, status: 'ok', detail: `backup: the nightly run starts with the always-on agent${only}${memory}` };
 
     const prev2 = secondMostRecentMatch(
       String(backup.schedule ?? ''), typeof config?.timezone === 'string' ? config.timezone : null, new Date(),
@@ -2917,7 +2919,7 @@ function checkBackup(p: DoctorPaths = PATHS) {
     }
 
     if (!Number.isFinite(successMs)) {
-      return { id, status: 'ok', detail: `backup: first run pending${only}` };
+      return { id, status: 'ok', detail: `backup: first run pending${only}${memory}` };
     }
     if (status.copy_low_disk) {
       return { id, status: 'warn', detail: 'backup: the disk is nearly full, so the private copy holds only the agent\'s own files and state. Free some space (docs/backup.md)' };
@@ -2926,7 +2928,7 @@ function checkBackup(p: DoctorPaths = PATHS) {
       return { id, status: 'warn', detail: `backup: ${status.copy_skipped.length} path(s) could not be read for the private copy, first ${status.copy_skipped[0]}. No older copy is removed until they can be (docs/backup.md)` };
     }
     const ageH = (Date.now() - successMs) / 3600000;
-    return { id, status: 'ok', detail: `backup: last success ${ageH < 1 ? `${Math.round(ageH * 60)}m` : `${ageH.toFixed(1)}h`} ago${only || `, push ${status.push ?? 'disabled'}`}${status.copy_too_large?.length ? `; ${status.copy_too_large.length} file(s) over 100 MB are not in the private copy, first ${status.copy_too_large[0]}` : ''}` };
+    return { id, status: 'ok', detail: `backup: last success ${ageH < 1 ? `${Math.round(ageH * 60)}m` : `${ageH.toFixed(1)}h`} ago${only || `, push ${status.push ?? 'disabled'}`}${status.copy_too_large?.length ? `; ${status.copy_too_large.length} file(s) over 100 MB are not in the private copy, first ${status.copy_too_large[0]}` : ''}${memory}` };
   } catch (e: any) {
     return { id, status: 'fail', detail: `check failed: ${e.message}` };
   }

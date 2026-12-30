@@ -15,7 +15,7 @@ Help me keep a copy of my hermitd agent in a private Git repository, using https
 | | In Git | Private copy |
 |---|---|---|
 | Everything in the agent's folder, also files you put there: `.hermit/`, `.claude/`, `CLAUDE.md`, `tools/`, notes, the Docker files | yes | yes |
-| Claude Code's memory for the folder | yes, in `.hermit/memory-mirror/` | yes, in `claude-memory/` |
+| Claude Code's memory for the folder ([another folder](#memory-in-another-folder)) | yes, in `.hermit/memory-mirror/` | yes, in `claude-memory/` |
 | `.hermit/tasks/`, `proposals/`, `sessions/`, `raw/`, `helper-reports/`, and what else `.gitignore` lists | only if you remove the line from `.gitignore`, or added the file to Git yourself | yes |
 | `.hermit/state/`, `.env*`, `.claude.local/`, the local settings files, other files that look like a secret | never | yes |
 | Files over 10 MB | no | yes, up to 100 MB. In `.hermit/`, `.claude/` and `.claude.local/`, any size |
@@ -191,21 +191,65 @@ Run `hermitd doctor` for the `backup` check, or `hermitd run backup status` for 
 
 ## Restore
 
+To bring an agent back on another machine, send this to a coding assistant there:
+
+```text
+Help me bring my hermitd agent back on this machine from its private Git repository, using https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/backup.md#restore. Ask which repository, which new folder, whether it ran on the host or in Docker, and whether the old copy is stopped. Follow the steps in order, tell me which secrets and sign-ins I must put back myself without printing them, and at the end check doctor and that it remembers something.
+```
+
 **One file or a few:** copy them out of the newest private copy, with the agent stopped. Never edit a file inside a copy: copies share unchanged files, so an edit changes every day at once.
 
-**A lost folder, on the same machine:** copy everything except `claude-memory/` (`claude-memory-copy/` when the folder has a `claude-memory/` of its own) from the newest private copy to the old path, clone the projects again, and copy that memory to the folder `hermitd run memory-dir` prints. Then follow from step 4.
+**A lost folder, on the same machine:** copy everything except `claude-memory/` (`claude-memory-copy/` when the folder has a `claude-memory/` of its own) from the newest private copy to the old path, clone the projects again, and copy that memory to the folder `hermitd run memory-dir` prints. Remove stale files under `.hermit/state/`: `*.lock`, `runtime.json`, `.heartbeat`, `*-liveness.json`, `backup-status.json` and `backup-schedule.json`. Then start it and run `hermitd doctor`.
 
-**On a new machine, from the remote:**
+### On a new machine, from the remote
 
-1. Clone the repository into the new folder. Restore by hand and keep the agent stopped meanwhile.
-2. Copy `.hermit/memory-mirror/memory/` to the folder `hermitd run memory-dir` prints there. It depends on the folder's full path, so run the command in the new place.
-3. Bring back what Git does not have: `.env`, `.claude.local/`, and the two local settings files. Without a private copy, rebuild the settings from `.hermit/settings-mirror.json`:
+You need access to the machine, to the agent's private repository and to its secrets. Whoever owns the agent's work should confirm its pauses, access and open tasks at the end.
+
+1. **Stop the old agent** with `hermitd stop`. Two running copies answer the same chats and do the same work twice. If you cannot reach the old machine, replace its channel tokens, its backup token and the tokens of the services it uses.
+2. **Clone the repository** into the new folder. Do not put it inside another agent's folder. In it, run the installer:
+
+   ```bash
+   curl -fsSL https://gtapps.github.io/hermitd/install.sh | bash
+   ```
+
+   It installs what is missing, adds the `hermitd` command and puts `.hermit/bin/` back. If you see `command not installed`, read the reason before you go on.
+3. **Install the other plugins** the agent uses, its channels included. `.claude/settings.json` and `.hermit/settings-mirror.json` list them under `enabledPlugins`. Without its marketplace on this machine, a channel is left out at start with a warning. In Docker, the container installs channels and recommended plugins itself.
+4. **Bring back what Git does not have**: `.env`, `.claude.local/`, and the two local settings files. `.claude.local/channels/<name>/` also holds each channel's `access.json`, which says who may write to the agent. Without a private copy, rebuild the settings from `.hermit/settings-mirror.json`:
    1. Run `/hermitd:hatch` to add the hermitd rules back.
    2. For each file under `files`, add the entries under `copied` that you still want. Do not copy `settings-mirror.json` over the real file.
-   3. Install the plugins that `enabledPlugins` sets to `true`. If `extraKnownMarketplaces` is under `keys`, add that marketplace first.
+   3. If `extraKnownMarketplaces` is under `keys`, add that marketplace, then install the plugins that `enabledPlugins` sets to `true`.
    4. Put back your approval sentences and command rules, which are only counted there, and what else `left_out` names. A `deny` or `ask` count above zero can include a command rule you wrote yourself, so add those before starting the agent.
-4. Set aside stale files under `.hermit/state/`: `*.lock`, `runtime.json`, `.heartbeat`, `*-liveness.json`, `backup-status.json` and `backup-schedule.json`.
-5. Run `/hermitd:hermit-evolve`, then `/hermitd:hermit-doctor`. Check `backup.remote` and the schedule before you start the agent, then ask it about a known task or memory.
+5. **Check the memory folder.** If one of these files sets `autoMemoryDirectory`, change a path that belongs to the old machine. Otherwise Claude Code makes that old path again and starts with an empty memory.
+6. **Was it paused?** Git does not carry a pause. To keep it paused, run `.hermit/bin/hermitd-pause on` before you start it.
+7. **Start it** with `hermitd start`. On a host, sign in to Claude first. In Docker, approve the setup when asked, then run `hermitd docker login`. The first start says `Memory: restored` when it put the saved memory back. If the installed version is newer, an always-on agent upgrades itself and restarts once: wait for that.
+8. **Check it.** Run `hermitd doctor`, look at `backup.remote` and the schedule, and ask the agent about something it should remember. Then look at who has access, and create again what Git does not carry: reminders, open tasks and paused routines. Routines go on from now, and a run missed in between is not made up.
+
+A clone is trusted as much as its repository. The restored memory, and the scripts that routines and channels run, are used without a new review. Look at recent commits first if someone else can push there.
+
+### After a lost Docker volume
+
+The agent's folder is still there, but its memory in the volume is gone. The agent has started here before, so nothing is put back by itself, and the next nightly save would copy the empty memory over the saved one. Before that:
+
+1. Stop the agent with `hermitd stop`.
+2. Remove `.hermit/state/runtime.json`. The next start then counts as the first one here.
+3. Run `hermitd start`, then `hermitd docker login`, and look for `Memory: restored` in `hermitd docker logs`.
+
+If the empty memory was saved already, get `.hermit/memory-mirror/memory/` back from an older commit first.
+
+## Memory in another folder
+
+Claude Code keeps the memory in its own configuration folder, and the nightly save copies it to `.hermit/memory-mirror/`. A lab can choose another folder with [`autoMemoryDirectory`](https://code.claude.com/docs/en/memory#storage-location):
+
+| Where it is | What happens |
+|---|---|
+| Inside the agent's folder, for example `.hermit/memory/` | Git carries it like any other file, so there is no second copy, and a clone has it already. |
+| Outside the agent's folder, or in a folder Git ignores | It is not saved, put back or tidied by the nightly dream, because other projects may keep their notes there. The start output, `hermitd doctor --full` and `hermitd run backup status` say so. Back it up yourself. |
+
+Set it in `.claude/settings.json` or `.claude/settings.local.json`. A value in `.hermit/claude-settings.json` reaches only the main session, so helpers would use another folder. The path must be absolute or start with `~/`: Claude Code ignores any other, without a warning. A folder that an organization sets in its managed settings is not recognized here.
+
+The memory is also not saved when `CLAUDE_CODE_PROJECT_DIR_NAME` is set, or when the agent's folder is inside a larger repository or is a linked worktree. Claude Code then shares the memory with other folders.
+
+**To erase memory for good**, also remove `.hermit/memory-mirror/`. Older commits, private copies and the remote still have it.
 
 ## Configuration
 

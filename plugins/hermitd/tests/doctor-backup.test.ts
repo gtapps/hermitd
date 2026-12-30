@@ -51,6 +51,19 @@ describe('doctor: backup', () => {
     expect(fixture(HOURLY, { version: 1, last_success_at: iso(500 * HOUR) }, null).status).toBe('ok');
   });
 
+  test('says when the memory is kept where it is not saved', () => {
+    const configDir = freshDir();
+    fs.writeFileSync(path.join(configDir, 'settings.json'), '{"autoMemoryDirectory":"/srv/notes"}');
+    const prior = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = configDir;
+    try {
+      expect(fixture({ ...HOURLY, remote: null }, { version: 1, last_success_at: iso(10 * 60_000) }))
+        .toMatchObject({ status: 'ok', detail: expect.stringContaining('the memory is in /srv/notes') });
+    } finally {
+      if (prior === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = prior;
+    }
+  });
+
   test('says whose folder it is when only the private copy is kept', () => {
     const done = { version: 1, last_success_at: iso(10 * 60_000) };
     const local = { ...HOURLY, remote: null };

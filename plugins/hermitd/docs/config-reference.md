@@ -484,7 +484,7 @@ Saves the agent's own folder in its Git repository and keeps a private local cop
 | `schedule` | 5-field cron, evaluated in `timezone`. Plain cron semantics: windows missed during downtime are skipped, never caught up, and there is no retry between windows. |
 | `remote` | Where to push. `https://`, `git@host:path`, `ssh://` (converted to https, because the Docker image has no ssh client), `file://`, or an absolute path. `null` means nothing leaves the machine. |
 | `push` | `false` keeps commits on the machine even with a remote. |
-| `include` | Optional extras. Only `"transcripts"` is recognized. Auto-memory is always included. |
+| `include` | Optional extras. Only `"transcripts"` is recognized. Auto-memory is always included, unless it is kept in [another folder](backup.md#memory-in-another-folder). |
 
 The backup never runs `pull`, `fetch`, `rebase`, `merge`, `reset --hard`, `push --force` or `--no-verify`, and never edits the repository's remote configuration. A diverged remote is reported for you to reconcile.
 

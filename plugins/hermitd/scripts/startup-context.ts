@@ -289,7 +289,9 @@ function stampSessionEnv(stateDir: string, sessionId: string | null): void {
     // The resident's own Claude Code session id identifies its context for hygiene.
     // Under HERMIT_MANAGED this hook IS the resident, so the payload id is exact.
     const ccSessionId = sessionId || null;
-    // All five describe the launch, so every later SessionStart (resume, compact)
+    // Claude Code reads it only beside CLAUDE_CONFIG_DIR, and only from the environment it was started with.
+    const projectDirName = (configDir && process.env.CLAUDE_CODE_PROJECT_DIR_NAME) || undefined;
+    // All of these describe the launch, so every later SessionStart (resume, compact)
     // recomputes the same values; /clear mints a new session id, which is a real
     // change and must be written. Skip the write when nothing moved:
     // writeRuntimeJson stamps updated_at, and refreshing that on the strength of a
@@ -298,6 +300,7 @@ function stampSessionEnv(stateDir: string, sessionId: string | null): void {
     // writing around the helper.
     if (
       runtime.config_dir === configDir &&
+      runtime.project_dir_name === projectDirName &&
       runtime.env_auth === envAuth &&
       runtime.inbox_socket === inboxSocket &&
       runtime.session_pid === sessionPid &&
@@ -306,6 +309,7 @@ function stampSessionEnv(stateDir: string, sessionId: string | null): void {
       return;
     }
     runtime.config_dir = configDir; // undefined drops the key on write
+    runtime.project_dir_name = projectDirName;
     runtime.env_auth = envAuth;
     runtime.inbox_socket = inboxSocket;
     runtime.session_pid = sessionPid;
