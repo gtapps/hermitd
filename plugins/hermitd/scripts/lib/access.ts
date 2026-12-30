@@ -32,6 +32,7 @@ export const HOST_COMMANDS: [string, Default][] = [
  * right covers the chat someone writes in. An `area:*` grant covers what is added to its area later.
  */
 export const ACTIONS: ReadonlyMap<string, Default> = new Map([
+  ...area('browser', 'control save-logins', 'nobody'),
   ...area('agent', 'restart', 'members'),
   ...area('agent', 'pause stop resume snooze cancel doctor release-browser', 'operators'),
   ...area('session', 'clear compact model effort advisor context mcp reload-plugins', 'operators'),
@@ -56,7 +57,7 @@ export const ACTIONS: ReadonlyMap<string, Default> = new Map([
 ]);
 
 /** Actions closed to everyone in chat until the lab names someone. Whoever gives one must hold it too. `search:everything` only opens a chat's search, so it is the lab's choice alone. */
-export const CLOSED_ACTIONS: readonly string[] = [...ACTIONS].filter(([name, def]) => def === 'nobody' && name !== 'search:everything').map(([name]) => name);
+export const CLOSED_ACTIONS: readonly string[] = [...ACTIONS].filter(([name, def]) => def === 'nobody' && name !== 'search:everything' && name !== 'browser:control').map(([name]) => name);
 
 /** Does its area's `area:*` cover this right? One that starts with nobody is only ever given by its own name. */
 const inArea = (right: string): boolean => ACTIONS.has(right) && ACTIONS.get(right) !== 'nobody' && !isBashRule(right);
@@ -221,7 +222,11 @@ export function accessPolicy(config: Json): AccessPolicy {
   // A list that cannot be read names nobody.
   const rules = (raw: Json): Rules => Object.fromEntries(Object.entries(isPlainObject(raw) ? raw : {}).map(([action, list]) => [action, readable(list) ? list : []]));
   const chat_grants: Record<string, Rules> = {};
-  for (const [chat, raw] of Object.entries(map('chat_grants'))) if (isChat(chat)) chat_grants[chat] = rules(raw);
+  for (const [chat, raw] of Object.entries(map('chat_grants'))) if (isChat(chat)) {
+    const local = rules(raw);
+    for (const key of Object.keys(local)) if (key.startsWith('browser:')) delete local[key];
+    chat_grants[chat] = local;
+  }
 
   const routes: Record<string, Route> = {};
   for (const [name, route] of Object.entries(map('routes'))) {
@@ -308,6 +313,7 @@ function narrowingRules(policy: AccessPolicy, actor: Place, action: string): Nam
 
 /** Does this list name the actor? */
 function includes(policy: AccessPolicy, config: Json, actor: Sender, list: string[]): boolean {
+  if (actor.source === 'tailscale' && !config.channels?.tailscale) list = list.filter(name => name !== 'members');
   if (list.includes('members')) return true;
   const id = actor.verified;
   if (id === null) return false;
@@ -378,6 +384,8 @@ export function openTo(policy: AccessPolicy, source: string, list: string[]): st
 /** May `actor` do `action`? The owner at the host always may. The caller still applies its ownership, approval and review checks. */
 export function may(config: Json, policy: AccessPolicy, actor: Actor, action: string, { local = false }: { local?: boolean } = {}): Verdict {
   if (actor === 'host') return { allowed: true, source: 'host', who: [] };
+  if (action.startsWith('browser:') && (!actor.verified || (actor.source === 'tailscale'
+    ? !!config.channels?.tailscale : !Object.hasOwn(config.channels ?? {}, actor.source)))) return { allowed: false, source: 'none', reason: 'not_admitted', who: [] };
   if (!admitted(config, actor.source, actor.user)) return { allowed: false, source: 'none', reason: 'not_admitted', who: [] };
   if (!registered(config, policy, action)) return { allowed: false, source: 'none', reason: 'unknown_action', who: ['host'] };
   const { lists, source, keys } = ruleFor(config, policy, actor, action, local);
@@ -445,7 +453,7 @@ export function newlyHeld(before: Json, after: Json, parentOf: (chat: string) =>
   };
   return CLOSED_ACTIONS.filter(action => chats.some(chat => {
     const had = holders(was, action, chat);
-    return !had.has('members') && [...holders(now, action, chat)].some(who => !had.has(who));
+    return [...holders(now, action, chat)].some(who => !had.has(who) && (!had.has('members') || (action === 'browser:save-logins' && who.startsWith('tailscale:'))));
   }));
 }
 
@@ -536,6 +544,7 @@ export function accessProblems(config: Json): { errors: string[]; warnings: stri
   const map = (key: string): [string, Json][] => isPlainObject(config[key]) ? Object.entries(config[key]) : [];
   const channelKnown = (key: string, at: string) => {
     const { source } = parseKey(key);
+    if (source === 'tailscale' && !config.channels?.tailscale) return;
     if (!isDict(config.channels?.[source])) warnings.push(`${at}: channel "${source}" is not set up`);
   };
   const groups = new Set<string>();
@@ -548,6 +557,7 @@ export function accessProblems(config: Json): { errors: string[]; warnings: stri
   const rules = (raw: Json, at: string) => {
     if (!isPlainObject(raw)) { errors.push(`${at}: must be an object`); return; }
     for (const [action, list] of Object.entries(raw)) {
+      if (action.startsWith('browser:') && at !== 'grants') errors.push(`${at}.${action}: use agent-wide grants`);
       if (action.endsWith(':*') && !isBashRule(action)) {
         if (!areaRights(action).length) errors.push(`${at}.${action}: no area to give whole; name each right`);
       } else if (/^mcp__/i.test(action)) {

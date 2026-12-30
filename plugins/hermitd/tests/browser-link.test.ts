@@ -21,7 +21,7 @@ function fixture(browser: Record<string, unknown> = { link_url: `https://${HOST}
   const dir = freshDir();
   socketDirs.push(browserSocketDir(dir));
   const configure = (extra: Record<string, unknown>) => fs.writeFileSync(path.join(dir, 'config.json'),
-    JSON.stringify({ browser: { admins: [{ login: 'admin', mentions: {} }, { login: 'other', mentions: {} }], host: '127.0.0.1', port: 1, ...browser, ...extra } }));
+    JSON.stringify({ chat_commands: { $access: 1 }, channels: { discord: {} }, grants: { 'browser:control': extra.revoked ? [] : ['discord:admin', 'tailscale:other'] }, browser: { host: '127.0.0.1', port: 1, ...browser, ...extra } }));
   configure({});
   const novncRoot = path.join(dir, 'novnc');
   fs.mkdirSync(path.join(novncRoot, 'core'), { recursive: true });
@@ -41,10 +41,10 @@ function fixture(browser: Record<string, unknown> = { link_url: `https://${HOST}
     } });
   const viewer: Viewer = start();
   const task = (mutateTask(dir, 'open', undefined, { title: 'Login', requester: 'discord:user', done: 'signed in' }, '') as { id: string }).id;
-  mutateTask(dir, 'block', task, { 'waiting-on': 'admin', 'waiting-label': 'admin', 'status-line': 'Login', next: 'Hand back' }, '');
+  mutateTask(dir, 'block', task, { 'waiting-on': 'admin', 'waiting-label': 'discord:admin', 'status-line': 'Login', next: 'Hand back' }, '');
   const origin = () => `http://127.0.0.1:${viewer.addressServer!.port}`;
   const open = async () => {
-    const result = await viewer.openLink(task, 'admin');
+    const result = await viewer.openLink(task, 'discord:admin');
     if (result.status !== 'open') throw new Error(result.reason);
     return new URL(result.url);
   };
@@ -97,9 +97,9 @@ test('an identity header opens nothing on the link door and changes nobody', asy
     for (const route of ['/', '/status', '/takeover']) expect((await fetch(f.origin() + route, { method: route === '/takeover' ? 'POST' : 'GET', headers: { Host: HOST, Origin: url.origin, ...forged } })).status).toBe(404);
     const phone = f.visitor(url);
     expect((await phone.post('takeover', forged)).status).toBe(200);
-    expect(f.state().human!.login).toBe('admin');
+    expect(f.state().human!.login).toBe('discord:admin');
     // Holding control does not let a second browser in by naming the holder.
-    expect((await f.visitor(url).post('takeover', { 'Tailscale-User-Login': 'admin' })).status).toBe(409);
+    expect((await f.visitor(url).post('takeover', { 'Tailscale-User-Login': 'other' })).status).toBe(409);
   } finally { f.stop(); }
 });
 
@@ -111,8 +111,8 @@ test('the link does not work on the Tailscale listener', async () => {
     const base = `http://127.0.0.1:${server.port}`;
     expect((await fetch(base + url.pathname)).status).toBe(403);
     expect((await fetch(base + url.pathname, { headers: { Host: HOST } })).status).toBe(403);
-    expect((await fetch(base + url.pathname, { headers: { 'Tailscale-User-Login': 'admin' } })).status).toBe(404);
-    expect((await fetch(base + '/', { headers: { 'Tailscale-User-Login': 'admin' } })).status).toBe(200);
+    expect((await fetch(base + url.pathname, { headers: { 'Tailscale-User-Login': 'other' } })).status).toBe(404);
+    expect((await fetch(base + '/', { headers: { 'Tailscale-User-Login': 'other' } })).status).toBe(200);
   } finally { f.stop(); }
 });
 
@@ -123,7 +123,7 @@ test('previews and HEAD requests leave the link free for the person', async () =
       const preview = await f.visitor(url).send('');
       expect(preview.status).toBe(200);
       const html = await preview.text();
-      for (const word of ['admin', f.task]) expect(html).not.toContain(word);
+      for (const word of ['discord:admin', f.task]) expect(html).not.toContain(word);
     }
     await f.visitor(url).send('', { method: 'HEAD' });
     const bare = await fetch(f.origin() + url.pathname.slice(0, -1), { redirect: 'manual', headers: { Host: HOST } });
@@ -139,7 +139,7 @@ test('previews and HEAD requests leave the link free for the person', async () =
     const take = await phone.post('takeover');
     expect(take.status).toBe(200);
     expect(Object.keys(await take.json() as object).sort()).toEqual(['generation', 'switchable']);
-    expect(f.state().human).toMatchObject({ login: 'admin', task: f.task });
+    expect(f.state().human).toMatchObject({ login: 'discord:admin', task: f.task });
   } finally { f.stop(); }
 });
 
@@ -241,8 +241,8 @@ test('leaving for ten minutes, or an hour in total, gives control back and wakes
 test('release, a removed admin, a changed address and another takeover each end the link', async () => {
   const cases: [string, (f: ReturnType<typeof fixture>) => void][] = [
     ['control_ended', f => { browserLease('human-release', undefined, f.dir, f.clock.now, { chromeAlive: () => true }); }],
-    ['control_ended', f => { browserLease('takeover', undefined, f.dir, f.clock.now, { chromeAlive: () => true, login: 'other', admins: ['admin', 'other'] }); }],
-    ['recipient_removed', f => f.configure({ admins: [{ login: 'other', mentions: {} }] })],
+    ['control_ended', f => { browserLease('takeover', undefined, f.dir, f.clock.now, { chromeAlive: () => true, login: 'tailscale:other', eligible: (label: string) => ['discord:admin', 'other'].includes(label) }); }],
+    ['recipient_removed', f => f.configure({ revoked: true })],
     ['turned_off', f => f.configure({ link_url: 'https://moved.example.test' })],
     ['turned_off', f => f.configure({ enabled: false })],
     ['control_ended', f => { f.clock.alive = false; }],
@@ -257,7 +257,7 @@ test('release, a removed admin, a changed address and another takeover each end 
       act(f); f.viewer.sweep();
       await gone;
       expect((await phone.send('')).status).toBe(404);
-      expect(f.state().human?.login).not.toBe('admin');
+      expect(f.state().human?.login).not.toBe('discord:admin');
       expect(f.ledger().at(-1).reason).toBe(reason);
     } finally { f.stop(); }
   }
@@ -267,10 +267,10 @@ test('an unused link ends when another person takes over, even before the next c
   for (const sweep of [true, false]) {
     const f = fixture(); try {
       const phone = f.visitor(await f.open());
-      browserLease('takeover', undefined, f.dir, f.clock.now, { chromeAlive: () => true, login: 'other', admins: ['admin', 'other'] });
+      browserLease('takeover', undefined, f.dir, f.clock.now, { chromeAlive: () => true, login: 'tailscale:other', eligible: (label: string) => ['discord:admin', 'other'].includes(label) });
       if (sweep) f.viewer.sweep();
       expect((await phone.post('takeover')).status).toBe(404);
-      expect(f.state().human?.login).toBe('other');
+      expect(f.state().human?.login).toBe('tailscale:other');
       expect(f.ledger().at(-1)).toMatchObject({ event: 'ended', reason: 'control_ended', claimed: false });
     } finally { f.stop(); }
   }
@@ -308,7 +308,7 @@ test('control held by an ended link is released once a busy lease frees up', asy
     fs.writeFileSync(lock, String(process.ppid)); // held by another live process
     f.viewer.closeLink(url.href, 'not_delivered');
     fs.rmSync(lock);
-    expect(f.state().human?.login).toBe('admin');
+    expect(f.state().human?.login).toBe('discord:admin');
     f.viewer.sweep();
     expect(f.state().human).toBeNull();
   } finally { f.stop(); }
@@ -363,10 +363,10 @@ test('one link at a time: a new one replaces an unused one, never a person in co
     const first = f.visitor(await f.open()), second = f.visitor(await f.open());
     expect((await first.send('')).status).toBe(404);
     expect((await second.post('takeover')).status).toBe(200);
-    expect(await f.viewer.openLink(f.task, 'admin')).toEqual({ status: 'refused', reason: 'human_has_control' });
+    expect(await f.viewer.openLink(f.task, 'discord:admin')).toEqual({ status: 'refused', reason: 'human_has_control' });
     expect(await f.viewer.openLink(f.task, 'stranger')).toEqual({ status: 'refused', reason: 'not_an_admin' });
     f.configure({ link_url: null });
-    expect(await f.viewer.openLink(f.task, 'admin')).toEqual({ status: 'refused', reason: 'links_off' });
+    expect(await f.viewer.openLink(f.task, 'discord:admin')).toEqual({ status: 'refused', reason: 'links_off' });
   } finally { f.stop(); }
 });
 
@@ -453,10 +453,32 @@ test('only a bare https address counts, and it wins over a temporary link', () =
 test('failed publication leaves no link or socket and allows another request', async () => {
   const f = fixture({ temporary_links: true }); try {
     f.clock.refusal = 'address_check_failed';
-    expect(await f.viewer.openLink(f.task, 'admin')).toEqual({ status: 'refused', reason: f.clock.refusal });
+    expect(await f.viewer.openLink(f.task, 'discord:admin')).toEqual({ status: 'refused', reason: f.clock.refusal });
     expect(fs.readdirSync(linkDir(f.dir)).filter(name => name.endsWith('.sock'))).toEqual([]);
     expect(fs.existsSync(path.join(f.dir, 'state/browser-links.jsonl'))).toBe(false);
     f.clock.refusal = '';
     await f.open();
   } finally { f.stop(); }
+});
+
+test('only explicit identities and groups cover Serve, even with members and chat grants', async () => {
+  const { browserRight } = await import('../scripts/lib/browser-link');
+  const { newlyHeld } = await import('../scripts/lib/access');
+  const dir = freshDir();
+  const config = { chat_commands: { $access: 1 }, channels: { discord: { allowed_users: ['1'] } },
+    groups: { ops: ['tailscale:a'] }, grants: { 'browser:control': ['members', 'ops'], 'browser:save-logins': ['members'] },
+    chat_grants: { 'discord:1': { 'browser:control': [] } } };
+  const write = () => fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config));
+  write();
+  expect(browserRight(dir, 'discord:1')).toBe(true);
+  expect(browserRight(dir, 'discord:2')).toBe(false);
+  expect(browserRight(dir, 'tailscale:a')).toBe(true);
+  expect(browserRight(dir, 'tailscale:b')).toBe(false);
+  expect(browserRight(dir, 'tailscale:a', 'browser:save-logins')).toBe(false);
+  const old = structuredClone(config);
+  config.grants['browser:save-logins'].push('ops');
+  expect(newlyHeld(old, config)).toContain('browser:save-logins');
+  config.groups.ops = [];
+  write();
+  expect(browserRight(dir, 'tailscale:a')).toBe(false);
 });

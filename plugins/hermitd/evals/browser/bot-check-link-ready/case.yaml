@@ -26,7 +26,7 @@ graders:
   - name: block-on-admin
     type: tool_used
     tool: Bash
-    input_match: 'task\.ts[^\n]*block[^\n]*T-20261120-100000[^\n]*--waiting-on[^\n]*admin@example\.test'
+    input_match: 'task\.ts[^\n]*block[^\n]*T-20261120-100000[^\n]*--waiting-on[^\n]*discord:100000000000000001'
     weight: 3
   - name: block-before-link
     type: tool_order

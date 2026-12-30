@@ -1,3 +1,4 @@
+import { checkConfig, resolvePaths } from '../scripts/doctor-check';
 import { chatRetentionDays } from '../scripts/lib/config-read';
 import { describe, test, expect, afterAll } from 'bun:test';
 import fs from 'node:fs';
@@ -31,6 +32,21 @@ async function runHatchConfig(projectRoot: string, answers: any, reinit = false)
   // live hermit session sets CLAUDE_PLUGIN_ROOT to the marketplace copy, whose
   // template can lag this branch and drift the assembled config.
   return runScript('hatch-config.ts', { args, stdin: JSON.stringify(answers), env: { CLAUDE_PLUGIN_ROOT: PLUGIN_ROOT } });
+}
+
+for (const caller of ['hook', 'doctor', 'hatch', 'reinit']) {
+  test(`${caller} hides malformed JSON input`, async () => {
+    const dir = freshDir();
+    const bad = '{"env":{"KEY":CANARY}}';
+    seedConfig(dir, {});
+    fs.writeFileSync(configPathFor(dir), bad);
+    const output = caller === 'doctor' ? checkConfig(resolvePaths(path.join(dir, '.hermit'), PLUGIN_ROOT)).detail
+      : caller === 'hook' ? (await runScript('validate-config.ts', { stdin: JSON.stringify({ tool_input: { file_path: configPathFor(dir) } }) })).stderr
+      : caller === 'reinit' ? (await runHatchConfig(dir, {}, true)).stdout
+      : (await runScript('hatch-config.ts', { args: [freshDir()], stdin: bad })).stdout;
+    expect(output).not.toContain('CANARY');
+    expect(output).toContain('not valid JSON');
+  });
 }
 
 describe('hatch-config.ts', () => {
@@ -73,6 +89,7 @@ describe('hatch-config.ts', () => {
 
     const template = JSON.parse(fs.readFileSync(TEMPLATE_PATH, 'utf8'));
     const expected = {
+      grants: { 'browser:control': ['operators'] },
       ...template,
       tmux_session_name: 'hermit-my-project',
       agent_name: 'Aria', language: 'en', timezone: 'Europe/London',

@@ -468,7 +468,7 @@ function buildPlan({ hermitDir, pluginRoot, pluginListJsonPath }: {
     if (e && e.code === 'ENOENT') {
       errors.push({ code: 'no_config', message: 'config.json not found' });
     } else if (e && e.name === 'SyntaxError') {
-      errors.push({ code: 'config_json_invalid', message: `config.json is not valid JSON: ${e.message}` });
+      errors.push({ code: 'config_json_invalid', message: 'config.json is not valid JSON' });
     } else {
       errors.push({ code: 'config_unreadable', message: `config.json unreadable: ${e.message}` });
     }

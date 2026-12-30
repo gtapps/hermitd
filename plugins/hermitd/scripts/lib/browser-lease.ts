@@ -120,7 +120,7 @@ export function humanGeneration(dir: string): number | null {
 type LeaseAction = 'teardown' | 'claim' | 'idle-claim' | 'release' | 'status' | 'renew' | 'inspect' | 'takeover' | 'hand-back' | 'human-release' | 'disconnect' | 'restart' | 'connect' | 'prepare-store' | 'clear-store';
 interface LeaseOptions {
   store?: Omit<PendingStore, 'task' | 'handed_back'>; epoch?: number;
-  login?: string; admins?: string[]; generation?: number; chromeAlive?: () => boolean;
+  login?: string; eligible?: (person: string) => boolean; generation?: number; chromeAlive?: () => boolean;
 }
 interface LeaseResult extends Partial<BrowserLease> { status: string }
 export function browserLease(action: LeaseAction, task?: string, dir = hermitDir(), now = Date.now(), options: LeaseOptions = {}): LeaseResult {
@@ -173,7 +173,7 @@ export function browserLease(action: LeaseAction, task?: string, dir = hermitDir
       if (lease.holder === IDLE_CLOSE_HOLDER) return { status: 'closing' };
       // Only a sign-in wait counts: a confirmation wait on the same task must survive, and a stale
       // link falls through to the task holding the browser.
-      const open = readTasks(dir).filter(record => record.status === 'open' && record.waiting_since && record.waiting_on === 'admin' && options.admins?.includes(record.waiting_label!));
+      const open = readTasks(dir).filter(record => record.status === 'open' && record.waiting_since && record.waiting_on === 'admin' && record.waiting_label && options.eligible?.(record.waiting_label));
       const waiting = open.find(record => record.id === task) ?? open.find(record => record.id === lease.holder);
       // The replaced wait still needs its wake: inherit it, or release it for a different task.
       if (waiting && lease.human?.task && lease.human.task !== waiting.id) clearHuman('released');

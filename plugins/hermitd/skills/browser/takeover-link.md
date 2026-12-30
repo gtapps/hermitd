@@ -4,10 +4,10 @@ One admin gets a private link that opens the signed-in browser on any phone or c
 
 ## Send the link
 
-1. Choose the person from `browser.admins` and block the task on that login, as in the sign-in flow of `SKILL.md`. For a secret handoff, wait for `armed` first.
+1. Choose the person with `browser:control` and block the task on that exact identity, as in the sign-in flow of `SKILL.md`. For a secret handoff, wait for `armed` first.
 2. Write the message in the language that person uses, say what to do there (tap Take over, do the step, then Hand back), that the link is for them alone, and that it stops working after ten minutes if they do not use it. Put `{link}` once where the link belongs. Pass it to `browser-link` (Commands) on stdin, with a heredoc whose delimiter is quoted.
 
-   On Discord and Telegram the script sends the message to that person's private chat itself, and the link never appears in the result. In a one-to-one conversation in the terminal, an app or another channel, run `browser-link-here` (Commands) with no message instead: `open` returns `link`, which goes in your reply to that person and nowhere else. A room with more than one reader never gets a link, whoever asks.
+   On Discord and Telegram the script sends the message to that person's private chat itself, and the link never appears in the result. In a one-to-one conversation in the terminal, an app or another channel, run `browser-link-here` (Commands) with no message instead. At the host terminal omit `--chat` and `--user`. The result `open` returns `link`, which goes in your reply to that person and nowhere else. A room with more than one reader never gets a link, whoever asks.
 3. Tell the person you are preparing the link, run `browser-link` or `browser-link-here` with Bash `run_in_background: true` and a 300000 ms timeout, and end the turn.
    When Claude Code reports completion, read the command result and follow the Results table in the original conversation, even if another chat has since arrived.
 4. In the conversation the task came from, say that the link went to that person privately. Then wait for the `browser-handback` event.
@@ -20,7 +20,7 @@ A person who asks for a new link gets one the same way; it replaces the earlier 
 |---|---|
 | `sent` | Do step 4. |
 | `open` | Put `link` in your reply only to the same person in the original one-to-one conversation, and repeat the steps: tap Take over, do the step, then Hand back. `login` names that person, not the account to sign in with. |
-| `no_private_chat` | Ask that person to send the agent a direct message, then run the command again. When their stored mention is missing, or is not a Discord mention or a numeric Telegram id, a message alone is not enough: say it must also be saved, as in [setup.md](setup.md). |
+| `no_private_chat` | Ask the recipient to send the agent a direct message and check their channel ID, then retry. |
 | `refused`, `link_opening` | For the same request, say the link is still being prepared. Otherwise say another request is in progress and ask the person to try again shortly. End the turn without retrying. |
 | Other `refused` | Say in plain words that no link could be opened and why, then stop: run the command again only when the person asks or the cause is fixed. Offer only the routes that are set up: `tailscale_link` in the result is the Tailscale address to use instead, sent as in `SKILL.md`. |
 

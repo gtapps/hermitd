@@ -235,13 +235,14 @@ test('no_config: missing config.json → error, exit behavior', withProj(async (
 }));
 
 test('config_json_invalid: malformed JSON → error, bytes unchanged', withProj(async (dir) => {
-  const bad = '{"_hermit_versions":';
+  const bad = '{"_hermit_versions":CANARY}';
   writeConfig(dir, bad);
 
   const result = finalize({ hermitDir: dir, core: '1.2.6', pluginRoot: PR, siblings: [] });
 
   expect(result.ok).toBe(false);
   expect(result.errors.map(e => e.code)).toContain('config_json_invalid');
+  expect(JSON.stringify(result.errors)).not.toContain('CANARY');
 
   // Original bytes must be unchanged
   expect(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')).toBe(bad);

@@ -20,12 +20,13 @@ function fixture(options: { conversation?: string; mentions?: Record<string, str
     fs.mkdirSync(path.join(root, name)); fs.writeFileSync(path.join(root, name, '.env'), `${key}=made-up-token\n`);
     return { enabled: true, state_dir: path.join(root, name) };
   };
+  const person = options.mentions?.telegram ? 'telegram:' + options.mentions.telegram : options.mentions?.slack ? 'slack:ana' : 'discord:100000000000000001';
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({
-    channels: { discord: channel('discord', 'DISCORD_BOT_TOKEN'), telegram: channel('telegram', 'TELEGRAM_BOT_TOKEN') },
-    browser: { temporary_links: true, admins: [{ login: 'ana', mentions: options.mentions ?? { discord: '<@100000000000000001>', telegram: '7001' } }], ...options.browser },
+    channels: { slack: {}, discord: channel('discord', 'DISCORD_BOT_TOKEN'), telegram: channel('telegram', 'TELEGRAM_BOT_TOKEN') },
+    chat_commands: { $access: 1 }, grants: { 'browser:control': [person] }, browser: { temporary_links: true, ...options.browser },
     monitors: [MONITOR], ...options.config }));
   const { id } = mutateTask(dir, 'open', undefined, { title: 'Login', requester: 'discord:1', done: 'signed in', ...(options.conversation ? { conversation: options.conversation } : {}) }, '') as { id: string };
-  mutateTask(dir, 'block', id, { 'waiting-on': options.waitingOn ?? 'admin', 'waiting-label': 'ana', 'status-line': 'Login', next: 'Hand back' }, '');
+  mutateTask(dir, 'block', id, { 'waiting-on': options.waitingOn ?? 'admin', 'waiting-label': person, 'status-line': 'Login', next: 'Hand back' }, '');
   const posts: { route: string; body: any }[] = [];
   const server = Bun.serve({ port: 0, async fetch(req) {
     const route = new URL(req.url).pathname; const body = await req.json() as any;
@@ -38,7 +39,7 @@ function fixture(options: { conversation?: string; mentions?: Record<string, str
   const control = async (body: object) => { asked.push(body); return answer; };
   const env = { HERMIT_DISCORD_API_URL: process.env.HERMIT_DISCORD_API_URL, HERMIT_TELEGRAM_API_URL: process.env.HERMIT_TELEGRAM_API_URL };
   process.env.HERMIT_DISCORD_API_URL = process.env.HERMIT_TELEGRAM_API_URL = server.url.toString().replace(/\/$/, '');
-  return { dir, id, posts, asked, send: (message = 'Olá, abre {link} para entrar.', here = false) => sendTakeoverLink(dir, id, message, { here, control }),
+  return { dir, id, posts, asked, send: (message = 'Olá, abre {link} para entrar.', here = false) => sendTakeoverLink(dir, id, message, { here, control, recipient: person }),
     refuse(reason: string) { answer = { status: 'refused', reason }; },
     stop() { server.stop(true); for (const [key, value] of Object.entries(env)) if (value === undefined) delete process.env[key]; else process.env[key] = value; } };
 }
@@ -46,7 +47,7 @@ function fixture(options: { conversation?: string; mentions?: Record<string, str
 test.serial('a Discord group request goes to the admin alone, and the agent never sees the link', async () => {
   const f = fixture({ conversation: 'discord:400000000000000001' }); try {
     const result = await f.send();
-    expect(result).toEqual({ status: 'sent', login: 'ana', channel: 'discord' });
+    expect(result).toEqual({ status: 'sent', login: 'discord:100000000000000001', channel: 'discord' });
     expect(f.posts.map(post => post.route)).toEqual(['/users/@me/channels', '/channels/DM-1/messages']);
     expect(f.posts[0].body).toEqual({ recipient_id: '100000000000000001' });
     expect(f.posts[1].body.content).toBe(`Olá, abre ${URL_} para entrar.`);
@@ -59,7 +60,7 @@ test.serial('a Discord group request goes to the admin alone, and the agent neve
 });
 
 test.serial('Telegram uses the person\'s own chat, never a group id or a username', async () => {
-  for (const [mention, sent] of [['7001', true], ['tg://user?id=7001', true], ['-1007001', false], ['@ana', false]] as const) {
+  for (const [mention, sent] of [['7001', true], ['tg://user?id=7001', false], ['-1007001', false], ['@ana', false]] as const) {
     const f = fixture({ conversation: 'telegram:-100555', mentions: { telegram: mention } }); try {
       expect((await f.send()).status).toBe(sent ? 'sent' : 'no_private_chat');
       expect(f.posts.map(post => String(post.body.chat_id))).toEqual(sent ? ['7001'] : []);
@@ -80,9 +81,9 @@ test.serial('a Discord or Telegram conversation never gets the link back', async
 
 test.serial('a one-to-one conversation elsewhere gets the link back, and only when the agent says so', async () => {
   const f = fixture({ mentions: { slack: '@ana' }, conversation: 'slack:D1' }); try {
-    expect(await f.send()).toEqual({ status: 'no_private_chat', login: 'ana' });
+    expect(await f.send()).toEqual({ status: 'no_private_chat', login: 'slack:ana' });
     expect(f.asked).toEqual([]);
-    expect(await f.send('', true)).toEqual({ status: 'open', login: 'ana', link: URL_ });
+    expect(await f.send('', true)).toEqual({ status: 'open', login: 'slack:ana', link: URL_ });
     expect(f.posts).toEqual([]);
   } finally { f.stop(); }
 });
@@ -90,11 +91,11 @@ test.serial('a one-to-one conversation elsewhere gets the link back, and only wh
 test.serial('a refused private message opens nothing, and a failed send closes the link again', async () => {
   const closed = fixture({ dm: 403 }); try {
     fs.writeFileSync(path.join(closed.dir, 'config.json'), fs.readFileSync(path.join(closed.dir, 'config.json'), 'utf8').replace(',"telegram":"7001"', ''));
-    expect(await closed.send()).toEqual({ status: 'no_private_chat', login: 'ana' });
+    expect(await closed.send()).toEqual({ status: 'no_private_chat', login: 'discord:100000000000000001' });
     expect(closed.asked).toEqual([]);
   } finally { closed.stop(); }
   const failed = fixture({ send: 403 }); try {
-    expect(await failed.send()).toEqual({ status: 'no_private_chat', login: 'ana' });
+    expect(await failed.send()).toEqual({ status: 'no_private_chat', login: 'discord:100000000000000001' });
     expect(failed.asked.at(-1)).toEqual({ action: 'close', url: URL_ });
   } finally { failed.stop(); }
 });
@@ -105,7 +106,7 @@ test.serial('refusals name the reason and offer Tailscale only when it is really
     ['handback_monitor_missing', { config: { monitors: [] } }],
     ['handback_monitor_missing', { config: { monitors: [{ ...MONITOR, enabled: false }] } }],
     ['task_not_waiting_on_admin', { waitingOn: 'agent' }],
-    ['task_not_waiting_on_admin', { browser: { admins: [{ login: 'rui', mentions: { discord: '<@2>' } }] } }],
+    ['task_not_waiting_on_admin', { config: { grants: {} } }],
     ['link_placeholder_missing', {}, 'Abre a página'],
     ['link_placeholder_missing', {}, '{link} {link}'],
   ];
@@ -125,9 +126,10 @@ test.serial('refusals name the reason and offer Tailscale only when it is really
 });
 
 test.serial('a changed task wait closes the new link before returning it', async () => {
-  const f = fixture(); try {
+  const person = 'slack:ana';
+  const f = fixture({ mentions: { slack: 'ana' } }); try {
     const actions: string[] = [];
-    const result = await sendTakeoverLink(f.dir, f.id, '', { here: true, control: async body => {
+    const result = await sendTakeoverLink(f.dir, f.id, '', { here: true, recipient: person, control: async body => {
       actions.push(body.action);
       if (body.action === 'open') {
         mutateTask(f.dir, 'cancel', f.id, { actor: 'operator', 'reason-stdin': true }, 'Cancelled');
@@ -140,13 +142,14 @@ test.serial('a changed task wait closes the new link before returning it', async
 });
 
 test.serial('blocking again for the same admin keeps the pending link', async () => {
-  const f = fixture(); try {
-    const result = await sendTakeoverLink(f.dir, f.id, '', { here: true, control: async body => {
+  const person = 'slack:ana';
+  const f = fixture({ mentions: { slack: 'ana' } }); try {
+    const result = await sendTakeoverLink(f.dir, f.id, '', { here: true, recipient: person, control: async body => {
       expect(body.action).toBe('open');
       setSystemTime(new Date(Date.now() + 1000));
-      mutateTask(f.dir, 'block', f.id, { 'waiting-on': 'admin', 'waiting-label': 'ana', 'status-line': 'Login', next: 'Hand back' }, '');
+      mutateTask(f.dir, 'block', f.id, { 'waiting-on': 'admin', 'waiting-label': person, 'status-line': 'Login', next: 'Hand back' }, '');
       return { status: 'open', url: URL_ };
     } });
-    expect(result).toEqual({ status: 'open', login: 'ana', link: URL_ });
+    expect(result).toEqual({ status: 'open', login: 'slack:ana', link: URL_ });
   } finally { setSystemTime(); f.stop(); }
 });

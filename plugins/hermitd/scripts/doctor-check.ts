@@ -21,7 +21,7 @@ import { accessMarkError, inactiveAccessWarning, validate } from './validate-con
 import { kStr } from './lib/format';
 import { costIndexPath, readCostIndex, scanKeepaliveWindow, scanRoutineLedger } from './lib/cost-log';
 import { costLogPath, resolveProjection, transcriptDirFor, memoryDirFor } from './lib/cc-compat';
-import { readSettledConfig, readConfigOrNull, readConfigRaw, configExists } from './lib/config-read';
+import { parseConfigJson, readSettledConfig, readConfigOrNull, readConfigRaw, configExists } from './lib/config-read';
 import { resolvePricing, PRICING_VERIFIED } from './lib/pricing';
 import { HERMIT_OUTPUT_STYLE, VOICE_FILE_REL, voiceFileExists, resolvePersistedStyle, outputStyleFor } from './lib/voice';
 import { readToolList, toolList } from './lib/saved-tools';
@@ -63,6 +63,7 @@ import { credproxyDir, proxyAnswers, readProxyInfo } from './lib/credproxy-env';
 import { findResident, residentInOtherPidNamespace } from './lib/session-registry';
 import { bootMismatch } from './lib/monitor-health';
 import { routineHealth } from './lib/routines/arm';
+import { hasController } from './lib/browser-link';
 import { browserHostDrift } from './browser-host';
 import { handbackWatched, linkHost, linkReach, linkRoute } from './lib/browser-link';
 import { heartbeatHealth } from './lib/heartbeat/monitor-cmd';
@@ -146,7 +147,7 @@ function checkConfig(p: DoctorPaths = PATHS) {
     if (!fs.existsSync(configPath)) {
       return { id: 'config', status: 'fail', detail: 'config.json not found. Run /hermitd:hatch' };
     }
-    const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+    const config = parseConfigJson(fs.readFileSync(configPath, 'utf8'));
     const { errors, warnings } = validate(config);
     if (errors.length > 0) {
       // No command writes the mark that turns the access settings on, and the error says what to do instead.
@@ -1842,7 +1843,9 @@ function checkBrowser(p: DoctorPaths = PATHS, options: BrowserPrerequisiteOption
 
 /** Phone sign-in links name browser.host; after a move they point at the old machine. */
 function hostDriftRow(p: Pick<DoctorPaths, 'hermitDir'>, drift: typeof browserHostDrift = browserHostDrift, id = 'browser') {
-  const what = drift(readConfigOrNull(p.hermitDir)?.browser ?? {});
+  const browser = readConfigOrNull(p.hermitDir)?.browser ?? {};
+  if (browser.port && !hasController(p.hermitDir, true)) return { id, status: 'warn', detail: 'Tailscale needs a tailscale:<login> with browser:control' };
+  const what = drift(browser);
   return what ? { id, status: 'warn', detail: `${what}; run hermitd run browser-host on the host the agent runs on` } : null;
 }
 
@@ -1854,7 +1857,7 @@ async function checkBrowserLink(p: DoctorPaths = PATHS, reach = linkReach, conta
   const browser = config?.browser ?? {};
   const route = linkRoute(browser);
   if (!route) return { id, status: 'ok', detail: 'takeover links are off' };
-  if (!browser.admins?.length) return warn('takeover links are on but browser.admins is empty; add an admin with /hermitd:browser setup');
+  if (!hasController(p.hermitDir, false)) return warn('takeover links need a person with browser:control on a channel');
   if (!handbackWatched(config)) return warn('takeover links are on but the browser-handback monitor is missing; set it up with /hermitd:browser setup');
   if (route === 'temporary') return { id, status: 'ok', detail: 'temporary takeover links on' };
   const setup = 'run hermitd run browser-host on the host the agent runs on';
@@ -2511,7 +2514,7 @@ function checkOverlayHooks(p: DoctorPaths = PATHS) {
   const result = (status: string, detail: string) => ({ id, status, detail: `${detail}${status === 'ok' ? '' : ' Run hermitd restart on the host.'} ${scope}` });
   let overlay: Json;
   try {
-    overlay = JSON.parse(fs.readFileSync(path.join(p.stateDir, 'claude-settings.overlay.json'), 'utf8'));
+    overlay = parseConfigJson(fs.readFileSync(path.join(p.stateDir, 'claude-settings.overlay.json'), 'utf8'), 'claude-settings.overlay.json');
   } catch (error: any) {
     if (error?.code === 'ENOENT') {
       // The overlay is written by hermitd-start, so an install that has never booted

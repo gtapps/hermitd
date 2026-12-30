@@ -4,7 +4,7 @@ import { composeFiles } from './lib/compose-files';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isContainer } from './lib/container';
-import { linkHost, linkReach, linkRoute } from './lib/browser-link';
+import { hasController, linkHost, linkReach, linkRoute } from './lib/browser-link';
 import { isHelp, readJson } from './lib/cli';
 import { commitPin } from './lib/script-pins';
 import { watchKey, watchText } from './lib/watch-text';
@@ -40,7 +40,7 @@ interface HostOptions {
 }
 
 const onPath = (name: string) => Bun.which(name, { PATH: process.env.PATH });
-const NO_ADMINS = 'Browser host setup finished. Phone takeover is off: browser.admins is empty. Add admins with /hermitd:browser setup, then rerun hermitd run browser-host.';
+const NO_ADMINS = 'Browser host setup finished. Phone takeover is off: no route configured. Choose one with /hermitd:browser setup, then rerun hermitd run browser-host.';
 const HANDBACK_MONITOR = { id: 'browser-handback', description: 'Browser control handed back', class: 'stream', enabled: true, command: '.hermit/bin/hermitd-run browser events' };
 export function tailscaleCLI(): string {
   const found = onPath('tailscale');
@@ -66,9 +66,9 @@ type DriftRun = (args: string[]) => { exitCode: number | null; stdout: Uint8Arra
 
 /** Read-only check that phone sign-in links still reach this host: null when they do or
  *  when phone sign-in was never set up here, else what is wrong, in words. */
-export function browserHostDrift(browser: { admins?: string[]; host?: string | null; port?: number | null },
+export function browserHostDrift(browser: { host?: string | null; port?: number | null },
   run: DriftRun = args => Bun.spawnSync(args, { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', timeout: 5000 })): string | null {
-  if (!browser.admins?.length || !browser.host || !browser.port) return null;
+  if (!browser.host || !browser.port) return null;
   let cli: string;
   try { cli = tailscaleCLI(); } catch { return 'phone sign-in is set up but the Tailscale CLI is missing on this host'; }
   const read = (args: string[]) => {
@@ -202,11 +202,12 @@ export async function setupBrowserHost(project = process.cwd(), options: HostOpt
   const config = readSettledConfig(dir);
   if (!config.browser.enabled) throw new Error('Managed browser is off. Enable browser.enabled through /hermitd:hermit-settings.');
   const deployment = browserDeployment(dir, false);
+  const takeover = linkRoute(config.browser) || config.browser.port || options.tailscale || hasController(dir, true);
   const startDisplay = () => (options.startDisplay ?? maybeStartBrowserDisplay)(browserRuntimeMode(dir), dir);
-  if (deployment === 'host' && (options.platform ?? browserHostPlatform()) === 'darwin' && config.browser.admins.length) throw new Error('takeover_unsupported: use Claude in Chrome on macOS');
+  if (deployment === 'host' && (options.platform ?? browserHostPlatform()) === 'darwin' && takeover) throw new Error('takeover_unsupported: use Claude in Chrome on macOS');
   if (deployment === 'host') {
     await installHostPrerequisites(project, options);
-    if (!config.browser.admins.length) { startDisplay(); log(NO_ADMINS); return { status: 'ready' }; }
+    if (!takeover) { startDisplay(); log(NO_ADMINS); return { status: 'ready' }; }
     if (browserRuntimeMode(dir) !== 'tmux') throw new Error('takeover_needs_tmux: phone takeover runs only for always-on tmux hermits. Start the hermit with hermitd start, then rerun hermitd run browser-host.');
   }
   if (deployment === 'docker_host') {
@@ -226,7 +227,7 @@ export async function setupBrowserHost(project = process.cwd(), options: HostOpt
     const result = await containerDisplay('ensure');
     if (result.status === 'blocked') throw new Error(`Browser display unavailable: ${result.reason}; run hermitd update on the Docker host.`);
   };
-  if (!config.browser.admins.length) {
+  if (!takeover) {
     if (deployment === 'docker_host') await ensureDockerDisplay();
     log(NO_ADMINS);
     return { status: 'ready' };
@@ -397,7 +398,7 @@ export async function setupBrowserHost(project = process.cwd(), options: HostOpt
   return { status: 'ready', host, port };
 }
 
-const USAGE = 'Usage: hermitd run browser-host [tailscale]\n  Host terminal, as the operator. Installs the host browser prerequisites, starts the display, sets up phone sign-in\n  and registers the browser-handback monitor. With takeover links on, it opens the port behind browser.link_url and\n  sets up Tailscale only when that is already in use or named. Rerun it after changing browser.admins or browser.link_url.';
+const USAGE = 'Usage: hermitd run browser-host [tailscale]\n  Host terminal, as the operator. Installs the host browser prerequisites, starts the display, sets up phone sign-in\n  and registers the browser-handback monitor. With takeover links on, it opens the port behind browser.link_url and\n  sets up Tailscale only when that is already in use or named. Rerun it after changing browser.link_url.';
 
 if (import.meta.main) {
   // Help returns before any install, Tailscale or container step.

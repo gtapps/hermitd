@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { browserSocketDir } from '../scripts/browser-agent';
+import { chromePasswordPreference, browserSocketDir } from '../scripts/browser-agent';
 import { ensureDisplay } from '../scripts/browser-display';
 import { browserLease, chromeArguments } from '../scripts/lib/browser-lease';
 import { mutateTask } from '../scripts/lib/tasks';
@@ -41,6 +41,8 @@ const stdin = argv.includes('--password-stdin') ? await Bun.stdin.text() : '';
 fs.appendFileSync(${JSON.stringify(callsFile)}, JSON.stringify({ argv, stdin, env }) + '\\n');
 if (argv[2] === 'auth' && argv[3] === 'list') {
   console.log(env.TEST_AUTH_LIST ?? JSON.stringify({ success: true, data: { profiles: [] } }));
+} else if (argv[2] === 'auth' && argv[3] === 'show') {
+  console.log(JSON.stringify({data: {profile: JSON.parse(env.TEST_AUTH_LIST).data.profiles[0]}}));
 } else if (argv.includes('--password-stdin')) {
   console.log(stdin);
   console.error(stdin);
@@ -895,7 +897,7 @@ if (args[0] === '--json') {
   const invoke = (args: string[], env?: Record<string, string>) => runCaptured(['--task', id, ...args], env);
   const store = (env?: Record<string, string>) => invoke(['store-copied', 'TOKEN', STORE_FILE], env);
   const handBack = () => {
-    const opts = { login: 'admin', admins: ['admin'], chromeAlive: () => true };
+    const opts = { login: 'admin', eligible: (label: string) => ['admin'].includes(label), chromeAlive: () => true };
     mutateTask(dir, 'block', id, { 'waiting-on': 'admin', 'waiting-label': 'admin', 'status-line': 'Copy token', next: 'Save token' }, '');
     const { epoch } = browserLease('takeover', id, dir, Date.now(), opts);
     browserLease('hand-back', undefined, dir, Date.now(), { ...opts, generation: epoch });
@@ -1057,4 +1059,51 @@ test('a stale display after a crash cannot block signed-in work or clean close',
 test('Chrome process titles keep the complete managed profile argument and child type', () => {
   const args = ['chrome', '--user-data-dir=/my project/profile', '--type=renderer'];
   for (const separator of [' ', '\0']) expect(chromeArguments(args.join(separator) + '\0').filter(Boolean)).toEqual(args);
+});
+
+test('Chrome password saving changes only the preference and leaves existing data alone', () => {
+  const profile = freshDir();
+  const file = path.join(profile, 'Default', 'Preferences');
+  chromePasswordPreference(profile, false);
+  expect(JSON.parse(fs.readFileSync(file, 'utf8')).credentials_enable_service).toBe(false);
+  fs.writeFileSync(file, '{"other":1}');
+  chromePasswordPreference(profile, true);
+  expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ other: 1, credentials_enable_service: true });
+  fs.writeFileSync(file, '{');
+  expect(() => chromePasswordPreference(profile, false)).toThrow();
+  expect(fs.readFileSync(file, 'utf8')).toBe('{');
+});
+
+test('viewer saves only matching confirmed updates and preserves login metadata', async () => {
+  const { dir, root, binary, browserData, calls } = fixture();
+  const entry = { name: 'shop', url: 'https://shop.test/login', username: 'ana', passwordSelector: '#pw' };
+  const secret = 'fixture-only';
+  async function save(profile: object | null, update = false, allowed = true) {
+    const script = [
+      "import { runBrowserAgent } from " + JSON.stringify(path.join(PLUGIN_ROOT, 'scripts/browser-agent.ts')),
+      "const viewer = { password: await Bun.stdin.text(), update: " + update + ", authorized: async () => " + allowed + " }",
+      "await runBrowserAgent(['save-login', 'shop', '--url', 'https://shop.test', '--username', 'ana'], process.env.FAKE, () => true, { viewer, deployment:'host', browserData: process.env.DATA })",
+      "console.log(viewer.result ?? 'refused')",
+    ].join(';');
+    const child = Bun.spawn([process.execPath, '-e', script], { cwd: root, stdin: new Blob([secret]), stdout: 'pipe', stderr: 'pipe',
+      env: { ...process.env, AGENT_DIR: dir, HOME: root, FAKE: binary, DATA: browserData,
+        TEST_AUTH_LIST: JSON.stringify({ success: true, data: { profiles: profile ? [profile] : [] } }) } });
+    expect(await child.exited).toBe(0);
+    expect(await new Response(child.stderr).text()).toBe('');
+    return (await new Response(child.stdout).text()).trim();
+  }
+  expect(await save(entry)).toBe('confirm');
+  expect(await save({ ...entry, username: 'other' }, true)).toBe('conflict');
+  expect(await save({ ...entry, url: 'https://other.test' }, true)).toBe('conflict');
+  expect(await save({ name: 'shop', error: 'foreign' }, true)).toBe('conflict');
+  expect(await save(entry, true, false)).toBe('refused');
+  expect(await save(null, true)).toBe('refused');
+  expect(calls().filter(call => call.stdin)).toEqual([]);
+  expect(await save(entry, true)).toBe('saved');
+  expect(await save(null)).toBe('saved');
+  const saves = calls().filter(call => call.stdin);
+  expect(saves.map(call => call.stdin)).toEqual([secret, secret]);
+  expect(saves[0].argv).toContain(entry.url);
+  expect(saves[0].argv).toContain('#pw');
+  expect(JSON.stringify(saves.map(call => call.argv))).not.toContain(secret);
 });
