@@ -2496,7 +2496,7 @@ function writeRegistryEntry(h: Hermit, patch: Record<string, unknown> = {}): str
   return configDir;
 }
 
-test('registry waiting stall notice names what the session waits for', withHermit(async (h) => {
+test('an open dialog sends the attach command, and only the event names the raw reason', withHermit(async (h) => {
   writeConfig(h);
   configureChannel(h);
   writeFakeTmux(h, 0, 'Authentication timeout');
@@ -2508,8 +2508,58 @@ test('registry waiting stall notice names what the session waits for', withHermi
     expect(r.exitCode).toBe(0);
     expect(fs.readFileSync(eventsFile(h), 'utf-8')).toContain('pending dialog, session alive: dialog open');
     expect(stub.requests).toHaveLength(1);
-    expect(stub.requests[0].body.text).toContain('dialog open');
+    expect(stub.requests[0].body.text).toContain('Run hermitd attach in a terminal there');
+    expect(stub.requests[0].body.text).not.toContain('dialog open');
     expect(stub.requests[0].body.text).not.toContain('Authentication timeout');
+  } finally { stub.stop(); }
+}));
+
+test('an open dialog alerts once per launch', withHermit(async (h) => {
+  writeConfig(h);
+  configureChannel(h);
+  writeFakeTmux(h, 0);
+  writeFakePgrep(h, 1);
+  waitOnDialog(h, 'dialog open');
+  const stub = startHttpStub();
+  try {
+    const env = { HERMIT_TELEGRAM_API_URL: stub.url };
+    await watchdog(h, 'run', { env });
+    await watchdog(h, 'run', { env });
+    expect(stub.requests).toHaveLength(1);
+    patchRuntime(h, { launched_at: new Date().toISOString() });
+    await watchdog(h, 'run', { env });
+    expect(stub.requests).toHaveLength(2);
+  } finally { stub.stop(); }
+}));
+
+test('a dialog in another session sends nothing', withHermit(async (h) => {
+  writeConfig(h);
+  configureChannel(h);
+  writeFakeTmux(h, 0);
+  writeFakePgrep(h, 1);
+  waitOnDialog(h, 'dialog open');
+  patchRuntime(h, { session_pid: process.ppid });
+  const stub = startHttpStub();
+  try {
+    await watchdog(h, 'run', { env: { HERMIT_TELEGRAM_API_URL: stub.url } });
+    expect(stub.requests).toEqual([]);
+  } finally { stub.stop(); }
+}));
+
+test('a refused turn with no dialog open is not reported as one', withHermit(async (h) => {
+  writeConfig(h);
+  configureChannel(h);
+  writeFakeTmux(h, 0);
+  writeFakePgrep(h, 1);
+  const configDir = writeRegistryEntry(h);
+  patchRuntime(h, { config_dir: configDir, session_pid: process.pid });
+  fs.writeFileSync(state(h, 'stop-failure.json'), JSON.stringify({
+    error: 'invalid_request', session_id: readJson(state(h, 'runtime.json')).cc_session_id, at: new Date().toISOString(),
+  }) + '\n');
+  const stub = startHttpStub();
+  try {
+    await watchdog(h, 'run', { env: { HERMIT_TELEGRAM_API_URL: stub.url } });
+    expect(stub.requests).toEqual([]);
   } finally { stub.stop(); }
 }));
 
@@ -5215,8 +5265,12 @@ describe('watchdog message localization', () => {
   test('composeStallQuestionMessage en / pt-PT', () => {
     expect(composeStallQuestionMessage('UTC', EN_MESSAGES)).toMatch(
       /^Your agent is waiting on a question it can't ask over chat — open the terminal or Claude app to answer \(\d{2}:\d{2}\)\.$/);
-    expect(composeStallQuestionMessage('UTC', EN_MESSAGES, 'dialog open'))
-      .toBe(`${composeStallQuestionMessage('UTC', EN_MESSAGES)}\n\ndialog open`);
+    expect(composeStallQuestionMessage('UTC', EN_MESSAGES, 'input needed'))
+      .toBe(`${composeStallQuestionMessage('UTC', EN_MESSAGES)}\n\ninput needed`);
+    expect(composeStallQuestionMessage('UTC', EN_MESSAGES, 'dialog open')).toMatch(
+      /^Your agent has stopped at a question on the computer it runs on \(\d{2}:\d{2}\), and chat messages wait until someone answers it\. Run `hermitd attach` in a terminal there and answer what's on screen\.$/);
+    expect(composeStallQuestionMessage('UTC', PT, 'dialog open')).toMatch(
+      /^O seu agente parou numa pergunta no computador onde funciona \(\d{2}:\d{2}\), e as mensagens do chat esperam até alguém responder\. Corra `hermitd attach` num terminal desse computador e responda ao que está no ecrã\.$/);
     expect(composeStallQuestionMessage('UTC', PT)).toMatch(
       /^O seu agente está à espera de uma pergunta que não pode fazer pelo chat — abra o terminal ou a app Claude para responder \(\d{2}:\d{2}\)\.$/);
   });

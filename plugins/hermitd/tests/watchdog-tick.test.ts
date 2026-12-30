@@ -115,8 +115,12 @@ test('env-auth failure stops before heartbeat escalation', async () => {
   } finally { f.cleanup(); }
 });
 
-for (const waitingFor of ['permission prompt', 'input needed', 'dialog open']) {
-  test(`registry waiting (${waitingFor}) suppresses heartbeat and monitor requests and names the dialog`, async () => {
+for (const [waitingFor, notice] of [
+  ['permission prompt', 'waiting for permission to continue'],
+  ['input needed', 'input needed'],
+  ['dialog open', 'hermitd attach'],
+]) {
+  test(`registry waiting (${waitingFor}) suppresses heartbeat and monitor requests and sends its notice`, async () => {
     const f = watchdogWorld();
     try {
       // The pane itself is never read for this: an ordinary pane, a waiting session.
@@ -128,7 +132,7 @@ for (const waitingFor of ['permission prompt', 'input needed', 'dialog open']) {
       f.put('state/heartbeat-monitor.runtime.json', { started_at: new Date(f.now - 24 * 3600000).toISOString() });
       await tick(f.world);
       expect(f.notices).toHaveLength(1);
-      expect(f.notices[0]).toContain(waitingFor === 'permission prompt' ? 'waiting for permission to continue' : waitingFor);
+      expect(f.notices[0]).toContain(notice);
       expect(f.restarts).toEqual([]);
       expect(f.keys).toEqual([]);
     } finally { f.cleanup(); }

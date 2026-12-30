@@ -84,6 +84,18 @@ Skills therefore use the braced `${CLAUDE_PLUGIN_ROOT}` form in their command te
 
 Claude Code can ask a question before a session begins, for example to approve an `ANTHROPIC_API_KEY` it has not seen (it remembers that answer). Nobody can answer it from chat. When the session has not begun ten minutes after a start, the agent's watchdog sends one alert and leaves the agent alone for up to a day. Run `hermitd attach` in a terminal and answer what is on screen, then detach with `Ctrl+B, D`. If there is no question on screen, run `hermitd restart`.
 
+## Agent Stopped at a Question on Its Computer
+
+Claude Code can open a question that only its own terminal can answer, and chat messages wait until someone does. The agent's watchdog sends one alert, but Claude Code does not tell it which question is open. Run `hermitd attach` in a terminal on that computer, answer what is on screen, then detach with `Ctrl+B, D`.
+
+One cause is a changed account: the computer is now signed in to a different Claude account than the one the conversation started with. Choose what happens to the conversation:
+
+- **Keep it:** attach and choose to continue. This shares the conversation's history with the new account.
+- **Go back:** sign in to the original account on that computer, then run `hermitd restart`.
+- **Start over:** run `hermitd restart --fresh` for a new conversation on the new account.
+
+The alert stays in `.hermit/state/watchdog-events.jsonl` unless [`send.technical`](config-reference.md#access-and-delivery) names a chat. Choose one whose people can reach the computer.
+
 ## Agent Runs in Auto Mode Instead of Bypass Mode
 
 On a host, `permission_mode: "bypassPermissions"` takes effect once a person has accepted it for that agent. Until then an unattended start, such as one by the watchdog, uses auto mode and sends one notice. Run `hermitd restart` in a terminal on the host and answer `y`. The answer is saved, so later restarts keep bypass mode, and it also covers Claude Code's own warning. See [Bypass mode on a host](security.md#bypass-mode-on-a-host).

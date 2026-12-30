@@ -318,6 +318,10 @@ export function composeWedgeRecoveredMessage(timezone: string, m: Messages = OPE
 /** Operator-language message for an un-redirectable stalled question (PROP-024's fail-loud half).
  *  `waitingFor` is the session's own account of what it waits on (the registry's `waitingFor`). */
 export function composeStallQuestionMessage(timezone: string, m: Messages = OPERATOR_MESSAGES, waitingFor?: string): string {
+  // Claude Code reports `dialog open` for many dialogs and does not say which one.
+  if (waitingFor === 'dialog open') {
+    return m.t('watchdog_stall_dialog', { time: nowHHMM(timezone), command: LOCKED.host_attach });
+  }
   const sentence = m.t('watchdog_stall_question', { time: nowHHMM(timezone) });
   if (!waitingFor) return sentence;
   return `${sentence}\n\n${waitingFor}`;
@@ -2469,7 +2473,7 @@ function stallQuestion({ world, config, timezone, snap }: RecoveryContext): Deci
   // The signal is the registry's `waiting` status: the harness sets it for any
   // permission dialog, question, setup wizard or modal, so a future CC release's
   // dialog is caught by the session's own account of itself rather than by a regex
-  // over rendered text. `waitingFor` says which one, and the notice names it.
+  // over rendered text. `waitingFor` gives the kind, and the event names it.
   //
   // Bounded: it suppresses the restart tiers below, and on an unattended hermit the
   // pane-frozen restart is the only thing that ever clears a dialog nobody answers.
