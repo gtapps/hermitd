@@ -210,13 +210,14 @@ function linkContainerVault(dataDir: string): boolean {
   }
 }
 
-export function chromePasswordPreference(profile: string, enabled: boolean) {
+/** Turns off Chrome's own offer to save passwords. Passwords already in the profile still fill in. */
+export function stopChromePasswordPrompt(profile: string) {
   const file = path.join(profile, 'Default', 'Preferences');
   const prefs = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
   if (!prefs || typeof prefs !== 'object' || Array.isArray(prefs)) throw new Error('invalid_preferences');
-  if (prefs.credentials_enable_service === enabled) return;
+  if (prefs.credentials_enable_service === false) return;
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  writeFileAtomic(file, JSON.stringify({ ...prefs, credentials_enable_service: enabled }), 0o600);
+  writeFileAtomic(file, JSON.stringify({ ...prefs, credentials_enable_service: false }), 0o600);
 }
 
 export interface ViewerLogin {
@@ -590,7 +591,7 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
     env.AGENT_BROWSER_HEADED = '1';
     env.AGENT_BROWSER_PROFILE = browserProfile(dir, deployment);
     if (!closing && !chromeAlive(dir)) {
-      try { chromePasswordPreference(path.join(browserData, 'profile'), config.browser.chrome_save_passwords); }
+      try { stopChromePasswordPrompt(path.join(browserData, 'profile')); }
       catch { return refuseBrowserCommand('profile_preferences_unavailable'); }
     }
     env.AGENT_BROWSER_ARGS = [...baseArgs, '--window-size=500,1082', '--window-position=0,0'].join('\n');

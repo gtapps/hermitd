@@ -51,9 +51,9 @@ test('recover --lost rechecks the current recipient even after preparing a notic
 
 const rows = (dir: string) => fs.readFileSync(path.join(dir, 'state/routine-metrics.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
 
-for (const cause of ['planned', 'unclean', 'update', 'api'] as const) test(cause + ' keeps one notice until delivery', () => {
+for (const cause of ['planned', 'unclean', 'update', 'api'] as const) test(cause + ' keeps one notice until delivery, for three days', () => {
   const dir = fixture({ retry_after_crash: true }, cause);
-  for (let day = 0; day < 5; day++) {
+  for (let day = 0; day < 3; day++) {
     stampInterrupted(dir, 'planned');
     expect(reconcileRoutines(dir, now + day * 86400000).entries).toEqual([{
       source: 'recovery', purpose: 'routine-lost:' + key,
@@ -69,6 +69,53 @@ for (const cause of ['planned', 'unclean', 'update', 'api'] as const) test(cause
   clearLostRoutine(dir, key);
   expect(lostRoutine(dir, key).status).toBe('skipped');
   expect(reconcileRoutines(dir, now)).toEqual({ pending: false, entries: [] });
+});
+
+test('a notice nobody acknowledges ends after three tries, and so does one whose routine is gone', () => {
+  const dir = fixture();
+  let turns = 0;
+  for (let hour = 0; hour <= 60 * 24; hour++) {
+    const at = now + hour * 3600000;
+    if (hour % 24 === 0) stampInterrupted(dir, 'unclean');
+    for (const entry of reconcileRoutines(dir, at).entries) if (claimLostRoutine(dir, entry.purpose!.slice('routine-lost:'.length), at)) turns++;
+  }
+  expect(turns).toBe(3);
+  expect(readUnfinished(dir)).toEqual({});
+
+  const gone = fixture();
+  fs.writeFileSync(path.join(gone, 'config.json'), JSON.stringify(upgraded({ routines: [] })));
+  expect(reconcileRoutines(gone, now)).toEqual({ pending: true, entries: [] });
+  expect(reconcileRoutines(gone, now + 3 * 86400000)).toEqual({ pending: false, entries: [] });
+});
+
+test('a notice held by a long pause still gets its three days', () => {
+  const dir = fixture();
+  setPause(dir, { reason: 'operator', by: 'test' });
+  for (const day of [0, 5, 10]) expect(reconcileRoutines(dir, now + day * 86400000)).toEqual({ pending: true, entries: [] });
+  clearPause(dir);
+  expect(reconcileRoutines(dir, now + 10 * 86400000).entries).toHaveLength(1);
+});
+
+for (const state of ['interrupted', 'lost']) test(`an entry 1.5.0 left as ${state} is dropped, on a restart or without one`, () => {
+  for (const restart of [true, false]) {
+    const dir = fixture();
+    withUnfinished(dir, store => { store[key].state = state as never; });
+    if (restart) {
+      stampInterrupted(dir, 'update');
+      expect(readUnfinished(dir)).toEqual({});
+    }
+    expect(reconcileRoutines(dir, now)).toEqual({ pending: false, entries: [] });
+    expect(rows(dir)).toHaveLength(1);
+  }
+});
+
+test('a notice with no chat to reach keeps its text on the host, in the result the skill ends it on', async () => {
+  const dir = fixture();
+  const { stdout } = await runScript('channel-send.ts', { args: [dir, '--notice', '--routine', 'r'], env: { AGENT_DIR: dir }, stdin: JSON.stringify({ kind: 'briefing', client: 'The nightly check did not finish.' }) });
+  expect(JSON.parse(stdout)).toMatchObject({ reason: 'no_reachable_channel', result: { client: { undelivered_saved: true } } });
+  expect(fs.readFileSync(path.join(dir, 'state/watchdog-events.jsonl'), 'utf8')).toContain('The nightly check did not finish.');
+  const skill = fs.readFileSync(path.join(import.meta.dir, '../skills/hermit-routines/reference.md'), 'utf8');
+  expect(skill).toContain('returns `reason: "no_reachable_channel"` with `result.client.undelivered_saved: true`');
 });
 
 test('a queued dispatch gets a notice even after a later fire and a long pause', () => {

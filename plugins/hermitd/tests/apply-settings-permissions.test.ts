@@ -344,6 +344,15 @@ describe('sealed registries', () => {
     expect(HERMIT_OBSOLETE_DENY).toContain('Write(*/.claude/plugins/marketplaces/*)');
   });
 
+  test('the chat log script lost its pre-approval, and a rule someone added for it stays', withTarget(async (target) => {
+    const [shipped, own] = ['Bash(bun */scripts/channel-log.ts*)', 'Bash(bun /srv/agent/scripts/channel-log.ts*)'];
+    expect(HERMIT_ALLOW).not.toContain(shipped);
+    seed(target, { permissions: { allow: [shipped, own] } });
+    for (let i = 0; i < 2; i++) await run(target, 'permissions-sync');
+    expect(readAllow(target)).not.toContain(shipped);
+    expect(readAllow(target)).toContain(own);
+  }));
+
   // The narrowed metrics-writer grant. The old entry allowed writing arbitrary
   // JSON to an arbitrary path, so it has to be actively retired from existing
   // installs, not merely dropped from the canonical list.

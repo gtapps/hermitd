@@ -12,8 +12,9 @@ import path from 'node:path';
 import { CALLBACK_ADDRESS } from '../mod/callback-address';
 import { accessPolicy, may, openToWords, type Sender } from './lib/access';
 import { hermitDir } from './lib/cc-compat';
+import { isPassiveChat, isSelfMentioned } from './lib/channel-auth';
 import { parentChat } from './lib/channel-chats';
-import { parseChannelEnvelope } from './lib/channel-envelope';
+import { parseChannelEnvelope, type ChannelEnvelope } from './lib/channel-envelope';
 import { sendToChannel, targetOf, type SendOptions } from './lib/channel-send';
 import { envelopeSender } from './lib/chat-commands';
 import { exitError, printJson, readJson } from './lib/cli';
@@ -24,6 +25,7 @@ import { enqueue, modLoadedForResident } from './lib/harness-mod';
 import { acquireLock, releaseLock } from './lib/lockfile';
 import { writeFileAtomic } from './lib/md-write';
 import { loadMessages, type MessageKey } from './lib/messages';
+import { conversationRecords, type Task } from './lib/tasks';
 
 /** How long a link can be answered. `claude mcp login` gives up 5 minutes after it starts (probed on 2.1.358) and has no setting for it. */
 export const SIGN_IN_MINUTES = 4;
@@ -126,6 +128,14 @@ async function hold(dir: string, server: string, sender: Sender, message: string
   }
 }
 
+/** Whether the agent would stay out of this message: a chat set to listen or a muted task thread, and nothing says it is for the agent. */
+async function overheard(dir: string, config: any, env: ChannelEnvelope, chat: string): Promise<boolean> {
+  let open: Task[] = [];
+  try { open = conversationRecords(dir).filter(task => task.status === 'open' && task.conversation === chat); } catch { /* an unreadable task file: the chat's own setting decides */ }
+  return (open.some(task => task.muted) || (!open.length && await isPassiveChat(dir, config, env.sourceKey, env.chatId)))
+    && !await isSelfMentioned(dir, config, env.sourceKey, env.chatId, env.body, env);
+}
+
 /** A pasted address, from the mod. It counts once, in time, and only from the person who asked, in the same chat. */
 export async function takeAddress(dir: string, prompt: string): Promise<void> {
   const config = readConfigOrNull(dir);
@@ -160,7 +170,8 @@ export async function takeAddress(dir: string, prompt: string): Promise<void> {
       }
     } catch { /* used already, or it ended meanwhile */ }
   }
-  if (!taken) await tell(dir, sender.conversation, 'mcp_login_no_match', {}, { replyTo: env.messageId ?? undefined, final: true });
+  if (taken || (waiting?.chat !== sender.conversation && await overheard(dir, config, env, sender.conversation))) return;
+  await tell(dir, sender.conversation, 'mcp_login_no_match', {}, { replyTo: env.messageId ?? undefined, final: true });
 }
 
 if (import.meta.main) {

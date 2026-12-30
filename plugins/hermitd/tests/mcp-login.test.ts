@@ -7,6 +7,7 @@ import { SIGN_IN_MINUTES } from '../scripts/mcp-login';
 import { upgraded } from './helpers/access';
 import { startHttpStub } from './helpers/http-stub';
 import { runScript } from './helpers/run';
+import { seedTask } from './helpers/tasks';
 import { freshDirFactory } from './helpers/workdir';
 
 const { freshDir, cleanup } = freshDirFactory('hermit-mcp-login-');
@@ -162,6 +163,34 @@ test('only the person who asked, in the same chat, with the address of this sign
   await a.paste(good);
   expect(a.said().slice(before).map(({ text }) => text.includes(NO_MATCH))).toEqual([true, true]);
   expect(fs.readdirSync(path.join(a.dir, 'state', QUEUE_DIR))).toHaveLength(1);
+});
+
+for (const channel of ['telegram', 'custom'] as const) test(`where the agent only listens on ${channel}, an address that is not for it gets no answer`, async () => {
+  const entry = { enabled: true, allowed_users: ['op'], operators: ['op'], passive_chats: ['1'], bot_username: 'bot', bot_user_id: '777',
+    ...(channel === 'custom' ? { send_script: 'send.sh', attributes: { mentioned: 'mentioned' } } : {}) };
+  const a = agent({ channels: { [channel]: entry } });
+  fs.writeFileSync(path.join(a.cwd, 'send.sh'), '#!/bin/bash\necho "$HERMIT_CHAT_ID" >> "$HERMIT_DIR/../sent"\n', { mode: 0o755 });
+  const answers = () => channel === 'telegram' ? a.said().length : (() => { try { return fs.readFileSync(path.join(a.cwd, 'sent'), 'utf8').trim().split('\n').length; } catch { return 0; } })();
+  const paste = async (chat: string, text = '', attribute = '') => {
+    const before = answers();
+    await a.raw('sign-in-address', `<channel source="${channel}" chat_id="${chat}" user="op" user_id="op" message_id="m"${attribute}>${text}http://localhost:3000/callback?code=SECRETCODE</channel>`);
+    return answers() - before;
+  };
+  const wait = (chat: string) => fs.writeFileSync(a.waiting, JSON.stringify({ chat: `${channel}:${chat}`, user: 'op', callback: 'http://127.0.0.1:1/callback', until: Date.now() + 60_000 }));
+  expect(await paste('1')).toBe(0);
+  expect(await paste('2')).toBe(1);
+  expect(channel === 'telegram' ? await paste('1', '@bot ') : await paste('1', '', ' mentioned="true"')).toBe(1);
+  wait('2');
+  expect(await paste('1')).toBe(0);
+  wait('1');
+  expect(await paste('1')).toBe(1);
+  fs.rmSync(a.waiting);
+  // A task open in the chat makes its messages the agent's, until its thread is muted.
+  const { id } = seedTask(a.dir, 'open', undefined, ['--title', 'Work', '--requester', `${channel}:op`, '--done', 'Done', '--conversation', `${channel}:1`]);
+  expect(await paste('1')).toBe(1);
+  seedTask(a.dir, 'note', id, ['--muted', 'true']);
+  expect(await paste('1')).toBe(0);
+  expect(everything(a.cwd)).not.toContain('SECRETCODE');
 });
 
 test('an expired address, and one whose right was taken away meanwhile, are not used', async () => {

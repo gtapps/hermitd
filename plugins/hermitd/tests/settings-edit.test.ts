@@ -1913,12 +1913,43 @@ test('browser-access retires the list, preserves only verified routes and grants
     expect(first.exitCode).toBe(0);
     const config = readConfig(file);
     expect(config.browser).toEqual({ port: 6080 });
-    expect(config.grants['browser:control']).toEqual(empty ? [] : ['tailscale:ana@example.test', 'discord:21', 'telegram:99']);
+    expect(config.grants['browser:control']).toEqual(empty ? ['operators'] : ['tailscale:ana@example.test', 'discord:21', 'telegram:99']);
     expect(config.grants['browser:save-logins']).toEqual([]);
     if (!empty) expect(first.stdout).toContain('No match');
     const report = path.join(path.dirname(file), 'state/browser-access-upgrade.json');
-    expect(JSON.parse(fs.readFileSync(report, 'utf8'))).toEqual(empty ? [] : ['No match (discord)', 'No match (slack)', 'No match']);
+    const dropped = () => fs.existsSync(report) ? JSON.parse(fs.readFileSync(report, 'utf8')) : null;
+    const expected = empty ? null : ['No match (discord)', 'No match (slack)', 'No match'];
+    expect(dropped()).toEqual(expected);
     expect((await run()).exitCode).toBe(0);
     expect(readConfig(file)).toEqual(config);
+    expect(dropped()).toEqual(expected);
+  }
+});
+
+test('browser-access keeps a grant that is already there, never widens to operators, and reports everyone it drops', async () => {
+  const ana = { login: 'ana', mentions: { discord: '21' } };
+  const bea = { login: 'bea', mentions: { discord: '22' } };
+  const lost = { login: 'lost', mentions: { discord: '99' } };
+  const cases = [
+    // Nobody matched: no one gets it, operators included.
+    { admins: [lost], grants: {}, control: [], saving: [], dropped: ['lost (discord)', 'lost'] },
+    // Set before the upgrade, or left by a run that stopped halfway: it wins, and whoever it leaves out is named.
+    { admins: [ana, bea, lost], grants: { 'browser:control': ['operators'] }, control: ['operators'], saving: [], dropped: ['lost (discord)', 'lost', 'bea (discord)'] },
+    { admins: [ana], grants: { 'browser:control': ['discord:21'] }, control: ['discord:21'], saving: [], dropped: null },
+    { admins: [], grants: { 'browser:control': [] }, control: [], saving: [], dropped: null },
+    { admins: [ana], grants: { 'browser:save-logins': ['discord:21'] }, control: ['discord:21'], saving: ['discord:21'], dropped: null },
+  ];
+  for (const { admins, grants, control, saving, dropped } of cases) {
+    const file = seedConfig(freshDir(), { chat_commands: { $access: 1 }, browser: { admins }, grants,
+      channels: { discord: { operators: ['21'], allowed_users: ['21', '22'] } } });
+    const report = path.join(path.dirname(file), 'state/browser-access-upgrade.json');
+    // A stop between the report and the config leaves the config as it was and the report written.
+    if (dropped) { fs.mkdirSync(path.dirname(report), { recursive: true }); fs.writeFileSync(report, JSON.stringify(dropped)); }
+    for (let i = 0; i < 2; i++) {
+      expect((await runEdit({ args: [file, 'migrate', 'browser-access'] })).exitCode).toBe(0);
+      expect(readConfig(file).grants).toEqual({ 'browser:control': control, 'browser:save-logins': saving });
+      expect(readConfig(file).browser).toEqual({});
+      expect(fs.existsSync(report) ? JSON.parse(fs.readFileSync(report, 'utf8')) : null).toEqual(dropped);
+    }
   }
 });

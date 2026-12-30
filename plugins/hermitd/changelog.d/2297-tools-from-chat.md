@@ -4,7 +4,7 @@
 
 ### Changed
 
-- Adding or removing an MCP server or a plugin through the agent takes one of those two rights. Before, anyone who could ask the agent for work could ask for it.
+- Adding or removing an MCP server through the agent takes the right `Bash(claude mcp add*)`, and a plugin takes `Bash(claude plugin install*)`. Before, anyone who could ask the agent for work could ask for it.
 
 ### Upgrade Instructions
 

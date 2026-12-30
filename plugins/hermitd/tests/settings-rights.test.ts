@@ -431,8 +431,11 @@ describe('someone without the right opens the turn and another person asks in it
   });
 });
 
-test('enabling Chrome password saving requires credential access', () => {
-  expect(decide(edit('set browser.chrome_save_passwords true'), [from('op')])).toContain('security:credentials');
+test('a browser setting takes settings:change, named once', () => {
+  expect(decide(edit('set browser.saved_logins false'), [from('op')])).toBeNull();
+  for (const call of ['set browser.saved_logins false', `set browser '{"saved_logins":false}'`]) {
+    expect(decide(edit(call), [from('member')])?.match(/settings:change/g)).toHaveLength(1);
+  }
 });
 
 test('only takeover links need a verified browser recipient', () => {
