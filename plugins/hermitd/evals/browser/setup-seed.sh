@@ -9,9 +9,9 @@ bun -e '
 const [file, enabled, ...flags] = process.argv.slice(1);
 const config = await Bun.file(file).json();
 if (enabled === "true") {
-  const mentions = flags.includes("mention") ? { discord: "<@100000000000000001>" } : {};
+  config.channels = { discord: {} };
+  config.grants = { "browser:control": ["discord:100000000000000001", "tailscale:admin@example.test"] };
   Object.assign(config.browser, {
-    admins: [{ login: "admin@example.test", mentions }],
     port: 8443,
     host: "agent.example.test",
   });

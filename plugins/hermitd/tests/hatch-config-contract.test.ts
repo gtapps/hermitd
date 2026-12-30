@@ -89,6 +89,7 @@ describe('hatch-config.ts', () => {
 
     const template = JSON.parse(fs.readFileSync(TEMPLATE_PATH, 'utf8'));
     const expected = {
+      grants: { 'browser:control': ['operators'] },
       ...template,
       tmux_session_name: 'hermit-my-project',
       agent_name: 'Aria', language: 'en', timezone: 'Europe/London',

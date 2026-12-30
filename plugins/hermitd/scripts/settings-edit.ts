@@ -176,12 +176,38 @@ const migrations: Record<string, Migration> = {
     if (authorized === false && artifacts.dashboard === true && !foreignArtifactBackend(config)) artifacts.dashboard = false;
     return { delivery: artifacts.delivery };
   }),
+  'browser-access': {
+    run: config => {
+      if (!isConverted(config)) throw new Error('access_not_converted');
+      if (Object.hasOwn(config.grants ?? {}, 'browser:control')) { if (config.browser) delete config.browser.admins; return; }
+      const controllers = new Set<string>(), unmatched: string[] = [];
+      for (const { login, mentions } of config.browser?.admins ?? []) {
+        const before = controllers.size;
+        if (config.browser.port && /^[^\s<>]+@[^\s<>]+$/.test(login)) controllers.add('tailscale:' + login);
+        for (const [source, handle] of Object.entries(mentions ?? {})) {
+          const value = String(handle).trim();
+          const id = source === 'discord' ? /^(?:<@!?(\d+)>|(\d+))$/.exec(value)?.slice(1).find(Boolean)
+            : source === 'telegram' ? /^(?:tg:\/\/user\?id=)?([1-9]\d*)$/.exec(value)?.[1] : value;
+          const channel = config.channels?.[source];
+          if (id && channel && channel.enabled !== false && (!channel.allowed_users || channel.allowed_users.includes(id))
+            && (['discord', 'telegram'].includes(source) || channel.operators?.includes(id) || channel.allowed_users?.includes(id))) controllers.add(source + ':' + id);
+          else unmatched.push(login + ' (' + source + ')');
+        }
+        if (controllers.size === before) unmatched.push(login);
+      }
+      config.grants ??= {};
+      config.grants['browser:control'] = [...controllers];
+      config.grants['browser:save-logins'] = [];
+      if (config.browser) delete config.browser.admins;
+      return { unmatched, controllers: [...controllers] };
+    },
+  },
   'browser-default-on': {
     run: (config, ctx) => {
       if (Object.hasOwn(config, 'browser')) return;
       const ownBrowser = dockerfileHasOwnBrowser(path.join(path.dirname(ctx.hermitDir), 'Dockerfile.hermit'));
       const useChrome = config.chrome === true && chromeAuthNote(config) === null;
-      config.browser = { enabled: !ownBrowser, default: useChrome ? 'chrome' : 'agent-browser', admins: [], port: null, host: null };
+      config.browser = { enabled: !ownBrowser, default: useChrome ? 'chrome' : 'agent-browser', port: null, host: null };
       return { browser: config.browser, note: ownBrowser
         ? 'Managed browser left off because Dockerfile.hermit installs agent-browser. Enable browser.enabled through /hermitd:hermit-settings, on Docker the toggle takes effect at the next hermitd update.'
         : `Managed browser enabled; default browser: ${config.browser.default}. On Docker the toggle takes effect at the next hermitd update.` };
@@ -1024,6 +1050,12 @@ if (import.meta.main) {
             watchesBefore = structuredClone(Array.isArray(config.monitors) ? config.monitors : []);
             outcome = applyEdit(config, op, rest, stateDir);
             if ('stop' in outcome || !outcome.write) return null;
+            if (op === 'migrate' && rest[0] === 'browser-access' && outcome.reply?.unmatched) {
+              // Keep the owner notice across a crash between config replacement and verification.
+              const report = path.join(stateDir, 'state', 'browser-access-upgrade.json');
+              fs.mkdirSync(path.dirname(report), { recursive: true });
+              fs.writeFileSync(report, JSON.stringify(outcome.reply.unmatched), { mode: 0o600 });
+            }
             after = config;
             // Removing a list entry moves the later ones up, so an error they already had names a new position.
             const list = op === 'unset' ? rest[0].match(/^(.+)\.\d+$/)?.[1] : undefined;

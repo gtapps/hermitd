@@ -56,7 +56,7 @@ const USAGE = [
   'browser claim <task>   take the browser for a task',
   'browser release [<task>]',
   'browser human-release   hand back the browser a person took over',
-  'browser link <task> [--here]   send a take-over link; the message, with {link}, on stdin unless --here',
+  'browser link <task> [--here --chat <key> --user <id>]   send a take-over link; the message, with {link}, on stdin unless --here',
   'browser events   print hand-back events until stopped',
 ];
 
@@ -65,13 +65,13 @@ if (import.meta.main) {
   const [action, task, ...extra] = process.argv.slice(2);
   try {
     if (action === 'events' && task === undefined) { await events(); }
-    else if (action === 'link' && task && (!extra.length || (extra.length === 1 && extra[0] === '--here'))) {
-      const here = extra.length === 1;
-      emitJson(await sendTakeoverLink(hermitDir(), task, here ? '' : await readStdin(), { here }));
+    else if (action === 'link' && task && (!extra.length || (extra.length === 1 && extra[0] === '--here') || (extra.length === 5 && extra[0] === '--here' && extra[1] === '--chat' && extra[3] === '--user'))) {
+      const here = extra.length > 0;
+      emitJson(await sendTakeoverLink(hermitDir(), task, here ? '' : await readStdin(), { here, terminal: extra.length === 1, recipient: extra.length === 5 ? extra[2].split(':')[0] + ':' + extra[4] : undefined }));
     }
     else {
       if (!['claim', 'release', 'status', 'human-release', 'teardown'].includes(action) || extra.length || (['status', 'human-release'].includes(action) && task !== undefined)) {
-        throw new Error('usage: browser claim <task> | release [task] | status | human-release | events | link <task> [--here] < message');
+        throw new Error('usage: browser claim <task> | release [task] | status | human-release | events | link <task> [--here --chat <key> --user <id>] < message');
       }
       const lease = browserLease(action as 'teardown' | 'claim' | 'release' | 'status' | 'human-release', task);
       emitJson(action === 'status' ? { ...lease, ...browserDisplayStatus() } : lease);

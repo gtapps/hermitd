@@ -309,6 +309,10 @@ describe('a right closed to everyone is handed on only by someone who holds it',
     for (const [name, call, config] of cases) {
       const lab = { ...config, grants: { 'grants:manage': ['discord:op'], 'settings:change': ['discord:op'], 'access:allowed-users': ['discord:op'], ...(config as any)?.grants } };
       const refusal = decide(call, [from('op')], { config: lab });
+      if (right === 'browser:save-logins' && (name === 'in one chat' || name.includes('narrower rule'))) {
+        expect(refusal, name).toBeNull(); // Chat overrides give and remove no browser rights.
+        continue;
+      }
       expect(refusal, name).toContain(held);
       expect(refusal, name).toContain(right);
       expect(decide(call, [TYPED], { config: lab }), name).toBeNull();
@@ -425,4 +429,18 @@ describe('someone without the right opens the turn and another person asks in it
     for (const turn of [[from('member'), joining('op')], [from('op'), joining('member')]]) expect(decide(call, turn, { config })).toContain(RESEND);
     expect(decide(call, [from('op'), queued('task-notification', 'wake')], { config })).toContain('does not show one person asking');
   });
+});
+
+test('enabling Chrome password saving requires credential access', () => {
+  expect(decide(edit('set browser.chrome_save_passwords true'), [from('op')])).toContain('security:credentials');
+});
+
+test('only takeover links need a verified browser recipient', () => {
+  for (const cmd of ['agent-browser open https://x.test --user-agent "Mozilla"',
+    'chromium-browser --headless --user-data-dir=/tmp/x https://x.test', 'agent-browser --session a open "$URL"; ls | xargs wc -l']) {
+    expect(decide(cmd, [from('op')])).toBeNull();
+  }
+  const link = 'bun scripts/browser.ts link T-1 --here --chat discord:100 --user ';
+  expect(decide(link + 'op', [from('op')])).toBeNull();
+  expect(decide(link + 'member', [from('op')])).not.toBeNull();
 });

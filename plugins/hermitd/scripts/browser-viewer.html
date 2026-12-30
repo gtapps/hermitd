@@ -50,6 +50,11 @@
   #update { display: block; margin: 6px 0 12px; color: var(--muted); }
   button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
   button:enabled:hover { opacity: .9; }
+  dialog { width: min(94vw, 380px); max-height: 90dvh; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--bar); color: var(--text); overflow-wrap: anywhere; }
+  dialog::backdrop { background: #000a; }
+  dialog input { width: 100%; margin: 4px 0 14px; padding: 10px; font-size: 16px; border-radius: 8px; border: 1px solid var(--muted); }
+  dialog button, #remember { padding: 0 14px; }
+  #remember { width: 100%; margin-top: 12px; }
 </style>
 <div id="app">
 <header>
@@ -62,12 +67,24 @@
     <small id="update" hidden>Update browser prerequisites to switch.</small>
     Picture zoom<span id="value" aria-live="polite"></span>
     <div><button id="minus" aria-label="Zoom out" disabled>−</button><button id="fit" disabled>Fit</button><button id="plus" aria-label="Zoom in">+</button></div>
+    <button id="remember" hidden>Save for next time</button>
   </aside>
   <button id="main">Take over</button>
 </header>
 <div id="stage"><div id="view"><div id="screen"></div></div><div id="notice">Take over to sign in, then Hand back.</div></div>
 <textarea id="keyboard" autocapitalize="off" autocomplete="off" spellcheck="false" aria-label="Keyboard input" placeholder="Type or paste here"></textarea>
 </div>
+<dialog id="login">
+  <form id="credentials" method="dialog" autocomplete="off">
+    <strong id="address"></strong>
+    <p>Save only an account for the agent. The agent can use and read this password. A tunnel provider can see it too.</p>
+    <label>Login name<input id="nickname" required maxlength="100" pattern="[a-zA-Z0-9_][a-zA-Z0-9_\-]*" autocapitalize="off" spellcheck="false"></label>
+    <label>Username<input id="account" required maxlength="512" autocapitalize="off" spellcheck="false"></label>
+    <label>Password<input id="secret" required type="password" maxlength="1024" autocomplete="new-password"></label>
+    <button id="cancel" type="button">Cancel</button>
+    <button id="save">Save</button>
+  </form>
+</dialog>
 <script type="module">
 import RFB from './core/rfb.js';
 const main = document.querySelector('#main'), type = document.querySelector('#type'), chip = document.querySelector('#chip');
@@ -148,6 +165,50 @@ view.addEventListener('pointerdown', event => {
   const x = event.clientX - rect.left, y = event.clientY - rect.top;
   tapY = rect.height && x >= 0 && x <= rect.width && y >= 0 && y <= rect.height ? y / rect.height : undefined;
 }, true);
+const dialog = byId('login'), remember = byId('remember'), form = byId('credentials');
+let saveToken;
+function clearLogin() {
+  if (!dialog.open) return;
+  form.reset();
+  dialog.close();
+  if (rfb) rfb.viewOnly = false;
+}
+byId('cancel').onclick = clearLogin;
+dialog.addEventListener('cancel', clearLogin);
+window.addEventListener('pagehide', clearLogin);
+async function loginRequest(route, body) {
+  const token = saveToken;
+  const response = await fetch(BASE + route, { method: 'POST', cache: 'no-store', redirect: 'error',
+    headers: { 'X-Controller': token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const result = await response.json();
+  if (!response.ok || !holding || token !== saveToken) throw new Error();
+  return result;
+}
+remember.onclick = async () => {
+  showMenu(false);
+  try {
+    const { origin } = await loginRequest('/login-site');
+    byId('address').textContent = origin;
+    keyboard.blur();
+    rfb.viewOnly = true;
+    dialog.showModal();
+  } catch { say('Keep only the HTTPS sign-in tab open and check your access.'); }
+};
+form.onsubmit = async event => {
+  event.preventDefault();
+  const address = byId('address').textContent, username = byId('account').value;
+  const body = { name: byId('nickname').value, address, username, password: byId('secret').value };
+  byId('save').disabled = true;
+  try {
+    let result = await loginRequest('/save-login', body);
+    if (result.status === 'confirm') {
+      if (!dialog.open || !window.confirm('Update the saved password for ' + username + ' at ' + address + '?')) return;
+      result = await loginRequest('/save-login', { ...body, update: true });
+    }
+    say(result.status === 'saved' ? 'Login saved. Sign in here, then hand back.' : 'Login name taken. Choose a different name.');
+  } catch { say('Could not confirm the save. Check the site and your access.'); }
+  finally { clearLogin(); byId('save').disabled = false; }
+};
 const task = new URL(location.href).searchParams.get('task');
 const reconnectKey = 'takeover:' + (task ?? '');
 function say(text) { notice.textContent = text; notice.hidden = !text; }
@@ -159,7 +220,9 @@ function setControl(mine, label = 'Agent has control') {
   stage.classList.toggle('live', mine);
   scheduleFit();
   type.hidden = tools.hidden = !mine;
+  remember.hidden = !mine || !saveToken;
   if (!mine) {
+    clearLogin();
     if (!menu.hidden) showMenu(false);
     composing = false;
     keyboard.value = '';
@@ -272,6 +335,7 @@ async function takeOver() {
     if (error.message !== 'stale_generation') throw error;
   }) : null;
   const state = result || await post('/takeover', task ? { task } : {});
+  saveToken = state.saveToken ?? (previous && result ? saveToken : undefined);
   generation = state.generation ?? state.human.generation;
   sessionStorage.setItem(reconnectKey, generation);
   byId('sizes').hidden = !state.switchable;

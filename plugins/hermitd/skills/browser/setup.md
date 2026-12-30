@@ -16,7 +16,7 @@ A choice made once stays in config, so do not ask again.
 
 ## Set up links
 
-1. Collect the browser admins as in step 1 of [Set up Tailscale](#set-up-tailscale), without a Tailscale login: `login` is any short name for the person. For Discord the mention is `<@user id>`, and for Telegram the person's numeric id. Ask each admin to send the agent a direct message once, so it can write to them privately. Keep the admins already in config.
+1. Ask who needs browser control. Use `/hermitd:hermit-settings` to grant `browser:control` agent-wide, preserving existing recipients. Use verified channel IDs. Ask Discord and Telegram recipients to message the agent privately once.
 2. Turn on the route the operator chose:
 
    ```bash
@@ -35,17 +35,13 @@ A choice made once stays in config, so do not ask again.
 
 ## Set up Tailscale
 
-1. Collect the short list of browser admins in the current conversation. Ask for each person's exact Tailscale login and their mention or id for every channel where login requests may appear. The shape is `[{"login":"person@example.com","mentions":{"channel-name":"handle or id"}}]`; channel names are arbitrary. Confirm who will be allowed to drive the shared signed-in browser, then run:
-
-   ```bash
-   .hermit/bin/hermitd-run settings-edit .hermit/config.json set browser.admins '<admins JSON>'
-   ```
+1. Ask for each exact Tailscale login. Add `tailscale:<login>` to `grants.browser:control` through `/hermitd:hermit-settings`, preserving existing people and groups. Show who will have control.
 
 2. Explain that each admin installs Tailscale on their phone once and joins the same tailnet. A tagged phone has no user identity and is refused. The viewer is tailnet-only through Serve; never point Funnel or another public address at it. The agent, host processes reaching loopback, and containers reaching port 6080 on the same Docker network can forge the identity header; this is not a boundary against them.
-3. After the step 1 write succeeds, print one host command once in this setup conversation, to run from this project's root on the host. Ask for it even if it ran before: a run without admins sets up only the display.
+3. After the step 1 write succeeds, print one host command once in this setup conversation, to run from this project's root on the host. Ask for it even if it ran before: a run without a route sets up only the display.
 
    ```bash
-   hermitd run browser-host
+   hermitd run browser-host tailscale
    ```
 
    With links on, the command is `hermitd run browser-host tailscale`. It needs the host Tailscale CLI for takeover. On Docker it also needs Docker server 28.0.0 or newer and a rebuilt managed-browser image; it adds only the viewer mapping and recreates without rebuilding. On Linux/WSL2 tmux it installs missing packages, Chrome libraries and the AppArmor profile with terminal sudo prompts, then starts the display; see [host-setup.md](host-setup.md). It refuses takeover on a macOS host outside Docker and on interactive hermits. Both paths save `browser.port` and `browser.host`, preserve other Serve routes, and verify that a direct request without an identity header is refused. After that check passes, it registers the `browser-handback` stream monitor (`.hermit/bin/hermitd-run browser events`), preserving every other monitor. It prints a sudo command if Serve denies access. Do not run it inside the hermit container. Ask for its result in this conversation; on failure explain the reported blocker instead of declaring setup complete or repeatedly printing the host command.

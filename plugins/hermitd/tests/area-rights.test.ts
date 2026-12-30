@@ -91,11 +91,11 @@ describe('names from before', () => {
   // These also became a right over one's own chat, which members hold by default. A lab's saved list still applies to it.
   const OWN = new Map([['chat_instructions', 'chat:instructions'], ['chat_behavior', 'chat:listen']]);
 
-  test('each has a new one with the same default, and together they are every right', () => {
+  test('each has a new one with the same default, and together they cover every pre-browser right', () => {
     const old = Object.entries(OLD_DEFAULTS).flatMap(([who, names]) => names.split(' ').map(name => [name, who]));
     expect(old.map(([name]) => name).sort()).toEqual([...RENAMED_RIGHTS.keys()].sort());
     for (const [name, who] of old) for (const right of RENAMED_RIGHTS.get(name)!) expect([right, ACTIONS.get(right)]).toEqual([right, (OWN.get(name) === right ? 'members' : who) as any]);
-    expect([...RENAMED_RIGHTS.values()].flat().sort()).toEqual([...rights].sort());
+    expect([...RENAMED_RIGHTS.values()].flat().sort()).toEqual([...rights].filter(right => !['browser:control', 'browser:save-logins'].includes(right)).sort());
   });
 
   test('a list saved under any of them gives the same people the same thing, and nobody anything more', () => {

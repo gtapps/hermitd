@@ -210,6 +210,22 @@ function linkContainerVault(dataDir: string): boolean {
   }
 }
 
+export function chromePasswordPreference(profile: string, enabled: boolean) {
+  const file = path.join(profile, 'Default', 'Preferences');
+  const prefs = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+  if (!prefs || typeof prefs !== 'object' || Array.isArray(prefs)) throw new Error('invalid_preferences');
+  if (prefs.credentials_enable_service === enabled) return;
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  writeFileAtomic(file, JSON.stringify({ ...prefs, credentials_enable_service: enabled }), 0o600);
+}
+
+export interface ViewerLogin {
+  password: string;
+  update: boolean;
+  authorized: () => Promise<boolean>;
+  result?: 'saved' | 'confirm' | 'conflict';
+}
+
 type LoginVerb = 'save-login' | 'delete-login';
 
 function listedLogins(output: string): { name: string; error?: unknown }[] | null {
@@ -224,7 +240,7 @@ function listedLogins(output: string): { name: string; error?: unknown }[] | nul
 }
 
 async function changeLogin(
-  verb: LoginVerb, args: string[], binary: string, env: NodeJS.ProcessEnv, socketDir: string,
+  verb: LoginVerb, args: string[], binary: string, env: NodeJS.ProcessEnv, socketDir: string, viewer?: ViewerLogin,
 ): Promise<number> {
   const save = verb === 'save-login';
   const [name] = args;
@@ -241,7 +257,8 @@ async function changeLogin(
     let password: string | undefined;
     if (save) {
       // A terminal on stdin alone gets the hidden prompts, even with stdout redirected.
-      if (process.stdin.isTTY) {
+      if (viewer) password = viewer.password;
+      else if (process.stdin.isTTY) {
         for (;;) {
           password = await readHidden(`Password for ${name} (not shown): `);
           if (!password || await readHidden(`Repeat password for ${name} (not shown): `) === password) break;
@@ -266,7 +283,7 @@ async function changeLogin(
       const session = `login-${randomUUID()}`;
       const loginEnv = { ...env, AGENT_BROWSER_SOCKET_DIR: loginSocketDir };
       const run = async (command: string[], input?: string) => {
-        const capture = command[0] === 'auth' && command[1] === 'list';
+        const capture = command[0] === 'auth' && ['list', 'show'].includes(command[1]);
         const child = Bun.spawn([binary, '--session', session, ...command], {
           env: loginEnv, stdin: input === undefined ? 'ignore' : new Blob([input]), stdout: capture ? 'pipe' : 'ignore', stderr: 'ignore',
         });
@@ -283,7 +300,22 @@ async function changeLogin(
         else {
           step = save ? 'save' : 'delete';
           if (save) {
-            await run(['auth', 'save', name, '--url', url!, '--username', username!, '--password-stdin'], password);
+            let address = url!;
+            const selectors: string[] = [];
+            if (viewer && !await viewer.authorized()) return 1;
+            if (viewer && entry) {
+              const profile = JSON.parse(await run(['auth', 'show', name, '--json'])).data.profile;
+              if (profile.username !== username || new URL(profile.url).origin !== url) { viewer.result = 'conflict'; return 1; }
+              if (!viewer.update) { viewer.result = 'confirm'; return 0; }
+              address = profile.url;
+              for (const field of ['username', 'password', 'submit']) {
+                const value = profile[field + 'Selector'];
+                if (value) selectors.push('--' + field + '-selector', value);
+              }
+            }
+            if (viewer && (viewer.update !== !!entry || !await viewer.authorized())) return 1;
+            await run(['auth', 'save', name, '--url', address, '--username', username!, ...selectors, '--password-stdin'], password);
+            if (viewer) viewer.result = 'saved';
           } else {
             await run(['auth', 'delete', name]);
           }
@@ -299,19 +331,20 @@ async function changeLogin(
           fs.rmSync(loginSocketDir, { recursive: true, force: true });
         }
       }
-      printJson(result);
+      if (viewer) viewer.result ??= 'conflict';
+      else printJson(result);
       return 0;
     } finally {
       releaseLock(lock);
     }
   } catch {
-    printJson({ error: `login_failed:${step}` });
+    if (!viewer) printJson({ error: `login_failed:${step}` });
     return 1;
   }
 }
 
 // takeoverReset: the viewer restoring phone width before a person takes over; it holds no claim.
-interface AgentOptions { takeoverReset?: boolean; deployment?: BrowserDeployment; data?: string; browserData?: string; platform?: NodeJS.Platform; waitMs?: number; marker?: string; systemChrome?: string | null; ensureDisplay?: (dir: string) => Promise<DisplayResult> }
+interface AgentOptions { viewer?: ViewerLogin; takeoverReset?: boolean; deployment?: BrowserDeployment; data?: string; browserData?: string; platform?: NodeJS.Platform; waitMs?: number; marker?: string; systemChrome?: string | null; ensureDisplay?: (dir: string) => Promise<DisplayResult> }
 export async function runBrowserAgent(argv: string[], realBinary?: string, chromeAlive = persistentChromeAlive, options: AgentOptions = {}): Promise<number> {
   const dir = hermitDir();
   const projectRoot = path.dirname(dir);
@@ -468,7 +501,7 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
       return 1;
     }
     if (verb === 'save-login' && !host && !vaultLinked) return refuseBrowserCommand('vault_not_linked');
-    return changeLogin(verb, argv.slice(1), realBinary, env, socketDir);
+    return changeLogin(verb, argv.slice(1), realBinary, env, socketDir, options.viewer);
   }
   // connect attaches like --cdp; doctor --fix reinstalls Chrome and purges state the wrapper manages.
   if (verb === 'connect' && !unsafe.has('cdp')) flagRefusal ??= { flag: 'connect', unsafe: 'cdp' };
@@ -556,6 +589,10 @@ export async function runBrowserAgent(argv: string[], realBinary?: string, chrom
     env.AGENT_BROWSER_IDLE_TIMEOUT_MS = '0';
     env.AGENT_BROWSER_HEADED = '1';
     env.AGENT_BROWSER_PROFILE = browserProfile(dir, deployment);
+    if (!closing && !chromeAlive(dir)) {
+      try { chromePasswordPreference(path.join(browserData, 'profile'), config.browser.chrome_save_passwords); }
+      catch { return refuseBrowserCommand('profile_preferences_unavailable'); }
+    }
     env.AGENT_BROWSER_ARGS = [...baseArgs, '--window-size=500,1082', '--window-position=0,0'].join('\n');
   }
   // The takeover reset only resizes the page; a pending store belongs to the task that holds it.

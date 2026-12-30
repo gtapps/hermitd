@@ -160,7 +160,7 @@ function assembleConfig(existing: Json, exists: boolean): { after: Json; priorEr
   // --- plain settings (present-by-hasOwn, both modes) ---
   overlay(config, answers, TABLE);
 
-  // Overlay browser choices without replacing configured admins or takeover routing.
+  // Overlay browser choices without replacing takeover routing.
   if (Object.hasOwn(answers, 'browser')) {
     const choice = answers.browser;
     onlyFields(choice, BROWSER_FIELDS, 'browser');
@@ -224,6 +224,7 @@ function assembleConfig(existing: Json, exists: boolean): { after: Json; priorEr
   }
 
   // A new agent runs on the lab's own access keys from here on, so its home chat is saved the way they say.
+  if (!reinit) config.grants = { 'browser:control': ['operators'], ...config.grants };
   if (!reinit) config.chat_commands = { ...(config.chat_commands ?? {}), [ACCESS_MARK]: 1 };
 
   // --- channels: field-level merge, preserve learned/unknown state on re-init ---

@@ -15,7 +15,7 @@ function fixture(lan = false) {
   const dir = path.join(project, '.hermit');
   fs.mkdirSync(path.join(dir, 'bin'), { recursive: true });
   const logFile = path.join(project, 'calls');
-  const config: any = { channels: {}, browser: { enabled: true, admins: [{ login: 'admin', mentions: {} }] }, docker: { packages: [] } };
+  const config: any = { channels: {}, chat_commands: { $access: 1 }, grants: { 'browser:control': ['tailscale:admin'] }, browser: { enabled: true }, docker: { packages: [] } };
   if (lan) config.docker.security = {
     network: { enabled: true, subnet: '172.28.0.0/24', gateway: '172.28.0.1', netguard_ip: '172.28.0.2',
       publish_ports: [{ target: 3000, published: '3000' }], lan_allowlist: ['192.168.1.1'], additional_domains: ['example.com'], dns_mode: 'enforce' },
@@ -298,7 +298,7 @@ function hostFixture() {
 test('host prerequisites need no Tailscale or admins and matching AppArmor is idempotent', async () => {
   const f = hostFixture(), messages: string[] = [];
   expect(await setupBrowserHost(f.project, { ...f.options, log: line => messages.push(line) })).toEqual({ status: 'ready' });
-  expect(messages).toEqual([expect.stringContaining('Phone takeover is off: browser.admins is empty')]);
+  expect(messages).toEqual([expect.stringContaining('Phone takeover is off: no route configured')]);
   expect(JSON.parse(fs.readFileSync(path.join(f.project, '.hermit/config.json'), 'utf8')).monitors).toBeUndefined();
   expect(fs.readFileSync(f.profileFile, 'utf8')).toBe(browserAppArmorProfile(f.data));
   expect(f.calls).toContainEqual(['sudo', 'systemctl', 'reload', 'apparmor']);
@@ -384,13 +384,13 @@ test('no offer without apt-get or with browser.executable_path set', async () =>
 });
 test('macOS takeover refuses before any installation', async () => {
   const f = hostFixture();
-  fs.writeFileSync(path.join(f.project, '.hermit/config.json'), '{"browser":{"admins":[{"login":"a"}]}}');
+  fs.writeFileSync(path.join(f.project, '.hermit/config.json'), '{"browser":{"temporary_links":true}}');
   await expect(setupBrowserHost(f.project, { ...f.options, platform: 'darwin' })).rejects.toThrow('takeover_unsupported');
   expect(f.calls).toEqual([]);
 });
 test('interactive hermits refuse takeover before touching Tailscale', async () => {
   const f = hostFixture();
-  fs.writeFileSync(path.join(f.project, '.hermit/config.json'), '{"browser":{"admins":[{"login":"a"}]}}');
+  fs.writeFileSync(path.join(f.project, '.hermit/config.json'), '{"browser":{"temporary_links":true}}');
   fs.writeFileSync(path.join(f.project, '.hermit/state/runtime.json'), '{"runtime_mode":"interactive"}');
   await expect(setupBrowserHost(f.project, f.options)).rejects.toThrow('takeover_needs_tmux');
   expect(JSON.parse(fs.readFileSync(path.join(f.project, '.hermit/config.json'), 'utf8')).browser.port).toBeUndefined();
@@ -406,7 +406,7 @@ test.serial('Docker without admins needs no Tailscale', async () => {
     fs.unlinkSync(path.join(f.bin, 'tailscale'));
     process.env.PATH = f.bin;
     expect(await setupBrowserHost(f.project, f.opts)).toEqual({ status: 'ready' });
-    expect(f.messages.at(-1)).toContain('Phone takeover is off: browser.admins is empty');
+    expect(f.messages.at(-1)).toContain('Phone takeover is off: no route configured');
     expect(JSON.parse(fs.readFileSync(path.join(f.dir, 'config.json'), 'utf8')).monitors).toBeUndefined();
   } finally { process.env.PATH = oldPath; f.stop(); }
 });

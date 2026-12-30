@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Seeds open task T-20261120-100000 in chat discord:400000000000000001. $1 is the ISO time its
-# sign-in wait on admin@example.test started, or none. task.ts reads omitted nullable fields as null.
+# sign-in wait on discord:100000000000000001 started, or none. task.ts reads omitted nullable fields as null.
 set -e
 wait=""
-[ "${1:?}" = none ] || wait="waiting_on: admin@example.test
+[ "${1:?}" = none ] || wait="waiting_on: admin
+waiting_label: discord:100000000000000001
 waiting_since: $1"
 cat > .hermit/tasks/T-20261120-100000.md <<HERMIT_TASK
 ---

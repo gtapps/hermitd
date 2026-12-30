@@ -62,6 +62,7 @@ import { credproxyDir, proxyAnswers, readProxyInfo } from './lib/credproxy-env';
 import { findResident, residentInOtherPidNamespace } from './lib/session-registry';
 import { bootMismatch } from './lib/monitor-health';
 import { routineHealth } from './lib/routines/arm';
+import { hasController } from './lib/browser-link';
 import { browserHostDrift } from './browser-host';
 import { handbackWatched, linkHost, linkReach, linkRoute } from './lib/browser-link';
 import { heartbeatHealth } from './lib/heartbeat/monitor-cmd';
@@ -1841,7 +1842,9 @@ function checkBrowser(p: DoctorPaths = PATHS, options: BrowserPrerequisiteOption
 
 /** Phone sign-in links name browser.host; after a move they point at the old machine. */
 function hostDriftRow(p: Pick<DoctorPaths, 'hermitDir'>, drift: typeof browserHostDrift = browserHostDrift, id = 'browser') {
-  const what = drift(readConfigOrNull(p.hermitDir)?.browser ?? {});
+  const browser = readConfigOrNull(p.hermitDir)?.browser ?? {};
+  if (browser.port && !hasController(p.hermitDir, true)) return { id, status: 'warn', detail: 'Tailscale needs a tailscale:<login> with browser:control' };
+  const what = drift(browser);
   return what ? { id, status: 'warn', detail: `${what}; run hermitd run browser-host on the host the agent runs on` } : null;
 }
 
@@ -1853,7 +1856,7 @@ async function checkBrowserLink(p: DoctorPaths = PATHS, reach = linkReach, conta
   const browser = config?.browser ?? {};
   const route = linkRoute(browser);
   if (!route) return { id, status: 'ok', detail: 'takeover links are off' };
-  if (!browser.admins?.length) return warn('takeover links are on but browser.admins is empty; add an admin with /hermitd:browser setup');
+  if (!hasController(p.hermitDir, false)) return warn('takeover links need a person with browser:control on a channel');
   if (!handbackWatched(config)) return warn('takeover links are on but the browser-handback monitor is missing; set it up with /hermitd:browser setup');
   if (route === 'temporary') return { id, status: 'ok', detail: 'temporary takeover links on' };
   const setup = 'run hermitd run browser-host on the host the agent runs on';

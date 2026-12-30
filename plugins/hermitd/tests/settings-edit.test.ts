@@ -1650,7 +1650,7 @@ test('browser migration defaults on, preserves existing decisions, and declines 
   const first = await migrate();
   expect(first.exitCode).toBe(0);
   expect(JSON.parse(first.stdout).note).toContain('default browser: agent-browser');
-  expect(readConfig(file)).toMatchObject({ custom: 'kept', browser: { enabled: true, default: 'agent-browser', admins: [], port: null, host: null } });
+  expect(readConfig(file)).toMatchObject({ custom: 'kept', browser: { enabled: true, default: 'agent-browser', port: null, host: null } });
   const bytes = fs.readFileSync(file, 'utf8');
   expect((await migrate()).exitCode).toBe(0); expect(fs.readFileSync(file, 'utf8')).toBe(bytes);
   fs.writeFileSync(file, '{"custom":"kept"}');
@@ -1898,4 +1898,27 @@ test('changing a bad backup remote still fails without echoing either value', as
   expect(result.stdout).toContain('backup.remote');
   expect(result.stdout).not.toContain('CANARY');
   expect(readConfig(file).backup.remote).toBe('CANARY1');
+});
+
+test('browser-access retires the list, preserves only verified routes and grants nobody saving', async () => {
+  for (const empty of [true, false]) {
+    const admins = empty ? [] : [
+      { login: 'ana@example.test', mentions: { discord: '<@21>', telegram: 'tg://user?id=99' } },
+      { login: 'No match', mentions: { discord: '<@55>', slack: 'name' } },
+    ];
+    const file = seedConfig(freshDir(), { chat_commands: { $access: 1 }, browser: { port: 6080, admins },
+      channels: { discord: { operators: ['55'], allowed_users: ['21'] }, telegram: {}, slack: {} } });
+    const run = () => runEdit({ args: [file, 'migrate', 'browser-access'] });
+    const first = await run();
+    expect(first.exitCode).toBe(0);
+    const config = readConfig(file);
+    expect(config.browser).toEqual({ port: 6080 });
+    expect(config.grants['browser:control']).toEqual(empty ? [] : ['tailscale:ana@example.test', 'discord:21', 'telegram:99']);
+    expect(config.grants['browser:save-logins']).toEqual([]);
+    if (!empty) expect(first.stdout).toContain('No match');
+    const report = path.join(path.dirname(file), 'state/browser-access-upgrade.json');
+    expect(JSON.parse(fs.readFileSync(report, 'utf8'))).toEqual(empty ? [] : ['No match (discord)', 'No match (slack)', 'No match']);
+    expect((await run()).exitCode).toBe(0);
+    expect(readConfig(file)).toEqual(config);
+  }
 });

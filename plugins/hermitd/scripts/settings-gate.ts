@@ -81,6 +81,8 @@ function chatsChanged(before: Json, after: Json): string[] | null {
 
 function protectedChanges(before: Json, after: Json, dotted: string): Change[] {
   if (isDeepStrictEqual(before, after)) return [];
+  if (dotted === 'browser' && after?.chrome_save_passwords === true && before?.chrome_save_passwords !== true)
+    return [{ what: 'Chrome password saving', rights: ['settings:change', 'security:credentials'] }];
   const right = rightForPath(dotted);
   if (right) {
     const chats = OWN_CHAT_RIGHTS.has(right) ? chatsChanged(before, after) : null;
@@ -1124,18 +1126,24 @@ function channelAccessChanges(command: string, settingsText: string): Change[] {
   return changes;
 }
 
+const BROWSER_LINK = /(?<![\w-])browser(?:\.ts)?\s+link\s/;
+
 /** Quoting cannot hide a task decision or a tool's sign-in that names, or could be fed, a sender. */
 function claimsSender(text: string): boolean {
   const plain = text.replace(/['"\\]/g, '');
-  return /\btask(?:\.ts)?\s+(?:answer|close|cancel|note)\b|\bmcp-login(?:\.ts)?\s/.test(plain) && /--user\b|--chat\b|\bxargs\b/.test(plain);
+  return (BROWSER_LINK.test(plain) || /\btask(?:\.ts)?\s+(?:answer|close|cancel|note)\b|\bmcp-login(?:\.ts)?\s/.test(plain))
+    && /--(?:user|chat)(?![\w-])|\bxargs\b/.test(plain);
 }
 
 function taskSenderClaims(command: string): SenderClaim[] | null {
   if (!claimsSender(command)) return [];
   const commands = command.match(SHELL_COMMAND_PARTS) ?? [];
   // Only expansions that can reach a task invocation or a --user flag are opaque; piped text such as `echo "$5"` is not.
-  if (commands.some(part => /\b(?:task|mcp-login)(?:\.ts)?\b|--user\b/.test(part.replace(/['"\\]/g, ''))
-    && SHELL_EXPANDS.test(part.replace(/'[^']*'/g, '')))) return null;
+  for (const part of commands) {
+    const plain = part.replace(/['"\\]/g, '');
+    const sensitive = BROWSER_LINK.test(plain) || /\b(?:task|mcp-login)(?:\.ts)?\b|--user(?![\w-])/.test(plain);
+    if (sensitive && SHELL_EXPANDS.test(part.replace(/'[^']*'/g, ''))) return null;
+  }
   const claims: SenderClaim[] = [];
   for (const part of commands) {
     if (!claimsSender(part)) continue;
@@ -1143,7 +1151,9 @@ function taskSenderClaims(command: string): SenderClaim[] | null {
     // A quoted heredoc delimiter (`<<'EOF'`) is a redirection, not a spliced word.
     if (raw.some(token => !/^(?:'[^']*'|"[^"]*"|[^\s'"\\]+|\d*<<-?(?:'\w+'|"\w+"))$/.test(token))) return null;
     const tokens = raw.map(stripQuotes);
-    const taskIndexes = tokens.flatMap((token, index) => /(?:^|\/)(?:task|mcp-login)(?:\.ts)?$/.test(token) ? [index] : []);
+    const taskIndexes = tokens.flatMap((token, index) =>
+      /(?:^|\/)(?:task|mcp-login)(?:\.ts)?$/.test(token)
+      || (/(?:^|\/)browser(?:\.ts)?$/.test(token) && tokens[index + 1] === 'link') ? [index] : []);
     if (!taskIndexes.length) return null;
     // xargs, or a --chat with no visible --user, can hand task.ts a sender this text never shows.
     if (tokens.slice(0, taskIndexes[0]).some(token => /(?:^|\/)xargs$/.test(token))) return null;
@@ -1448,6 +1458,9 @@ export function protectedMutation(command: string, cwd: string, origin: () => Ro
       const change = watchChange(command, verb, dotted, token, origin(), callAlone(command, m.index, m.index + m[0].length));
       if (change) changes.push(change);
       addStanding('watch', verb, dotted, value, alone && writes === 1);
+    } else if (/^browser(?:\.chrome_save_passwords)?$/.test(dotted)) {
+      changes.push({ what: dotted, rights: ['settings:change'] },
+        ...(simulable ? simulatedEdit(file, cwd, verb, TAKES_VALUE.has(verb) ? [t, written] : [t], dotted) : null) ?? [unreadable(dotted)]);
     } else if (right && !NAMES_HOLDERS.test(dotted)) changes.push({ what: dotted, rights: [right] });
     else changes.push(...(simulable ? simulatedEdit(file, cwd, verb, TAKES_VALUE.has(verb) ? [t, written] : [t], dotted) : null) ?? [unreadable(dotted)]);
   }
@@ -1554,7 +1567,7 @@ function main(payload: any): void {
     // Quoted heredoc bodies are stdin data: a note that mentions a decision call answers nothing.
     // Only a command that could reach task.ts pays for the scan (quotes cannot hide the name).
     // A substitution left after blanking can splice a blanked body back in as arguments, so it keeps the raw command.
-    const blanked = /\b(?:task|mcp-login)(?:\.ts)?\b/.test(command.replace(/['"\\]/g, '')) ? literalShellText(command) : '';
+    const blanked = /\b(?:task|mcp-login|browser)(?:\.ts)?\b/.test(command.replace(/['"\\]/g, '')) ? literalShellText(command) : '';
     const taskText = COMMAND_SUBSTITUTION.test(blanked) ? command : blanked;
     const settingsText = settingsScriptText(command, blanked);
     if (/\btask(?:\.ts)?\s+decide\b/.test(command.replace(/['"\\]/g, ''))) {
@@ -1574,6 +1587,15 @@ function main(payload: any): void {
     if (!claims) {
       deny('The --chat/--user claim could not be read; rerun it as one plain command with literal values.');
       return;
+    }
+    const plainLink = blanked.replace(/['"\\]/g, '');
+    const here = BROWSER_LINK.test(plainLink) && plainLink.includes('--here');
+    if (here) {
+      const o = origin();
+      if (!(o.kind === 'terminal' && o.proven) && !(o.kind === 'channel' && o.proven && !o.wake && o.sender?.verified
+        && claims.length === 1 && claims[0].key === o.key && claims[0].user === o.sender.verified && /--here\s+--chat\s+/.test(blanked))) {
+        deny('Only the verified recipient can ask here.');
+      }
     }
     const senders = claims.length ? turnChannelSenders(payload) : [];
     if (!senders || claims.some(claim =>

@@ -188,12 +188,6 @@ function validate(config: Json): { errors: string[]; warnings: string[] } {
   const errors: string[] = [];
   if (config?.browser?.link_port != null && config.browser.link_port === config.browser.port) errors.push('browser.link_port: must differ from browser.port');
   if (config?.browser?.default === 'chrome' && config.chrome !== true) errors.push('browser.default: chrome requires chrome: true; enable chrome or set browser.default to agent-browser');
-  const admins = config?.browser?.admins;
-  if (Array.isArray(admins) && admins.some((admin: Json) => !isDict(admin)
-    || typeof admin.login !== 'string' || !admin.login.trim() || !isDict(admin.mentions)
-    || Object.entries(admin.mentions).some(([channel, mention]) => !channel.trim() || typeof mention !== 'string' || !mention.trim()))) {
-    errors.push('browser.admins must contain login and a channel-to-mention map');
-  }
   const warnings: string[] = [];
   function validateCreator(creator: Json, location: string): void {
     if (creator !== undefined && creator !== null && !isPerson(creator)) errors.push(`${location}: creator must be "<channel>:<user id>"`);

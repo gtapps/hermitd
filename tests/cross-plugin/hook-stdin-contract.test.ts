@@ -93,6 +93,12 @@ const SPECS: Spec[] = [
     failExit: 0,
   },
   {
+    name: 'core/browser-file-guard',
+    script: 'plugins/hermitd/scripts/browser-file-guard.ts',
+    benign: { hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: 'ordinary.txt' } },
+    failExit: 0,
+  },
+  {
     name: 'core/settings-gate',
     script: 'plugins/hermitd/scripts/settings-gate.ts',
     benign: BASH_LS,
