@@ -2523,11 +2523,11 @@ test('an open dialog alerts once per launch', withHermit(async (h) => {
   const stub = startHttpStub();
   try {
     const env = { HERMIT_TELEGRAM_API_URL: stub.url };
-    await watchdog(h, 'run', { env });
-    await watchdog(h, 'run', { env });
+    expect((await watchdog(h, 'run', { env })).exitCode).toBe(0);
+    expect((await watchdog(h, 'run', { env })).exitCode).toBe(0);
     expect(stub.requests).toHaveLength(1);
     patchRuntime(h, { launched_at: new Date().toISOString() });
-    await watchdog(h, 'run', { env });
+    expect((await watchdog(h, 'run', { env })).exitCode).toBe(0);
     expect(stub.requests).toHaveLength(2);
   } finally { stub.stop(); }
 }));
@@ -2541,7 +2541,8 @@ test('a dialog in another session sends nothing', withHermit(async (h) => {
   patchRuntime(h, { session_pid: process.ppid });
   const stub = startHttpStub();
   try {
-    await watchdog(h, 'run', { env: { HERMIT_TELEGRAM_API_URL: stub.url } });
+    const r = await watchdog(h, 'run', { env: { HERMIT_TELEGRAM_API_URL: stub.url } });
+    expect(r.exitCode).toBe(0);
     expect(stub.requests).toEqual([]);
   } finally { stub.stop(); }
 }));
@@ -2558,7 +2559,8 @@ test('a refused turn with no dialog open is not reported as one', withHermit(asy
   }) + '\n');
   const stub = startHttpStub();
   try {
-    await watchdog(h, 'run', { env: { HERMIT_TELEGRAM_API_URL: stub.url } });
+    const r = await watchdog(h, 'run', { env: { HERMIT_TELEGRAM_API_URL: stub.url } });
+    expect(r.exitCode).toBe(0);
     expect(stub.requests).toEqual([]);
   } finally { stub.stop(); }
 }));

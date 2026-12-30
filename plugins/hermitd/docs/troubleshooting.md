@@ -94,7 +94,7 @@ One cause is a changed account: the computer is now signed in to a different Cla
 - **Go back:** sign in to the original account on that computer, then run `hermitd restart`.
 - **Start over:** run `hermitd restart --fresh` for a new conversation on the new account.
 
-The alert stays in `.hermit/state/watchdog-events.jsonl` unless [`send.technical`](config-reference.md#access-and-delivery) names a chat. Choose one whose people can reach the computer.
+No chat gets the alert unless [`send.technical`](config-reference.md#access-and-delivery) names one. The watchdog always records `stall-question-detected` in `.hermit/state/watchdog-events.jsonl`. Choose a chat whose people can reach the computer.
 
 ## Agent Runs in Auto Mode Instead of Bypass Mode
 
