@@ -97,13 +97,33 @@ describe('a question goes only where someone may answer it', () => {
     configure(undefined, { tasks: { chat_decided_proposals: [resume] }, grants: { 'answer:proposals': [] } });
     expect(row(id)).toMatchObject({ host: true, due: false });
     // Whichever way it is sent now, that chat does not get it.
-    for (const by of [{ task: id }, { decision: { task: id, generation: 1 } }]) {
-      const out = await sendOperatorNotice(dir, { client: 'Tidy it?', relay: true, ...by });
+    for (const by of [{ client: 'Tidy it?', task: id }, { client: 'Tidy it?', decision: { task: id, generation: 1 } }, { client: 'Tidy it?', kind: 'operator_question', task: id }, { maintainer: { text: 'Tidy it?', fallback: 'primary' as const }, task: id }]) {
+      const out = await sendOperatorNotice(dir, { relay: true, ...by });
       expect(out.relay).toBeUndefined();
       expect(out.client).toMatchObject({ ok: true, route: 'findings' });
     }
     expect(row(id).delivered).toBe(0);
     expect(JSON.stringify(await brief(HOME))).not.toContain('Tidy the loft');
+  });
+
+  test.serial('a question one chat decides goes there, however the caller names the text', async () => {
+    const resume = '/acme:tidy apply';
+    configure(['wren'], { tasks: { chat_decided_proposals: [resume] }, chat_grants: { [LAB]: { 'answer:proposals-any': [], 'answer:proposals': [] } } });
+    for (const part of [{ client: 'Tidy it?', kind: 'operator_question' }, { maintainer: { text: 'Tidy it?', fallback: 'primary' as const } }]) {
+      const { id } = verbCreate(dir, `Title: Tidy ${keys++}\nResume: ${resume}\nDecided-In: ${HOME}\n---\n## Proposed Solution\nx`) as any;
+      expect((await sendOperatorNotice(dir, { ...part, task: id, relay: true })).relay).toEqual({ channel: 'pigeon', chat_id: 'loft' });
+      expect(row(id).delivered).toBe(1);
+    }
+  });
+
+  test.serial('a request for someone with a right goes only where someone has it', async () => {
+    const notice = (payload: object) => runScript('channel-send.ts', { cwd: wd.dir, args: [dir, '--notice'], env: { AGENT_DIR: dir }, stdin: JSON.stringify({ kind: 'operator_question', maintainer: 'Let Robin in?', ...payload }) });
+    const right = 'access:allowed-users';
+    configure(undefined, { channels: { crow: { enabled: true, operators: ['ash'] } } });
+    expect(JSON.parse((await notice({ right })).stdout)).toMatchObject({ status: 'delivered', reason: 'host_only' });
+    configure(['wren']);
+    expect(JSON.parse((await notice({ right })).stdout).relay).toEqual({ channel: 'pigeon', chat_id: 'roof' });
+    expect((await notice({ right: 'no:such' })).exitCode).toBe(1);
   });
 
   test.serial('one kept on the host never moves to the chat it came up in, even when a send breaks off', async () => {
@@ -202,8 +222,10 @@ describe('a brief lists only what its chat can answer', () => {
     const text = JSON.stringify(await brief(HOME));
     expect(text).toContain('Nest report');
     expect(text).not.toContain('May I publish');
-    // The lab chat may not see that work, so its brief does not name it either.
-    expect(JSON.stringify(await brief(LAB))).not.toContain('Nest report');
+    // The lab chat got the question but may not see that work, so its brief lists the question alone.
+    const lab = await brief(LAB);
+    expect(lab.decisions_pending).toMatchObject([{ id, title: 'May I publish it?', resume: null }]);
+    expect(JSON.stringify(lab)).not.toContain('Nest report');
   });
 });
 

@@ -121,7 +121,7 @@ export function askedIn(dir: string, budget = readDeliveryBudget(dir)): (task: T
 }
 
 /** A proposal or settings question that one chat decides: it takes a right held there, unlike a plain question to the people in it. */
-const chatBound = (task: Task, decision: Decision): boolean => decision.authority === 'chat' && task.conversation !== null && (task.kind === 'proposal' || !!decision.rights);
+export const chatBound = (task: Task, decision: Decision): boolean => decision.authority === 'chat' && task.conversation !== null && (task.kind === 'proposal' || !!decision.rights);
 
 /** Can this question be answered in every one of these chats? An admin question was asked there or in the chat they are a thread of; a chat's own is answered only in it. */
 export function answeredIn(dir: string, chats: string[]): (task: Task, decision: Decision) => boolean {

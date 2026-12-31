@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { capDiscordParts, convertText, formatFor, splitForPlatform } from './channel-format';
-import { afterAttempt, chosenChats, heldIn, pendingDecisions, readDeliveryBudget, requestChat, type PendingDecision } from './decisions';
+import { afterAttempt, chatBound, chatsHolding, chosenChats, heldIn, pendingDecisions, readDeliveryBudget, requestChat, type PendingDecision } from './decisions';
 import { answerRight, pendingDecision, readTaskInventory, waitsOnAdmin } from './tasks';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
@@ -414,6 +414,8 @@ export interface OperatorNotice {
   maintainer?: { text: string; fallback?: 'client' | 'primary' | 'findings'; sensitive?: boolean | 'log' };
   /** `briefing` and `maintenance` place the plain part; any other kind, the lab's own included, places the detail, or a text sent alone. */
   kind?: string;
+  /** The right someone needs to do what an operator question asks: only chats where someone holds it get it. */
+  right?: string;
   timeoutMs?: number;
   /** The routine whose fire sends this notice; its `chat`, when set, takes the client leg. */
   routine?: string;
@@ -693,7 +695,7 @@ async function deliverOperatorNotice(hermitDir: string, notice: OperatorNotice, 
 // spends its budget. Hold the budget lock through delivery to bound concurrent sends.
 export async function sendOperatorNotice(hermitDir: string, notice: OperatorNotice): Promise<OperatorNoticeResult> {
   if (notice.task) return sendTaskNotice(hermitDir, notice.task, notice);
-  if (!notice.decision) return deliverOperatorNotice(hermitDir, notice);
+  if (!notice.decision) return deliverOperatorNotice(hermitDir, notice, undefined, undefined, notice.right ? chatsHolding(hermitDir, [notice.right]) : undefined);
   return sendDecisionNotice(hermitDir, notice, notice.decision);
 }
 
@@ -790,7 +792,12 @@ async function sendTaskNotice(hermitDir: string, id: string, notice: OperatorNot
     return sendDecisionNotice(hermitDir, { ...notice, client: undefined, maintainer: { ...notice.maintainer, text } }, { task: id, generation: decision.generation });
   }
   // The plain text of a question with no chat of its own goes with its detail, never out as a briefing.
-  const asked = notice.maintainer?.fallback === 'primary' || notice.kind === 'operator_question';
+  let asked = notice.maintainer?.fallback === 'primary' || notice.kind === 'operator_question';
+  if (asked && decision && chatBound(task, decision) && !(notice.client && notice.maintainer)) {
+    // One text about a question its own chat decides is that question, whatever the caller called it.
+    notice = { ...notice, kind: undefined, client: notice.client ?? notice.maintainer!.text, maintainer: undefined, sensitive: notice.sensitive || !!notice.maintainer?.sensitive };
+    asked = false;
+  }
   const toAdmin = !decision && waitsOnAdmin(task) && !!notice.client && (!task.conversation || !notice.maintainer);
   if (toAdmin) return deliverOperatorNotice(hermitDir, { ...notice, client: undefined, maintainer: { ...notice.maintainer, text: [notice.client, notice.maintainer?.text].filter(Boolean).join('\n\n') }, kind: 'operator_question' });
   const deliver = (part: OperatorNotice) => deliverOperatorNotice(hermitDir, { ...part, ...(asked && { kind: 'operator_question' }) }, task.conversation);
