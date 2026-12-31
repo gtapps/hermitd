@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { accessPolicy, admitted, may, type AccessPolicy, type Sender, type Verdict } from './access';
-import { agentId, hermitDir as resolveHermitDir, readTurn, readWideTurn, transcriptPath, dispatchIndex, dispatchTool, isTurnBoundary, turnPromptText } from './cc-compat';
+import { agentId, evalRun, hermitDir as resolveHermitDir, readTurn, readWideTurn, transcriptPath, dispatchIndex, dispatchTool, isTurnBoundary, turnPromptText, unattendedSession } from './cc-compat';
 import { cachedParentChat } from './channel-chats';
 import { parseChannelEnvelope, type ChannelEnvelope } from './channel-envelope';
 import { readConfigOrNull } from './config-read';
@@ -106,15 +106,6 @@ function handedBack(origin: RoutineOrigin, joined: boolean): RoutineOrigin {
   const by = joined ? undefined : origin.kind === 'terminal' && origin.proven ? ['host'] : origin.by;
   return origin.kind === 'terminal' ? { kind: 'terminal', proven: false, by } : { ...origin, proven: origin.proven && !joined, wake: true, by };
 }
-
-/** The always-on agent's own session, or a background one. Any other was opened by hand, which takes access to the host. */
-export const unattendedSession = (): boolean => process.env.HERMIT_MANAGED === '1' || !!process.env.CLAUDE_JOB_DIR;
-
-/**
- * A `claude plugin eval` run, where no channel can deliver a message, so a bare envelope counts as from the sender it names.
- * Never an agent at work: the launcher marks its sessions and unsets the eval variable, and so do the reviews it starts.
- */
-export const evalRun = (): boolean => process.env.EVAL_HERMIT_RESIDENT === '1' && process.env.HERMIT_RESIDENT !== '1' && !unattendedSession();
 
 /**
  * Text a person typed in an app that leaves the stamp off, as those built on the SDK do. Counts only in a session

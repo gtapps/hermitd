@@ -516,7 +516,7 @@ async function alwaysOn($: EngineInterface): Promise<boolean> {
   return stateDir !== undefined;
 }
 
-/** `evalRun` in scripts/lib/turn-origin.ts. A variable that cannot be read is no eval run. */
+/** `evalRun` in scripts/lib/cc-compat.ts. A variable that cannot be read is no eval run. */
 async function evalRun($: EngineInterface): Promise<boolean> {
   try {
     return await $.env.get('EVAL_HERMIT_RESIDENT') === '1' && await $.env.get('HERMIT_RESIDENT') !== '1'

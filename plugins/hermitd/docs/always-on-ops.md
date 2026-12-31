@@ -289,7 +289,7 @@ The `sonnet` and `opus` aliases move to new versions without a change on your si
 2. **Run your evals on both versions.** Decide first what counts as a pass. Then run [your suite](agent-evals.md) once per full model ID, with the same cases, number of runs, judge and effort:
 
    ```bash
-   CLAUDE_CODE_EFFORT_LEVEL=<effort> claude plugin eval agent-evals --scaffold --model <full model ID> --judge-model <judge model ID>
+   CLAUDE_CODE_EFFORT_LEVEL=<effort> claude plugin eval agent-evals --scaffold --no-publish --model <full model ID> --judge-model <judge model ID>
    ```
 
    Each run costs model usage. [`eval-report`](agent-evals.md#6-repeat-runs-and-compare-two-versions) compares the two results and says whether the change is larger than chance.

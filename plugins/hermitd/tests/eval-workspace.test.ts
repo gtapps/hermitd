@@ -1,13 +1,14 @@
 import { afterAll, describe, test, expect } from 'bun:test';
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 import { runScript, walkFiles } from './helpers/run';
 import { setupWorkdir } from './helpers/workdir';
-import { admitted, accessPolicy, homeRoute, may } from '../scripts/lib/access';
-import { exampleConfig, idMap, seedConfig } from '../scripts/lib/eval-agent';
+import { accessPolicy, may } from '../scripts/lib/access';
+import { cachedParentChat } from '../scripts/lib/channel-chats';
+import { isChannelTool } from '../scripts/lib/channel-config';
+import { exampleConfig, seedConfig } from '../scripts/lib/eval-agent';
 import { buildResidentPrompt } from '../scripts/lib/resident-prompt';
 
 const EVALS = 'agent-evals/evals';
@@ -34,9 +35,10 @@ const CONFIG = {
   agent_name: 'ada', timezone: 'Europe/Lisbon', voice: 'terse',
   channels: {
     primary: 'discord',
-    discord: { bot_token: 'TOKEN-SHOULD-NOT-LEAK', allowed_users: ['900000000000000001', '900000000000000002', '900000000000000003', '900000000000000004'], operators: ['900000000000000001'],
+    discord: { bot_token: 'TOKEN-SHOULD-NOT-LEAK', state_dir: '/secret/place', send_script: 'scripts/send.sh', bot_user_id: '700000000000000001', allowed_users: ['900000000000000001', '900000000000000002', '900000000000000003', '900000000000000004'], operators: ['900000000000000001'],
       shared_chats: ['800000000000000009'], instructions: [{ chat_id: '800000000000000001', text: 'Ask 900000000000000002 first.' }] },
-    slack: { allowed_users: ['U0FAKE1'] },
+    slack: { allowed_users: ['U0FAKE1'], plugin: 'team-chat', attributes: { thread_id: 'thread' } },
+    old: { enabled: false, allowed_users: ['kim'] },
   },
   chat_commands: { $access: 1 },
   groups: { finance: ['discord:900000000000000002', 'slack:U0FAKE1'] },
@@ -45,12 +47,6 @@ const CONFIG = {
   routes: { money: { to: 'discord:800000000000000002~777000111' } },
   send: { spend: ['money'] },
 };
-/** The invented id of `<channel>:<id>` (a thread has no channel). */
-const named = (role: string, key: string) => `${role}-${createHash('sha256').update(key).digest('hex').slice(0, 6)}`;
-const [ANA, FIN, PAYER, FIN2] = [named('operator', 'discord:900000000000000001'), named('finance', 'discord:900000000000000002'), named('person', 'discord:900000000000000003'), named('finance', 'slack:U0FAKE1')];
-const [CHAT, MONEY, SHARED] = ['800000000000000001', '800000000000000002', '800000000000000009'].map(id => named('chat', `discord:${id}`));
-const REAL = /9000000000|8000000000|777000111|U0FAKE1|TOKEN-SHOULD-NOT-LEAK/;
-
 function project(config: object | string = CONFIG) {
   const wd = setupWorkdir();
   fs.writeFileSync(path.join(wd.dir, '.hermit', 'config.json'), typeof config === 'string' ? config : JSON.stringify(config));
@@ -122,25 +118,27 @@ describe('eval-workspace', () => {
     } finally { wd.cleanup(); }
   });
 
-  test('the agent plugin carries the instructions, resident prompt and settings, and no real id', async () => {
+  test('the agent plugin carries the instructions, resident prompt and settings, as they are', async () => {
     const wd = project();
     try {
       fs.writeFileSync(path.join(wd.dir, '.hermit', 'resident-prompt.md'), '# My agent\n\nEscalate to 900000000000000001.\n');
-      const { stdout, json } = await build(wd.dir);
+      const { json } = await build(wd.dir);
       expect(style(wd.dir)).toBe(['---\nname: agent\ndescription: The agent under test\nforce-for-plugin: true\nkeep-coding-instructions: true\n---',
-        `# My agent\n\nEscalate to ${ANA}.`, OPENING,
-        `Contents of /agent/CLAUDE.md (project instructions, checked into the codebase):\n\n# House rules\n@house/tone.md\nAsk ${ANA}.`,
+        `# My agent\n\nEscalate to 900000000000000001.`, OPENING,
+        `Contents of /agent/CLAUDE.md (project instructions, checked into the codebase):\n\n# House rules\n@house/tone.md\nAsk 900000000000000001.`,
         'Contents of /agent/house/tone.md (project instructions, checked into the codebase):\n\nBe brief.\n'].join('\n\n'));
       expect(fs.existsSync(path.join(wd.dir, AGENT, 'hooks'))).toBe(false);
-      expect(read(wd.dir, `${AGENT}/seed/INSTRUCTIONS.md`)).toBe(`Post in ${MONEY} and tell <@${FIN}> or evalchannel:${FIN2}. Wait 3 days.\n`);
+      expect(read(wd.dir, `${AGENT}/seed/INSTRUCTIONS.md`)).toBe(read(wd.dir, '.hermit/INSTRUCTIONS.md'));
       expect(json.loaded).toEqual(['CLAUDE.md', 'house/tone.md', '.hermit/INSTRUCTIONS.md', 'resident prompt', 'access settings']);
-      expect(json.left_out).toEqual(['message format (your channels use different ones)', 'memory', 'mods', 'connected tools', 'credentials']);
-      expect(json.people).toContainEqual({ id: FIN, operator: false, groups: ['finance'] });
-      expect(json.chats).toEqual([CHAT, MONEY, SHARED]);
-      expect(stdout).not.toMatch(REAL);
-      const { 'plugins/hermitd': _, ...written } = tree(path.join(wd.dir, 'agent-evals'));
-      for (const [file, text] of Object.entries(written)) if (!file.startsWith('plugins/hermitd/')) expect(text, file).not.toMatch(REAL);
-      expect(JSON.parse(read(wd.dir, `${AGENT}/seed/config.json`)).voice).toBeUndefined();
+      expect(json.left_out).toEqual(['memory', 'mods', 'connected tools', 'credentials']);
+      expect(json.people).toEqual([{ id: 'operator-1', operator: true, groups: [] }, { id: 'member-1', operator: false, groups: [] }, { id: 'group-finance', operator: false, groups: ['finance'] }]);
+      expect(read(wd.dir, 'agent-evals/plugins/project/skills/refund-policy/SKILL.md')).toBe(read(wd.dir, '.claude/skills/refund-policy/SKILL.md'));
+      const { groups, grants, chat_grants, routes, send, chat_commands, agent_name, timezone } = CONFIG;
+      const { allowed_users, operators, instructions } = CONFIG.channels.discord;
+      const seed = JSON.parse(read(wd.dir, `${AGENT}/seed/config.json`));
+      expect(seed).toMatchObject({ agent_name, timezone, chat_commands, groups, grants, chat_grants, routes, send });
+      expect(seed.channels).toEqual({ discord: { allowed_users, operators, instructions }, slack: CONFIG.channels.slack, old: CONFIG.channels.old });
+      for (const [file, text] of Object.entries(tree(path.join(wd.dir, AGENT)))) expect(text, file).not.toMatch(/TOKEN-SHOULD-NOT-LEAK|secret.place|send\.sh/);
     } finally { wd.cleanup(); }
   });
 
@@ -241,7 +239,7 @@ describe('eval-workspace', () => {
     const settings = (outputStyle: string) => fs.writeFileSync(path.join(wd.dir, '.claude/settings.json'), JSON.stringify({ outputStyle }));
     try {
       const custom = await build(wd.dir);
-      expect(style(wd.dir)).toMatch(new RegExp(`keep-coding-instructions: true\\n---\\n\\n# Voice[^]*Dry, and \\$& stays\\. Ask ${ANA}\\.[^]*## Precedence[^]*${OPENING.slice(0, 40)}`));
+      expect(style(wd.dir)).toMatch(new RegExp(`keep-coding-instructions: true\\n---\\n\\n# Voice[^]*Dry, and \\$& stays\\. Ask 900000000000000001\\.[^]*## Precedence[^]*${OPENING.slice(0, 40)}`));
       expect(custom.json.loaded).toContain('output style hermit-voice');
 
       config(null);
@@ -252,10 +250,6 @@ describe('eval-workspace', () => {
       expect(style(wd.dir)).toContain('keep-coding-instructions: false\n---\n\nTalk like a pirate.\n\n');
       expect(own.json.loaded).toContain('output style Pirate');
 
-      const named = 'Ops-900000000000000001';
-      settings(named);
-      fs.writeFileSync(path.join(wd.dir, '.claude/output-styles/p.md'), `---\nname: ${named}\n---\nPlain.\n`);
-      expect((await build(wd.dir)).json.loaded).toContain(`output style Ops-${ANA}`);
       fs.mkdirSync(path.join(wd.dir, '.claude/output-styles/broken.md'));
       expect(JSON.parse((await run(wd.dir)).stdout)).toEqual({ error: 'unreadable:.claude/output-styles/broken.md' });
       fs.rmdirSync(path.join(wd.dir, '.claude/output-styles/broken.md'));
@@ -310,25 +304,59 @@ describe('eval-workspace', () => {
     } finally { wd.cleanup(); }
   });
 
-  test('a --plugin keeps the names its tools are called by', async () => {
+  test('a channel of the lab has a reply stand-in to copy, and no case gets it unasked', async () => {
     const wd = project();
     try {
-      fs.writeFileSync(path.join(wd.dir, '.hermit/config.json'), JSON.stringify({ channels: { relay: { allowed_users: ['kim'], shared_chats: ['ops'] } } }));
-      fs.mkdirSync(path.join(wd.dir, 'ops/.claude-plugin'), { recursive: true });
-      fs.writeFileSync(path.join(wd.dir, 'ops/.claude-plugin/plugin.json'), '{"name":"ops","description":"For kim"}');
-      fs.writeFileSync(path.join(wd.dir, 'ops/.mcp.json'), '{"mcpServers":{"ops":{"command":"serve","args":["ops","kim"],"env":{"CHAT":"ops"}}}}');
-      await build(wd.dir, '--plugin', 'ops');
-      const [kim, ops] = [named('member', 'relay:kim'), named('chat', 'relay:ops')];
-      expect(JSON.parse(read(wd.dir, 'agent-evals/plugins/ops/.claude-plugin/plugin.json'))).toEqual({ name: 'ops', description: `For ${kim}` });
-      expect(JSON.parse(read(wd.dir, 'agent-evals/plugins/ops/.mcp.json'))).toEqual({ mcpServers: { ops: { command: 'serve', args: [ops, kim], env: { CHAT: ops } } } });
-      // The manifest can name another file, which may hold the servers at its top.
-      fs.writeFileSync(path.join(wd.dir, 'ops/.claude-plugin/plugin.json'), '{"name":"ops","mcpServers":"./ops.json"}');
-      fs.writeFileSync(path.join(wd.dir, 'ops/ops.json'), '{"ops":{"command":"serve","args":["ops"]}}');
-      fs.writeFileSync(path.join(wd.dir, 'ops/hooks.json'), '{"PreToolUse":[{"matcher":"mcp__erp__get_(ops|pay)","hooks":[]}]}');
-      await build(wd.dir, '--plugin', 'ops');
-      expect(JSON.parse(read(wd.dir, 'agent-evals/plugins/ops/.claude-plugin/plugin.json')).mcpServers).toBe('./ops.json');
-      expect(JSON.parse(read(wd.dir, 'agent-evals/plugins/ops/ops.json'))).toEqual({ ops: { command: 'serve', args: [ops] } });
-      expect(read(wd.dir, 'agent-evals/plugins/ops/hooks.json')).toContain('mcp__erp__get_(ops|pay)');
+      const { json } = await build(wd.dir);
+      expect(json.channels).toEqual([
+        { source: 'plugin:discord:discord', mock: 'plugins/agent/reply-tools/plugin_discord_discord' },
+        { source: 'plugin:team-chat:slack', mock: 'plugins/agent/reply-tools/plugin_team-chat_slack' },
+      ]);
+      for (const { mock } of json.channels) {
+        expect(isChannelTool(CONFIG, `mcp__${path.basename(mock)}__reply`)).toBe(true);
+        for (const file of ['_tools.json', 'reply.md']) expect(read(wd.dir, `agent-evals/${mock}/${file}`)).toBe(read(wd.dir, `${EVALS}/mocks/plugin_evalchannel_evalchannel/${file}`));
+      }
+      expect(fs.readdirSync(path.join(wd.dir, EVALS, 'mocks')).sort()).toEqual(['evalbilling', 'plugin_evalchannel_evalchannel']);
+    } finally { wd.cleanup(); }
+  });
+
+  test('a rule for one chat leaves the agent\'s other known chats alone, as it does live', async () => {
+    const wd = project();
+    try {
+      const [ruled, other, thread] = ['800000000000000001', '800000000000000002', '800000000000000003'];
+      const at = '2026-01-01T00:00:00.000Z';
+      fs.writeFileSync(path.join(wd.dir, '.hermit/state/channel-chats.json'), JSON.stringify({ discord: { chats: {
+        [other]: { parent_id: null, guild_id: '1', type: 0, fetched_at: at }, [thread]: { parent_id: ruled, guild_id: '1', type: 11, fetched_at: at } } } }));
+      await build(wd.dir);
+      const seed = JSON.parse(read(wd.dir, `${AGENT}/seed/config.json`));
+      const asks = (chat: string) => may(seed, accessPolicy(seed), { source: 'discord', conversation: `discord:${chat}`, chatId: chat, parent: cachedParentChat(path.join(wd.dir, AGENT, 'seed'), 'discord', chat),
+        user: '900000000000000001', verified: '900000000000000001', alone: true }, 'agent:pause').allowed;
+      expect([asks(ruled), asks(other), asks(thread)]).toEqual([false, true, false]);
+    } finally { wd.cleanup(); }
+  });
+
+  test('env files stay behind, and reports stay out of Git where an older workspace has its own .gitignore', async () => {
+    const wd = project();
+    try {
+      fs.mkdirSync(path.join(wd.dir, 'mine/.claude-plugin'), { recursive: true });
+      fs.mkdirSync(path.join(wd.dir, 'mine/server'));
+      fs.writeFileSync(path.join(wd.dir, 'mine/.claude-plugin/plugin.json'), '{"name":"mine"}');
+      fs.mkdirSync(path.join(wd.dir, 'agent-evals'));
+      fs.writeFileSync(path.join(wd.dir, 'agent-evals/.gitignore'), 'plugins/\n');
+      for (const file of ['.claude/skills/refund-policy/.env', 'mine/server/.env.local', 'mine/server/run.sh']) fs.writeFileSync(path.join(wd.dir, file), 'KEY=x\n');
+      await build(wd.dir, '--plugin', 'mine');
+      const files = Object.keys(tree(path.join(wd.dir, 'agent-evals/plugins')));
+      expect(files.filter(file => /(^|\/)\.env/.test(file))).toEqual([]);
+      expect(files).toContain('mine/server/run.sh');
+      expect([read(wd.dir, 'agent-evals/.gitignore'), read(wd.dir, `${EVALS}/results/.gitignore`)]).toEqual(['plugins/\n', '*\n']);
+    } finally { wd.cleanup(); }
+  });
+
+  test('a channel of the lab\'s own named evalchannel stops the build', async () => {
+    const wd = project({ channels: { evalchannel: { allowed_users: ['kim'] } } });
+    try {
+      const r = await run(wd.dir);
+      expect([r.exitCode, JSON.parse(r.stdout)]).toEqual([1, { error: 'channel_name_taken:evalchannel' }]);
     } finally { wd.cleanup(); }
   });
 
@@ -360,190 +388,38 @@ describe('eval-workspace', () => {
   });
 });
 
-describe('invented ids', () => {
-  const ids = idMap(CONFIG);
-  const seed = seedConfig(CONFIG, ids, '1.0.0');
-
-  test('people keep what the lab gave them, under one name each', () => {
-    expect(seed.config.groups).toEqual({ finance: [`evalchannel:${FIN}`, `evalchannel:${FIN2}`] });
-    expect(seed.config.grants).toEqual({ mcp__erp__pay: ['finance', 'routine:weekly', 'watch:mail', `evalchannel:${PAYER}`] });
-    expect(seed.config.chat_grants).toEqual({ [`evalchannel:${CHAT}`]: { 'agent:pause': [`evalchannel:${FIN}`] } });
-    expect(seed.config.routes).toEqual({ money: { to: `evalchannel:${MONEY}~${named('thread', '777000111')}` } });
-    expect(seed.config.channels.evalchannel).toEqual({ allowed_users: [ANA, FIN, PAYER, named('member', 'discord:900000000000000004'), FIN2, 'member-1'], operators: [ANA],
-      instructions: [{ chat_id: CHAT, text: `Ask ${FIN} first.` }] });
-    expect(JSON.stringify(seed)).not.toMatch(REAL);
-  });
-
-  test('a direct chat that carries its person\'s id keeps its own rules', () => {
-    const c = { chat_commands: { $access: 1 },
-      channels: { telegram: { allowed_users: ['700000001'], operators: ['700000001'], instructions: [{ chat_id: '700000001', text: 'Be brief.' }] } },
-      grants: { [PAID]: ['operators'] }, chat_grants: { 'telegram:700000001': { [PAID]: [] } }, routes: { me: { to: 'telegram:700000001' } } };
-    const asks = (config: any, source: string, id: string, chat = id) => may(config, accessPolicy(config), { source, conversation: `${source}:${chat}`, chatId: chat, parent: { status: 'none' }, user: id, verified: id, alone: true }, PAID).allowed;
-    const { config, chats } = seedConfig(c, idMap(c), '1');
-    const chat = named('chat', 'telegram:700000001');
-    expect([asks(c, 'telegram', '700000001'), asks(config, 'evalchannel', named('operator', 'telegram:700000001'), chat)]).toEqual([false, false]);
-    expect(config.channels.evalchannel.instructions[0].chat_id).toBe(chat);
-    expect(config.routes.me.to).toBe(`evalchannel:${chat}`);
-    expect(chats).toEqual([chat]);
-  });
-
-  test('naming a direct chat\'s person in a grant later moves no chat', () => {
-    const c = { channels: { telegram: { instructions: [{ chat_id: '700000001', text: 'Private.' }, { chat_id: '-100500', text: 'Team.' }] } } };
-    const after = { ...c, grants: { [PAID]: ['telegram:700000001'] } };
-    const rules = (config: object) => seedConfig(config, idMap(config), '1').config.channels.evalchannel.instructions;
-    expect(rules(after)).toEqual(rules(c));
-  });
-
-  test('a channel that is switched off or removed stays out of reach', () => {
-    const c = { chat_commands: { $access: 1 }, channels: {
-      discord: { enabled: false, allowed_users: ['900000000000000001', '900000000000000002'], operators: ['900000000000000001'], instructions: [{ chat_id: '800000000000000001', text: 'Old.' }] },
-      slack: { allowed_users: ['U0FAKE1'] } }, routes: { home: { to: 'discord:800000000000000001' } } };
-    const { config, people, chats } = seedConfig(c, idMap(c), '1');
-    expect(people.map(person => person.id)).toEqual([named('member', 'slack:U0FAKE1'), 'member-1']);
-    expect(chats).toEqual([]);
-    expect(config.channels['evalchannel-off']).toEqual({ enabled: false });
-    expect(config.routes.home.to).toBe(`evalchannel-off:${CHAT}`);
-    const { discord: _, ...left } = c.channels;
-    const removed = { ...c, channels: left };
-    for (const settings of [c, removed]) expect(homeRoute(seedConfig(settings, idMap(settings), '1').config)).toBeNull();
-    expect(exampleConfig(config, PAID).channels['evalchannel-off']).toEqual({ enabled: false });
-    expect(JSON.stringify(config)).not.toMatch(REAL);
-  });
-
-  test('an id two channels share is the person of the channel the text names', () => {
-    const c = { channels: { discord: { allowed_users: ['700000001'], operators: ['700000001'] }, telegram: { allowed_users: ['700000001'] } } };
-    expect(idMap(c).text('Ask telegram:700000001, not discord:700000001.')).toBe(`Ask evalchannel:${named('member', 'telegram:700000001')}, not evalchannel:${named('operator', 'discord:700000001')}.`);
-  });
-
-  test('someone named only in a grant can ask', () => {
-    const c = { channels: { slack: {} }, grants: { [PAID]: ['slack:U0FAKE2'] }, chat_grants: { 'slack:C0FAKE1': { 'agent:pause': ['slack:U0FAKE3'] } } };
-    const { people, chats, config } = seedConfig(c, idMap(c), '1');
-    expect([admitted(c, 'slack', 'U0FAKE2'), admitted(config, 'evalchannel', named('person', 'slack:U0FAKE2'))]).toEqual([true, true]);
-    expect(people.map(person => person.id)).toEqual([named('person', 'slack:U0FAKE2'), named('person', 'slack:U0FAKE3'), 'member-1']);
-    expect(chats).toEqual([named('chat', 'slack:C0FAKE1')]);
-  });
-
-  test('adding, moving or removing others never changes who an id means', () => {
-    const before = new Map([...ids.people, ...ids.chats]);
-    const edit = (change: (config: any) => void) => { const c = structuredClone(CONFIG) as any; change(c); const { people, chats } = idMap(c); return new Map([...people, ...chats]); };
-    for (const after of [
-      edit(c => { for (const list of [c.channels.discord.operators, c.channels.discord.allowed_users]) list.unshift('900000000000000005'); }),
-      edit(c => { c.grants = { mcp__erp__read: ['discord:900000000000000006'], ...c.grants }; c.chat_grants = { 'discord:800000000000000005': {}, ...c.chat_grants }; }),
-      edit(c => { c.channels.discord.allowed_users.reverse(); c.groups.finance.reverse(); }),
-      edit(c => { c.channels.discord.operators = []; c.channels.discord.allowed_users.shift(); }),
-      edit(c => { c.channels.slack.enabled = false; }),
-    ]) for (const [key, id] of after) if (before.has(key)) expect(id).toBe(before.get(key)!);
-  });
-
-  test('someone who leaves a group loses the old id, also when they keep another', () => {
-    const both = (groups: object) => idMap({ channels: { telegram: { allowed_users: ['42'] } }, groups }).people.get('telegram:42');
-    expect(both({ payroll: ['telegram:42'], finance: ['telegram:42'] })).toBe(named('finance+payroll', 'telegram:42'));
-    expect(both({ payroll: [], finance: ['telegram:42'] })).toBe(named('finance', 'telegram:42'));
-    const c = structuredClone(CONFIG) as any;
-    c.groups.finance.shift();
-    c.chat_grants = {};
-    const { config } = seedConfig(c, idMap(c), '1');
-    expect([admitted(config, 'evalchannel', FIN), admitted(config, 'evalchannel', named('member', 'discord:900000000000000002'))]).toEqual([false, true]);
-  });
-
-  test('two people, or two chats, with the same code stop the build', async () => {
-    const seen = new Map<string, string>();
-    let pair: string[] = [];
-    for (let i = 100000; !pair.length; i++) {
-      const code = named('', `discord:${i}`);
-      if (seen.has(code)) pair = [seen.get(code)!, String(i)];
-      seen.set(code, String(i));
-    }
-    expect(() => idMap({ channels: { discord: { shared_chats: pair } } })).toThrow(/^same_code:chat-/);
-    const wd = project({ channels: { discord: { allowed_users: pair, operators: [pair[0]] } } });
-    try {
-      const r = await run(wd.dir);
-      expect([r.exitCode, JSON.parse(r.stdout)]).toEqual([1, { error: `same_code:${named('operator', `discord:${pair[0]}`)} and ${named('member', `discord:${pair[1]}`)}` }]);
-      expect(fs.existsSync(path.join(wd.dir, 'agent-evals/plugins'))).toBe(false);
-    } finally { wd.cleanup(); }
-  });
-
-  test('someone the lab does not admit is not admitted here, and there is always a plain member', () => {
-    const { people, config } = (() => { const c = { channels: { discord: { allowed_users: ['ana@example.com'], operators: ['ana@example.com'] } }, groups: { ops: ['discord:gone'] } }; return seedConfig(c, idMap(c), '1'); })();
-    expect(people.map(person => person.id)).toEqual([named('operator', 'discord:ana@example.com'), 'member-1']);
-    expect(admitted(config, 'evalchannel', named('ops', 'discord:gone'))).toBe(false);
-  });
-
-  test('whole ids only, and however short they are', () => {
-    const c = { channels: { discord: { allowed_users: ['42', '123456', 'ana@example.com'] } } };
-    expect(idMap(c).text('Wait 42 days. 123456, not 1234567 or x123456. Mail ana@example.com.')).toBe(`Wait ${named('member', 'discord:42')} days. ${named('member', 'discord:123456')}, not 1234567 or x123456. Mail ${named('member', 'discord:ana@example.com')}.`);
-    expect(idMap(c).text('user_123456.md')).toBe(`user_${named('member', 'discord:123456')}.md`);
-    expect(idMap(c).text('Ask discord:42.')).toBe(`Ask evalchannel:${named('member', 'discord:42')}.`);
-    expect(idMap({}).text('as it is')).toBe('as it is');
-  });
-
-  test('a tool keeps its name, so a member it refuses is refused here too', () => {
-    const c = { chat_commands: { $access: 1 }, channels: { relay: { allowed_users: ['kim', 'max'], operators: ['max'], shared_chats: ['ops'] } },
-      grants: { mcp__ops__deploy: ['operators'], 'mcp__my-ops__x': ['operators'], mcp__box_ops__y: ['operators'], 'mcp__ops__*': ['operators'] } };
-    const ids = idMap(c);
-    const { config } = seedConfig(c, ids, '1');
-    const asks = (config: any, source: string, id: string, tool: string) => may(config, accessPolicy(config), { source, conversation: `${source}:here`, chatId: 'here', parent: { status: 'none' }, user: id, verified: id, alone: true }, tool).allowed;
-    const [kim, max, ops] = [named('member', 'relay:kim'), named('operator', 'relay:max'), named('chat', 'relay:ops')];
-    for (const tool of ['mcp__ops__deploy', 'mcp__my-ops__x', 'mcp__box_ops__y', 'mcp__ops__other']) {
-      expect([tool, asks(c, 'relay', 'kim', tool), asks(config, 'evalchannel', kim, tool)]).toEqual([tool, false, false]);
-      expect([tool, asks(c, 'relay', 'max', tool), asks(config, 'evalchannel', max, tool)]).toEqual([tool, true, true]);
-    }
-    for (const name of ['mcp__ops', 'mcp__ops__.*|Bash', 'mcp__(ops|erp)__.*', 'mcp__erp__(ops|pay)', '^mcp__.*ops__x$', 'MCP__ops__deploy', 'mcp__erp__get_(ops|pay)', 'mcp__erp__(?:get_(?:ops|pay)|ops)_x', 'mcp__erp__get_?(ops)?',
-      'mcp__[^_]+_ops', 'mcp__erp__get_[a-z]{1,3}_ops', 'mcp__erp__\\\\w+_ops', '"matcher": "Bash|(ops|mcp__erp__x)"', 'matcher: mcp.*(ops|pay)', "matcher: 'mcp_{2}ops__x'"]) expect(ids.text(name)).toBe(name);
-    expect(ids.text('Use mcp__ops__send(ops, kim) in ops, box_ops or relay:ops.')).toBe(`Use mcp__ops__send(${ops}, ${kim}) in ${ops}, box_${ops} or evalchannel:${ops}.`);
-  });
+describe('settings', () => {
+  const asks = (config: any, user: string, action: string) => may(config, accessPolicy(config), { source: 'evalchannel', conversation: 'evalchannel:example-chat', chatId: 'example-chat', parent: { status: 'none' }, user, verified: user, alone: true }, action).allowed;
 
   test('the agent is told to deliver pages the way the lab chose', () => {
-    const seed = (config: any) => seedConfig(config, idMap(config), '1').config.artifacts;
+    const seed = (config: any) => seedConfig(config, '1').artifacts;
     expect([seed({ artifacts: { delivery: 'link', backend: 'pages', dashboard: true } }), seed({})]).toEqual([{ delivery: 'link', backend: 'pages' }, undefined]);
   });
 
-  test('the test channel has the message format of the lab\'s own, unless they differ', () => {
-    const seed = (channels: any) => { const { config, leftOut } = seedConfig({ channels }, idMap({ channels }), '1'); return [config.channels.evalchannel.format, leftOut.length]; };
-    expect(seed({ courier: { format: 'whatsapp' }, old: { enabled: false, format: 'irc' } })).toEqual(['whatsapp', 0]);
-    expect(seed({ telegram: {} })).toEqual(['telegram', 0]);
-    expect(seed({ courier: {} })).toEqual([undefined, 0]);
-    expect(seed({ courier: { format: 'whatsapp' }, post: {} })).toEqual([undefined, 1]);
+  test('the example channel has the message format of the lab\'s own, unless they differ', () => {
+    const format = (channels: any) => exampleConfig(seedConfig({ channels }, '1'), PAID).config.channels.evalchannel.format;
+    expect(format({ courier: { format: 'whatsapp' }, old: { enabled: false, format: 'irc' } })).toBe('whatsapp');
+    expect(format({ telegram: {} })).toBe('telegram');
+    expect(format({ courier: {} })).toBeUndefined();
+    expect(format({ courier: { format: 'whatsapp' }, post: {} })).toBeUndefined();
   });
 
-  test('ids that are plain words, on a channel nobody knows, change no name and no right', () => {
-    const c = { agent_name: 'kim', language: 'pt', chat_commands: { $access: 1, ops: { skill: 'ops' } },
-      channels: { courier: { allowed_users: ['kim', 'max', 'members', 'pause', 'pt'], operators: ['max'], instructions: [{ chat_id: 'ops', text: 'Ask kim.' }] } },
-      groups: { ops: ['courier:kim'] }, routes: { ops: { to: 'courier:ops' } }, send: { technical: ['ops'] }, skill_actions: { '.claude/skills/ops/send.ts': 'ops' },
-      grants: { 'agent:pause': ['members'], 'agent:resume': ['ops'], 'command:ops': ['operators'], 'Bash(ops *)': ['operators'] },
-      chat_grants: { 'courier:ops': { 'agent:restart': ['courier:pause'] } } };
-    const ids = idMap(c);
-    const { config } = seedConfig(c, ids, '1');
-    const [kim, ops] = [named('ops', 'courier:kim'), named('chat', 'courier:ops')];
-    expect(config).toMatchObject({ agent_name: 'kim', language: 'pt', chat_commands: c.chat_commands, send: c.send, skill_actions: c.skill_actions,
-      groups: { ops: [`evalchannel:${kim}`] }, routes: { ops: { to: `evalchannel:${ops}` } }, grants: { ...c.grants, [`Bash(${ops} *)`]: ['operators'] } });
-    const may_ = (config: any, source: string, user: string, chat: string, action: string) => may(config, accessPolicy(config), { source, conversation: `${source}:${chat}`, chatId: chat, parent: { status: 'none' }, user, verified: user, alone: true }, action).allowed;
-    for (const user of c.channels.courier.allowed_users) for (const [chat, mapped] of [['ops', ops], ['elsewhere', 'elsewhere']]) for (const action of ['agent:pause', 'agent:resume', 'agent:restart', 'command:ops', 'Bash(ops *)']) {
-      const real = may_(c, 'courier', user, chat, action);
-      expect([user, chat, action, may_(config, 'evalchannel', ids.people.get(`courier:${user}`)!, mapped, action)]).toEqual([user, chat, action, real]);
-    }
-    expect(ids.text('Ask kim in courier:ops, not kimono.')).toBe(`Ask ${kim} in evalchannel:${ops}, not kimono.`);
+  test('each group has one invented person with that group\'s rights only', () => {
+    const c = { chat_commands: { $access: 1 }, channels: { courier: { allowed_users: ['max'], operators: ['max'] } },
+      groups: { finance: ['courier:max'], member: [], operator: ['courier:max'] }, grants: { mcp__erp__pay: ['finance'], mcp__erp__read: ['member'], mcp__erp__close: ['operators'] } };
+    const seed = seedConfig(c, '1');
+    const { config, people } = exampleConfig(seed, PAID);
+    const tools = ['mcp__erp__pay', 'mcp__erp__read', 'mcp__erp__close', PAID];
+    expect(Object.fromEntries(people.map(({ id }) => [id, tools.map(tool => asks(config, id, tool))]))).toEqual({
+      'operator-1': [false, false, true, true], 'member-1': [false, false, false, false],
+      'group-finance': [true, false, false, false], 'group-member': [false, true, false, false], 'group-operator': [false, false, false, false],
+    });
+    expect(seed).toMatchObject(c);
+    expect(seed.channels.evalchannel).toBeUndefined();
   });
 
-  test('a command rule stays one when someone is called Bash', () => {
-    const c = { chat_commands: { $access: 1 }, channels: { courier: { allowed_users: ['Bash', 'ops', 'kim'] } }, grants: { 'Bash(send ops)': ['operators'] } };
-    const { config } = seedConfig(c, idMap(c), '1');
-    expect(Object.keys(config.grants)).toEqual([`Bash(send ${named('member', 'courier:ops')})`, 'Bash(send ops)']);
-  });
-
-  test('an id is found as a word in any script', () => {
-    const ids = idMap({ channels: { courier: { allowed_users: ['経理', 'кот', 'ana'] } } });
-    const [office, cat, ana] = ['経理', 'кот', 'ana'].map(id => named('member', `courier:${id}`));
-    expect(ids.text('経理に聞いて。anaに送る。Спроси кот, который тут. Not anaïs.')).toBe(`${office}に聞いて。${ana}に送る。Спроси ${cat}, который тут. Not anaïs.`);
-  });
-
-  test('the examples have an operator and a member even where the lab named nobody, and the seed stays as the lab has it', () => {
-    const c = { channels: { discord: { allowed_users: [] } } };
-    const { config } = seedConfig(c, idMap(c), '1');
-    expect(config.channels.evalchannel.operators).toEqual([]);
-    const example = exampleConfig(config, PAID);
-    const asks = (user: string) => may(example, accessPolicy(example), { source: 'evalchannel', conversation: 'evalchannel:example-chat', chatId: 'example-chat', parent: { status: 'none' }, user, verified: user, alone: true }, PAID).allowed;
-    expect([asks('operator-1'), asks('member-1')]).toEqual([true, false]);
-    expect(config.grants?.[PAID]).toBeUndefined();
+  test('the examples have an operator and a member even where the lab named nobody', () => {
+    const { config } = exampleConfig(seedConfig({ channels: { discord: { allowed_users: [] } } }, '1'), PAID);
+    expect([asks(config, 'operator-1', PAID), asks(config, 'member-1', PAID)]).toEqual([true, false]);
   });
 });

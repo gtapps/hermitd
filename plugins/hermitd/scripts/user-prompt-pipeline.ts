@@ -42,12 +42,11 @@ import { isLoggingEnabled } from './lib/channel-log';
 import { admitted } from './lib/access';
 import { channelEntry, isAllowedSender } from './lib/channel-auth';
 import type { HarnessDecision } from './lib/harness-mod';
-import { evalRun } from './lib/turn-origin';
 import { openOperatorTurn, turnStarted } from './lib/turn-state';
 import { withUnfinished } from './lib/routines/unfinished';
 import { classifySource, wakeOwners, notificationKind } from './lib/trigger-source';
 
-import { hermitDir, transcriptPath as ccTranscriptPath, sessionId as ccSessionId } from './lib/cc-compat';
+import { hermitDir, transcriptPath as ccTranscriptPath, sessionId as ccSessionId, evalRun } from './lib/cc-compat';
 import { parseChannelEnvelope } from './lib/channel-envelope';
 import { readConfigOrNull } from './lib/config-read';
 import { readRuntimeJson } from './lib/runtime';
@@ -170,7 +169,7 @@ export async function runPromptPipeline(raw: string, harnessMode = false,
     if (evalRun() && ctx.envelope) {
       const { source, userId } = ctx.envelope;
       if (!channelEntry(ctx.config(), source) || !admitted(ctx.config(), source, userId)) {
-        blockReason = `Eval case: the settings admit no ${userId} on ${source}. Use an id from the \`people\` list eval-workspace prints.`;
+        blockReason = `Eval case: the settings admit no ${userId} on ${source}. Name someone that channel lets in, or one of the \`people\` eval-workspace prints, on evalchannel.`;
         return;
       }
     }
