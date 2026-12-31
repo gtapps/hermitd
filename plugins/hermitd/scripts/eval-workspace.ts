@@ -31,6 +31,7 @@ import { readConfigOrNull } from './lib/config-read';
 import { agentStyle, EVAL_CHANNEL, exampleConfig, forcesStyle, instructionFiles, labStyle, readInput, seedConfig } from './lib/eval-agent';
 import { indent, yq } from './lib/eval-fixture';
 import { buildResidentPrompt } from './lib/resident-prompt';
+import { adoptSessionConfigDir, readRuntimeJson } from './lib/runtime';
 import { scanCredentials } from './lib/sanitize';
 
 const USAGE = ['eval-workspace <hermit-dir> [<workspace-dir>] [--plugin <path>]...   workspace defaults to agent-evals/ in the project'];
@@ -66,6 +67,8 @@ for (let i = 0; i < argv.length; i++) {
 if (!positional[0] || positional.length > 2) exitError('usage');
 
 const hermitDir = pinStateDirOrExit(positional[0]);
+// The agent's own Claude folder holds its user settings, whatever folder this shell uses.
+adoptSessionConfigDir(readRuntimeJson(path.join(hermitDir, 'state')));
 const projectRoot = path.dirname(path.resolve(hermitDir));
 const workspace = path.resolve(projectRoot, positional[1] ?? 'agent-evals');
 const pluginsDir = path.join(workspace, 'plugins');

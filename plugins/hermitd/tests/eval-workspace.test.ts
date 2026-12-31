@@ -266,6 +266,18 @@ describe('eval-workspace', () => {
     } finally { wd.cleanup(); }
   });
 
+  test('a user setting is read from the agent\'s own Claude folder, not the shell\'s', async () => {
+    const wd = project();
+    try {
+      const own = path.join(wd.dir, 'own-claude');
+      fs.mkdirSync(own);
+      fs.writeFileSync(path.join(own, 'settings.json'), '{"outputStyle":"Explanatory"}');
+      fs.writeFileSync(path.join(wd.dir, '.hermit/config.json'), JSON.stringify({ ...CONFIG, voice: null }));
+      fs.writeFileSync(path.join(wd.dir, '.hermit/state/runtime.json'), JSON.stringify({ config_dir: own, env_auth: false }));
+      expect((await build(wd.dir)).json.left_out).toContain('output style Explanatory');
+    } finally { wd.cleanup(); }
+  });
+
   test('what an eval run does not get is named', async () => {
     const wd = project();
     try {
