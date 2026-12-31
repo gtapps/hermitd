@@ -220,31 +220,68 @@ const WAITS_FOR_AGENT = /^(?:Agent|Task|Skill|Workflow)$/;
  * newest turn can be someone else's by then. The newest launch or restart of it counts; a message queued for one still
  * at work does not hand it over.
  */
-function launchTurn(lines: string[], id: string): TurnPrompt | null {
+function launchTurn(lines: string[], id: string): (TurnPrompt & { restarted: boolean }) | null {
   for (let j = lines.length - 1; j >= 0; j--) {
     if (!lines[j].includes(id)) continue;
     let entry: Json;
     try { entry = JSON.parse(lines[j]); } catch { continue; }
     const result = entry.type === 'user' ? entry.toolUseResult : undefined;
-    if ((result?.isAsync && result.agentId === id) || result?.resumedAgentId === id) return turnPromptText(lines, j);
+    const restarted = result?.resumedAgentId === id;
+    // A skill that forks into the background says so with `background`, an agent with `isAsync`.
+    if (restarted || ((result?.isAsync || result?.background === true) && result.agentId === id)) return { ...turnPromptText(lines, j), restarted };
   }
   return null;
 }
 
-/** Does a call of this turn still wait for its subagent? That one has no launch on record. */
-function waitsForAgent(lines: string[], prompt: TurnPrompt): boolean {
-  const waiting = new Set<string>();
+/**
+ * What Claude Code notes beside a subagent's own transcript: which subagent started it, and the call that waits for it.
+ * The file is undocumented (seen on 2.1.358), so one that is missing or unreadable shows nobody. A workflow keeps its
+ * agents' notes elsewhere and names no starter, so those show nobody either.
+ */
+function agentNote(tPath: string, id: string): Json {
+  try { return JSON.parse(fs.readFileSync(path.join(tPath.replace(/\.jsonl$/, ''), 'subagents', `agent-${id}.meta.json`), 'utf8')); } catch { return null; }
+}
+
+/** Does a call of this turn still wait for this subagent? That one has no launch on record. A forked skill's note names no call. */
+function waitsForAgent(lines: string[], prompt: TurnPrompt, note: Json): boolean {
+  const waiting = new Map<string, string>();
   for (const line of lines.slice(prompt.index + 1)) {
     if (!line.includes('"tool_')) continue;
     let entry: Json;
     try { entry = JSON.parse(line); } catch { continue; }
     if (!Array.isArray(entry.message?.content)) continue;
     for (const block of entry.message.content) {
-      if (entry.type === 'assistant' && block?.type === 'tool_use' && WAITS_FOR_AGENT.test(block.name)) waiting.add(block.id);
+      if (entry.type === 'assistant' && block?.type === 'tool_use' && WAITS_FOR_AGENT.test(block.name)) waiting.set(block.id, block.name);
       if (entry.type === 'user' && block?.type === 'tool_result') waiting.delete(block.tool_use_id);
     }
   }
-  return waiting.size > 0;
+  return note.toolUseId ? waiting.has(note.toolUseId) : note.requestShape === 'foreground' && [...waiting.values()].includes('Skill');
+}
+
+/** The turn a subagent works for, through the subagents that started it. One whose starter was restarted since may belong to either person. */
+function agentTurn(tPath: string, lines: string[], prompt: TurnPrompt, id: string): TurnPrompt | null {
+  for (const seen = new Set<string>(); !seen.has(id);) {
+    const launch = launchTurn(lines, id);
+    if (launch) return seen.size > 0 && launch.restarted ? null : launch;
+    seen.add(id);
+    const note = agentNote(tPath, id);
+    if (!note) return null;
+    if (!note.parentAgentId) return waitsForAgent(lines, prompt, note) ? prompt : null;
+    id = note.parentAgentId;
+  }
+  return null;
+}
+
+/** The lines and opening prompt of the turn this call works for: the current one, or for a subagent the one that started it. */
+function workTurn(payload: Json, tPath: string): { lines: string[]; prompt: TurnPrompt } | null {
+  const turn = currentTurn(tPath);
+  const agent = agentId(payload);
+  if (agent == null) return turn;
+  const own = launchTurn(turn.lines, agent);
+  if (own?.boundaryFound && !own.cut) return { lines: turn.lines, prompt: own };
+  const wide = readWideTurn(tPath);
+  const prompt = agentTurn(tPath, wide.lines, wide.prompt, agent);
+  return prompt && { lines: wide.lines, prompt };
 }
 
 /**
@@ -260,19 +297,10 @@ export function turnConversation(payload: Json): RoutineOrigin {
   try {
     const tPath = transcriptPath(payload);
     if (!tPath) return LOST;
-    let { lines, prompt } = currentTurn(tPath);
-    const agent = agentId(payload);
-    if (agent == null && !prompt.boundaryFound) return LOST;
-    if (agent != null) {
-      let own = launchTurn(lines, agent);
-      if (!own?.boundaryFound || own.cut) {
-        ({ lines, prompt } = readWideTurn(tPath));
-        own = launchTurn(lines, agent) ?? (waitsForAgent(lines, prompt) ? prompt : null);
-      }
-      if (!own) return { kind: 'unknown' };
-      if (!own.boundaryFound) return LOST;
-      prompt = own;
-    }
+    const turn = workTurn(payload, tPath);
+    if (!turn) return { kind: 'unknown' };
+    const { lines, prompt } = turn;
+    if (!prompt.boundaryFound) return LOST;
     const config = readConfigOrNull(hermitDir());
     // A dispatch older than the tail is looked for once more at the cap, as readTurn does for a boundary.
     const origin = originAt(lines, prompt, config, DISPATCH_HOPS);
@@ -353,9 +381,9 @@ export function turnChannelSenders(payload: Json): TurnSender[] | null {
   if (isInjected(payload)) return null;
   try {
     const tPath = transcriptPath(payload);
-    if (!tPath) return null;
-    const { lines, prompt } = currentTurn(tPath);
-    if (!prompt.boundaryFound) return null;
+    const turn = tPath && workTurn(payload, tPath);
+    if (!turn || !turn.prompt.boundaryFound) return null;
+    const { lines, prompt } = turn;
     const config = readConfigOrNull(hermitDir());
     const senders: TurnSender[] = [];
     const add = (text: string) => {
@@ -367,6 +395,7 @@ export function turnChannelSenders(payload: Json): TurnSender[] | null {
     for (const line of lines.slice(prompt.index + 1)) {
       let entry: Json;
       try { entry = JSON.parse(line); } catch { continue; }
+      if (isTurnBoundary(entry)) break;
       const attachment = entry?.attachment;
       if (entry?.type === 'attachment' && attachment?.type === 'queued_command'
           && attachment.origin?.kind === 'channel' && typeof attachment.prompt === 'string') {
