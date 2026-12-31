@@ -257,7 +257,10 @@ describe('a subagent the main session did not start, while another person\'s tur
     const again = (first: string, second: string) => [from(first), ...start, from(second), starts('t2', 'SendMessage'), messaged('t2', 'a1', true), starts('t3', 'Skill')];
     for (const [first, second] of [['member', 'op'], ['op', 'member']]) expect(run('docker ps', again(first, second), 'agent')).toContain('No person started this turn');
   });
-  test('notes that name each other end', () => {
+  test('a long chain is followed to its start, and notes that name each other end', () => {
+    const chain = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`c${i}`, { parentAgentId: i ? `c${i - 1}` : 'a1' }]));
+    expect(run('docker ps', [from('op'), ...start, from('member'), starts('t2')], 'c11', chain)).toBeNull();
+    expect(run('docker ps', [from('member'), ...start, from('op'), starts('t2')], 'c11', chain)).toContain('open only to operators');
     expect(run('docker ps', [from('op'), starts('t2')], 'x', { x: { parentAgentId: 'y' }, y: { parentAgentId: 'x' } })).toContain('No person started this turn');
   });
   test('a launch further back than is read shows nobody', () => {

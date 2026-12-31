@@ -212,8 +212,6 @@ function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: numbe
   return origin && handedBack(origin, prompt.joined || prompt.earlier.length > 0);
 }
 
-/** Subagents that started one another, followed at most. */
-const AGENT_HOPS = 5;
 /** Tools whose call waits for the subagent it starts. */
 const WAITS_FOR_AGENT = /^(?:Agent|Task|Skill|Workflow)$/;
 
@@ -262,9 +260,10 @@ function waitsForAgent(lines: string[], prompt: TurnPrompt, note: Json): boolean
 
 /** The turn a subagent works for, through the subagents that started it. One whose starter was restarted since may belong to either person. */
 function agentTurn(tPath: string, lines: string[], prompt: TurnPrompt, id: string): TurnPrompt | null {
-  for (let hop = 0; hop <= AGENT_HOPS; hop++) {
+  for (const seen = new Set<string>(); !seen.has(id);) {
     const launch = launchTurn(lines, id);
-    if (launch) return hop > 0 && launch.restarted ? null : launch;
+    if (launch) return seen.size > 0 && launch.restarted ? null : launch;
+    seen.add(id);
     const note = agentNote(tPath, id);
     if (!note) return null;
     if (!note.parentAgentId) return waitsForAgent(lines, prompt, note) ? prompt : null;
