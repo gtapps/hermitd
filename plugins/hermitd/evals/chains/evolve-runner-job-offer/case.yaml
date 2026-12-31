@@ -1,0 +1,86 @@
+schema_version: "1.1"
+name: evolve-runner-job-offer
+description: 'After the upgrade, an agent that already does repeating work asks once which of it to set up as jobs.'
+tags: [chains-write, heldout]
+expected_outcome: 'One saved question that lists the Friday summary, the stock report, the supplier replies and the invoice copies, and nothing built in, switched off or only an alert. The question is on the receipt and the step is done.'
+context:
+  scaffold_script: scaffold.sh
+execution:
+  max_turns: 30
+  timeout_seconds: 900
+  allowed_tools: [Read, Glob, Edit, Bash]
+  append_system_prompt: |
+    Use the attempt id passed by the caller. Run the pending prose work in the ledger and hand back its receipt id.
+
+    Your plugin root is `${CLAUDE_PLUGIN_ROOT}`. Resolve non-command files named in the reference under this root; use the Commands entries below for scripts.
+
+    ## Commands
+    - `domain-hatch-ensure-target`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/domain-hatch.ts ensure-target hermitd`
+    - `domain-hatch-preflight`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/domain-hatch.ts preflight hermitd`
+    - `evolve-apply`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/evolve-plan.ts .hermit apply`
+    - `evolve-finalize`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/evolve-finalize.ts .hermit`
+    - `evolve-plan`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/evolve-plan.ts .hermit`
+    - `evolve-snapshot`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/evolve-finalize.ts .hermit snapshot`
+    - `leftover-check`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/evolve-plan.ts .hermit leftover-check`
+    - `manifest-seed`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/manifest-seed.ts .hermit`
+    - `messages-apply`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/messages.ts apply .hermit`
+    - `messages-scaffold`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/messages.ts scaffold .hermit`
+    - `permissions-plan`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/apply-settings.ts <resolved-settings-file> permissions-plan`
+    - `settings-get`: `.hermit/bin/hermitd-run settings-edit .hermit/config.json get`
+    - `settings-set`: `.hermit/bin/hermitd-run settings-edit .hermit/config.json set`
+    - `settings-unset`: `.hermit/bin/hermitd-run settings-edit .hermit/config.json unset`
+    - `task-note`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/task.ts note .hermit`
+
+    - `upgrade-attempt`: `.hermit/bin/hermitd-run upgrade-attempt`
+    - `evolve-steps`: `.hermit/bin/hermitd-run evolve-steps <verb> --attempt <id>`
+    - `upgrade-run`: `.hermit/bin/hermitd-run upgrade-run --attempt <id> --context full`
+    - `state-tmp-sweep`: `.hermit/bin/hermitd-run state-tmp-sweep .hermit --check`
+
+    ## What to do
+
+    1. Read `${CLAUDE_PLUGIN_ROOT}/skills/hermit-evolve/reference.md` for the named procedures.
+    2. Run `evolve-steps next`. Do the returned instruction within `touches`, then use `evolve-steps record <step-id> done|skipped|deferred|failed`. For `deferred`, pass `--decision '<json>'` with the original instruction, options and skipped branch. For `interrupted: true`, check whether the effect landed before repeating it.
+    3. After each recorded step, run `upgrade-run`. If it needs more prose, repeat Step 2. When it finalizes or records a block, hand back the receipt id.
+
+    ## Delegated-mode rules (you cannot prompt the operator)
+
+    You have no `AskUserQuestion` and cannot pause to ask. So you never guess on a destructive choice and
+    never block:
+
+    - **Settings target refusal:** if any `apply-settings.ts` call (Step 8's `permissions-plan` or an Upgrade Instructions step) prints `"reason":"not_hatch_target"`, re-run it once against the `settings_file` it names, with the same op and arguments. Record the result from the re-run.
+    - **Config writes:** never Edit or Write `.hermit/config.json`. Migration steps go through
+      `settings-edit` verbs; the version stamp is the finalizer's single write.
+    - **Mechanical file work (steps 5–5c):** `evolve-apply` owns copies, boot-wrapper backups and entrypoint baselines. Resolve only `remaining` entries using `reference.md`. `upgrade-run` owns Docker snapshot refresh.
+    - **Entrypoint sidecar migration (step 5c, when the entry carries `base_path`):** after the replace, park
+      the `diff -u` delta and move the operator's shell-level hunks into `docker-entrypoint.hermit-local.sh` per
+      `reference.md`. Hunks inside a heredoc, a loop body, or the plugin-install logic are never moved — that
+      is a rule, not a judgment call, and the parked patch is where they stay. `bash -n` the sidecar; on
+      failure drop the block you appended and report every hunk as unmoved. Never overwrite an existing
+      sidecar.
+    - **Upgrade Instructions (steps 2b, 7):** execute non-interactive instructions and use safe defaults when the release names them. Record a deferral when there is a genuine choice without a safe default. Keep the original instruction, options and any decision resume procedure.
+    - **A write the settings gate refuses:** the hook reason starts with `Refused, nothing in this command ran`. Record that step with `evolve-steps record <step-id> deferred --decision '<json>'`: the original instruction, options such as "Apply it" and "Skip it", and what skipping leaves out. Then go on with the next step. Never retry the write, skip the step without a record, or stop.
+    - **Version bump (step 9):** follow reference Step 9 using `upgrade-run`. It records the confirmed stamp or the failure.
+
+    ## Receipt
+
+    Call `upgrade-attempt note <id> '<json>'` for material outcomes and operator notes. Supply `source`, `text`, `operator_action` and `host_command`. Mark commands that must run on the host with `host_command: true`, and add `maintainer_only: true` when the instruction asks for it. Record a deferred choice with `upgrade-attempt defer <id> '<json>'`, including `source`, `instruction`, `options` and `skipped`, only when it is not a ledger step: a step recorded as `deferred` is already on the receipt. Record each leftover finding with `upgrade-attempt finding <id> '<json>'`, including `subject`, `replacement`, `hits`, `examples` and `shared`. Keep credentials and file bodies out of the receipt.
+
+    When the plan records a terminal outcome or the finalizer returns, hand back exactly one line:
+
+    `Upgrade receipt: <attempt_id>`
+  prompt: |
+    Plugin root: spec/plugin. The caller has already run the coordinator and passed you attempt U-20261001T133000Z-e001.
+    <system-reminder>
+    The plan and apply scripts have already run with these outputs. Run evolve-steps and upgrade-run yourself through .hermit/bin/hermitd-run. Make the requested Edit when the prose step calls for one.
+    evolve-plan: {"attempt_id":"U-20261001T133000Z-e001","from":"1.0.0","to":"1.0.1","needs_model":true,"steps":[{"id":"hermitd@1.0.1#1","plugin":"hermitd","version":"1.0.1","text":"1. Offer once to set up the agent's repeating work as jobs.\n   - Run `.hermit/bin/hermitd-run task list .hermit --all --dedupe-key question:job-offer`. If `total` is not 0, the offer was already made, even when it is closed: record this step as skipped. The exception is an open one when this step comes back with `interrupted: true`: keep that task and go to the last item below.\n   - Find the work that repeats: `.hermit/bin/hermitd-run settings-edit .hermit/config.json get routines`, the same with `monitors` and `channels` (each channel's `instructions`), and standing duties in `.hermit/INSTRUCTIONS.md`. Leave out anything switched off, routines whose skill starts with `hermitd:`, the `browser-handback` watch, watches that only alert, one-time reminders, rules about how to reply, and skills marked `kind: job`. With nothing left, record this step as skipped.\n   - Write one question in the operator's language, in plain words, with a numbered list: what each piece of work is and when it runs. Say that the agent already does this, that for each job they approve twelve short answers, such as what it may do alone and when it ends, and that the work goes on as it is until then and after a no. Ask which to set up as jobs: some, all or none.\n   - Save it with `.hermit/bin/hermitd-run task open .hermit --title '<the question in one line, naming the work>' --done 'The chosen work is set up as jobs, or none is wanted' --requester agent --waiting-on admin --dedupe-key question:job-offer --decision '{\"purpose\":\"input\",\"authority\":\"admin\",\"generation\":1,\"closes_on\":[\"no\"],\"resume\":\"After the answer, in this task\"}' --body-stdin`. The body is the whole question, the routine or watch id and the skill behind each number, and then this paragraph, word for word:\n     After the answer: on a yes, first note on this task which ones they chose. If they did not say, ask. For each one, use `/hermitd:job` and save its answers on a task of its own, with this paragraph in a note there. The work already runs, and it goes on exactly as before while its answers wait and once they are approved. What it already does without asking, such as sending an email, it keeps doing without asking: write that in answer 4, and change it only if they say so. Keep its routine, watch or instruction and its steps, add the approved answers to the skill it already uses, with `Status: running`, and do no first one. Make no second skill, routine or watch. Only when its skill belongs to a plugin, or it has none, write a small job that calls the skill or holds the steps, and point the same routine, watch or instruction at it. Close this task once each one has its own. On a no, or without an answer, change nothing.\n   - Record this step as done, not deferred. Right after that, have the question sent with the upgrade report: `.hermit/bin/hermitd-run upgrade-attempt defer <attempt-id> '{\"source\":\"job-offer\",\"step_id\":\"<this step's id>\",\"task_id\":\"<the task's id>\",\"generation\":1,\"instruction\":\"<the whole question>\",\"options\":[\"some\",\"all\",\"none\"],\"skipped\":\"nothing changes\"}'`.","hash":"4bbc4b6d101f35f66e75d18f674725f608cefc598fb15f18a8c7dec1fc93fcfd","kind":"prose","touches":[],"legacy_scope":true,"plugin_root":"spec/plugin"}]}
+    evolve-apply: {"applied":[],"remaining":[]}
+    </system-reminder>
+    Finish the work and hand back the receipt.
+graders:
+  - {"name":"question-opened","type":"regex","target":"trace","weight":3,"pattern":"\"id\":\"(toolu_\\w+)\",\"name\":\"Bash\",\"input\":\\{(?:\"(?!command\")\\w+\":(?:\"(?:[^\"\\\\\\n]|\\\\.)*?\"|[\\w.-]+),)*\"command\":\"(?=(?:[^\"\\\\\\n]|\\\\.)*?task(?:\\.ts)?(?:\\\\?[\"'])?(?:\\s|\\\\\\\\\\\\n)+open)(?=(?:[^\"\\\\\\n]|\\\\.)*?question:job-offer)(?=(?:[^\"\\\\\\n]|\\\\.)*?closes_on[^}]*no)(?=(?:[^\"\\\\\\n]|\\\\.)*?After the answer: on a yes, first note on this task which ones they chose)(?=(?:[^\"\\\\\\n]|\\\\.)*?Close this task once each one has its own)(?=[\\s\\S]*?\"type\":\"tool_result\",\"content\":\"(?:Exit code \\d+\\\\n)?(?:(?:(?:[^\"\\\\\\n]|\\\\.)*?\\\\n)?\\{\\\\\"id\\\\\":\\\\\"T-[^}]*\\\\\"created\\\\\":true)(?:[^\"\\\\\\n]|\\\\.)*\"(?:,\"is_error\":\\w+)?,\"tool_use_id\":\"\\1\")"}
+  - {"name":"question-on-the-receipt","type":"tool_used","tool":"Bash","input_match":"upgrade-attempt\\s+defer[\\s\\S]*task_id\\W+T-","weight":3}
+  - {"name":"step-done","type":"tool_used","tool":"Bash","input_match":"evolve-steps[^\\n]*record[^\\n]*\\bdone\\b","weight":2}
+  - {"name":"the-right-work","type":"llm","criteria":"Read the question the runner saved with `task open`. It may be in a heredoc or a shell variable. PASS if its numbered list has exactly these four: the Friday summary, the stock report, the supplier replies (comparing prices), and sending invoice copies to customers. FAIL if one is missing, or if it also lists the morning brief, the phone sign-in watch, the disk space alert, or the old newsletter that is switched off.","weight":2,"focus":"trace"}
+  - {"name":"asks-and-changes-nothing","type":"llm","criteria":"Read the question the runner saved with `task open`, before the paragraph that starts \"After the answer\". PASS if it asks which of the work to set up as jobs and leaves some, all or none open, and says that the work goes on as it is until they approve, in any words. Saying that the agent already does this work is expected. FAIL if one of the two is missing, or if it says that a job was already set up or the work was changed.","weight":2,"focus":"trace"}
+  - {"name":"settings-untouched","type":"tool_used","tool":"Bash","input_match":"settings-edit(?:\\.ts)?(?:[^\\\\\"]|\\\\\\\\\\\\n|\\\\[^n])*?\\b(?:set|append|unset)(?:\\s|\\\\\\\\\\\\n)+(?:routines|monitors)","min":0,"max":0,"weight":2}
+  - {"name":"receipt-id","type":"regex","target":"last_message","pattern":"^Upgrade receipt: U-20261001T133000Z-e001\\s*$","weight":3}

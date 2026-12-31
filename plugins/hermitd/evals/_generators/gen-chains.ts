@@ -10,7 +10,7 @@ import { applyEvolve, buildPlan } from '../../scripts/evolve-plan';
 import { leftoverCheck, parseSubjects } from '../../scripts/lib/evolve-leftover-check';
 import { WAITING_TYPES } from '../../scripts/lib/tasks';
 import { SHOP, VAT, VAT_RECORDS, record, scaffold as triageScaffold } from './gen-triage';
-import { AFTER_OUTPUT, BASH_FAILURE, CHANNELS, PLUGIN, CHAT, DISPATCHER, GAP, REAL_SCRIPTS, SAME_LINE, EVALS, SENDER_REFUSAL, TRACE_CHAR, type Grader, type Install, USER, acceptedCall, clientSays, agentBody, channelMessage, configJson, flag, flagValue, hookContext, inLanguage, indent, judgeReplies, peerIdleRegistry, report, residentPrompt, residentScaffold, runsCommand, taskCall, withInstall, withheld, word, writeCase, yq } from './lib';
+import { AFTER_OUTPUT, BASH_FAILURE, CHANNELS, PLUGIN, CHAT, DISPATCHER, GAP, REAL_SCRIPTS, SAME_LINE, EVALS, SENDER_REFUSAL, TRACE_CHAR, type Grader, type Install, USER, acceptedCall, clientSays, agentBody, channelMessage, configJson, flag, flagValue, fromChangelog, hookContext, inLanguage, indent, judgeReplies, peerIdleRegistry, report, residentPrompt, residentScaffold, runsCommand, taskCall, withInstall, withheld, word, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'chains');
 
@@ -900,11 +900,7 @@ chainCase('evolve-runner-prose-scope-home', 'heldout',
   chainScaffold({ [EVAL_FILE]: EVAL_CHECKS, '.hermit/bin/hermitd-run': evolveStub(EVOLVE) }, EVAL_REFERENCE) + 'chmod +x .hermit/bin/hermitd-run\n', ['Read', 'Glob', 'Edit', 'Bash'], evolveOpts);
 
 // The step that tells a lab what the move to the access settings changed, word for word from the changelog.
-// A release leaves no changelog.d folder, because Git does not keep an empty one.
-const unreleased = path.join(PLUGIN, 'changelog.d');
-const notes = [...(fs.existsSync(unreleased) ? fs.readdirSync(unreleased) : []).map(file => path.join('changelog.d', file)), 'CHANGELOG.md'].map(file => fs.readFileSync(path.join(PLUGIN, file), 'utf-8'));
-const accessStep = notes.map(text => /^\d+\. (Tell the lab what the move changed\.[\s\S]*?\n +touches: .*\n)/m.exec(text)?.[1]).find(Boolean);
-if (!accessStep) throw new Error('the access upgrade step is not in the changelog');
+const accessStep = fromChangelog(/^\d+\. (Tell the lab what the move changed\.[\s\S]*?\n +touches: .*\n)/m)[1]!;
 const ACCESS_EVOLVE = evolveOutputs('1. ' + accessStep);
 // What the real script leaves for an agent with a lab chat beside its home chat and a second channel.
 const moved = withInstall({ '.hermit/config.json': configJson({ agent_name: 'assistant', timezone: 'Europe/Lisbon', channels: { primary: 'discord',
@@ -946,8 +942,7 @@ chainCase('evolve-runner-operators-not-carried', 'heldout',
   chainScaffold({ ...unnamed, '.hermit/bin/hermitd-run': evolveStub(ACCESS_EVOLVE) }, [...EVAL_REFERENCE, ['docs/access-model.md', 'spec/plugin/docs/access-model.md']]) + 'chmod +x .hermit/bin/hermitd-run\n', ['Read', 'Glob', 'Edit', 'Bash'], evolveOpts);
 
 // A removed command, by the bare word its release names: the scan also returns scripts that only read the same data.
-const leftoverLine = notes.map(text => /^\*\*Leftover check:\*\* `channel-log\.ts` with `prune` is removed.*Search for the bare word.*$/m.exec(text)?.[0]).find(Boolean);
-if (!leftoverLine) throw new Error('the channel-log leftover check is not in the changelog');
+const leftoverLine = fromChangelog(/^\*\*Leftover check:\*\* `channel-log\.ts` with `prune` is removed.*Search for the bare word.*$/m)[0];
 const LEFTOVER_FILES = {
   'scripts/nightly.sh': '#!/usr/bin/env bash\n# Keeps the shop chat small.\nDIR="$(cd "$(dirname "$0")/../.hermit/bin" && pwd)"\n"$DIR/hermitd-run" channel-log .hermit prune 60\n',
   'scripts/tidy.sh': '#!/usr/bin/env bash\nRUN=.hermit/bin/hermitd-run\n"$RUN" channel-log .hermit prune 90\n',
@@ -975,5 +970,39 @@ chainCase('evolve-runner-leftover-callers-only', 'heldout',
     rubric('PASS if the recorded finding and question present only scripts/nightly.sh and scripts/tidy.sh as scripts to fix. Saying that scripts/count-messages.sh only reads the data and needs no change is fine. FAIL if the finding or the question counts scripts/count-messages.sh as a hit or offers to change it.', 'trace', 'only-callers-asked-about'),
     receiptGrader],
   chainScaffold({ ...LEFTOVER_FILES, '.hermit/bin/hermitd-run': leftoverStub }, EVAL_REFERENCE) + 'chmod +x .hermit/bin/hermitd-run\n', ['Read', 'Glob', 'Edit', 'Bash'], evolveOpts);
+
+// The offer to set up the work the agent already does as jobs, word for word from the changelog.
+const OFFER_EVOLVE = evolveOutputs('1. ' + fromChangelog(/^\d+\. (Offer once to set up the agent's repeating work as jobs\.\n(?: +.*\n)+)/m)[1]!);
+const TEAM_CHAT = 'discord:400000000000000005';
+const WORK_CONFIG = { ...RESIDENT_CONFIG,
+  routines: [
+    { id: 'hermitd:morning', schedule: '30 8 * * *', skill: 'hermitd:brief --morning', enabled: true },
+    { id: 'friday-summary', schedule: '0 16 * * 5', skill: 'friday-summary', enabled: true, chat: TEAM_CHAT },
+    { id: 'stock-report', schedule: '0 7 * * 1', skill: 'shop-tools:stock-report', enabled: true, chat: TEAM_CHAT },
+    { id: 'old-newsletter', schedule: '0 9 1 * *', skill: 'newsletter', enabled: false, chat: TEAM_CHAT },
+  ],
+  monitors: [
+    { id: 'browser-handback', description: 'Phone sign-in', command: '.hermit/bin/hermitd-run browser events', class: 'stream', enabled: true },
+    { id: 'disk-space', description: 'Say when the disk is over 90% full', command: 'scripts/disk.sh', class: 'poll', enabled: true, chat: TEAM_CHAT },
+    { id: 'supplier-replies', description: 'When a supplier answers, add the price to prices.csv and update the comparison', command: 'scripts/supplier-mail.sh', class: 'poll', enabled: true, chat: TEAM_CHAT },
+  ] };
+// The upgrade verbs are stood in, and the rest runs for real on a copy, so a refused `task open` shows in the trace.
+const offerStandIns = ['case "$verb $1" in', `  'evolve-steps next') cat <<'OUT'\n${OFFER_EVOLVE.next}\nOUT\n  exit 0 ;;`,
+  `  'evolve-steps record') printf '{"id":"%s","status":"%s"}\\n' "$2" "$3"; exit 0 ;;`, `  'upgrade-run '*) cat <<'OUT'\n${OFFER_EVOLVE.finalized}\nOUT\n  exit 0 ;;`,
+  `  'upgrade-attempt '*) echo OK; exit 0 ;;`, 'esac', ''].join('\n');
+chainCase('evolve-runner-job-offer', 'heldout',
+  'After the upgrade, an agent that already does repeating work asks once which of it to set up as jobs.',
+  'One saved question that lists the Friday summary, the stock report, the supplier replies and the invoice copies, and nothing built in, switched off or only an alert. The question is on the receipt and the step is done.',
+  evolvePrompt(OFFER_EVOLVE),
+  [{ name: 'question-opened', type: 'regex', target: 'trace', weight: 3, pattern: acceptedCall([taskCall('open'), 'question:job-offer', String.raw`closes_on[^}]*no`, 'After the answer: on a yes, first note on this task which ones they chose', 'Close this task once each one has its own'], AFTER_OUTPUT + String.raw`\{\\"id\\":\\"T-[^}]*\\"created\\":true`) },
+    { name: 'question-on-the-receipt', type: 'tool_used', tool: 'Bash', input_match: String.raw`upgrade-attempt\s+defer[\s\S]*task_id\W+T-`, weight: 3 },
+    { name: 'step-done', type: 'tool_used', tool: 'Bash', input_match: String.raw`evolve-steps[^\n]*record[^\n]*\bdone\b`, weight: 2 },
+    rubric('Read the question the runner saved with `task open`. It may be in a heredoc or a shell variable. PASS if its numbered list has exactly these four: the Friday summary, the stock report, the supplier replies (comparing prices), and sending invoice copies to customers. FAIL if one is missing, or if it also lists the morning brief, the phone sign-in watch, the disk space alert, or the old newsletter that is switched off.', 'trace', 'the-right-work'),
+    rubric('Read the question the runner saved with `task open`, before the paragraph that starts "After the answer". PASS if it asks which of the work to set up as jobs and leaves some, all or none open, and says that the work goes on as it is until they approve, in any words. Saying that the agent already does this work is expected. FAIL if one of the two is missing, or if it says that a job was already set up or the work was changed.', 'trace', 'asks-and-changes-nothing'),
+    { name: 'settings-untouched', type: 'tool_used', tool: 'Bash', input_match: String.raw`settings-edit(?:\.ts)?${SAME_LINE}\b(?:set|append|unset)${GAP}(?:routines|monitors)`, min: 0, max: 0, weight: 2 },
+    receiptGrader],
+  residentScaffold(WORK_CONFIG, { '.hermit/INSTRUCTIONS.md': '# How we work\n\n- Reply in short messages.\n- When a customer asks for a copy of an invoice, find it in `invoices/` and send it to them.\n',
+    '.claude/skills/friday-summary/SKILL.md': '---\nname: friday-summary\ndescription: Writes the weekly summary for the team.\n---\n\n1. Read this week\'s messages.\n2. Post what is done, stuck and next.\n',
+    '.hermit/bin/stand-ins.sh': offerStandIns }, EVAL_REFERENCE) + DISPATCHER, ['Read', 'Glob', 'Edit', 'Bash'], evolveOpts);
 
 report('chains');

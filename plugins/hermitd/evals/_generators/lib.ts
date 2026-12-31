@@ -17,6 +17,16 @@ export { configJson, heredocs, indent, residentScaffold, yq } from '../../script
 export const EVALS = path.resolve(import.meta.dir, '..');
 export const PLUGIN = path.dirname(EVALS);
 
+/** Finds shipped or unreleased changelog text, so a case tests an upgrade step word for word. A release leaves no changelog.d folder, because Git does not keep an empty one. */
+export function fromChangelog(pattern: RegExp): RegExpExecArray {
+  const unreleased = path.join(PLUGIN, 'changelog.d');
+  for (const file of [...(fs.existsSync(unreleased) ? fs.readdirSync(unreleased) : []).map(name => path.join('changelog.d', name)), 'CHANGELOG.md']) {
+    const found = pattern.exec(fs.readFileSync(path.join(PLUGIN, file), 'utf-8'));
+    if (found) return found;
+  }
+  throw new Error(`not in the changelog: ${pattern}`);
+}
+
 export type Grader = Record<string, unknown>;
 
 /** Synthetic Discord ids the generated cases share: the operator's chat and user. */

@@ -2,6 +2,11 @@
 import { expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fromChangelog } from '../evals/_generators/lib';
+import { buildPlan } from '../scripts/evolve-plan';
+import { nextStep, pendingStepWork, recordStep } from '../scripts/evolve-steps';
+import { mint, summary } from '../scripts/lib/upgrade-attempt';
+import { upgradeRun } from '../scripts/upgrade-run';
 import { runScript } from './helpers/run';
 import { setupWorkdir } from './helpers/workdir';
 
@@ -38,5 +43,51 @@ test('a member agrees a job, an operator lets the agent write it, and ending it 
     expect((await task(['list', '.hermit', '--open', '--limit', '200', '--dedupe-prefix', 'question:job:friday-summary:'])).total).toBe(1);
     await task(['block', '.hermit', id, '--waiting-on', 'requester', '--status-line', 'The job has stopped', '--next', 'Finish or close it']);
     expect((await answer(id, 'U_BEN')).status).not.toBe('match');
+  } finally { wd.cleanup(); }
+});
+
+test('the offer after an upgrade is saved once, sent with its task, and stays answered', async () => {
+  const text = fromChangelog(/^\d+\. (Offer once to set up the agent's repeating work as jobs\.\n(?: +.*\n)+)/m)[1]!;
+  const wd = setupWorkdir();
+  try {
+    const dir = path.join(wd.dir, '.hermit');
+    const root = path.join(wd.dir, 'plugin');
+    const list = path.join(wd.dir, 'plugins.json');
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ _hermit_versions: { hermitd: '1.0.0' }, chat_commands: { $access: 1 }, send: { operator_question: ['lab_chat'] }, routes: { lab_chat: { to: 'slack:C_LAB' } },
+      channels: { slack: { allowed_users: ['U_BEN', 'U_RITA'], operators: ['U_RITA'] } } }));
+    for (const folder of ['.claude-plugin', 'state-templates/bin', 'scripts']) fs.mkdirSync(path.join(root, folder), { recursive: true });
+    fs.writeFileSync(path.join(root, '.claude-plugin/plugin.json'), '{"version":"1.0.1"}');
+    fs.writeFileSync(path.join(root, 'state-templates/config.json.template'), '{}');
+    fs.writeFileSync(path.join(root, 'CHANGELOG.md'), `## [1.0.1]\n\n### Upgrade Instructions\n\n1. ${text}`);
+    fs.writeFileSync(list, '[]');
+    const run = async (script: string, args: string[], stdin = '') => JSON.parse((await runScript(script, { args, cwd: wd.dir, stdin })).stdout);
+    const offers = () => run('task.ts', text.match(/hermitd-run task (list [^`]*)`/)![1]!.split(' '));
+    const { attempt_id: id } = mint(dir, { source: 'evolve' });
+    const pending = () => pendingStepWork(dir, buildPlan({ hermitDir: dir, pluginRoot: root, pluginListJsonPath: list }), root);
+
+    expect(await upgradeRun(dir, id, 'full', root, list)).toMatchObject({ needs_model: true });
+    const [step] = pending();
+    nextStep(dir, id, [step!]);
+    expect((await offers()).total).toBe(0);
+    const decision = text.match(/--decision '(\{.*?\})'/)![1]!;
+    const open = await run('task.ts', ['open', '.hermit', '--title', 'Which work should become jobs?', '--done', 'Set up, or none is wanted', '--requester', 'agent', '--waiting-on', 'admin',
+      '--dedupe-key', 'question:job-offer', '--decision', decision, '--body-stdin'], '1. The Friday summary\n');
+    expect(open.created).toBe(true);
+    recordStep(dir, id, step!, 'done');
+    const deferral = text.match(/upgrade-attempt defer <attempt-id> '(\{.*?\})'/)![1]!.replace("<this step's id>", step!.id).replace("<the task's id>", open.id);
+    expect(await run('upgrade-attempt.ts', ['defer', id, deferral])).toMatchObject({ event: 'deferred', task_id: open.id });
+    expect(await upgradeRun(dir, id, 'full', root, list)).toMatchObject({ needs_model: false, state: 'finalized' });
+
+    // The report finds the question with its task, and the script picks the chat.
+    expect(summary(dir, id).deferred).toMatchObject([{ source: 'job-offer', task_id: open.id }]);
+    const sent = await run('channel-send.ts', ['.hermit', '--notice', '--task', open.id], '{"maintainer":"Which work should become jobs?","fallback":"primary"}');
+    expect(sent).toMatchObject({ status: 'relay', relay: { channel: 'slack', chat_id: 'C_LAB' } });
+    const answer = (user: string, reply: string) => run('task.ts', ['answer', '.hermit', open.id, '--chat', 'slack:C_LAB', '--user', user, '--reply', reply]);
+    expect(await answer('U_BEN', 'yes')).toMatchObject({ status: 'refused' });
+    expect(await answer('U_RITA', 'no')).toMatchObject({ status: 'match', answer: 'no' });
+    // A no closes it, and the lookup the step starts with still finds it.
+    expect(await offers()).toMatchObject({ total: 1, rows: [{ id: open.id }] });
+    expect((await run('task.ts', ['list', '.hermit', '--open'])).total).toBe(0);
+    expect(pending()).toEqual([]);
   } finally { wd.cleanup(); }
 });
