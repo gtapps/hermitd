@@ -39,6 +39,16 @@ test('a transcript is kept up to 64 KB, found by its last words, and read as his
   expect(rows(dir).rows[0].text.length).toBe(`(attachment)\n🎙️ "${long}"\n🎙️ `.length + 64 * 1024);
 });
 
+test('a message delivered again keeps what was saved for it, also when one of its notes failed', () => {
+  const dir = freshDir();
+  const target = { source: 'custom', chat_id: 'chat', message_id: 'voice' };
+  const row = { ...target, direction: 'in' as const, text: `(attachment)${NO_TRANSCRIPT.repeat(2)}` };
+  logMessage(dir, row);
+  expect(enrichInbound(dir, { ...target, transcript: 'first' })).toEqual({ ok: true });
+  logMessage(dir, row);
+  expect(enrichInbound(dir, { ...target, transcript: 'first' })).toEqual({ ok: true, known: true });
+});
+
 test('a row without a marker never answers for a second file, and equal text is saved once', () => {
   const dir = freshDir();
   const target = { source: 'custom', chat_id: 'chat', message_id: 'voice' };

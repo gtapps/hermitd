@@ -251,10 +251,10 @@ function logMessage(hermitDir: string, input: LogInput): { ok: boolean; error?: 
 type InboundRow = Pick<ChannelRow, 'id' | 'text' | 'sender_id' | 'thread'>;
 type MessageRef = { source: string; chat_id: string; message_id: string };
 
-/** A message delivered twice has two rows: the one with its transcript counts, so it is not handled again. */
+/** A message delivered twice has two rows: the first counts, as it has what was saved before. */
 const findInbound = (db: Database, ref: MessageRef) =>
-  db.query("SELECT * FROM messages WHERE direction = 'in' AND source = ? AND chat_id = ? AND message_id = ? ORDER BY instr(text, ?) > 0, id DESC LIMIT 1")
-    .get(ref.source, ref.chat_id, ref.message_id, NO_TRANSCRIPT) as InboundRow | null;
+  db.query("SELECT * FROM messages WHERE direction = 'in' AND source = ? AND chat_id = ? AND message_id = ? ORDER BY id LIMIT 1")
+    .get(ref.source, ref.chat_id, ref.message_id) as InboundRow | null;
 
 /** One received message as the log has it, null when it is not there or the log is off. */
 export function inboundRow(hermitDir: string, ref: MessageRef): InboundRow | null {
