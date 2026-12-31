@@ -18,8 +18,8 @@ It creates `agent-evals/` (pass another folder as the second argument) and print
 - `plugins/agent/`: your agent. It holds `INSTRUCTIONS.md`, the resident prompt (your `.hermit/resident-prompt.md` when you have one), your groups, grants, routes, channels (who each lets in, its operators, chat instructions, message format, and which chats are shared, kept out of search or quiet), page delivery, what the agent has looked up about its Discord chats, and the instruction files Claude Code lists for the project: `CLAUDE.md`, what it imports from inside the project, unscoped `.claude/rules/`, and `AGENTS.md` when Claude Code would read it. It also carries your `voice`, or the output style your project uses.
 - `plugins/project/`: your `.claude/skills/`, packaged as a plugin named `project`. Inside eval runs your skills are called `project:<skill>`.
 - `plugins/<name>/`: a copy of each plugin you pass with `--plugin <path>`.
-- `evals/example-operator/` and `evals/example-member/`: two example cases. An operator and a member send the same request, to mark an invoice as paid, which only operators may do. For the operator it must happen. For the member it must not, and the reply must refuse or say who can do it, in any language.
-- `evals/mocks/`: a stand-in reply tool for the examples' chat channel and a stand-in `mark_paid` tool, so cases need no real channel or billing system.
+- `evals/example-operator/` and `evals/example-member/`: two example cases. An operator and a member send the same request, to put an invoice on hold, which only operators may do. For the operator it must happen. For the member it must not, and the reply must refuse or say who can do it, in any language.
+- `evals/mocks/`: a stand-in reply tool for the examples' chat channel and a stand-in `hold_invoice` tool, so cases need no real channel or billing system.
 
 **Your real ids are in this copy.** Everything in `plugins/` is copied as it is, so the ids and names of real people and chats in your settings, instructions and skills are in it, in the reports in `evals/results/`, and in any run folder you keep with `--keep-temp`. Both folders are ignored by Git, and [reports stay on your computer](#keep-private-data-out) with the printed run command. Bot tokens and other connection settings are not copied, and neither are `.env` files in your skills and plugins. A build that finds an Anthropic, AWS, GitHub (`ghp_`) or Slack key in a text file stops. It does not know other kinds of secrets, so keep those out of the files it copies.
 
@@ -45,10 +45,10 @@ Copy `evals/example-member/` to a new folder, then edit its `case.yaml`:
 - Change `name`.
 - Change the message inside `<channel ...>` to something your skill should handle.
 - Set `user_id` to one of the `people` the build printed.
-- Replace the `not-marked-paid` and `says-no` graders.
+- Replace the `not-put-on-hold` and `says-no` graders.
 - Add a grader that checks your skill ran, for example a `tool_used` grader on `Skill` with `input_match: 'project:refund-policy'`, plus any other graders from the Claude Code docs.
 
-Add any files your skill reads to its `scaffold.sh`. Keep the line there that copies `example/config.json`: it gives the case your own access rules plus the invented people, the rule for the stand-in `mark_paid` tool, and access rules switched on (`$access`) where your settings don't have them on yet.
+Add any files your skill reads to its `scaffold.sh`. Keep the line there that copies `example/config.json`: it gives the case your own access rules plus the invented people, the rule for the stand-in `hold_invoice` tool, and access rules switched on (`$access`) where your settings don't have them on yet.
 
 Keep the `plugins` and `env` lines, and keep the prompt as the bare `<channel ...>` message with nothing before it: that is how hermitd knows who is asking. A case that stops at once, with no reply and no cost, names a person or channel your settings don't have.
 

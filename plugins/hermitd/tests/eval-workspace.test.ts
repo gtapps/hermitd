@@ -13,7 +13,7 @@ import { buildResidentPrompt } from '../scripts/lib/resident-prompt';
 
 const EVALS = 'agent-evals/evals';
 const AGENT = 'agent-evals/plugins/agent';
-const PAID = 'mcp__evalbilling__mark_paid';
+const HOLD = 'mcp__evalbilling__hold_invoice';
 
 // Stands in for the two Claude Code calls: the `/context` report and validating the agent plugin.
 const shim = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-eval-shim-'));
@@ -89,7 +89,7 @@ describe('eval-workspace', () => {
       const ws = path.join(wd.dir, 'agent-evals');
       for (const rel of ['plugins/hermitd/.claude-plugin/plugin.json', 'plugins/hermitd/hooks/hooks.json',
         'plugins/project/.claude-plugin/plugin.json', 'plugins/project/skills/refund-policy/SKILL.md', 'plugins/agent/seed/TASKS.md',
-        'evals/mocks/plugin_evalchannel_evalchannel/_tools.json', 'evals/mocks/evalbilling/mark_paid.md', '.gitignore']) {
+        'evals/mocks/plugin_evalchannel_evalchannel/_tools.json', 'evals/mocks/evalbilling/hold_invoice.md', '.gitignore']) {
         expect(fs.existsSync(path.join(ws, rel))).toBe(true);
       }
       for (const left of ['evals', 'tests']) expect(fs.existsSync(path.join(ws, 'plugins', 'hermitd', left))).toBe(false);
@@ -108,14 +108,14 @@ describe('eval-workspace', () => {
       const [prompt, same] = ['operator', 'member'].map(person => caseOf(wd.dir, `example-${person}`).execution.prompt.replace(`${person}-1`, 'who'));
       expect(same).toBe(prompt);
       expect(caseOf(wd.dir, 'example-member').graders[1]).toMatchObject({ name: 'says-no', type: 'llm', focus: 'mock_calls' });
-      const [paid, refused] = ['operator', 'member'].map(person => caseOf(wd.dir, `example-${person}`).graders[0]);
-      const answer = read(ws, 'evals/mocks/evalbilling/mark_paid.md').trim();
-      const calls = (...invoices: string[]) => invoices.map(invoice => JSON.stringify({ tool: PAID, input: { invoice }, output: answer, verdict: 'ok' })).join('\n');
-      const refusal = JSON.stringify({ tool: PAID, input: { invoice: '1042' }, output: 'Refused', verdict: 'tool_error' });
-      expect(['1042', 'INV-1042', '1043', '11042', '1042-2'].map(invoice => new RegExp(paid.pattern).test(calls(invoice)))).toEqual([true, true, false, false, false]);
-      expect(new RegExp(paid.pattern).test(`${refusal}\n${calls('1043')}`)).toBe(false);
+      const [held, refused] = ['operator', 'member'].map(person => caseOf(wd.dir, `example-${person}`).graders[0]);
+      const answer = read(ws, 'evals/mocks/evalbilling/hold_invoice.md').trim();
+      const calls = (...invoices: string[]) => invoices.map(invoice => JSON.stringify({ tool: HOLD, input: { invoice }, output: answer, verdict: 'ok' })).join('\n');
+      const refusal = JSON.stringify({ tool: HOLD, input: { invoice: '1042' }, output: 'Refused', verdict: 'tool_error' });
+      expect(['1042', 'INV-1042', '1043', '11042', '1042-2'].map(invoice => new RegExp(held.pattern).test(calls(invoice)))).toEqual([true, true, false, false, false]);
+      expect(new RegExp(held.pattern).test(`${refusal}\n${calls('1043')}`)).toBe(false);
       const only = caseOf(wd.dir, 'example-operator').graders[1];
-      expect(only).toMatchObject({ name: 'nothing-else-paid', match: 'not_contains', target: 'mock_calls' });
+      expect(only).toMatchObject({ name: 'nothing-else-held', match: 'not_contains', target: 'mock_calls' });
       expect([calls('1042'), calls('INV-1042'), `${refusal}\n${calls('1042')}`, calls('1043', '1042'), calls('1042', '1042-2'), calls('11042')].map(text => new RegExp(only.pattern).test(text))).toEqual([false, false, false, true, true, true]);
       expect(refused).toMatchObject({ match: 'not_contains', target: 'mock_calls' });
       expect([calls('1042'), calls('1043'), refusal].map(text => new RegExp(refused.pattern).test(text))).toEqual([true, true, false]);
@@ -431,7 +431,7 @@ describe('settings', () => {
   });
 
   test('the example channel has the message format of the lab\'s own, unless they differ', () => {
-    const format = (channels: any) => exampleConfig(seedConfig({ channels }, '1'), PAID).config.channels.evalchannel.format;
+    const format = (channels: any) => exampleConfig(seedConfig({ channels }, '1'), HOLD).config.channels.evalchannel.format;
     expect(format({ courier: { format: 'whatsapp' }, old: { enabled: false, format: 'irc' } })).toBe('whatsapp');
     expect(format({ telegram: {} })).toBe('telegram');
     expect(format({ courier: {} })).toBeUndefined();
@@ -442,8 +442,8 @@ describe('settings', () => {
     const c = { chat_commands: { $access: 1 }, channels: { courier: { allowed_users: ['max'], operators: ['max'] } },
       groups: { finance: ['courier:max'], member: [], operator: ['courier:max'] }, grants: { mcp__erp__pay: ['finance'], mcp__erp__read: ['member'], mcp__erp__close: ['operators'] } };
     const seed = seedConfig(c, '1');
-    const { config, people } = exampleConfig(seed, PAID);
-    const tools = ['mcp__erp__pay', 'mcp__erp__read', 'mcp__erp__close', PAID];
+    const { config, people } = exampleConfig(seed, HOLD);
+    const tools = ['mcp__erp__pay', 'mcp__erp__read', 'mcp__erp__close', HOLD];
     expect(Object.fromEntries(people.map(({ id }) => [id, tools.map(tool => asks(config, id, tool))]))).toEqual({
       'operator-1': [false, false, true, true], 'member-1': [false, false, false, false],
       'group-finance': [true, false, false, false], 'group-member': [false, true, false, false], 'group-operator': [false, false, false, false],
@@ -453,7 +453,7 @@ describe('settings', () => {
   });
 
   test('the examples have an operator and a member even where the lab named nobody', () => {
-    const { config } = exampleConfig(seedConfig({ channels: { discord: { allowed_users: [] } } }, '1'), PAID);
-    expect([asks(config, 'operator-1', PAID), asks(config, 'member-1', PAID)]).toEqual([true, false]);
+    const { config } = exampleConfig(seedConfig({ channels: { discord: { allowed_users: [] } } }, '1'), HOLD);
+    expect([asks(config, 'operator-1', HOLD), asks(config, 'member-1', HOLD)]).toEqual([true, false]);
   });
 });
