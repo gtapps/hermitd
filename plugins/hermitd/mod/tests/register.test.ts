@@ -105,6 +105,22 @@ test('non-channel origins cannot submit a channel envelope', async ($, on) => {
   expect(calls).toBe(0);
 });
 
+test('only an eval run takes a channel envelope from another origin', async ($, on) => {
+  on('prompt.submit', ($, e) => ({ text: e.text }));
+  let env: Record<string, string> | null = {};
+  on('env.get', ($: unknown, e: any) => { if (!env) throw new Error('unavailable'); return { value: env[e.name] }; });
+  const passes = async (vars: Record<string, string> | null) => {
+    env = vars;
+    return (await $.prompt.submit({ ...channel('hello'), origin: { kind: 'composer' } })).drop === undefined;
+  };
+  expect(await passes({ EVAL_HERMIT_RESIDENT: '1' })).toBe(true);
+  for (const live of [{ HERMIT_RESIDENT: '1', HERMIT_MANAGED: '1' }, { HERMIT_RESIDENT: '1' }, { HERMIT_MANAGED: '1' }, { CLAUDE_JOB_DIR: '/job' }] as Record<string, string>[]) {
+    expect(await passes({ EVAL_HERMIT_RESIDENT: '1', ...live })).toBe(false);
+  }
+  expect(await passes({})).toBe(false);
+  expect(await passes(null)).toBe(false);
+});
+
 async function modelRows($: any, door = 'command') {
   for (const [uuid, content] of [
     ['command', '<command-name>/model</command-name><command-args>sonnet</command-args>'],

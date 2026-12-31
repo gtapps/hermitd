@@ -271,4 +271,4 @@ Then hermitd's own settings, each through `/hermitd:hermit-settings`:
 
 Write evals for your agent's own skills and customizations. Run them before you ship a change to a client and again after every hermitd upgrade or [model change](always-on-ops.md#move-to-a-new-model-and-back). Claude Code's [`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals) runs a plugin's eval suite and scores each case. Package your skills as a plugin, scaffold cases with `claude plugin eval init`, and run the suite from the plugin root. Each run calls the model, so it counts against your plan or API usage.
 
-To run them with hermitd's hooks, resident prompt and a stand-in chat reply tool loaded, build a workspace with `hermitd-run eval-workspace`; see [Testing your agent's customizations with evals](agent-evals.md).
+To run them against a copy of your agent, with its instructions, access rules and a stand-in chat, build a workspace with `hermitd-run eval-workspace`; see [Testing your agent's customizations with evals](agent-evals.md).

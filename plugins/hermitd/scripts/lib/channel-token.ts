@@ -9,6 +9,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { evalRun } from './cc-compat';
 import { parseEnvLine } from './env-file';
 
 type Json = any;
@@ -24,7 +25,8 @@ export function channelStateDir(hermitDir: string, channelName: string, channelC
 /**
  * Read a channel's bot token from its `state_dir/.env`. `varName` defaults to
  * `<NAME>_BOT_TOKEN`. Handles `export `-prefixed lines, `#` comment lines, and
- * single/double-quoted values. Returns null when the file or key is absent.
+ * single/double-quoted values. Returns null when the file or key is absent,
+ * and in an eval run, which must not reach a real chat.
  */
 export function readChannelToken(
   hermitDir: string,
@@ -32,6 +34,7 @@ export function readChannelToken(
   channelCfg: Json,
   varName?: string,
 ): string | null {
+  if (evalRun()) return null;
   const stateDir = channelStateDir(hermitDir, channelName, channelCfg);
   const envPath = path.join(stateDir, '.env');
   const key = varName || `${channelName.toUpperCase()}_BOT_TOKEN`;

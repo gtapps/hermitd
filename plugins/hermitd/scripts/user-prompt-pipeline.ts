@@ -39,13 +39,14 @@ import { markUnfinished } from './lib/channel-recovery';
 import { envelopeSender } from './lib/chat-commands';
 import { conversationKey } from './lib/conversation-key';
 import { isLoggingEnabled } from './lib/channel-log';
-import { isAllowedSender } from './lib/channel-auth';
+import { admitted } from './lib/access';
+import { channelEntry, isAllowedSender } from './lib/channel-auth';
 import type { HarnessDecision } from './lib/harness-mod';
 import { openOperatorTurn, turnStarted } from './lib/turn-state';
 import { withUnfinished } from './lib/routines/unfinished';
 import { classifySource, wakeOwners, notificationKind } from './lib/trigger-source';
 
-import { hermitDir, transcriptPath as ccTranscriptPath, sessionId as ccSessionId } from './lib/cc-compat';
+import { hermitDir, transcriptPath as ccTranscriptPath, sessionId as ccSessionId, evalRun } from './lib/cc-compat';
 import { parseChannelEnvelope } from './lib/channel-envelope';
 import { readConfigOrNull } from './lib/config-read';
 import { readRuntimeJson } from './lib/runtime';
@@ -163,6 +164,15 @@ export async function runPromptPipeline(raw: string, harnessMode = false,
         return runtimeCache;
       },
     };
+
+    // A misspelled person would run as nobody and pass a case that expects a refusal, so the case stops here.
+    if (evalRun() && ctx.envelope) {
+      const { source, sourceKey, userId } = ctx.envelope;
+      if (!channelEntry(ctx.config(), sourceKey) || !admitted(ctx.config(), sourceKey, userId)) {
+        blockReason = `Eval case: the settings admit no ${userId} on ${source}. Name someone that channel lets in, or one of the \`people\` eval-workspace prints, on evalchannel.`;
+        return;
+      }
+    }
 
     if (harnessMode) {
       if (!fs.existsSync(dir) || !sessionId || ctx.runtime()?.cc_session_id !== sessionId) return;

@@ -680,6 +680,7 @@ function auditProject(project: string, args: string[], root: string): number {
   const env: Record<string, string | undefined> = { ...process.env, HERMIT_PLUGIN_ROOT: install, BUN_OPTIONS: bunIsolation };
   delete env.HERMIT_RESIDENT;
   delete env.HERMIT_MANAGED;
+  delete env.EVAL_HERMIT_RESIDENT;
   const result = spawnSync('claude', auditLaunchArgs(install, options, settings, schema), { ...capture, env, stdio: ['ignore', 'pipe', 'pipe'] });
   if (result.stderr) process.stderr.write(result.stderr);
   return auditOutput(result, options.json);

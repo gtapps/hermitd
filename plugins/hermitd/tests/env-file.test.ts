@@ -46,5 +46,14 @@ test('replaces the first parsed key, removes duplicates and preserves unrelated 
   upsertEnvVar(file, 'TOKEN', 'a=b"c');
   expect(fs.readFileSync(file, 'utf8')).toBe('TOKEN=a=b"c\n# keep\nOTHER = value\n');
   expect(readChannelToken(path.join(root, '.hermit'), 'demo', {}, 'TOKEN')).toBe('a=b"c');
+  // An eval run must not reach a real chat.
+  const env = { ...process.env };
+  try {
+    for (const key of ['HERMIT_RESIDENT', 'HERMIT_MANAGED', 'CLAUDE_JOB_DIR']) delete process.env[key];
+    process.env.EVAL_HERMIT_RESIDENT = '1';
+    expect(readChannelToken(path.join(root, '.hermit'), 'demo', {}, 'TOKEN')).toBeNull();
+    process.env.HERMIT_RESIDENT = '1';
+    expect(readChannelToken(path.join(root, '.hermit'), 'demo', {}, 'TOKEN')).toBe('a=b"c');
+  } finally { process.env = env; }
   expect(fs.statSync(file).mode & 0o777).toBe(0o600);
 });

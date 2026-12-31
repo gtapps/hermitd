@@ -7,11 +7,11 @@ import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { hostRules, openToWords, ruleFor, toolGrants, type Place } from './access';
 import { rulesFor } from './bash-rules';
-import { agentId } from './cc-compat';
+import { agentId, unattendedSession } from './cc-compat';
 import { cachedParentChat } from './channel-chats';
 import { isPlainObject } from './config-read';
 import { parseKey } from './conversation-key';
-import { access, hermitDir, isInjected, othersWrote, unattendedSession, verdictOf, type RoutineOrigin } from './turn-origin';
+import { access, hermitDir, isInjected, othersWrote, verdictOf, type RoutineOrigin } from './turn-origin';
 import { innerCommand } from './watch-text';
 
 type Json = any;

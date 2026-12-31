@@ -1068,3 +1068,12 @@ export {
   // Capability sniff
   ccVersion,
 };
+
+/** The always-on agent's own session, or a background one. Any other was opened by hand, which takes access to the host. */
+export const unattendedSession = (): boolean => process.env.HERMIT_MANAGED === '1' || !!process.env.CLAUDE_JOB_DIR;
+
+/**
+ * A `claude plugin eval` run, where no channel can deliver a message, so a bare envelope counts as from the sender it names.
+ * Never an agent at work: the launcher marks its sessions and unsets the eval variable, and so do the reviews it starts.
+ */
+export const evalRun = (): boolean => process.env.EVAL_HERMIT_RESIDENT === '1' && process.env.HERMIT_RESIDENT !== '1' && !unattendedSession();

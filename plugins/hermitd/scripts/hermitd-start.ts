@@ -976,6 +976,8 @@ export function buildLaunchEnv(stale: string[], forwarded: string[], env: NodeJS
     const val = env[v];
     if (val !== undefined) content += `export ${v}=${shlexQuote(val)}\n`;
   }
+  // Last, so neither `config.env` nor the tmux server can make a live agent read as an eval run.
+  content += 'unset EVAL_HERMIT_RESIDENT\n';
   return content;
 }
 
@@ -1770,6 +1772,7 @@ async function main(): Promise<void> {
     writeRuntimeJson({ ...(readRuntimeJson() ?? {}), last_start_error: null, last_start_error_notified: null });
     notifyBypassUnaccepted(config);
     delete process.env.HERMIT_MANAGED;
+    delete process.env.EVAL_HERMIT_RESIDENT;
     process.env.HERMIT_RESIDENT = '1';
     execvp(cmd);
   }
@@ -1929,6 +1932,7 @@ async function main(): Promise<void> {
     writeRuntimeJson(stale);
     writeRuntimeJson({ ...(readRuntimeJson() ?? {}), last_start_error: null, last_start_error_notified: null });
     delete process.env.HERMIT_MANAGED;
+    delete process.env.EVAL_HERMIT_RESIDENT;
     process.env.HERMIT_RESIDENT = '1';
     // The watchdog leaves the foreground session alone while it runs. Once it ends, hand the
     // agent back, unless another start took over, an earlier foreground session may still be open,

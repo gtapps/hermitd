@@ -460,7 +460,7 @@ exit 0
 
   const auditSettings = '{"disableAllHooks":true,"permissions":{"deny":["Read(.env*)"]}}';
   const auditLine = (install: string, prompt: string, tail = '') =>
-    `exec -T -e HERMIT_PLUGIN_ROOT=${install} hermit env -u HERMIT_RESIDENT -u HERMIT_MANAGED claude -p ${prompt}`
+    `exec -T -e HERMIT_PLUGIN_ROOT=${install} hermit env -u HERMIT_RESIDENT -u HERMIT_MANAGED -u EVAL_HERMIT_RESIDENT claude -p ${prompt}`
     + ` --restricted --plugin-dir ${install} --add-dir ${install}/skills/hermit-audit --permission-mode dontAsk`
     + ` --tools Read,Grep,Glob,Bash --allowedTools Bash(.hermit/bin/hermitd-run hermit-audit *)`
     + ` --strict-mcp-config --no-session-persistence --settings ${auditSettings} --max-turns 40 --output-format json${tail}`;

@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { accessPolicy, admitted, may, type AccessPolicy, type Sender, type Verdict } from './access';
-import { agentId, hermitDir as resolveHermitDir, readTurn, readWideTurn, transcriptPath, dispatchIndex, dispatchTool, isTurnBoundary, turnPromptText } from './cc-compat';
+import { agentId, evalRun, hermitDir as resolveHermitDir, readTurn, readWideTurn, transcriptPath, dispatchIndex, dispatchTool, isTurnBoundary, turnPromptText, unattendedSession } from './cc-compat';
 import { cachedParentChat } from './channel-chats';
 import { parseChannelEnvelope, type ChannelEnvelope } from './channel-envelope';
 import { readConfigOrNull } from './config-read';
@@ -107,9 +107,6 @@ function handedBack(origin: RoutineOrigin, joined: boolean): RoutineOrigin {
   return origin.kind === 'terminal' ? { kind: 'terminal', proven: false, by } : { ...origin, proven: origin.proven && !joined, wake: true, by };
 }
 
-/** The always-on agent's own session, or a background one. Any other was opened by hand, which takes access to the host. */
-export const unattendedSession = (): boolean => process.env.HERMIT_MANAGED === '1' || !!process.env.CLAUDE_JOB_DIR;
-
 /**
  * Text a person typed in an app that leaves the stamp off, as those built on the SDK do. Counts only in a session
  * opened by hand, and never for a routine's own line or a frame Claude Code or another session wrote.
@@ -175,7 +172,7 @@ function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: numbe
   if (env) {
     if (!admitted(config, env.sourceKey, env.userId)) return { kind: 'unknown' };
     // Another session can post text that looks like a channel message.
-    const forged = opener?.origin?.kind !== 'channel';
+    const forged = opener?.origin?.kind !== 'channel' && !evalRun();
     return { kind: 'channel', key: conversationKey(env.sourceKey, env.chatId, env.thread),
       sender: { ...senderOf(env), alone: !joined }, joined, forged, proven: !joined && !forged };
   }
