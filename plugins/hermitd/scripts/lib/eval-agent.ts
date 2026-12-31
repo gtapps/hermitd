@@ -145,6 +145,8 @@ export function seedConfig(config: Json, ids: IdMap, version: string): { config:
     ...Object.fromEntries(kept.map(key => [key, ids.value(config[key])])),
     ...(isDict(config.chat_grants) && { chat_grants: Object.fromEntries(Object.entries(config.chat_grants).map(([chat, rules]) => [ids.chat(chat), ids.value(rules)])) }),
     ...(isDict(config.routes) && { routes: Object.fromEntries(Object.entries<Json>(config.routes).map(([name, route]) => [name, typeof route?.to === 'string' ? { ...route, to: ids.chat(route.to) } : route])) }),
+    // The startup text tells the agent how to deliver a page.
+    ...(config.artifacts?.delivery != null && { artifacts: { delivery: config.artifacts.delivery } }),
     channels: { [EVAL_CHANNEL]: { allowed_users: [...allowed], operators: [...operators], ...(instructions.length && { instructions }) }, [OFF_CHANNEL]: { enabled: false } },
     _hermit_versions: { hermitd: version },
   };

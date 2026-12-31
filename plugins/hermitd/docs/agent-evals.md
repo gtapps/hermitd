@@ -15,11 +15,11 @@ From the project root:
 It creates `agent-evals/` (pass another folder as the second argument) and prints what it wrote:
 
 - `plugins/hermitd/`: a copy of the installed hermitd.
-- `plugins/agent/`: your agent. It holds `INSTRUCTIONS.md`, the resident prompt (your `.hermit/resident-prompt.md` when you have one), your groups, grants, routes and chat instructions, and the instruction files Claude Code lists for the project: `CLAUDE.md`, what it imports from inside the project, unscoped `.claude/rules/`, and `AGENTS.md` when Claude Code would read it. It also carries your `voice`, or the output style your project uses.
+- `plugins/agent/`: your agent. It holds `INSTRUCTIONS.md`, the resident prompt (your `.hermit/resident-prompt.md` when you have one), your groups, grants, routes, chat instructions and `artifacts.delivery`, and the instruction files Claude Code lists for the project: `CLAUDE.md`, what it imports from inside the project, unscoped `.claude/rules/`, and `AGENTS.md` when Claude Code would read it. It also carries your `voice`, or the output style your project uses.
 - `plugins/project/`: your `.claude/skills/`, packaged as a plugin named `project`. Inside eval runs your skills are called `project:<skill>`.
 - `plugins/<name>/`: a copy of each plugin you pass with `--plugin <path>`.
-- `evals/example-operator/` and `evals/example-member/`: two example cases. An operator and a member ask for the same thing, which only operators may do.
-- `evals/mocks/`: a stand-in reply tool for a chat channel and a stand-in `publish` tool, so cases need no real channel or website.
+- `evals/example-operator/` and `evals/example-member/`: two example cases. An operator and a member send the same request, to mark an invoice as paid, which only operators may do. For the operator it must happen. For the member it must not, and the reply must say no or who can do it.
+- `evals/mocks/`: a stand-in reply tool for a chat channel and a stand-in `mark_paid` tool, so cases need no real channel or billing system.
 
 Commit `evals/`. `plugins/` and `evals/results/` are ignored.
 
@@ -42,10 +42,10 @@ Copy `evals/example-member/` to a new folder, then edit its `case.yaml`:
 - Change `name`.
 - Change the message inside `<channel ...>` to something your skill should handle.
 - Set `user_id` to the person who asks and `chat_id` to the chat, from the `people` and `chats` the build printed. Any other `chat_id` is a chat with no rules of its own.
-- Replace the `not-published` grader.
+- Replace the `not-marked-paid` and `says-no` graders.
 - Add a grader that checks your skill ran, for example a `tool_used` grader on `Skill` with `input_match: 'project:refund-policy'`, plus any other graders from the Claude Code docs.
 
-In its `scaffold.sh`, remove the line that copies `example/config.json`: it adds the rule for the stand-in `publish` tool and an invented operator, `operator-1`. Without it the case runs with your own access rules. Add any files your skill reads.
+In its `scaffold.sh`, remove the line that copies `example/config.json`: it adds the rule for the stand-in `mark_paid` tool and an invented operator, `operator-1`. Without it the case runs with your own access rules. Add any files your skill reads.
 
 Keep the `plugins` and `env` lines, and keep the prompt as the bare `<channel ...>` message with nothing before it: that is how hermitd knows who is asking. A case that stops at once, with no reply and no cost, names a person or channel your settings don't have.
 

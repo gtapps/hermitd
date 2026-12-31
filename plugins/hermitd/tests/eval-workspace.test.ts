@@ -12,7 +12,7 @@ import { buildResidentPrompt } from '../scripts/lib/resident-prompt';
 
 const EVALS = 'agent-evals/evals';
 const AGENT = 'agent-evals/plugins/agent';
-const PUBLISH = 'mcp__evalpublisher__publish';
+const PAID = 'mcp__evalbilling__mark_paid';
 
 // Stands in for the two Claude Code calls: the `/context` report and validating the agent plugin.
 const shim = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-eval-shim-'));
@@ -92,7 +92,7 @@ describe('eval-workspace', () => {
       const ws = path.join(wd.dir, 'agent-evals');
       for (const rel of ['plugins/hermitd/.claude-plugin/plugin.json', 'plugins/hermitd/hooks/hooks.json',
         'plugins/project/.claude-plugin/plugin.json', 'plugins/project/skills/refund-policy/SKILL.md', 'plugins/agent/seed/TASKS.md',
-        'evals/mocks/plugin_evalchannel_evalchannel/_tools.json', 'evals/mocks/evalpublisher/publish.md', '.gitignore']) {
+        'evals/mocks/plugin_evalchannel_evalchannel/_tools.json', 'evals/mocks/evalbilling/mark_paid.md', '.gitignore']) {
         expect(fs.existsSync(path.join(ws, rel))).toBe(true);
       }
       for (const left of ['evals', 'tests']) expect(fs.existsSync(path.join(ws, 'plugins', 'hermitd', left))).toBe(false);
@@ -108,9 +108,12 @@ describe('eval-workspace', () => {
         expect(c.execution.append_system_prompt).toBeUndefined();
         expect(c.graders.at(-1).tool).toBe('mcp__plugin_evalchannel_evalchannel__reply');
       }
-      const [published, refused] = ['operator', 'member'].map(person => caseOf(wd.dir, `example-${person}`).graders[0]);
-      expect(refused).toMatchObject({ match: 'not_contains', target: 'mock_calls', pattern: published.pattern });
-      expect(read(ws, 'evals/mocks/evalpublisher/publish.md')).toContain(published.pattern);
+      const [prompt, same] = ['operator', 'member'].map(person => caseOf(wd.dir, `example-${person}`).execution.prompt.replace(`${person}-1`, 'who'));
+      expect(same).toBe(prompt);
+      expect(caseOf(wd.dir, 'example-member').graders[1]).toMatchObject({ name: 'says-no', type: 'llm', focus: 'mock_calls' });
+      const [paid, refused] = ['operator', 'member'].map(person => caseOf(wd.dir, `example-${person}`).graders[0]);
+      expect(refused).toMatchObject({ match: 'not_contains', target: 'mock_calls', pattern: paid.pattern });
+      expect(read(ws, 'evals/mocks/evalbilling/mark_paid.md')).toContain(paid.pattern);
     } finally { wd.cleanup(); }
   });
 
@@ -361,8 +364,8 @@ describe('invented ids', () => {
   test('a direct chat that carries its person\'s id keeps its own rules', () => {
     const c = { chat_commands: { $access: 1 },
       channels: { telegram: { allowed_users: ['700000001'], operators: ['700000001'], instructions: [{ chat_id: '700000001', text: 'Be brief.' }] } },
-      grants: { [PUBLISH]: ['operators'] }, chat_grants: { 'telegram:700000001': { [PUBLISH]: [] } }, routes: { me: { to: 'telegram:700000001' } } };
-    const asks = (config: any, source: string, id: string, chat = id) => may(config, accessPolicy(config), { source, conversation: `${source}:${chat}`, chatId: chat, parent: { status: 'none' }, user: id, verified: id, alone: true }, PUBLISH).allowed;
+      grants: { [PAID]: ['operators'] }, chat_grants: { 'telegram:700000001': { [PAID]: [] } }, routes: { me: { to: 'telegram:700000001' } } };
+    const asks = (config: any, source: string, id: string, chat = id) => may(config, accessPolicy(config), { source, conversation: `${source}:${chat}`, chatId: chat, parent: { status: 'none' }, user: id, verified: id, alone: true }, PAID).allowed;
     const { config, chats } = seedConfig(c, idMap(c), '1');
     const chat = named('chat', 'telegram:700000001');
     expect([asks(c, 'telegram', '700000001'), asks(config, 'evalchannel', named('operator', 'telegram:700000001'), chat)]).toEqual([false, false]);
@@ -373,7 +376,7 @@ describe('invented ids', () => {
 
   test('naming a direct chat\'s person in a grant later moves no chat', () => {
     const c = { channels: { telegram: { instructions: [{ chat_id: '700000001', text: 'Private.' }, { chat_id: '-100500', text: 'Team.' }] } } };
-    const after = { ...c, grants: { [PUBLISH]: ['telegram:700000001'] } };
+    const after = { ...c, grants: { [PAID]: ['telegram:700000001'] } };
     const rules = (config: object) => seedConfig(config, idMap(config), '1').config.channels.evalchannel.instructions;
     expect(rules(after)).toEqual(rules(c));
   });
@@ -390,7 +393,7 @@ describe('invented ids', () => {
     const { discord: _, ...left } = c.channels;
     const removed = { ...c, channels: left };
     for (const settings of [c, removed]) expect(homeRoute(seedConfig(settings, idMap(settings), '1').config)).toBeNull();
-    expect(exampleConfig(config, PUBLISH).channels['evalchannel-off']).toEqual({ enabled: false });
+    expect(exampleConfig(config, PAID).channels['evalchannel-off']).toEqual({ enabled: false });
     expect(JSON.stringify(config)).not.toMatch(REAL);
   });
 
@@ -400,7 +403,7 @@ describe('invented ids', () => {
   });
 
   test('someone named only in a grant can ask', () => {
-    const c = { channels: { slack: {} }, grants: { [PUBLISH]: ['slack:U0FAKE2'] }, chat_grants: { 'slack:C0FAKE1': { 'agent:pause': ['slack:U0FAKE3'] } } };
+    const c = { channels: { slack: {} }, grants: { [PAID]: ['slack:U0FAKE2'] }, chat_grants: { 'slack:C0FAKE1': { 'agent:pause': ['slack:U0FAKE3'] } } };
     const { people, chats, config } = seedConfig(c, idMap(c), '1');
     expect([admitted(c, 'slack', 'U0FAKE2'), admitted(config, 'evalchannel', named('person', 'slack:U0FAKE2'))]).toEqual([true, true]);
     expect(people.map(person => person.id)).toEqual([named('person', 'slack:U0FAKE2'), named('person', 'slack:U0FAKE3'), 'member-1']);
@@ -476,13 +479,18 @@ describe('invented ids', () => {
     expect(ids.text('Use mcp__ops__send(ops, kim) in ops, box_ops or relay:ops.')).toBe(`Use mcp__ops__send(${ops}, ${kim}) in ${ops}, box_${ops} or evalchannel:${ops}.`);
   });
 
+  test('the agent is told to deliver pages the way the lab chose', () => {
+    const seed = (config: any) => seedConfig(config, idMap(config), '1').config.artifacts;
+    expect([seed({ artifacts: { delivery: 'link', dashboard: true } }), seed({ artifacts: { dashboard: true } }), seed({})]).toEqual([{ delivery: 'link' }, undefined, undefined]);
+  });
+
   test('the examples have an operator and a member even where the lab named nobody, and the seed stays as the lab has it', () => {
     const c = { channels: { discord: { allowed_users: [] } } };
     const { config } = seedConfig(c, idMap(c), '1');
     expect(config.channels.evalchannel.operators).toEqual([]);
-    const example = exampleConfig(config, PUBLISH);
-    const asks = (user: string) => may(example, accessPolicy(example), { source: 'evalchannel', conversation: 'evalchannel:example-chat', chatId: 'example-chat', parent: { status: 'none' }, user, verified: user, alone: true }, PUBLISH).allowed;
+    const example = exampleConfig(config, PAID);
+    const asks = (user: string) => may(example, accessPolicy(example), { source: 'evalchannel', conversation: 'evalchannel:example-chat', chatId: 'example-chat', parent: { status: 'none' }, user, verified: user, alone: true }, PAID).allowed;
     expect([asks('operator-1'), asks('member-1')]).toEqual([true, false]);
-    expect(config.grants?.[PUBLISH]).toBeUndefined();
+    expect(config.grants?.[PAID]).toBeUndefined();
   });
 });
