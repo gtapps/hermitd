@@ -528,30 +528,45 @@ describe('ACP adapter', () => {
     const a = await adapter([], 2);
     const updates = () => a.lines.filter(m => m.method === 'session/update').map(m => m.params.update);
     expect(await sendPlan(a)).toEqual({ ok: true });
-    await a.next(m => m.params?.update.state === 'idle');
-    expect(updates()).toEqual([{ sessionUpdate: 'state_update', state: 'running' }, planUpdate(entries), { sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' }]);
     a.write({ jsonrpc: '2.0', id: 2, method: 'session/prompt', params: { sessionId: a.sid, prompt } });
     await a.next(m => m.id === 2);
+    // Between prompts the list arrives alone, without a state change.
+    expect(updates()[0]).toEqual(planUpdate(entries));
+    expect(updates()[1].sessionUpdate).toBe('user_message');
     expect(await sendPlan(a, [])).toEqual({ ok: true });
     await a.next(m => m.params?.update.plan?.entries.length === 0);
-    // The open prompt stays open.
     expect(updates().at(-1)).toEqual(planUpdate([]));
-    expect(await (await a.api('GET', '/status')).json()).toMatchObject({ open_turns: 1 });
+    // The open prompt still waits for its answer.
+    expect(await (await a.api('POST', '/idle')).json()).toMatchObject({ ended: 0 });
     expect(await sendPlan(a, items, 'acp:gone')).toEqual({ ok: false, error: 'inactive_session' });
     for (const bad of [null, [{ text: ' ', status: 'pending' }], [{ text: 'x', status: 'done' }]])
       expect(await sendPlan(a, bad)).toEqual({ ok: false, error: 'invalid_plan' });
+    a.write({ jsonrpc: '2.0', id: 3, method: 'session/close', params: { sessionId: a.sid } });
+    await a.next(m => m.id === 3);
+    expect(await sendPlan(a)).toEqual({ ok: false, error: 'inactive_session' });
     await a.close();
   });
 
-  test('a task list waits for an open prompt on v1 and with hold', async () => {
-    for (const [version, args] of [[1, []], [2, ['--late-results=hold']]] as const) {
-      const a = await adapter([...args], version);
-      expect(await sendPlan(a)).toEqual({ ok: false, error: 'no_open_turn' });
-      a.write({ jsonrpc: '2.0', id: 2, method: 'session/prompt', params: { sessionId: a.sid, prompt } });
-      await (await a.api('GET', '/events?wait=2')).json();
+  test('a task list needs an open prompt only on v1', async () => {
+    const a = await adapter();
+    expect(await sendPlan(a)).toEqual({ ok: false, error: 'no_open_turn' });
+    a.write({ jsonrpc: '2.0', id: 2, method: 'session/prompt', params: { sessionId: a.sid, prompt } });
+    await (await a.api('GET', '/events?wait=2')).json();
+    expect(await sendPlan(a)).toEqual({ ok: true });
+    expect((await a.next(m => m.params?.update?.sessionUpdate === 'plan')).params.update).toEqual({ sessionUpdate: 'plan', entries });
+    await a.close();
+    const held = await adapter(['--late-results=hold'], 2);
+    expect(await sendPlan(held)).toEqual({ ok: true });
+    await held.close();
+  });
+
+  test('a task list leaves a wake turn open for its notice', async () => {
+    for (const version of [1, 2]) {
+      const a = await adapter([], version);
+      a.write({ jsonrpc: '2.0', id: 2, method: 'session/prompt', params: { sessionId: a.sid, prompt: [{ type: 'text', text: '!relay-wake abcdefgh' }] } });
+      if (version === 2) await a.next(m => m.id === 2);
       expect(await sendPlan(a)).toEqual({ ok: true });
-      const sent = (await a.next(m => m.params?.update?.sessionUpdate?.startsWith('plan'))).params.update;
-      expect(sent).toEqual(version === 1 ? { sessionUpdate: 'plan', entries } : planUpdate(entries));
+      expect(await (await a.api('POST', '/send', { chat_id: `acp:${a.sid}`, text: 'notice', wake: 'abcdefgh' })).json()).toMatchObject({ ok: true });
       await a.close();
     }
   });

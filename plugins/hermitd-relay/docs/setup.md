@@ -145,7 +145,7 @@ T3 Code can launch the ACP adapter to talk to a resident. That connection carrie
 The agent can keep a task list in an ACP chat with its `update_plan` tool: what waits for you, what runs and what is done. ACP clients decide whether and where to show it.
 
 - In T3 Code on web and desktop, right-click the thread details card at the top right and turn on **Agent tasks**. The list then stays beside the chat.
-- On ACP v2 with the default `--late-results=auto`, the list also changes between messages. On ACP v1, or with `hold` or `out-route`, it changes only while the agent answers you.
+- On ACP v2, the list also changes between messages while the session is open. On ACP v1, it changes only while the agent answers you.
 - T3 Code counts each change between messages as a finished turn: it marks the chat **Done** and shows items in progress as pending.
 - The list is only as current as the agent keeps it. OpenClaw chats have no task list.
 

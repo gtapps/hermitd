@@ -552,13 +552,10 @@ const routes = {
       return { ok: false, error: "invalid_plan" };
     const entries = b.items.map(i => ({ content: i.text, priority: "medium", status: i.status }));
     if (v2 && !sessions.has(sid)) return { ok: false, error: "inactive_session" };
-    const idle = !turns.has(sid) && !wakes.has(sid);
-    // Like a late result, an update between prompts needs v2 and the default --late-results=auto.
-    if (idle && !(v2 && LATE_RESULTS === "auto")) return { ok: false, error: "no_open_turn" };
-    if (idle) running(sid);
+    // v2 allows background updates while idle, without a state change. v1 shows them only in a prompt.
+    if (!v2 && !turns.has(sid) && !wakes.has(sid)) return { ok: false, error: "no_open_turn" };
     // One ID for the whole session, so the client replaces the list instead of adding another.
     update(sid, v2 ? { sessionUpdate: "plan_update", plan: { type: "items", planId: "tasks", entries } } : { sessionUpdate: "plan", entries });
-    if (idle) update(sid, { sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" });
     return { ok: true };
   },
   "POST /permission": (url, body, res) => requestPermission(body, res),
