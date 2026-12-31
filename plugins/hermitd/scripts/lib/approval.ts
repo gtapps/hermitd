@@ -714,7 +714,7 @@ const inProject = (project: string, command: string): string => `\`cd ${shellQuo
 
 // Escape what hides or reorders text, and the spaces that end a changed line: they can change a script.
 // The diff is text the agent wrote, so backslashes before an escape, or before a typed x or u, are doubled.
-const hiddenText = /(?<!\\)(?:(\\*)([\x00-\x08\x0b-\x1f\x7f-\x9f]|(?! )[\p{Cf}\p{Z}]|(?<![ \t])[ \t]+(?=\n|$)(?<=(?:^|\n)[+-][^\n]*))|\\+(?=[xu]))/gu;
+const hiddenText = /(?<!\\)(?:(\\*)([\x00-\x08\x0b-\x1f\x7f-\x9f]|(?! )[\p{Cf}\p{Z}]|(?<![ \t])[ \t]+(?=\r?(?:\n|$))(?<=(?:^|\n)[+-][^\n]*))|\\+(?=[xu]))/gu;
 const visiblePreview = (text: string): string =>
   text.replace(hiddenText, (run, slashes, char) => char === undefined ? run + run : slashes + slashes + [...char].map(escapeChar).join(''));
 

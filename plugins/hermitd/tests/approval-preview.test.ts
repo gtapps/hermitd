@@ -255,6 +255,7 @@ test('a typed escape never looks like the character a preview escapes', async ()
     expect(shown('echo a' + typed)).not.toBe(shown('echo a' + real));
   }
   expect(shown('echo a ')).toBe('+echo a\\x20');
+  expect(shown('echo a \t\r')).toBe('+echo a\\x20\\x09\\x0d');
   expect(shown('echo a\\x20')).toBe('+echo a\\\\x20');
   expect(shown('echo "a\\n" \\')).toBe('+echo "a\\n" \\');
 });
