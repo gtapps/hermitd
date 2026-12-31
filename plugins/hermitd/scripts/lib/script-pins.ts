@@ -1,7 +1,7 @@
 // Script pins: the reviewed text of every script the agent runs unattended from config.
 //
 // A routine gate (`routines[].precheck`), a channel `send_script`, a script chat command
-// (`chat_commands.<name>.script`), a doctor check (`doctor.checks[].script`), a watch (`monitors[]`, its command with the
+// (`chat_commands.<name>.script`), a doctor check (`doctor.checks[].script`), the lab's transcription engine (`.hermit/transcribe`), a watch (`monitors[]`, its command with the
 // script it starts, lib/watch-text.ts) and an agent mod (`.claude/mods/<name>`, pinned as its whole folder, lib/mod-bundle.ts) run with no model and no permission check in the loop, so the
 // only review their text gets is when it is saved. A pin records the hash of the text that was reviewed: through the classifier
 // when `script-save` carried it in a Bash call, through a headless review when the file
@@ -322,7 +322,7 @@ export function doctorChecks(config: Json): Json[] {
   return Array.isArray(checks) ? checks.filter(c => typeof c?.script === 'string' && c.script.trim()) : [];
 }
 
-/** Every configured gate, send, command, doctor check and lab skill script, every watch and every listed agent mod, by pin key. */
+/** Every configured gate, send, command, doctor check and lab skill script, the lab's transcription engine, every watch and every listed agent mod, by pin key. */
 export function configuredScripts(config: Json, hermitDir: string): Map<string, PinKind> {
   const out = new Map<string, PinKind>();
   const projectRoot = path.dirname(path.resolve(hermitDir));
@@ -344,6 +344,10 @@ export function configuredScripts(config: Json, hermitDir: string): Map<string, 
   }
   for (const check of doctorChecks(config)) {
     const key = pinKey(hermitDir, check.script);
+    if (key && !out.has(key)) out.set(key, 'check');
+  }
+  if (fs.existsSync(path.join(hermitDir, 'transcribe'))) {
+    const key = pinKey(hermitDir, path.resolve(hermitDir, 'transcribe'));
     if (key && !out.has(key)) out.set(key, 'check');
   }
   for (const script of Object.keys(accessPolicy(config).skill_actions)) {

@@ -6,12 +6,14 @@ import { hermitDir } from './lib/cc-compat';
 import { readConfigOrNull, readSettledConfig } from './lib/config-read';
 import { getEnabledChannels } from './lib/channel-config';
 import { channelStateDir } from './lib/channel-token';
-import { enrichInbound } from './lib/channel-log';
+import { enrichInbound, inboundRow, savedTranscript } from './lib/channel-log';
 import { sendToChannel } from './lib/channel-send';
 import { loadMessages } from './lib/messages';
 import { isContainer } from './lib/container';
+import { operatorScriptEnv, spawnScript } from './lib/routines/gate';
+import { TRANSCRIBABLE } from './lib/voice-note';
 import { TRANSCRIPTION_PINS } from './lib/transcription-pins';
-import { ensureModels, installedEngine, installEngine, missingCpuFlags, processFailureDetail, remaining, transcriptionDir, TRANSCRIPTION_MODEL, unsupportedCpuReason, type EngineOptions } from './lib/transcription';
+import { ensureModels, installedEngine, installEngine, missingCpuFlags, ownEngine, processFailureDetail, remaining, transcriptionDir, TRANSCRIPTION_MODEL, unsupportedCpuReason, type EngineOptions } from './lib/transcription';
 
 const STREAM_THRESHOLD_SECONDS = 30;
 
@@ -56,6 +58,8 @@ export function wavDurationSeconds(wavPath: string): number | undefined {
 interface Options {
   dir?: string;
   deadline?: number;
+  /** The message's thread, for a chat with the log off. */
+  thread?: string | null;
   which?: (name: string) => string | null;
   fetch?: typeof fetch;
   env?: Record<string, string | undefined>;
@@ -68,9 +72,11 @@ interface Options {
   arch?: string;
   cpuFlags?: Iterable<string> | null;
 }
-type Result = { status: 'disabled' | 'empty'; path: string }
+/** What the chat got: `partial` is the first parts of a long one, `earlier` a note that was handled before. */
+type Echo = 'sent' | 'off' | 'failed' | 'unsupported' | 'partial' | 'earlier';
+export type Result = { status: 'disabled' | 'empty'; path: string }
   | { status: 'unavailable'; reason: string; path: string }
-  | { status: 'ok'; transcript: string; provider: string; recorded: boolean; echo: 'sent' | 'off' | 'failed' | 'unsupported' }
+  | { status: 'ok'; transcript: string; provider: string; recorded: boolean; echo: Echo }
   | { status: 'ready' | 'disabled' }
   | { error: string };
 function parse(argv: string[]): Record<string, string | boolean> {
@@ -88,7 +94,7 @@ function trustedFile(dir: string, config: any, file: string, channel: string, un
   if (!/^[a-zA-Z0-9_-]+$/.test(channel) || (!unreadable && !getEnabledChannels(config).includes(channel))) throw new Error('channel_not_enabled');
   const name = path.basename(file).toLowerCase();
   if (name.startsWith('.env') || /\.(pem|key)$/.test(name)) throw new Error('forbidden_attachment_name');
-  if (!/\.(ogg|oga|opus|mp3|m4a|mp4|mpeg|mpga|wav|webm|aac|flac|caf)$/i.test(name)) throw new Error('unsupported_audio_extension');
+  if (!TRANSCRIBABLE.test(name)) throw new Error('unsupported_audio_extension');
   const stat = fs.lstatSync(file);
   if (stat.isSymbolicLink() || !stat.isFile()) throw new Error('attachment_not_regular_file');
   const root = fs.realpathSync(channelStateDir(dir, channel, config.channels[channel]));
@@ -119,6 +125,13 @@ export async function transcribe(argv: string[], options: Options = {}): Promise
   } catch (error) { return { result: { error: error instanceof Error ? error.message : String(error) }, exitCode: 1 }; }
   const finish = (result: Result) => ({ result, exitCode: 0 });
   if (raw === null || config.transcription.enabled === false) return finish(args.prepare ? { status: 'disabled' } : { status: 'disabled', path: file });
+  const note = { source: channel, chat_id: chat, message_id: messageId };
+  const earlier = (transcript: string) => finish({ status: 'ok', transcript, provider: 'log', recorded: true, echo: 'earlier' });
+  const saved = args.prepare ? null : savedTranscript(inboundRow(dir, note));
+  if (saved) return earlier(saved);
+  const own = ownEngine(dir);
+  if (own?.held) return finish({ status: 'unavailable', reason: own.held, path: file });
+  if (own && args.prepare) return finish({ status: 'ready' });
   const language = normalizeLanguage((args['--language'] as string | undefined) ?? config.language ?? undefined);
   const which = options.which ?? (name => Bun.which(name));
   const platform = options.platform ?? process.platform;
@@ -150,7 +163,16 @@ export async function transcribe(argv: string[], options: Options = {}): Promise
   let ffmpeg: string | null = null;
   let installed: ReturnType<typeof installedEngine> = null;
   try {
-    try {
+    if (own) {
+      temp = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-transcribe-'));
+      const text = path.join(temp, 'note.txt');
+      // A minute stays for saving and posting.
+      const ran = await spawnScript([own.file, file], engineOptions.projectRoot, operatorScriptEnv(dir),
+        Math.max(1_000, deadline - Date.now() - 60_000), temp, 'transcribe', text);
+      if (!ran.ok) return finish({ status: 'unavailable', reason: `own_engine_failed:${ran.detail}`, path: file });
+      transcript = fs.readFileSync(text, 'utf8').trim();
+      provider = '.hermit/transcribe';
+    } else try {
       remaining(deadline);
       let binary = which('nemo-speech');
       ffmpeg = which('ffmpeg');
@@ -251,19 +273,21 @@ export async function transcribe(argv: string[], options: Options = {}): Promise
   } finally { if (temp) fs.rmSync(temp, { recursive: true }); }
   if (transcript === undefined) return finish({ status: 'unavailable', reason: localReason, path: file });
   if (!transcript) return finish({ status: 'empty', path: file });
-  const recorded = enrichInbound(dir, { source: channel, chat_id: chat, message_id: messageId, transcript }).ok;
-  let echo: 'sent' | 'off' | 'failed' | 'unsupported' = 'off';
+  const row = enrichInbound(dir, { ...note, transcript });
+  if (row.known) return earlier(transcript);
+  let echo: Echo = 'off';
   if (config.transcription.echo !== false) {
     try {
       const result = await (options.send ?? sendToChannel)(dir, loadMessages(dir, config.language).t('transcript_echo', { text: transcript }), {
-        target: { id: channel, chat_id: chat }, sensitive: true, timeoutMs: remaining(deadline, 10_000),
+        target: { id: channel, chat_id: chat, thread: row.thread ?? options.thread }, sensitive: true, timeoutMs: remaining(deadline, 60_000),
       });
       if (result.ok) echo = 'sent';
+      else if (result.partial) echo = 'partial';
       else if (['unsupported_platform', 'no_send_path'].includes(result.error ?? '')) echo = 'unsupported';
       else echo = 'failed';
     } catch { echo = 'failed'; }
   }
-  return finish({ status: 'ok', transcript, provider, recorded, echo });
+  return finish({ status: 'ok', transcript, provider, recorded: row.ok, echo });
 }
 if (import.meta.main) {
   try {

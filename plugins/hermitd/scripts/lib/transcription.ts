@@ -5,6 +5,7 @@ import { TRANSCRIPTION_PINS } from './transcription-pins';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
 import { readSettledConfig } from './config-read';
+import { pinKey, pinState } from './script-pins';
 
 export interface Pin { url: string; checksum: string; requiredCpuFlags?: readonly string[] }
 export interface TranscriptionPins {
@@ -25,6 +26,17 @@ export interface EngineOptions {
 }
 export function transcriptionDir(projectRoot: string): string {
   return path.join(projectRoot, '.claude.local/nemo-speech');
+}
+/**
+ * The lab's own engine, `.hermit/transcribe <audio file>`, which prints the text. It is the only engine while the file
+ * is there. `held` says why it may not run.
+ */
+export function ownEngine(hermitDir: string): { file: string; held?: string } | null {
+  const file = path.join(path.resolve(hermitDir), 'transcribe');
+  if (!fs.lstatSync(file, { throwIfNoEntry: false })) return null;
+  const key = pinKey(hermitDir, file);
+  if (key && pinState(hermitDir, key).state === 'pinned') return { file };
+  return { file, held: '.hermit/transcribe is not the approved text, so it did not run. Undo the change with `script-save restore .hermit/transcribe`, or accept it with `script-save approve .hermit/transcribe`' };
 }
 export function remaining(deadline: number, limit = 300_000): number {
   const ms = deadline - Date.now();
@@ -110,6 +122,8 @@ export interface ReadinessOptions {
 export function readiness(options: ReadinessOptions): { status: 'disabled' | 'ready' | 'first_use' | 'unavailable' | 'unsupported' | 'failed'; reason: string } {
   const enabled = options.enabled ?? readSettledConfig(options.hermitDir ?? path.join(options.projectRoot, '.hermit')).transcription.enabled !== false;
   if (!enabled) return { status: 'disabled', reason: 'Voice-note transcription disabled' };
+  const own = ownEngine(options.hermitDir ?? path.join(options.projectRoot, '.hermit'));
+  if (own) return { status: own.held ? 'unavailable' : 'ready', reason: own.held ?? 'The lab\'s own engine, .hermit/transcribe' };
   const which = options.which ?? (name => Bun.which(name));
   const platform = options.platform ?? process.platform;
   const arch = options.arch ?? process.arch;

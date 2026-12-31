@@ -1483,7 +1483,7 @@ describe('doctor-check', () => {
       'browser-file-guard', 'browser-file-guard', 'browser-file-guard', 'browser-file-guard',
       'settings-gate', 'evolve-handback-gate', 'artifact-backend-guard', 'channel-hook',
       'channel-responder-invoked', 'permission-gate', 'model-switch-gate',
-      'validate-config', 'generate-summary', 'host-questions', 'usage-track', 'user-prompt-pipeline',
+      'validate-config', 'voice-note-hook', 'generate-summary', 'host-questions', 'usage-track', 'user-prompt-pipeline',
       'startup-context', 'stop-pipeline', 'stop-failure-stamp', 'subagent-cost', 'subagent-handback', 'precompact-stamp',
     ].sort());
   });

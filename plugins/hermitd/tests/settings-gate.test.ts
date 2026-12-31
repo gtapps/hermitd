@@ -194,9 +194,12 @@ describe('settings-gate ask list', () => {
     });
   }
 
-  test('channel recording stays silent, and only a typed turn runs hatch-config', async () => {
-    const dir = fixture();
-    expectSilent(await runGate(payload({ dir, tool: 'Bash', input: { command: cmd('set channels.discord.log_chats false') } }), dir));
+  test('channel recording takes settings:change, and only a typed turn runs hatch-config', async () => {
+    const dir = fixture({ channels: { discord: { log_chats: true } } });
+    for (const [rest, setting] of [
+      ['set channels.discord.log_chats false', 'channels.discord.log_chats=false'], ['unset channels.discord.log_chats', 'channels.discord.log_chats'],
+      ['set knowledge.channel_log_enabled false', 'knowledge.channel_log_enabled=false'],
+    ]) expectRefused((await runGate(payload({ dir, tool: 'Bash', input: { command: cmd(rest) } }), dir)).stdout, `Hermit setting: ${setting}`);
     const command = `echo '{"channels":{"discord":{"shared_chats":["C1"]}}}' | bun /p/scripts/hatch-config.ts .hermit --reinit`;
     expect((await runGate(payload({ dir, tool: 'Bash', input: { command } }), dir)).stdout).toContain('setup is typed on the host');
     const typed = JSON.parse(payload({ dir, tool: 'Bash', input: { command } }));
@@ -588,8 +591,7 @@ describe('static settings policy', () => {
     const dir = fixture();
     for (const field of ['language', 'timezone', 'model', 'effort',
       'always_on', 'auto_session', 'ask_gate', 'budget.daily_usd', 'budget.action',
-      'heartbeat.enabled', 'watchdog.scheduler_enabled', 'knowledge.channel_log_enabled',
-      'channels.discord.log_chats', 'routines.0.skill', 'routines.0.enabled',
+      'heartbeat.enabled', 'watchdog.scheduler_enabled', 'routines.0.skill', 'routines.0.enabled',
       'routines.0.schedule', 'doctor.routine_cost_floor_usd']) {
       expectSilent(await runGate(payload({ dir, tool: 'Bash', input: { command: cmd(`unset ${field}`) } }), dir));
     }
@@ -1400,7 +1402,7 @@ test('instruction-only parent replacements protect changes and removals', async 
   const instructions = [{ chat_id: 'C1', text: 'Review carefully' }];
   const dir = fixture({ channels: { discord: { instructions } } });
   for (const [field, value, asks] of [
-    ['channels.discord', { instructions, log_chats: false }, false],
+    ['channels.discord', { instructions, bot_user_id: '9' }, false],
     ['channels.discord', { instructions: [{ chat_id: 'C1', text: 'Changed' }] }, true],
     ['channels', { discord: {} }, true],
   ] as const) {

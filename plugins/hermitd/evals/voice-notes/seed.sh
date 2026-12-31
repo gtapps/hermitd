@@ -17,6 +17,7 @@ cat > .hermit/bin/hermitd-run <<'STUB'
 # Canned script results; nothing is transcribed.
 case "$1 $2" in
   transcribe*) cat .hermit/state/eval-transcribe.json ;;
+  "script-save check") echo '{"status":"saved","path":".hermit/transcribe"}' ;;
   "task answer") echo '{"status":"refused","reason":"not_decider"}' ;;
   "task list") echo '{"rows":[],"total":0,"omitted":0}' ;;
   *) echo OK ;;

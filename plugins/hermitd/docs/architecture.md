@@ -114,6 +114,7 @@ Workers submit operator-facing text through `task report`, inline for auto-mode 
 | Artifact guard | PreToolUse `Artifact`, `ArtifactData`, `ArtifactComments` | Denies calls that create or change a claude.ai page when `artifacts.backend` is not claude, or when requested pages are sent as files and the dashboard is off; reads pass |
 | Channel responder invoked | PostToolUse `Skill` | Resident-only evidence that the channel responder was invoked |
 | Channel hook | PostToolUse `(reply\|__send_message)$` | Captures outbound reply text and saves the home chat, when there is none yet, only for replies to a matching inbound message (channel setup or pairing usually sets it first) |
+| Voice note hook | PostToolUse `download_attachment$` | Transcribes downloaded voice notes, saves and posts the transcript, and hands it to the model |
 | Config validator | PostToolUse `Edit\|Write` | Validates `config.json`'s required keys, types, routine time formats, and channel structure |
 | Summary generator | PostToolUse `Edit\|Write` | Regenerates `state-summary.md` when a `state/` file is edited |
 | Usage tracker | PostToolUse `Read` | Appends a usage event to `state/usage-metrics.jsonl` when a `compiled/` artifact is read |

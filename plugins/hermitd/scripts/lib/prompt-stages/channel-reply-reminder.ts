@@ -9,7 +9,8 @@
 // own try/catch, and a logging failure never affects the reminder.
 
 import { clip, clipMiddle, safeForLLM, safeForLLMMultiline } from '../sanitize';
-import { logMessage, isLoggingEnabled, unaddressedSince, historyBeforeReset } from '../channel-log';
+import { logMessage, isLoggingEnabled, unaddressedSince, historyBeforeReset, NO_TRANSCRIPT } from '../channel-log';
+import { audioCount } from '../voice-note';
 import path from 'node:path';
 import { readJson } from '../cli';
 import { isPaused } from '../pause';
@@ -112,7 +113,7 @@ export function capture(ctx: StageContext, envelope: ChannelEnvelope, passive: b
     verified_id: envelope.verifiedUserId,
     message_id: envelope.messageId,
     thread: envelope.thread,
-    text: envelope.body,
+    text: envelope.body + (config?.transcription?.enabled === false ? '' : NO_TRANSCRIPT.repeat(audioCount(envelope))),
     ts: envelope.ts ?? undefined,
   });
   if (!result.ok) {
