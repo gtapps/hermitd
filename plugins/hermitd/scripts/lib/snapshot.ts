@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CLAUDE_STATE_RE, LEFTOVER_DIRS, STATE, WORKTREES, claudeFiles, ownPaths } from './backup';
+import { CLAUDE_STATE_RE, LEFTOVER_DIRS, STATE, WORKTREES, ownPaths } from './backup';
 import { memoryLocation, transcriptPathKey } from './cc-compat';
 import { copyLog } from './channel-log';
 import { TOKEN_FILENAME } from './setup-token';
@@ -62,38 +62,30 @@ export function latestSnapshot(configDir: string, root: string): string | null {
 
 /** Why a path is not in the backup file. */
 export type LeftOutReason = 'can_be_installed_again' | 'helper_checkout' | 'git_history' | 'own_repository' | 'over_100_mb'
-  | 'not_a_file' | 'broken_link' | 'claude_sign_in' | 'claude_transcripts' | 'nightly_copies' | 'git_in_another_folder' | 'git_borrows_objects';
+  | 'not_a_file' | 'broken_link' | 'claude_state' | 'conversations' | 'nightly_copies' | 'git_in_another_folder' | 'git_borrows_objects';
 export interface LeftOut { path: string; reason: LeftOutReason }
 
 /** Real folders and files in the backup file, also when the agent has a link there: a restore changes what is in them. */
 export const NEVER_LINKS = ['.hermit', '.hermit/config.json', '.claude', STATE, '.hermit/bin', '.hermit/memory-mirror', '.hermit/memory-mirror/memory', '.hermit/claude-settings.json', '.claude/settings.local.json'];
 
-/** What a Claude Code config folder may not put in the file, by name, or null when `dir` is not one. An agent can hold more than the one it uses. */
-function claudeConfigFiles(dir: string, names: string[]): Map<string, LeftOutReason> | null {
-  const signIn = names.filter(name => name === '.credentials.json' || name === TOKEN_FILENAME || CLAUDE_STATE_RE.test(name));
-  const chats = names.filter(name => name === 'projects' || name === 'history.jsonl');
-  // Another program can have a `.credentials.json` too.
-  if (!signIn.length || (!chats.length && path.basename(dir) !== '.claude')) return null;
-  return new Map<string, LeftOutReason>([...signIn.map(name => [name, 'claude_sign_in'] as const), ...chats.map(name => [name, 'claude_transcripts'] as const),
-    ['backups', 'claude_sign_in'], ['hermit-backups', 'nightly_copies']]);
-}
-
 /** Collects entries under an agent's folder. `file` is for the backup file: it follows NEVER_LINKS and says what it leaves out. */
 function walker(root: string, configDir: string, file: boolean) {
   // An agent folder can hold the config folder itself, or a link to it, so both sides are real paths.
   const realConfig = fs.existsSync(configDir) ? fs.realpathSync(configDir) : path.resolve(configDir);
-  const skipFiles = new Map<string, LeftOutReason>([
-    [path.join(realConfig, 'hermit-backups'), 'nightly_copies'], [path.join(realConfig, '.credentials.json'), 'claude_sign_in'],
-  ]);
-  if (file) {
-    skipFiles.set(path.join(realConfig, TOKEN_FILENAME), 'claude_sign_in');
-    // From the config folder too: a linked `.claude` can lead to one outside the agent's folder.
-    for (const base of [root, path.dirname(realConfig)]) {
-      for (const [rel, reason] of Object.entries(claudeFiles(base))) {
-        skipFiles.set(path.join(base, rel), reason === 'claude-state' ? 'claude_sign_in' : 'claude_transcripts');
-      }
-    }
-  }
+  // The one Claude Code uses, and for the file the one in the usual place too.
+  const configs = file && fs.existsSync(path.join(root, '.claude')) ? [realConfig, fs.realpathSync(path.join(root, '.claude'))] : [realConfig];
+  const skipFiles = new Map<string, LeftOutReason>(configs.flatMap(dir => [
+    [path.join(dir, 'hermit-backups'), 'nightly_copies'], [path.join(dir, '.credentials.json'), 'claude_state'],
+    ...(file ? [[path.join(dir, 'history.jsonl'), 'conversations']] : []),
+  ] as [string, LeftOutReason][]));
+  /** Claude Code's files that change all the time or belong to one machine, by their name and place only. The file can still hold sign-ins and conversations. */
+  const claudeFile = (src: string): LeftOutReason | undefined => {
+    const name = path.basename(src);
+    if (name === TOKEN_FILENAME || CLAUDE_STATE_RE.test(name)) return 'claude_state';
+    // `projects/<folder>/`, except its `memory/`.
+    const inProjects = (dir: string) => src.startsWith(`${dir}/projects/`) && src.slice(dir.length).split('/')[3] !== 'memory';
+    return name.endsWith('.jsonl') && configs.some(inProjects) ? 'conversations' : undefined;
+  };
   const names = fs.readdirSync(root);
   let memory = 'claude-memory';
   while (names.includes(memory)) memory += '-copy';
@@ -103,7 +95,11 @@ function walker(root: string, configDir: string, file: boolean) {
 
   /** `all`: a Git folder, where a branch can have the name of a cache. */
   const walk = (from: string, rel: string, own: boolean, all = false) => {
-    const leave = (reason: LeftOutReason) => { leftOut.push({ path: rel, reason }); };
+    const leave = (reason: LeftOutReason) => {
+      // There can be thousands of conversations: one line for each `projects/`.
+      const name = reason === 'conversations' ? rel.replace(/(^|\/)projects\/.*/s, '$1projects/**/*.jsonl') : rel;
+      if (name === rel || !leftOut.some(e => e.path === name)) leftOut.push({ path: name, reason });
+    };
     const base = path.basename(rel);
     if (all ? base.endsWith('.lock') : SKIP_NAMES.has(base) || SKIP_PATHS.has(rel)) {
       if (!all) leave(base === '.git' ? 'git_history' : rel === WORKTREES ? 'helper_checkout' : 'can_be_installed_again');
@@ -113,15 +109,14 @@ function walker(root: string, configDir: string, file: boolean) {
     const follow = rel === STATE || (own && !rel.includes('/')) || (file && NEVER_LINKS.includes(rel));
     try {
       const src = follow ? fs.realpathSync(from) : from;
-      const secret = skipFiles.get(src);
-      if (secret) { leave(secret); return; }
+      const skip = skipFiles.get(src) ?? (file && !all ? claudeFile(src) : undefined);
+      if (skip) { leave(skip); return; }
       const stat = fs.lstatSync(src);
       if (stat.isDirectory()) {
         const names = fs.readdirSync(src);
         // A project the agent works on has its own history.
         if (!own && names.includes('.git')) { leave('own_repository'); return; }
         entries.push({ src, rel, stat, own });
-        for (const [name, reason] of (file && !all && claudeConfigFiles(src, names)) || []) skipFiles.set(path.join(src, name), reason);
         for (const name of names) walk(path.join(src, name), `${rel}/${name}`, own, all);
       } else if (!own && stat.isFile() && stat.size > LARGE_BYTES) leave('over_100_mb');
       else if (stat.isFile() || stat.isSymbolicLink()) entries.push({ src, rel, stat, own });
@@ -274,7 +269,7 @@ export function collectAgent(root: string, configDir: string, into: string): Col
     for (let folder = dir; !inside && folder !== path.dirname(folder); folder = path.dirname(folder)) {
       if (fs.existsSync(folder) && fs.realpathSync(folder) === fs.realpathSync(root)) inside = path.relative(folder, dir);
     }
-    if (inside && isFolder(inside)) memory = { path: inside, in_place: true, where: 'agent', dir };
+    if (inside && isFolder(inside)) memory = { path: inside, in_place: true, where: location.kind === 'default' ? 'default' : 'agent', dir };
     else if (inside || location.kind === 'default') {
       walk(dir, name, true);
       memory = { path: isFolder(name) ? name : null, in_place: false, where: inside ? 'agent' : 'default', dir };

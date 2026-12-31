@@ -201,7 +201,7 @@ function manifestIn(dir: string): Manifest {
   for (const { path: rel } of m.folders) folders.add(rel);
   if (![...seen].every(rel => folders.has(path.posix.dirname(rel)))) throw damaged('its manifest.json has a path beneath something that is not a folder');
   if (!m.files.some(({ path: rel }) => rel === '.hermit/config.json') || m.links.some(({ path: rel }) => NEVER_LINKS.includes(rel))) throw damaged('it does not hold an agent, or has a link where a folder must be');
-  if (memory.path !== null && !(folders.has(memory.path) && (memory.in_place ? memory.where === 'agent' : /^claude-memory(?:-copy)*$/.test(memory.path)))) throw damaged('its memory is not where it says');
+  if (memory.path !== null && !(folders.has(memory.path) && (memory.in_place || /^claude-memory(?:-copy)*$/.test(memory.path)))) throw damaged('its memory is not where it says');
   return m;
 }
 
@@ -280,20 +280,17 @@ function memoryText({ path: rel, where, dir }: CollectedMemory, notes: boolean):
 
 /** What is in a checked file and what is not, for people and for `--json`. */
 function contents(m: Manifest, agent: string) {
-  const warnings: string[] = [];
+  const warnings = ["The file can hold sign-ins, keys and conversations. Protect it like the agent's own folder."];
   if (!m.git) warnings.push(m.left_out.some(({ path: rel }) => rel === '.git')
     ? 'The Git history is not in the file, because it depends on a folder elsewhere.' : 'The folder has no Git repository, so there is no history in the file.');
   if (m.vanished) warnings.push(`${m.vanished} files were removed by the agent while it was copied.`);
   if (m.maybe_in_use.length) warnings.push(`Databases copied while they may have been in use: ${short(m.maybe_in_use)}. For a certain copy, stop what uses them and run the command again.`);
   const outside = linksOutside(m);
   if (outside.length) warnings.push(`Links that lead outside the agent's folder. They are kept, but not what they lead to: ${short(outside)}.`);
-  // `backup.include` can keep a copy of them in the agent's folder.
-  const kept = m.files.some(({ path: rel }) => /^\.hermit\/memory-mirror\/[^/]+\.jsonl$/.test(rel));
   return {
     name: m.name, folder: m.folder, created_at: m.created_at, plugin_version: m.plugin_version, docker: m.docker,
     files: m.files.length, memory: memoryText(m.memory, !!m.memory.path && hasMemory(path.join(agent, m.memory.path))),
     left_out: m.left_out,
-    never_in_the_file: ['the Claude sign-in', `Claude Code's own transcripts${kept ? ', except the copies the nightly save keeps in .hermit/memory-mirror/' : ''}`, '`hermitd credproxy` secrets and connector pairings, which only the host has'],
     warnings,
   };
 }
@@ -302,7 +299,7 @@ const short = (paths: string[]) => paths.slice(0, 10).map(plain).join(', ') + (p
 
 const LEFT_OUT_TEXT: Record<string, string> = {
   can_be_installed_again: 'installs and caches', helper_checkout: 'helper checkouts', git_history: 'Git history of a folder in the agent', own_repository: 'projects with their own repository',
-  over_100_mb: 'files over 100 MB', not_a_file: 'sockets and other special files', broken_link: 'links that lead nowhere', claude_sign_in: 'the Claude sign-in', claude_transcripts: "Claude Code's transcripts",
+  over_100_mb: 'files over 100 MB', not_a_file: 'sockets and other special files', broken_link: 'links that lead nowhere', claude_state: "Claude Code's own state on that machine", conversations: 'Claude Code conversations',
   nightly_copies: 'the nightly private copies', git_in_another_folder: 'Git history kept in another folder', git_borrows_objects: 'Git history that needs another repository',
 };
 
@@ -310,7 +307,6 @@ function contentLines(c: ReturnType<typeof contents>): string[] {
   const reasons = [...new Set(c.left_out.map(({ reason }) => reason as string))];
   return [
     `  Agent: ${plain(c.name)}, ${c.files} files, as of ${plain(c.created_at)}`, `  Memory: ${c.memory}`,
-    `  Not in the file: ${c.never_in_the_file.join('; ')}`,
     ...reasons.map(reason => `  Left out, ${LEFT_OUT_TEXT[reason] ?? plain(reason)}: ${short(c.left_out.filter(e => e.reason === reason).map(e => e.path))}`),
     ...c.warnings.map(text => `  Warning: ${text}`),
   ];
@@ -383,7 +379,7 @@ function create(project: string, output: string | undefined, { cwd, root }: Cont
     if (fs.statSync(dest).mode & 0o077) c.warnings.unshift('This disk does not keep file permissions, so others on this machine may be able to read the file. Move it to a private place.');
     return {
       json: { status: 'created', file: dest, size, checked: true, ...c },
-      lines: [`Backup made and checked: ${dest} (${byteText(size)})`, "  It holds the agent's secrets: keep it private.", ...contentLines(c)],
+      lines: [`Backup made and checked: ${dest} (${byteText(size)})`, ...contentLines(c)],
       next: [
         { text: 'Copy the file to a private place on another machine. On this disk alone it does not help when the disk is lost.', person: true },
         { text: 'To bring the agent back on a machine with hermitd:', run: `hermitd restore ${quote(path.basename(dest))} --target <new folder>` },
@@ -423,9 +419,13 @@ function placeMemory(agent: string, target: string, m: Manifest): string {
   if (m.memory.where === 'outside') return `not restored: it was in ${plain(String(m.memory.dir))}, outside the agent's folder. Bring that folder back yourself`;
   const noteFolder = (rel: string | null): rel is string => rel !== null && fs.statSync(path.join(agent, rel), { throwIfNoEntry: false })?.isDirectory() === true && hasMemory(path.join(agent, rel));
   const archived = m.memory.path;
-  const move = (from: string) => {
+  const free = () => {
     let to = '.hermit/memory';
     for (let n = 1; fs.lstatSync(path.join(agent, to), { throwIfNoEntry: false }); n++) to = `.hermit/memory-restored${n > 1 ? `-${n}` : ''}`;
+    return to;
+  };
+  const move = (from: string) => {
+    const to = free();
     fs.renameSync(path.join(agent, from), path.join(agent, to));
     return to;
   };
@@ -435,11 +435,10 @@ function placeMemory(agent: string, target: string, m: Manifest): string {
   // Only for memory in Claude Code's own place: in a folder the lab chose, an older copy would replace a fresh start.
   else if (m.memory.where !== 'agent' && noteFolder(MIRROR)) { memory = move(MIRROR); from = ', from the copy the nightly save kept'; }
   else {
-    // Nothing to remember yet. A folder the lab chose still needs its new path, also when nothing made it so far.
+    // Nothing to remember yet. What comes later still goes in the agent's folder: where the lab chose, else in the usual place.
     const chosen = m.memory.where === 'agent' && m.memory.dir ? path.posix.relative(m.folder, m.memory.dir) : '';
     if (archived !== null) memory = m.memory.in_place ? archived : move(archived);
-    else if (chosen && !chosen.startsWith('..')) memory = chosen;
-    else return 'this agent has no notes yet';
+    else memory = chosen && !chosen.startsWith('..') ? chosen : free();
   }
   const mirror = path.join(agent, MIRROR);
   if (noteFolder(memory) && !isWithin(mirror, path.join(agent, memory)) && !isWithin(path.join(agent, memory), mirror)) {
@@ -460,7 +459,8 @@ function placeMemory(agent: string, target: string, m: Manifest): string {
     delete main.autoMemoryDirectory;
     write(MAIN_SETTINGS, main);
   }
-  return `${noteFolder(memory) ? 'restored' : 'no notes yet'}, in ${plain(memory)}${from}`;
+  if (noteFolder(memory)) return `restored, in ${plain(memory)}${from}`;
+  return `${m.memory.where === 'shared' ? 'not in the file, because Claude Code shared it with other folders' : 'no notes yet'}. New ones go to ${plain(memory)}`;
 }
 
 function restore(arg: string, to: string, { cwd }: Context): Answer {

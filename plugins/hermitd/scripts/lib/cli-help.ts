@@ -57,7 +57,7 @@ export const COMMANDS: Record<string, CommandHelp> = {
       create: {
         summary: 'Put the agent, its secrets, memory and Git history in one checked file', args: '[name] [--output <file or folder>] [--json]',
         notes: ['--output <path>   where to put it (default: this folder); never in an agent or a Git repository', '--json            print one JSON object',
-          'The file holds the agent\'s secrets. A Docker agent must be running.'],
+          'The file can hold sign-ins, keys and conversations: protect it like the agent\'s folder. A Docker agent must be running.'],
         example: 'hermitd backup create my-agent --output ~/backups',
       },
       verify: { summary: 'Check that a file is complete, without restoring it', args: '<file> [--json]', notes: ['--json   print one JSON object'] },

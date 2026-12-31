@@ -90,7 +90,7 @@ describe('a round trip', () => {
     expect(made.stderr).toContain('--output ~');
     const ok = run(['backup', 'create', '--output', path.join(a.out, 'mine.tar.gz')], a.root, a.env);
     expect(ok.status).toBe(0);
-    expect(ok.stdout).toContain('the Claude sign-in');
+    expect(ok.stdout).toContain('can hold sign-ins, keys and conversations');
     expect(ok.stdout).toContain('hermitd restore mine.tar.gz --target <new folder>');
     const back = run(['restore', 'out/mine.tar.gz', '--target', 'new'], a.base, a.env);
     expect(back.stdout).toContain(`Restored to ${a.target}. Nothing was started.`);
@@ -99,7 +99,7 @@ describe('a round trip', () => {
 });
 
 describe('what goes in', () => {
-  test('a Claude config folder inside the agent keeps its sign-in and transcripts out, not the memory', () => {
+  test('known files of a Claude config folder in the agent are left out by name and place, not its memory', () => {
     const a = agent();
     const configDir = path.join(a.root, 'claude-config');
     const memory = memoryDirFor(a.root, configDir);
@@ -108,9 +108,12 @@ describe('what goes in', () => {
     fs.writeFileSync(path.join(path.dirname(memory), 'chat.jsonl'), 'words');
     const made = a.json(['backup', 'create', '--output', a.out], a.root, { CLAUDE_CONFIG_DIR: configDir });
     a.restore(made.file);
-    expect(fs.readdirSync(a.at('claude-config'))).toEqual(['settings.json']);
-    expect(made.left_out).toContainEqual({ path: 'claude-config/.credentials.json', reason: 'claude_sign_in' });
-    expect(fs.existsSync(a.at('.hermit/memory/MEMORY.md'))).toBe(true);
+    expect(fs.readdirSync(a.at('claude-config')).sort()).toEqual(['projects', 'settings.json']);
+    expect(made.left_out).toContainEqual({ path: 'claude-config/.credentials.json', reason: 'claude_state' });
+    expect(made.left_out.filter((e: any) => e.path === 'claude-config/projects/**/*.jsonl')).toHaveLength(1);
+    const kept = path.relative(a.root, memory);
+    expect(fs.existsSync(a.at(`${kept}/MEMORY.md`))).toBe(true);
+    expect(JSON.parse(fs.readFileSync(a.at('.claude/settings.local.json'), 'utf8')).autoMemoryDirectory).toBe(a.at(kept));
   });
 
   test('also when .claude is a link to a Claude config folder elsewhere', () => {
@@ -123,22 +126,21 @@ describe('what goes in', () => {
     for (const name of ['.credentials.json', '.claude.json', 'history.jsonl']) fs.writeFileSync(path.join(a.configDir, name), '{}');
     fs.writeFileSync(path.join(path.dirname(a.memory), 'chat.jsonl'), 'words');
     expect(a.restore(a.create().file).code).toBe(0);
-    expect(fs.readdirSync(a.at('.claude')).sort()).toEqual(['settings.json', 'settings.local.json', 'skills']);
+    expect(fs.readdirSync(a.at('.claude')).sort()).toEqual(['projects', 'settings.json', 'settings.local.json', 'skills']);
+    expect(fs.readdirSync(a.at('.claude/projects'), { recursive: true }).join()).not.toContain('.jsonl');
     expect(fs.existsSync(a.at('.hermit/memory/MEMORY.md'))).toBe(true);
   });
 
-  test('also of a config folder in the agent that its session does not use, but not a file of another program', () => {
+  test('the usual .claude counts when the session uses another one, and the same names elsewhere are copied', () => {
     const a = agent();
-    for (const name of ['.credentials.json', 'projects/id/chat.jsonl', 'backups/.claude.json.backup']) a.write(`.claude/${name}`, '{}');
-    for (const name of ['.claude.json', 'history.jsonl', 'projects/id/chat.jsonl', 'settings.json']) a.write(`second/${name}`, '{}');
-    a.write('tool/.credentials.json', '{}');
-    a.write('.hermit/state/runtime.json', JSON.stringify({ config_dir: a.configDir }));
-    const made = a.json(['backup', 'create', '--output', a.out], a.root, { CLAUDE_CONFIG_DIR: path.join(a.root, '.claude') });
-    expect(made.left_out).toContainEqual({ path: '.claude/.credentials.json', reason: 'claude_sign_in' });
+    for (const name of ['.credentials.json', 'history.jsonl', 'projects/id/chat.jsonl', 'projects/id/chat/subagents/one.jsonl']) a.write(`.claude/${name}`, '{}');
+    for (const name of ['.claude/projects/plan.md', '.claude/projects/id/memory/log.jsonl', 'tool/.credentials.json', 'data/projects/id/rows.jsonl']) a.write(name, '{}');
+    a.write('.claude.json', '{}');
+    const made = a.create();
+    expect(made.left_out.map((e: any) => `${e.path} ${e.reason}`).sort()).toEqual(['.claude.json claude_state', '.claude/.credentials.json claude_state',
+      '.claude/history.jsonl conversations', '.claude/projects/**/*.jsonl conversations']);
     a.restore(made.file);
-    expect(fs.readdirSync(a.at('.claude'))).toEqual(['settings.json']);
-    expect(fs.readdirSync(a.at('second'))).toEqual(['settings.json']);
-    expect(fs.existsSync(a.at('tool/.credentials.json'))).toBe(true);
+    for (const rel of ['.claude/projects/plan.md', '.claude/projects/id/memory/log.jsonl', 'tool/.credentials.json', 'data/projects/id/rows.jsonl']) expect(fs.existsSync(a.at(rel))).toBe(true);
   });
 
   test('a link that leads nowhere is kept, or named where a restore needs the real thing', () => {
@@ -231,15 +233,21 @@ describe('memory', () => {
     fs.mkdirSync(path.join(a.root, 'chosen'));
     a.write('.claude/settings.local.json', JSON.stringify({ autoMemoryDirectory: path.join(a.root, 'chosen') }));
     a.write('.hermit/memory-mirror/memory/MEMORY.md', 'old\n');
-    expect(a.restore(a.create().file).memory).toBe('no notes yet, in chosen');
+    expect(a.restore(a.create().file).memory).toBe('no notes yet. New ones go to chosen');
     expect(fs.existsSync(a.at('.hermit/memory-mirror/memory/MEMORY.md'))).toBe(true);
   });
 
   test('a chosen folder that nothing made yet gets its new path', () => {
     const a = agent();
     a.write('.claude/settings.local.json', JSON.stringify({ autoMemoryDirectory: path.join(a.root, 'my-notes') }));
-    expect(a.restore(a.create().file).memory).toBe('no notes yet, in my-notes');
+    expect(a.restore(a.create().file).memory).toBe('no notes yet. New ones go to my-notes');
     expect(settings(a, '.claude/settings.local.json').autoMemoryDirectory).toBe(a.at('my-notes'));
+  });
+
+  test('an agent without notes gets its memory folder too', () => {
+    const a = agent();
+    expect(a.restore(a.create().file).memory).toBe('no notes yet. New ones go to .hermit/memory');
+    expect(settings(a, '.claude/settings.local.json').autoMemoryDirectory).toBe(a.at('.hermit/memory'));
   });
 
   test('one outside the agent is said on both sides, and its setting is not changed', () => {
@@ -260,7 +268,6 @@ describe('memory', () => {
     a.write('.hermit/memory-mirror/chat.jsonl', 'kept on purpose');
     a.write('.hermit/memory/other.txt', 'the lab\'s');
     const made = a.create();
-    expect(made.never_in_the_file.join()).toContain('except the copies');
     expect(a.restore(made.file).memory).toContain('from the copy the nightly save kept');
     expect(fs.readFileSync(a.at('.hermit/memory-restored/MEMORY.md'), 'utf8')).toBe('saved\n');
     expect(fs.readFileSync(a.at('.hermit/memory/other.txt'), 'utf8')).toBe('the lab\'s');

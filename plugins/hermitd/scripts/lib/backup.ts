@@ -86,7 +86,7 @@ const LOCAL_FOLDERS: Record<string, string> = { [path.posix.basename(WORKTREES)]
 const LOCAL_ONLY = [...LOCAL_SETTINGS, WORKTREES, STATE];
 
 /** What Claude Code's config folder may not put in Git when it is inside the agent's, and why: every chat, and its state file. */
-export function claudeFiles(root: string): Record<string, string> {
+function claudeFiles(root: string): Record<string, string> {
   const inside = (file: string) => {
     const rel = path.relative(fs.realpathSync(root), file).split(path.sep).join('/');
     return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : null;

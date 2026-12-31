@@ -193,12 +193,12 @@ Run `hermitd doctor` for the `backup` check, or `hermitd run backup status` for 
 
 `hermitd backup create` puts a whole agent in one `.tar.gz`: its folder, state, secrets, Git history and memory. Use it to move an agent, or keep one elsewhere for the day the machine is lost. Nothing makes or sends this file by itself.
 
-The file is as secret as the agent. Keep it private, and restore only one you trust: its hooks and scripts run once the agent starts.
+**The file can hold sign-ins, keys and conversations**, and there is no option to remove them. Protect it like the agent's own folder. Restore only one you trust: its hooks and scripts run once the agent starts.
 
 To have a coding assistant do it, open one on the machine and send:
 
 ```text
-Move or restore my hermitd agent with one backup file, following https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/backup.md#one-file-with-everything. First ask me whether to make the file or bring an agent back from one, and which agent, file and new folder. Add --json to the hermitd commands, run the check after each step, and stop when one fails: `next` in the answer says what to do. Hand me the steps marked "a person". Never open the file to show me what is in it, and never print a secret. Finish with hermitd doctor.
+Move or restore my hermitd agent with one backup file, following https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/backup.md#one-file-with-everything. First ask me whether to make the file or bring an agent back from one, and which agent, file and new folder. Add --json to the hermitd commands, run the check after each step, and stop when one fails: `next` in the answer says what to do. Hand me the steps marked "a person". The file can hold sign-ins, keys and conversations: never print what is in it. Finish with hermitd doctor.
 ```
 
 The commands never ask a question. With `--json` they print one object: what was done, `left_out`, `warnings` and the steps in `next`. On a failure they exit with 1, change nothing, and `error`, `detail` and `next` say what to do. They run on the host, and the agent itself is refused.
@@ -218,12 +218,13 @@ The commands never ask a question. With `--json` they print one object: what was
 
    Check, where hermitd is installed: `hermitd backup verify <file> --json` prints `"status":"ok"`. A restore does the same check.
 
-**Not in the file:**
+**What is left out.** Only the agent's folder and its memory go in the file. `left_out` names each of these that the folder had:
 
-- The Claude sign-in and Claude Code's transcripts. When `backup.include` keeps transcripts, their copies in `.hermit/memory-mirror/` are in the file.
-- `hermitd credproxy` secrets and connector pairings, which only the host has.
-- Projects with their own repository, installs and caches, and work files over 100 MB. `left_out` names each one.
-- A memory folder outside the agent's, and what a link leads to outside it. A memory folder that is a link is in the file, with its notes.
+- Projects with their own repository, installs and caches, and work files over 100 MB.
+- A few files of Claude Code that change all the time or belong to one machine, when its configuration folder is in the agent's: `.claude.json`, `.credentials.json`, `history.jsonl` and the conversations under `projects/`. The same things under another name or in another place are copied.
+- What a link leads to outside the folder. A memory folder that is a link is in the file, with its notes. A memory folder set outside the agent's is not, and `memory` says so.
+
+What the host keeps elsewhere has to be set up again, such as `hermitd credproxy` and the connector.
 
 ### Bring it back
 
@@ -243,14 +244,14 @@ The commands never ask a question. With `--json` they print one object: what was
    cd <new folder> && claude plugin install hermitd --marketplace gtapps/hermitd --scope project && hermitd install
    ```
 
-   Check: `ls .hermit/bin/hermitd-start` in the new folder finds the file, and the restore said the memory is `restored`.
+   Check: `ls .hermit/bin/hermitd-start` in the new folder finds the file, and `memory` in the answer says `restored`, or `no notes yet` for an agent without any.
 3. **Do the steps it printed, in order:** the other plugins, what only the old host had, the sign-in (a person), the start.
 
    Check: `hermitd status` says it is running.
 4. **Check the whole:** `hermitd doctor --full`, and ask the agent about something it should remember. End a pause with `.hermit/bin/hermitd-pause off`.
 5. **Confirm the rest (a person).** Approvals, access, reminders and open tasks are as they were on the date of the file.
 
-The restored memory is in the agent's folder, in `.hermit/memory/`, so a Docker volume no longer holds it. A folder the lab chose inside the agent's stays where it was. See [Memory in another folder](#memory-in-another-folder).
+The restored memory is in the agent's folder, in `.hermit/memory/`, and so are the first notes of an agent that had none, so a Docker volume no longer holds it. A folder the lab chose inside the agent's stays where it was. See [Memory in another folder](#memory-in-another-folder).
 
 ## Restore
 
