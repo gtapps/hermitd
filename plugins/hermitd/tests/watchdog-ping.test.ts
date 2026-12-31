@@ -27,7 +27,13 @@ function fixture() {
       if (fs.statSync(p).isFile()) expect(fs.readFileSync(p, 'utf8')).not.toContain(marker);
     }
   };
-  return { ...f, runtime, url, wait, root, config };
+  const waitOn = (waitingFor: string | null, hours = 1, status: 'idle' | 'busy' = 'idle') => {
+    f.world.registry.resident = () => ({
+      pid: 42, kind: 'interactive', status: waitingFor ? 'waiting' : status, ...(waitingFor ? { waitingFor } : {}),
+      statusUpdatedAt: f.now - hours * 3600000, cwd: '/', name: 'agent', messagingSocketPath: '', procStart: '', pidDomain: '',
+    });
+  };
+  return { ...f, runtime, url, wait, waitOn, root, config };
 }
 
 test('busy and paused ticks send one empty GET each, no redirects or secret in state', async () => {
@@ -39,6 +45,7 @@ test('busy and paused ticks send one empty GET each, no redirects or secret in s
   } });
   try {
     f.url(server.url.origin);
+    f.waitOn(null, 1, 'busy');
     f.put('state/execution.json', { state: 'in_flight', cc_session_id: 'resident', at: new Date(f.now - 1800000).toISOString() });
     await tick(f.world);
     await f.wait('http_error');
@@ -76,6 +83,37 @@ test('dead, stopped, signed out and recovery-disabled ticks stay silent', async 
     // A successful control tick gives any earlier sender time to reach the receiver.
     f.config.watchdog.enabled = true;
     f.put('config.json', f.config);
+    await tick(f.world);
+    await f.wait('ok');
+    expect(calls).toBe(1);
+  } finally { server.stop(true); f.cleanup(); }
+});
+
+for (const [waitingFor, hours] of [['dialog open', 1], ['input needed', 1], ['dialog open', 25]] as const) {
+  test(`${waitingFor} for ${hours}h stops the calls until the first tick after it closes`, async () => {
+    const f = fixture();
+    let calls = 0;
+    const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch() { calls++; return new Response(); } });
+    try {
+      f.url(server.url.origin);
+      f.waitOn(waitingFor, hours);
+      await tick(f.world);
+      expect(pingStatus(f.root)).toBe('configured last=dialog_open');
+      f.waitOn(null);
+      await tick(f.world);
+      await f.wait('ok');
+      expect(calls).toBe(1);
+    } finally { server.stop(true); f.cleanup(); }
+  });
+}
+
+test('a permission prompt keeps calling', async () => {
+  const f = fixture();
+  let calls = 0;
+  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch() { calls++; return new Response(); } });
+  try {
+    f.url(server.url.origin);
+    f.waitOn('permission prompt');
     await tick(f.world);
     await f.wait('ok');
     expect(calls).toBe(1);
