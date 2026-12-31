@@ -1745,6 +1745,12 @@ console.log('{"checks":[{"id":"runtime","status":"ok","detail":"ready"}]}');
     }
   });
 }
+test('a damaged runtime record does not keep a command from running', async () => {
+  const f = fixture();
+  write(path.join(f.p, '.hermit/state/runtime.json'), '{');
+  expect(await f.run(['run', 'backup', 'status'], f.p)).toMatchObject({ exitCode: 0, stderr: '' });
+  expect(f.calls()).toBe(`run|${f.p}|backup status\n`);
+});
 test("register keeps to the shell's profile", async () => {
   const f = fixture();
   const profile = (name: string) => path.join(f.root, name);

@@ -54,9 +54,9 @@ For a Docker agent, run `hermitd start` before using `hermitd pause`.
 
 ### Which Claude profile an agent uses
 
-`hermitd start` runs a host agent on the Claude profile of the shell you start it from: the `CLAUDE_CONFIG_DIR` set there, or Claude's default folder. From then on `hermitd restart`, `hermitd update`, `hermitd doctor`, backups, sign-in renewal and the watchdog use that profile, whatever your shell uses. An agent with no session recorded yet uses the shell's.
+`hermitd start` runs a host agent on the Claude profile of the shell you start it from: the `CLAUDE_CONFIG_DIR` set there, or Claude's default folder. From then on `hermitd restart`, `hermitd update`, `hermitd doctor`, backups, sign-in renewal and the watchdog use that profile, whatever your shell uses. An agent with no session recorded yet uses the shell's. A `CLAUDE_CONFIG_DIR` in the project's own `.env` still applies to an agent on the default folder.
 
-A restart or an update never moves an agent to another profile. To move one on purpose, stop it, then start it from a shell with the other profile:
+A restart or an update never moves an agent to your shell's profile. To move one on purpose, stop it, then start it from a shell with the other profile:
 
 ```bash
 hermitd stop

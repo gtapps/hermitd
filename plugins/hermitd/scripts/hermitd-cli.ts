@@ -15,7 +15,7 @@ import { deploymentState, HOST_BEHIND, newerSnapshot, rendererCheck } from './li
 import { dockerFolder, runningAgents } from './lib/docker-folder';
 import { pingStatus } from './lib/watchdog-ping';
 import { readProjectEnv } from './lib/project-env';
-import { adoptSessionConfigDir } from './lib/runtime';
+import { adoptSessionConfigDir, readRuntimeJson } from './lib/runtime';
 import { cmpSemver } from './lib/semver';
 import { checkDockerApproval, resolvePaths, hostDriftRow, verdictLine } from './doctor-check';
 import { browserEnabled } from './lib/browser-runtime';
@@ -667,7 +667,7 @@ function auditProject(project: string, args: string[], root: string): number {
     const result = spawnSync('bash', [path.join(root, 'scripts/hermitd-docker.sh'), ...dockerArgs], { ...capture, env });
     return auditOutput(result, options.json);
   }
-  adoptSessionConfigDir(readRuntime(project));
+  adoptSessionConfigDir(readRuntimeJson(path.join(project, '.hermit/state')));
   const install = auditInstall(project);
   if (!fs.existsSync(path.join(install, 'skills/hermit-audit/SKILL.md'))) {
     console.log(JSON.stringify({ error: 'core_predates_audit' }));
@@ -819,7 +819,7 @@ export async function main(argv = process.argv.slice(2), cwd = process.cwd(), ro
   if (useDocker && !hostStore) warnProjectContainsHostConfig(project, root);
   if (!hostStore && verb !== 'docker' && !useDocker) {
     // `start` moves an agent to this shell's Claude folder. `register` writes to this shell's registry.
-    if (verb !== 'start' && verb !== 'register') adoptSessionConfigDir(readRuntime(project));
+    if (verb !== 'start' && verb !== 'register') adoptSessionConfigDir(readRuntimeJson(path.join(project, '.hermit/state')));
     restoreTmuxEnvironment(project);
   }
   if (verb === 'register') {
