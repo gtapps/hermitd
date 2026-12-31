@@ -1,6 +1,6 @@
 # Save, start and change a job
 
-The answers are on the task: its `## Proposal`, then the notes, where the latest wins. The job belongs to the task's chat and to the person who asked for it. What you may do now depends on whoever just said yes. If the end in answer 2, as last approved, has come, take none of the steps below: end the job as in [SKILL.md](SKILL.md) § End and say so.
+The answers are on the task: its `## Proposal`, then the notes, where the latest wins. The job belongs to the task's chat and to the person who asked for it. What you may do now depends on whoever just said yes. If the end in answer 2, as last approved, has come, take none of the steps below. If this job's skill was saved, end it as in [SKILL.md](SKILL.md) § End and say so. If not, only say that the job never started and close this task's question: another job may have the same name.
 
 After a restart, read the task and the skill, look up each part before you add it, and do only what is missing. When the yes came from another chat, send results and questions to the task's chat with `channel-send .hermit --notice --task <id>` ([outbound.md](../channel-responder/outbound.md)), and tell the person who said yes only that it is done.
 
