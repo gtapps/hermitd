@@ -19,6 +19,7 @@ import { cmpSemver } from './lib/semver';
 import { checkDockerApproval, resolvePaths, hostDriftRow, verdictLine } from './doctor-check';
 import { browserEnabled } from './lib/browser-runtime';
 import { isHelp, printJson } from './lib/cli';
+import { agentFile } from './agent-file';
 import { USAGE, help, isCommand, isSubcommand, usage } from './lib/cli-help';
 import { inside } from './lib/credproxy';
 import { resolveProjection } from './lib/cc-compat';
@@ -776,6 +777,11 @@ export async function main(argv = process.argv.slice(2), cwd = process.cwd(), ro
     if (args[0]) options.push('/hermitd:' + args[0]);
     // Claude Code passes BUN_OPTIONS on to its hooks but warns about it when stderr is a terminal.
     return execute('claude', options, project, { BUN_OPTIONS: bunIsolation }, true);
+  }
+  if (verb === 'backup' || verb === 'restore') {
+    const at = args.findIndex(arg => !arg.startsWith('-'));
+    const command = verb === 'restore' ? verb : at < 0 ? undefined : args.splice(at, 1)[0];
+    return agentFile(command, args, { cwd, root }, names => target(names, verb, cwd, root));
   }
   if (verb === 'mcp') {
     // The control surface runs from installed code, never a project wrapper. It runs from `/`,

@@ -329,3 +329,48 @@ test.each([
 ])('the yes %p by %p via %p is refused', (fingerprint, by, via, error) => {
   expect(token(() => fixture().expect(fingerprint, by, via))).toBe(error);
 });
+
+/** An approved agent with a change to approve, and a way to point its channel folder outside the project. */
+async function channelFixture() {
+  const f = fixture();
+  f.write('docker-compose.hermit.yml', 'services: {hermit: {volumes: ["./.claude.local/channels/discord:/x"]}}\n');
+  const folder = path.join(f.project, '.claude.local/channels/discord');
+  fs.mkdirSync(folder, { recursive: true });
+  expect((await f.terminal()).code).toBe(0);
+  f.write(override, ports(8080));
+  const linkOutside = () => {
+    fs.mkdirSync(path.join(f.root, 'outside'));
+    fs.rmdirSync(folder);
+    fs.symlinkSync('../../../outside', folder);
+  };
+  return { ...f, linkOutside };
+}
+
+test('a preview refuses a channel folder outside the project, as a JSON error too', async () => {
+  const f = await channelFixture();
+  expect(f.preview().status).toBe('approval_required');
+  f.linkOutside();
+  const before = f.all();
+  expect(token(f.preview)).toBe('channel_folder_outside');
+  expect(f.all()).toEqual(before);
+  const run = Bun.spawnSync([process.execPath, path.resolve(import.meta.dir, '../scripts/approve.ts'), 'review', f.project, '--json'],
+    { env: { ...process.env, HOME: f.root, CLAUDE_CONFIG_DIR: undefined } });
+  expect(run.exitCode).toBe(1);
+  expect(run.stderr.toString()).toBe('');
+  expect(JSON.parse(run.stdout.toString())).toEqual({
+    error: 'channel_folder_outside',
+    next: '.claude.local/channels/discord is a link that does not lead to a folder inside the project. Replace it with a real folder.',
+  });
+});
+
+test('a yes is refused once a channel folder leads outside the project', async () => {
+  const f = await channelFixture();
+  const { fingerprint } = f.preview();
+  f.linkOutside();
+  const before = f.record();
+  expect(token(() => f.expect(fingerprint))).toBe('channel_folder_outside');
+  expect(f.record()).toEqual(before);
+  fs.unlinkSync(path.join(f.project, '.claude.local/channels/discord'));
+  fs.mkdirSync(path.join(f.project, '.claude.local/channels/discord'));
+  expect(f.expect(fingerprint).status).toBe('approved');
+});

@@ -97,6 +97,16 @@ function readRuntimeState(stateDir?: string): RuntimeRead {
   return { kind: 'ok', data };
 }
 
+/**
+ * The Claude config folder the agent's own session recorded: a path, null for Claude's
+ * default, or undefined when no session recorded one. startup-context.ts writes
+ * `config_dir` only when CLAUDE_CONFIG_DIR was set, but always `env_auth` beside it.
+ */
+function sessionConfigDir(runtime: Json | null): string | null | undefined {
+  if (typeof runtime?.config_dir === 'string' && runtime.config_dir) return runtime.config_dir;
+  return typeof runtime?.env_auth === 'boolean' ? null : undefined;
+}
+
 /** Read-modify-write runtime.json with atomic write. */
 function updateRuntimeField(updates: Json): void {
   const runtime = readRuntimeJson() || {};
@@ -118,5 +128,5 @@ function refuseProjectionRoot(script: string): void {
   process.exit(1);
 }
 
-export { writeRuntimeJson, readRuntimeJson, readRuntimeState, updateRuntimeField, refuseProjectionRoot, runtimeTmpPath, STATE_DIR, RUNTIME_JSON, RUNTIME_TMP, LIFECYCLE_LOCK };
+export { writeRuntimeJson, readRuntimeJson, readRuntimeState, sessionConfigDir, updateRuntimeField, refuseProjectionRoot, runtimeTmpPath, STATE_DIR, RUNTIME_JSON, RUNTIME_TMP, LIFECYCLE_LOCK };
 export type { RuntimeRead };

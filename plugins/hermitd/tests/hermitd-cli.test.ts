@@ -1020,9 +1020,10 @@ test('help resolves a registered agent name before a subcommand, and survives a 
 
 test('refusals keep their one-line usage and every command stays in the table', async () => {
   const f = fixture();
-  expect((await f.run(['bogus'])).stderr).toContain('Usage: hermitd list|status|start|stop|restart|attach|agents|update|doctor|prune|docker|pause|watchdog|skills|run|credproxy|connector|approve|setup|mcp|audit [name] [args]\nAliases: up = start, down = stop\n');
+  expect((await f.run(['bogus'])).stderr).toContain('Usage: hermitd list|status|start|stop|restart|attach|agents|update|doctor|backup|restore|prune|docker|pause|watchdog|skills|run|credproxy|connector|approve|setup|mcp|audit [name] [args]\nAliases: up = start, down = stop\n');
   const subs = Object.entries(COMMANDS).flatMap(([verb, { subs }]) => subs ? [`${verb} ${Object.keys(subs).join('|')}`] : []);
   expect(subs).toEqual([
+    'backup create|verify',
     'docker up|down|attach|agents|bash|login|setup-token|logs|restart|update|doctor', 'pause on|off|snooze|status', 'watchdog run|install|uninstall',
     'skills status|restore|archive|pin|unpin|rollback', 'credproxy map|unmap|local|status|set|unset|render',
     'connector enable|disable|status|pair|list|revoke|render', 'mcp serve',

@@ -50,6 +50,24 @@ export const COMMANDS: Record<string, CommandHelp> = {
     notes: ['--fix    offer the available repairs, such as a Bun upgrade or a pending Docker review',
       '--full   print every check, then the problems again', '--json   print the full report as JSON'],
   },
+  backup: {
+    summary: 'Put a whole agent in one file, or check such a file', args: 'create|verify [args]',
+    notes: ['Not the nightly save: see `hermitd run backup status` for that.'],
+    subs: {
+      create: {
+        summary: 'Put the agent, its secrets, memory and Git history in one checked file', args: '[name] [--output <file or folder>] [--json]',
+        notes: ['--output <path>   where to put it (default: this folder); never in an agent or a Git repository', '--json            print one JSON object',
+          'The file can hold sign-ins, keys and conversations: protect it like the agent\'s folder. A Docker agent must be running.'],
+        example: 'hermitd backup create my-agent --output ~/backups',
+      },
+      verify: { summary: 'Check that a file is complete, without restoring it', args: '<file> [--json]', notes: ['--json   print one JSON object'] },
+    },
+  },
+  restore: {
+    summary: 'Bring an agent back from a backup file, in a new folder', args: '<file> --target <new folder> [--json]',
+    notes: ['--target <folder>   a new or empty folder; nothing is ever overwritten', '--json              print one JSON object', 'Starts nothing. It prints the next steps.'],
+    example: 'hermitd restore my-agent-20261230T101500Z.tar.gz --target ~/agents/my-agent',
+  },
   prune: {
     summary: 'Forget agents whose folder is gone, with their saved approvals and credentials', args: '[name]',
     notes: ['With a name or a folder path, forgets that agent even when its folder still exists.',
@@ -214,7 +232,7 @@ export function help(verb?: string, args: string[] = []): string {
   const sub = args.slice(0, 2).find(arg => isSubcommand(verb, arg));
   if (sub !== undefined) {
     const entry = command.subs![sub];
-    return page(['Usage: hermitd', verb, ...(verb === 'mcp' ? [] : ['[name]']), sub, ...(entry.args ? [entry.args] : [])].join(' '), entry);
+    return page(['Usage: hermitd', verb, ...(['mcp', 'backup'].includes(verb) ? [] : ['[name]']), sub, ...(entry.args ? [entry.args] : [])].join(' '), entry);
   }
   const subs = Object.entries(command.subs ?? {});
   return page(usage(verb), command, subs.length ? [...rows(subs.map(([name, { summary }]) => [name, summary])), '',
