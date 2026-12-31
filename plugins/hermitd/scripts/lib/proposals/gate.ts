@@ -49,7 +49,7 @@ import { utcISOStamp } from '../time';
 import { emitJson, readStdin } from '../cli';
 import { clip } from '../sanitize';
 import { graduateObservations } from '../observations';
-import { costLogPath, memoryDirFor } from '../cc-compat';
+import { costLogPath, readableMemoryDir } from '../cc-compat';
 
 function parseArgs(argv: string[]): Record<string, string> {
   const out: Record<string, string> = {};
@@ -111,7 +111,7 @@ function checkCitation(stateDir: string, field: (name: string) => string): Scrip
   if (field('Evidence Source') === 'settled-memory') {
     const quote = cited('Quote');
     const found = quote && path.basename(quote.file) === quote.file
-      && linesHolding(path.join(memoryDirFor(path.dirname(stateDir)), quote.file), quote.text) > 0;
+      && linesHolding(path.join(readableMemoryDir(stateDir), quote.file), quote.text) > 0;
     return found ? { status: 'accept' } : { status: 'suppress', code: 'no-evidence' };
   }
   // Only a cited task ID hands the candidate to triage's record check; any other text checks the artifact.

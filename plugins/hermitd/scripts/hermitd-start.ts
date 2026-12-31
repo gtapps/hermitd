@@ -43,6 +43,7 @@ import { overlayHooks } from './lib/settings/overlay-hooks';
 import { registerProject } from './lib/host-registry';
 import { writeFileAtomic } from './lib/md-write';
 import { repoState } from './lib/backup';
+import { memoryLocation, memoryNotSaved } from './lib/cc-compat';
 import { serverVariables } from './lib/project-servers';
 import { renderHelperPrompt, renderReportProtocol, withReportProtocol } from './lib/helper-prompt';
 import { buildResidentPrompt, resolveResumeTarget } from './lib/resident-prompt';
@@ -1590,6 +1591,8 @@ async function main(): Promise<void> {
   // branch chosen further down.
   const bootMode = noTmuxFlag || !pyTruthy(tools.tmux) ? 'interactive' : 'tmux';
   refuseIfAnotherInstanceAlive(bootMode);
+  const memoryNote = memoryNotSaved(memoryLocation(path.resolve(path.dirname(CONFIG_PATH))));
+  if (memoryNote && config.backup?.enabled === true) console.log(`[hermit] Memory: ${memoryNote} (https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/backup.md#memory-in-another-folder)`);
 
   let resumeId: string | undefined;
   let promptChanged = false;

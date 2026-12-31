@@ -36,6 +36,7 @@ exit \${WRAPPER_EXIT:-0}
   const p = project('demo');
   for (const [dir, label] of [[core, 'old'], [fresh, 'fresh']]) {
     write(path.join(dir, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'hermitd', version: '1' }));
+    fs.mkdirSync(path.join(dir, 'state-templates/bin'), { recursive: true });
     write(path.join(dir, 'scripts/hermitd-docker.sh'), `printf '%s|%s|%s\\n' '${label}' "$PWD" "$*" >> "$CALLS"\n`);
     write(path.join(dir, 'scripts/hermitd-update.sh'), `printf 'host|%s|%s\\n' "$PWD" "$*" >> "$CALLS"\n`);
     const approval = path.resolve(import.meta.dir, '../scripts/approve.ts');
@@ -112,6 +113,44 @@ test('a projected .hermit inside a project dispatches at the real root', async (
 test('ambiguous agent name lists candidates', async () => {
   const f = fixture(); const a = f.project('a', 'same'); const b = f.project('b', 'same'); f.register([a, b]);
   const r = await f.run(['start', 'same']); expect(r.exitCode).toBe(1); expect(r.stderr).toContain(a); expect(r.stderr).toContain(b);
+});
+test('only install puts missing commands back, and every other command says so', async () => {
+  const f = fixture(); const bin = path.join(f.p, '.hermit/bin'); const stub = (name: string, text: string) =>
+    write(path.join(f.core, 'state-templates/bin', name), `#!/bin/sh\nprintf '${text}|%s\\n' "$*" >> "$CALLS"\n`);
+  for (const name of ['hermitd-start', 'hermitd-stop', 'hermitd-run', 'hermitd-watchdog']) stub(name, `restored-${name}`);
+  const refused = async (args: string[]) => {
+    const r = await f.run(args, f.p);
+    expect([args, r.exitCode, r.stderr]).toEqual([args, 1, expect.stringContaining(`Run \`hermitd install\` in ${f.p}`)]);
+  };
+  // Nothing needs the timer's command but the timer.
+  fs.rmSync(path.join(bin, 'hermitd-watchdog'));
+  expect((await f.run(['stop', 'demo'])).exitCode).toBe(0);
+  expect(f.calls()).toBe(`stop|${f.p}|\n`);
+  // A restart that could not start again stops nothing.
+  fs.renameSync(path.join(bin, 'hermitd-start'), path.join(f.root, 'aside')); await refused(['restart', 'demo']);
+  fs.renameSync(path.join(f.root, 'aside'), path.join(bin, 'hermitd-start'));
+  fs.rmSync(path.join(bin, 'hermitd-run')); await refused(['stop', 'demo']);
+  fs.rmSync(bin, { recursive: true });
+  for (const args of [['start', 'demo'], ['stop', 'demo'], ['restart', 'demo'], ['run', 'backup', 'status']]) await refused(args);
+  write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
+  for (const args of [['up', 'demo'], ['docker', 'restart'], ['pause', 'demo', 'on'], ['run', 'backup', 'status']]) await refused(args);
+  expect(fs.existsSync(bin)).toBe(false);
+  expect(f.calls()).toBe(`stop|${f.p}|\n`);
+  // A container that runs can always be stopped.
+  expect((await f.run(['docker', 'down'], f.p)).exitCode).toBe(0);
+
+  expect((await f.run(['install'], f.p)).stdout).toBe('OK\n');
+  expect(fs.statSync(path.join(bin, 'hermitd-run')).mode & 0o777).toBe(0o755);
+  fs.rmSync(path.join(bin, 'hermitd-stop')); write(path.join(bin, 'hermitd-run'), 'mine');
+  await f.run(['install'], f.p);
+  expect(fs.existsSync(path.join(bin, 'hermitd-stop'))).toBe(true);
+  expect(fs.readFileSync(path.join(bin, 'hermitd-run'), 'utf8')).toBe('mine');
+
+  // A link never leads the write out of the folder.
+  const elsewhere = path.join(f.root, 'elsewhere'); fs.mkdirSync(elsewhere);
+  fs.rmSync(bin, { recursive: true }); fs.symlinkSync(elsewhere, bin);
+  await f.run(['install'], f.p);
+  expect(fs.readdirSync(elsewhere)).toEqual([]);
 });
 test('failed stop prevents restart from starting', async () => {
   const f = fixture(); expect((await f.run(['restart', 'demo'], f.root, { WRAPPER_EXIT: '7' })).exitCode).toBe(7);

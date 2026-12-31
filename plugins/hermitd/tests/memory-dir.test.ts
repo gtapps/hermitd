@@ -12,18 +12,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { runScript } from './helpers/run';
 import { freshDirFactory } from './helpers/workdir';
-import { transcriptPathKey, resolvedMemoryDir } from '../scripts/lib/cc-compat';
+import { execFileSync } from 'node:child_process';
+import { transcriptPathKey } from '../scripts/lib/cc-compat';
 
 const { freshDir, cleanup } = freshDirFactory('hermit-memdir-');
 afterAll(cleanup);
 
 // CLAUDE_CONFIG_DIR is pinned to a scratch dir: runScript merges process.env, so a
 // maintainer whose own config dir is set would otherwise resolve somewhere else.
-async function run(args: string[], configDir: string, cwd?: string) {
+async function run(args: string[], configDir: string, cwd?: string, env: Record<string, string> = {}) {
   const r = await runScript('memory-dir.ts', {
     args,
     cwd,
-    env: { CLAUDE_CONFIG_DIR: configDir, AGENT_DIR: '', CLAUDE_PROJECT_DIR: '' },
+    env: { CLAUDE_CONFIG_DIR: configDir, AGENT_DIR: '', CLAUDE_PROJECT_DIR: '', ...env },
   });
   expect(r.exitCode).toBe(0);
   return JSON.parse(r.stdout);
@@ -75,37 +76,81 @@ describe('memory-dir.ts', () => {
 });
 
 
-describe('resolvedMemoryDir', () => {
-  test('refuses project overrides, ancestor git roots and all settings overrides', () => {
-    const root = freshDir();
-    const dir = path.join(root, '.hermit');
-    const configDir = freshDir();
-    const priorConfig = process.env.CLAUDE_CONFIG_DIR;
-    const priorName = process.env.CLAUDE_CODE_PROJECT_DIR_NAME;
-    process.env.CLAUDE_CONFIG_DIR = configDir;
-    delete process.env.CLAUDE_CODE_PROJECT_DIR_NAME;
-    try {
-      fs.mkdirSync(dir);
-      expect(resolvedMemoryDir(dir)).toBe(path.join(configDir, 'projects', transcriptPathKey(root), 'memory'));
-      process.env.CLAUDE_CODE_PROJECT_DIR_NAME = 'override';
-      expect(resolvedMemoryDir(dir)).toBeNull();
-      delete process.env.CLAUDE_CODE_PROJECT_DIR_NAME;
-      fs.mkdirSync(path.join(root, '.git'));
-      const nested = path.join(root, 'nested', '.hermit');
-      fs.mkdirSync(nested, { recursive: true });
-      expect(resolvedMemoryDir(nested)).toBeNull();
-      for (const file of [path.join(configDir, 'settings.json'), path.join(root, '.claude/settings.json'),
-        path.join(root, '.claude/settings.local.json'), path.join(dir, 'claude-settings.json')]) {
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, JSON.stringify({ autoMemoryDirectory: '/custom' }));
-        expect(resolvedMemoryDir(dir)).toBeNull();
-        fs.unlinkSync(file);
-      }
-    } finally {
-      if (priorConfig === undefined) delete process.env.CLAUDE_CONFIG_DIR;
-      else process.env.CLAUDE_CONFIG_DIR = priorConfig;
-      if (priorName === undefined) delete process.env.CLAUDE_CODE_PROJECT_DIR_NAME;
-      else process.env.CLAUDE_CODE_PROJECT_DIR_NAME = priorName;
+describe('the configured memory folder', () => {
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'protocol.file.allow=always', ...args], { cwd, stdio: 'pipe' });
+  function agent(parent = freshDir()) {
+    const root = path.join(parent, 'agent'), configDir = freshDir(), home = freshDir();
+    fs.mkdirSync(path.join(root, '.hermit/state'), { recursive: true });
+    fs.mkdirSync(path.join(root, '.claude'));
+    const files = { user: path.join(configDir, 'settings.json'), project: path.join(root, '.claude/settings.json'),
+      local: path.join(root, '.claude/settings.local.json'), launch: path.join(root, '.hermit/claude-settings.json') };
+    const choose = (file: keyof typeof files, value: unknown) => fs.writeFileSync(files[file], JSON.stringify({ autoMemoryDirectory: value }));
+    const ask = (env: Record<string, string> = {}) => run([root], configDir, root, { HOME: home, CLAUDE_CODE_PROJECT_DIR_NAME: '', ...env });
+    return { root, configDir, home, files, choose, ask, own: path.join(configDir, 'projects', transcriptPathKey(root), 'memory') };
+  }
+
+  test('the highest settings file that names a folder decides', async () => {
+    const f = agent();
+    for (const file of ['user', 'project', 'local', 'launch'] as const) {
+      f.choose(file, `/srv/${file}`);
+      expect(await f.ask()).toEqual({ dir: `/srv/${file}`, exists: false, reason: 'outside_agent_folder' });
     }
+    // Claude Code skips a broken file and a value that is not text.
+    fs.writeFileSync(f.files.launch, '{broken');
+    f.choose('local', 5);
+    expect((await f.ask()).dir).toBe('/srv/project');
+    // A relative path or a variable means the default folder, not the next file.
+    for (const value of ['notes', './notes', '${CLAUDE_PROJECT_DIR}/notes', '~', '']) {
+      f.choose('project', value);
+      expect(await f.ask()).toEqual({ dir: f.own, exists: false });
+    }
+    f.choose('project', '~/notes');
+    expect((await f.ask()).dir).toBe(path.join(f.home, 'notes'));
+  });
+
+  test('a folder inside the agent counts only while Git carries it', async () => {
+    const f = agent();
+    git(f.root, 'init', '-q');
+    fs.writeFileSync(path.join(f.root, '.gitignore'), '.claude.local/\n');
+    f.choose('project', path.join(f.root, '.hermit/memory'));
+    expect(await f.ask()).toEqual({ dir: path.join(f.root, '.hermit/memory'), exists: false });
+    f.choose('project', path.join(f.root, '.claude.local/memory'));
+    expect((await f.ask()).reason).toBe('ignored_by_git');
+    fs.mkdirSync(path.join(f.root, 'notes/memory'), { recursive: true });
+    git(path.join(f.root, 'notes'), 'init', '-q');
+    f.choose('project', path.join(f.root, 'notes/memory'));
+    expect((await f.ask()).reason).toBe('own_repository');
+    // A link leads out of the folder, and a sibling only shares its first letters.
+    fs.symlinkSync(freshDir(), path.join(f.root, 'linked'));
+    for (const dir of [path.join(f.root, 'linked/memory'), `${f.root}-notes`]) {
+      f.choose('project', dir);
+      expect((await f.ask()).reason).toBe('outside_agent_folder');
+    }
+  });
+
+  test('memory shared with other folders has no path here', async () => {
+    const f = agent();
+    expect(await f.ask({ CLAUDE_CODE_PROJECT_DIR_NAME: 'work' })).toEqual({ dir: null, exists: false, reason: 'project_dir_name_set' });
+    fs.writeFileSync(path.join(f.root, '.hermit/state/runtime.json'), '{"project_dir_name":"work"}');
+    expect((await f.ask()).reason).toBe('project_dir_name_set');
+    // A chosen folder wins over the name.
+    f.choose('project', '/srv/notes');
+    expect((await f.ask()).dir).toBe('/srv/notes');
+
+    const parent = freshDir();
+    git(parent, 'init', '-q');
+    expect((await agent(parent).ask()).reason).toBe('inside_larger_repository');
+  });
+
+  test('a linked worktree shares memory, a submodule or a separate git directory does not', async () => {
+    const f = agent();
+    git(f.root, 'init', '-q', `--separate-git-dir=${path.join(freshDir(), 'git')}`);
+    expect((await f.ask()).dir).toBe(f.own);
+
+    const main = freshDir(), parent = freshDir();
+    git(main, 'init', '-q');
+    git(main, 'commit', '-q', '--allow-empty', '-m', 'init');
+    git(main, 'worktree', 'add', '-q', path.join(parent, 'agent'));
+    expect((await agent(parent).ask()).reason).toBe('linked_worktree');
   });
 });
