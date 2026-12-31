@@ -76,8 +76,8 @@ if (fs.existsSync(pluginsDir) && !fs.existsSync(path.join(pluginsDir, MARKER))) 
 /** One shell word. */
 const quote = (word: string) => /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
 
-/** Where secrets are kept, in any folder of a plugin or skill. */
-const noEnvFile = (file: string) => !path.basename(file).startsWith('.env');
+/** Not a file where secrets are kept, by its own name or the one it links to. */
+const noEnvFile = (file: string) => ![file, fs.realpathSync(file)].some(at => path.basename(at).startsWith('.env'));
 
 /** `skip` decides on each top-level entry name of `src`. */
 function copyPlugin(src: string, dst: string, skip = (name: string) => SKIP.has(name)): void {

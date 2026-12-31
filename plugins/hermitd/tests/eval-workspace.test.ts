@@ -348,10 +348,18 @@ describe('eval-workspace', () => {
       fs.mkdirSync(path.join(wd.dir, 'agent-evals'));
       fs.writeFileSync(path.join(wd.dir, 'agent-evals/.gitignore'), 'plugins/\n');
       for (const file of ['.claude/skills/refund-policy/.env', 'mine/server/.env.local', 'mine/server/run.sh']) fs.writeFileSync(path.join(wd.dir, file), 'KEY=x\n');
+      // A copy follows links, so another name for an env file would bring its content in.
+      fs.mkdirSync(path.join(wd.dir, 'shared'));
+      for (const file of ['.env', '.env.prod', 'plain.txt']) fs.writeFileSync(path.join(wd.dir, 'shared', file), 'KEY=x\n');
+      fs.symlinkSync('.env', path.join(wd.dir, 'shared/inner.txt'));
+      fs.symlinkSync(path.join(wd.dir, 'shared'), path.join(wd.dir, 'mine/linked'));
+      fs.symlinkSync(path.join(wd.dir, 'shared/.env.prod'), path.join(wd.dir, 'mine/alias.txt'));
+      fs.symlinkSync(path.join(wd.dir, 'shared/.env'), path.join(wd.dir, '.claude/skills/refund-policy/notes.txt'));
       await build(wd.dir, '--plugin', 'mine');
       const files = Object.keys(tree(path.join(wd.dir, 'agent-evals/plugins')));
       expect(files.filter(file => /(^|\/)\.env/.test(file))).toEqual([]);
-      expect(files).toContain('mine/server/run.sh');
+      expect(files.filter(file => /(^|\/)(inner|alias|notes)\.txt$/.test(file))).toEqual([]);
+      expect(files).toEqual(expect.arrayContaining(['mine/server/run.sh', 'mine/linked/plain.txt']));
       expect([read(wd.dir, 'agent-evals/.gitignore'), read(wd.dir, `${EVALS}/results/.gitignore`)]).toEqual(['plugins/\n', '*\n']);
     } finally { wd.cleanup(); }
   });
