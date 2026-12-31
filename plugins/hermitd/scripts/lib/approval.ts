@@ -380,14 +380,17 @@ function showFiles(changed: string[], oldSet: string, set: string, report: (mess
     const label = preview ? oneLine(name) : name;
     const before = path.join(oldSet, name);
     const after = path.join(set, name);
-    const oldFile = fs.existsSync(before) ? before : '/dev/null';
-    const newFile = fs.existsSync(after) ? after : '/dev/null';
+    let oldFile = fs.existsSync(before) ? before : '/dev/null';
+    let newFile = fs.existsSync(after) ? after : '/dev/null';
     const oldLink = linkText(before);
     const newLink = linkText(after);
     if (oldLink || newLink) {
       const text = [oldLink, newLink].map(link => link?.toString().trim() ?? 'file').join(' -> ');
       report(label + ': ' + (preview ? oneLine(text) : text));
-      continue;
+      if (!preview || (oldLink && newLink)) continue;
+      // The lines of a file that replaces a link, or that a link replaces, are part of the change.
+      if (oldLink) oldFile = '/dev/null';
+      else newFile = '/dev/null';
     }
     const oldText = diffInput(oldFile);
     const newText = diffInput(newFile);
@@ -403,6 +406,7 @@ function showFiles(changed: string[], oldSet: string, set: string, report: (mess
         ? { oldFileName: oldFile === '/dev/null' ? oldFile : 'approved/' + label, newFileName: newFile === '/dev/null' ? newFile : 'pending/' + label }
         : { oldFileName: oldFile, newFileName: newFile });
       if (patch) report(patch.trimEnd());
+      else if (preview && oldFile !== newFile && [oldFile, newFile].includes('/dev/null')) report(label + (newFile === '/dev/null' ? ' removed (it was empty)' : ' added (empty)'));
       // Bytes that are not UTF-8 decode alike, so a change in them leaves the patch empty.
       else if (!oldText.equals(newText)) report('Compare ' + oldFile + ' and ' + newFile);
     }
@@ -713,7 +717,7 @@ function nextStep(project: string, { status, fingerprint, not_shown }: Omit<Prev
     case 'not_recorded': return 'The approval store is inside the project, so no approval can be recorded. Move the agent to a folder that does not contain the home folder.';
     case 'approval_required': case 'needs_terminal': return ask;
     case 'changed': return `Nothing was approved: something changed after that preview, possibly a .env value, which is never shown. The new fingerprint needs a new yes. ${ask}`;
-    case 'approved': return `In ${project}: ${APPLY_APPROVED}`;
+    case 'approved': return deploymentState(project) === 'deployed' ? 'Nothing to do: the approved set already runs.' : `In ${project}: ${APPLY_APPROVED}`;
     case 'nothing_to_approve': return deploymentState(project) === 'approved_not_deployed' ? `In ${project}: ${APPLY_APPROVED}` : 'Nothing to do.';
   }
 }

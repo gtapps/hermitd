@@ -1084,16 +1084,22 @@ test('approve --preview and --expect pass a yes from another tool through the in
 test('approve --preview leaves the credential store alone and agrees with the lifecycle check', async () => {
   const f = fixture();
   write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
+  write(path.join(f.p, '.hermit/config.json'), JSON.stringify({ agent_name: 'demo', channels: {}, docker: { packages: [] } }));
   expect((await f.run(['approve', 'demo'])).exitCode).toBe(0);
   const config = JSON.parse(fs.readFileSync(path.join(f.p, '.hermit/config.json'), 'utf8'));
-  write(path.join(f.p, '.hermit/config.json'), JSON.stringify({ ...config, channels: {}, docker: { packages: [], security: { credproxy: { enabled: true } } } }));
+  write(path.join(f.p, '.hermit/config.json'), JSON.stringify({ ...config, docker: { packages: [], security: { credential_proxy: { enabled: true } } } }));
   const store = path.join(f.root, '.claude/hermitd');
   const before = fs.readdirSync(store, { recursive: true });
-  const { fingerprint, status } = answer(await f.run(['approve', 'demo', '--preview', '--json']));
+  const { fingerprint, status, changed } = answer(await f.run(['approve', 'demo', '--preview', '--json']));
   expect(status).toBe('approval_required');
+  expect(changed).toEqual(['docker.security.credential_proxy']);
   expect(fs.readdirSync(store, { recursive: true })).toEqual(before);
   expect((await f.run(['approve', 'demo', '--expect', fingerprint, '--by', 'Ana', '--via', 'bot'])).exitCode).toBe(0);
+  const folders = () => (fs.readdirSync(store, { recursive: true }) as string[]).filter(name => path.basename(name) === 'sidecar');
+  expect(folders()).toEqual([]);
+  // The lifecycle check makes the folders the approved overlay mounts, and renders the same inputs.
   expect((await f.run(['approve', 'demo'])).stdout).toContain('No changes since the last approval.');
+  expect(folders()).toHaveLength(1);
 });
 test('approve with tool flags answers every refusal as JSON with a next step', async () => {
   const f = fixture();

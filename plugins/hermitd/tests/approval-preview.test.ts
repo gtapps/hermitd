@@ -111,6 +111,7 @@ test('a matching yes approves what was shown, records who reported it, and can b
   expect(f.messages.join('\n')).toContain('by Ana (reported by chat card, not verified)');
   markApprovalNote(f.project, 'deployed', record.applied);
   expect(f.preview().next).toBe('Nothing to do.');
+  expect(f.expect(fingerprint)).toMatchObject({ status: 'approved', next: expect.stringContaining('already runs') });
   // The lifecycle check agrees that nothing waits.
   expect(await f.terminal()).toMatchObject({ code: 0, unchanged: true });
 });
@@ -203,6 +204,26 @@ test('a file without a text diff needs the terminal', async () => {
   const before = f.all();
   expect(f.expect(result.fingerprint).status).toBe('needs_terminal');
   expect(f.all()).toEqual(before);
+});
+
+test('a preview shows the lines of a file that replaces a link, and names an empty file', async () => {
+  const f = fixture();
+  const hook = 'docker-build.hermit-local.sh';
+  fs.symlinkSync('local.sh', path.join(f.project, hook));
+  await f.terminal();
+  fs.rmSync(path.join(f.project, hook));
+  f.write(hook, 'echo from-the-new-file\n');
+  f.write(override, '');
+  const { fingerprint } = f.preview();
+  expect(f.messages.join('\n')).toContain('+echo from-the-new-file');
+  expect(f.messages).toContain(override + ' added (empty)');
+  expect(f.expect(fingerprint).status).toBe('approved');
+  fs.rmSync(path.join(f.project, hook));
+  fs.symlinkSync('local.sh', path.join(f.project, hook));
+  fs.rmSync(path.join(f.project, override));
+  f.preview();
+  expect(f.messages.join('\n')).toContain('-echo from-the-new-file');
+  expect(f.messages).toContain(override + ' removed (it was empty)');
 });
 
 test('agent text cannot forge a preview line or hide characters', async () => {
