@@ -4,7 +4,7 @@ import path from 'node:path';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
 import { MAINTAINER_NEXT, readTaskInventory, readTasks, answerRight, askerDecides, decodeDecision, pendingDecision, requestedIn, type Task, type Decision } from './tasks';
-import { accessPolicy, destinationsFor, heldOn, isPerson } from './access';
+import { accessPolicy, destinationsFor, heldOn, isPerson, mayChange, questionChats } from './access';
 import { audienceVisible, recallScope } from './channel-auth';
 import { readSettledConfig } from './config-read';
 import { cachedChat, cachedParentChat, cachedThreadParent, directPerson } from './channel-chats';
@@ -14,7 +14,7 @@ import { clip } from './sanitize';
 export type PendingDecision = { task: Task; decision: Decision; delivered: number; attempted_at: string | null; host: boolean };
 /**
  * A budget entry is a bare confirmed-delivery count, or that count with the last attempt stamp. `asked` names the chats
- * that got the question. `seen_in` is set once another wait replaced it on the record: the only chats that may still see
+ * that got the question. `told`: it was sent past the chat it came up in. `seen_in` is set once another wait replaced it on the record: the only chats that may still see
  * it, none for a question the host alone had. `titled`: the record's title was that question;
  * `stall_at`: the record's stall line was.
  */
@@ -78,41 +78,56 @@ export function recordDecisionAttempts(dir: string, keys: string[], nowMs: numbe
   finally { releaseLock(lock); }
 }
 
-/** Take the one line the chat a question came up in gets, or give it back (`told` false) when it did not land. False when another send has it. */
-export function claimOriginLine(dir: string, key: string, told = true): boolean {
-  const lock = path.join(dir, 'state', 'decision-deliveries.lock');
-  if (!acquireLockWithWait(lock, 2000)) return false;
-  try {
-    const budget = readDeliveryBudget(dir);
-    if ((budget[key]?.told === true) === told) return false;
-    const { told: _, ...entry } = budget[key] ?? { delivered: 0, attempted_at: null };
-    budget[key] = told ? { ...entry, told } : entry;
-    writeFileAtomic(path.join(dir, 'state', 'decision-deliveries.json'), JSON.stringify(budget) + '\n');
-    return true;
-  } finally { releaseLock(lock); }
+/** May someone in this chat answer a question that takes these rights? */
+export function heldIn(dir: string, key: string, rights: string[], reaches?: string[], config = readSettledConfig(dir)): boolean {
+  const policy = accessPolicy(config);
+  const { source, chat: chatId } = parseKey(key);
+  const place = { source, conversation: key, chatId, parent: cachedParentChat(dir, source, chatId) };
+  // In a chat known to be private with one person, only that person can answer.
+  const person = directPerson(dir, source, chatId);
+  return person === null ? heldOn(config, policy, place, rights, reaches)
+    : rights.every(right => mayChange(config, policy, { ...place, user: person, verified: person, alone: true }, right, reaches).allowed);
+}
+
+/** May someone in this chat give the answer this decision waits for? */
+function answerableIn(dir: string, key: string, task: Task, decision: Decision): boolean {
+  if (decision.rights) return heldIn(dir, key, decision.rights, decision.reaches);
+  return heldIn(dir, key, [answerRight(task)]) || (decision.authority === 'chat' && task.kind === 'proposal' && heldIn(dir, key, ['answer:proposals']));
+}
+
+/** The chosen chats where someone may answer a question that takes these rights. Any other is no place for it. */
+export function chatsHolding(dir: string, rights: string[], reaches?: string[]): string[] {
+  const config = readSettledConfig(dir);
+  return questionChats(config, accessPolicy(config)).filter(key => heldIn(dir, key, rights, reaches));
 }
 
 /** The chats an admin question is meant for. */
-export function chosenChats(dir: string): string[] {
-  const config = readSettledConfig(dir);
-  const { chats } = destinationsFor(config, accessPolicy(config), 'operator_question');
-  return chats.map(chat => chat.key);
-}
+export const chosenChats = (dir: string, task: Task, decision: Decision): string[] =>
+  chatsHolding(dir, decision.rights ?? [answerRight(task)], decision.reaches);
 
 /**
  * The chats an admin question was really asked in, which are the only ones where a reply answers it: those a send or the
  * agent's own reply reached, and a chosen chat it came up in. A delivery counted before chats were kept went to the chosen ones.
  */
 export function askedIn(dir: string, budget = readDeliveryBudget(dir)): (task: Task, decision: Decision) => string[] {
-  const config = readSettledConfig(dir);
-  const chosen = chosenChats(dir);
   return (task, decision) => {
     const entry = budget[`${task.id}:${decision.generation}`];
     if (entry?.asked) return entry.asked;
     // A send that landed nowhere, or broke off halfway, asked nobody.
     if (entry?.attempted_at && !entry.delivered) return [];
+    const chosen = chosenChats(dir, task, decision);
     return entry?.delivered ? chosen : chosen.filter(key => partOf(dir, key, task.conversation));
   };
+}
+
+/** A proposal or settings question that one chat decides: it takes a right held there, unlike a plain question to the people in it. */
+export const chatBound = (task: Task, decision: Decision): boolean => decision.authority === 'chat' && task.conversation !== null && (task.kind === 'proposal' || !!decision.rights);
+
+/** Can this question be answered in every one of these chats? An admin question was asked there or in the chat they are a thread of; a chat's own is answered only in it. */
+export function answeredIn(dir: string, chats: string[]): (task: Task, decision: Decision) => boolean {
+  const asked = askedIn(dir);
+  return (task, decision) => chats.every(chat => decision.authority === 'admin' ? asked(task, decision).some(to => partOf(dir, to, chat)) && answerableIn(dir, chat, task, decision)
+    : !chatBound(task, decision) || (task.conversation === chat && answerableIn(dir, chat, task, decision)));
 }
 
 /** Is a conversation this chat, or a public thread of it? */
@@ -125,13 +140,13 @@ export function partOf(dir: string, chat: string, conversation: string | null): 
 
 /**
  * The chat an admin question is asked in when the lab chose no place for these questions: the one it was requested in, when
- * someone there may answer. One already asked in another chat was written for that chat, so it never moves here.
+ * someone there may answer. One already asked in another chat, or kept on the host, was not written for this one, so it never moves here.
  */
-export function requestChat(dir: string, task: Task, asked?: string[]): string | null {
+export function requestChat(dir: string, task: Task, entry?: BudgetEntry): string | null {
   const chat = requestedIn(task);
   const config = readSettledConfig(dir);
   const policy = accessPolicy(config);
-  if (chat === null || Object.hasOwn(policy.send, 'operator_question') || (asked && !asked.some(key => partOf(dir, key, chat)))) return null;
+  if (chat === null || Object.hasOwn(policy.send, 'operator_question') || (entry?.asked ? !entry.asked.some(key => partOf(dir, key, chat)) : entry?.told)) return null;
   if (askerDecides(dir, task)) return chat;
   const { source, chat: chatId } = parseKey(chat);
   // Nobody else reads a chat that is private with the person who asked.
@@ -139,21 +154,47 @@ export function requestChat(dir: string, task: Task, asked?: string[]): string |
   return heldOn(config, policy, { source, conversation: chat, chatId, parent: cachedParentChat(dir, source, chatId) }, [answerRight(task)]) ? chat : null;
 }
 
-/** Whether a question waits on the host alone: an admin question no chat of the lab gets, its own included. A chat that is only unreachable still counts as one. */
+/** Whether its two sends are spent on chats where nobody may answer it any more. */
+const spentInVain = (dir: string, task: Task, decision: Decision, delivered: number, asked: string[]): boolean =>
+  delivered >= 2 && !asked.some(chat => answerableIn(dir, chat, task, decision));
+
+/** Whether a question waits on the host: no chat it can still be asked in, or was asked in, has someone who may answer it. */
 export function hostQuestions(dir: string, budget: Record<string, BudgetEntry>): (task: Task, decision: Decision) => boolean {
-  const config = readSettledConfig(dir);
-  const { closed } = destinationsFor(config, accessPolicy(config), 'operator_question');
-  const onHost = !closed.length && !chosenChats(dir).length;
+  const asked = askedIn(dir, budget);
   return (task, decision) => {
-    if (decision.authority !== 'admin' || !onHost) return false;
+    // A chat's own proposal or settings question stays there while someone in it may decide.
+    if (chatBound(task, decision)) return !answerableIn(dir, task.conversation!, task, decision);
+    if (decision.authority !== 'admin') return false;
     const entry = budget[`${task.id}:${decision.generation}`];
-    // A send to its own chat that failed is tried again there. One whose chat was told that it waits (`told`) went to the host.
-    return !(entry?.asked || (entry?.attempted_at && !entry.told)) || !requestChat(dir, task, entry.asked);
+    if (entry && spentInVain(dir, task, decision, entry.delivered, asked(task, decision))) return true;
+    if (chosenChats(dir, task, decision).length) return false;
+    // A send to its own chat that failed is tried again there.
+    return !(entry?.asked || entry?.attempted_at) || !requestChat(dir, task, entry);
   };
 }
 
+/** Once, for an upgrade: gives back the two sends of each open question that went only to chats where nobody may answer it, so it is asked again once someone may. */
+export function reaskUnanswerable(dir: string): { status: 'ok'; reset: number } {
+  const lock = path.join(dir, 'state', 'decision-deliveries.lock');
+  fs.mkdirSync(path.dirname(lock), { recursive: true });
+  if (!acquireLockWithWait(lock, 2000)) throw new Error('decision_budget_busy');
+  try {
+    const inventory = pendingDecisions(dir);
+    if (!inventory.ok) throw new Error('decision_inventory_unreadable');
+    const budget = readDeliveryBudget(dir);
+    const asked = askedIn(dir, budget);
+    const rows = inventory.records.filter(({ task, decision, delivered }) => decision.authority === 'admin' && spentInVain(dir, task, decision, delivered, asked(task, decision)));
+    for (const { task, decision } of rows) {
+      const key = `${task.id}:${decision.generation}`;
+      budget[key] = { ...budget[key], delivered: 0, attempted_at: null };
+    }
+    if (rows.length) writeFileAtomic(path.join(dir, 'state', 'decision-deliveries.json'), JSON.stringify(budget) + '\n');
+    return { status: 'ok', reset: rows.length };
+  } finally { releaseLock(lock); }
+}
+
 /** A record whose title is itself the admin question, not the work a person asked for. */
-const titleAsks = (task: Task): boolean => !isPerson(task.requester) || task.stall_status === null;
+export const titleAsks = (task: Task): boolean => !isPerson(task.requester) || task.stall_status === null;
 
 /** An approved proposal is the agent's own work from then on. One closed any other way than cancelled was approved. */
 const approved = (task: Task): boolean => task.approved_rev !== null || (task.kind === 'proposal' && task.status === 'closed' && task.closed_by !== 'cancelled');

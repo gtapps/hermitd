@@ -867,17 +867,13 @@ describe('channel-send --notice --task', () => {
 
   test('an admin decision is asked in the lab chat, not the task chat, and a failed send spends nothing', async () => {
     const stub = startHttpStub();
-    const wd = setupChannelWorkdir({ maintainer_channel_id: '99999' });
+    const wd = setupChannelWorkdir({ operators: ['99999'], maintainer_channel_id: '99999' });
     try {
       const admin = openTask(wd, 'telegram:-100777');
       ask(wd, admin, 'admin');
       expect((await send(wd, { client: 'Approve?' }, stub, admin)).exitCode).toBe(0);
-      // The chat it came up in is told once that an answer is awaited, never what was asked.
       expect((await send(wd, { client: 'Approve?' }, stub, admin)).exitCode).toBe(0);
-      expect(stub.requests.filter(q => q.body.chat_id === '99999')).toHaveLength(2);
-      const told = stub.requests.filter(q => q.body.chat_id !== '99999');
-      expect(told.map(q => q.body.chat_id)).toEqual(['-100777']);
-      expect(told[0].body.text).not.toContain('Approve');
+      expect(stub.requests.map(q => q.body.chat_id)).toEqual(['99999', '99999']);
       const failed = openTask(wd, 'telegram:-100888');
       ask(wd, failed, 'requester');
       stub.setStatus(403);
@@ -889,14 +885,14 @@ describe('channel-send --notice --task', () => {
     }
   });
 
-  test('an admin question told in the task chat and asked in the lab chat spends one delivery', async () => {
+  test('an admin question from the task chat, asked in the lab chat, spends one delivery', async () => {
     const stub = startHttpStub();
-    const wd = setupChannelWorkdir({ maintainer_channel_id: '99999' });
+    const wd = setupChannelWorkdir({ operators: ['99999'], maintainer_channel_id: '99999' });
     try {
       const id = openTask(wd, 'telegram:-100777');
       ask(wd, id, 'admin');
       expect((await send(wd, { client: 'Approve?', maintainer: 'Approve? DETAIL', fallback: 'primary' }, stub, id)).exitCode).toBe(0);
-      expect(stub.requests.map(q => q.body.chat_id).sort()).toEqual(['-100777', '99999']);
+      expect(stub.requests.map(q => q.body.chat_id)).toEqual(['99999']);
       expect(delivered(wd)).toEqual([1]);
       // The record says it is a question, so the lab chat is the only one that gets the words, whatever the caller called them.
       stub.requests.length = 0;
@@ -914,10 +910,10 @@ describe('channel-send --notice --task', () => {
 
   test('a settings question reaches the lab chat, and stays on the host when there is none', async () => {
     const cases: [object, object, string[]][] = [
-      [{}, {}, ['-100777']],
-      [{}, { operator_profile: 'non-technical' }, ['-100777']],
-      [{ maintainer_channel_id: '99999' }, { operator_profile: 'non-technical' }, ['-100777', '99999']],
-      [{ shared_chats: ['-100777'] }, { operator_profile: 'non-technical' }, ['-100777']],
+      [{}, {}, []],
+      [{}, { operator_profile: 'non-technical' }, []],
+      [{ operators: ['99999'], maintainer_channel_id: '99999' }, { operator_profile: 'non-technical' }, ['99999']],
+      [{ shared_chats: ['-100777'] }, { operator_profile: 'non-technical' }, []],
     ];
     for (const [telegram, top, chats] of cases) {
       const stub = startHttpStub();
@@ -926,14 +922,14 @@ describe('channel-send --notice --task', () => {
         const { id } = mutateTask(hermit(wd.dir), 'open', undefined, { requester: 'agent', title: 'Change it?', done: 'Answered', conversation: 'telegram:-100777',
           'waiting-on': 'admin', 'dedupe-key': 'settings:abc', decision: '{"purpose":"input","authority":"admin","generation":1,"closes_on":["no"],"resume":"Change it"}' }, '') as { id: string };
         expect((await send(wd, { client: 'Change it?', maintainer: 'Change it? DETAIL', fallback: 'primary' }, stub, id)).exitCode).toBe(0);
-        expect(stub.requests.map(q => q.body.chat_id).sort()).toEqual(chats);
+        expect(stub.requests.map(q => q.body.chat_id)).toEqual(chats);
         // The host keeping it is no delivery.
-        expect(delivered(wd)).toEqual([chats.length - 1]);
+        expect(delivered(wd)).toEqual([chats.length]);
         // The later reminder follows the same rule.
         stub.requests.length = 0;
         expect((await decide(wd, { client: 'Change it?', decision: { task: id, generation: 1 } }, stub)).exitCode).toBe(0);
-        expect(stub.requests.map(q => q.body.chat_id)).toEqual(chats.slice(1));
-        expect(delivered(wd)).toEqual([2 * (chats.length - 1)]);
+        expect(stub.requests.map(q => q.body.chat_id)).toEqual(chats);
+        expect(delivered(wd)).toEqual([2 * chats.length]);
         // Two deliveries is the most it gets, and the host still keeps one it was never sent.
         stub.requests.length = 0;
         await send(wd, { client: 'Change it?' }, stub, id);
@@ -952,7 +948,7 @@ describe('channel-send --notice --task', () => {
   test('an admin question whose maintainer chat fails -> degraded, no_reachable_channel, no send counted', async () => {
     const stub = startHttpStub();
     stub.setStatus(500);
-    const wd = setupChannelWorkdir({ maintainer_channel_id: '99999' });
+    const wd = setupChannelWorkdir({ operators: ['99999'], maintainer_channel_id: '99999' });
     try {
       const id = openTask(wd);
       ask(wd, id, 'admin');
@@ -984,7 +980,7 @@ describe('channel-send --notice --task', () => {
   test('a task notice for an admin question whose maintainer chat fails counts no send', async () => {
     const stub = startHttpStub();
     stub.setStatus(500);
-    const wd = setupChannelWorkdir({ maintainer_channel_id: '99999' });
+    const wd = setupChannelWorkdir({ operators: ['99999'], maintainer_channel_id: '99999' });
     try {
       const id = openTask(wd, 'telegram:-100777');
       ask(wd, id, 'admin');
@@ -1050,7 +1046,7 @@ describe('channel-send --notice --task', () => {
 
   test('an ask for a task with no chat goes to the lab chat, else the host, never home', async () => {
     const stub = startHttpStub();
-    const wd = setupChannelWorkdir({ maintainer_channel_id: '99999' });
+    const wd = setupChannelWorkdir({ operators: ['99999'], maintainer_channel_id: '99999' });
     try {
       const id = openTask(wd);
       ask(wd, id, 'requester');

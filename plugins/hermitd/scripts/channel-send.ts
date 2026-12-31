@@ -17,10 +17,11 @@ import { TASK_ID } from './lib/tasks';
 //   that could not be reached.
 //
 // Usage (second form of USAGE below):
-//   Reads a JSON payload on stdin: { client?, maintainer?, sensitive?, fallback?, kind? }.
+//   Reads a JSON payload on stdin: { client?, maintainer?, sensitive?, fallback?, kind?, right? }.
 //   `kind` names a key of `send`: briefing or maintenance place the client text; technical,
 //   spend, operator_question or one of the lab's own place the maintainer text, or a client
 //   text sent alone. One the lab never routed stays on the host.
+//   `right`, with operator_question, keeps it to chats where someone holds that right.
 //   This is the model-facing proactive-notify entry — it is the sole reachable
 //   path to sendOperatorNotice()'s two-audience routing (same-chat merge, Findings
 //   fallback, tier disclosure). The model never resolves a channel itself; this
@@ -47,7 +48,7 @@ import { TASK_ID } from './lib/tasks';
 import { pinStateDirOrExit } from './lib/cc-compat';
 import { noReachableChannel, sendToChannel, sendOperatorNotice, type SendResult } from './lib/channel-send';
 import { readConfigOrNull, readSettledConfig } from './lib/config-read';
-import { accessPolicy, routeTarget } from './lib/access';
+import { accessPolicy, isActionName, routeTarget } from './lib/access';
 import { parseKey } from './lib/conversation-key';
 import { emit, emitJson, exitError, failJson, isHelp, printUsage } from './lib/cli';
 
@@ -119,10 +120,11 @@ interface NoticePayload {
   sensitive?: boolean;
   fallback?: 'client' | 'primary' | 'findings';
   kind?: string;
+  right?: string;
   decision?: { task: string; generation: number };
 }
 
-const NOTICE_KEYS = new Set(['client', 'maintainer', 'sensitive', 'fallback', 'kind', 'decision']);
+const NOTICE_KEYS = new Set(['client', 'maintainer', 'sensitive', 'fallback', 'kind', 'right', 'decision']);
 
 // Strict validation: the model is a fuzzy boundary, and rejecting an unknown key
 // (e.g. a typo'd "maintainter") is what stops a silently-dropped audience leg.
@@ -139,7 +141,7 @@ function parseNotice(raw: string): NoticePayload | { error: string } {
   for (const k of Object.keys(obj)) {
     if (!NOTICE_KEYS.has(k)) return { error: `unknown field: ${k}` };
   }
-  const { client, maintainer, sensitive, fallback, kind, decision } = obj;
+  const { client, maintainer, sensitive, fallback, kind, right, decision } = obj;
   if (decision !== undefined && (!decision || typeof decision !== 'object' || !TASK_ID.test(decision.task) || !Number.isInteger(decision.generation) || decision.generation < 1 || Object.keys(decision).some(key => !['task', 'generation'].includes(key)))) return { error: 'invalid decision' };
   for (const [name, v] of [['client', client], ['maintainer', maintainer]] as const) {
     if (v !== undefined && (typeof v !== 'string' || v.trim() === '')) {
@@ -157,13 +159,14 @@ function parseNotice(raw: string): NoticePayload | { error: string } {
   }
   if (kind !== undefined && (typeof kind !== 'string' || !/^[a-z][a-z0-9_-]{0,63}$/.test(kind))) return { error: 'invalid kind' };
   if (kind !== undefined && (fallback !== undefined || decision !== undefined)) return { error: 'kind goes without fallback or decision' };
+  if (right !== undefined && (kind !== 'operator_question' || typeof right !== 'string' || !isActionName(right))) return { error: 'right names one right, with kind operator_question' };
   // Both modifiers apply to the maintainer leg only. Accepting them without one
   // would silently drop the caller's intent (notably `sensitive`, whose whole
   // job is keeping text out of the searchable channel log).
   if (maintainer === undefined && (sensitive !== undefined || fallback !== undefined)) {
     return { error: 'sensitive/fallback apply to the maintainer leg and require maintainer' };
   }
-  return { client, maintainer, sensitive, fallback, kind, decision };
+  return { client, maintainer, sensitive, fallback, kind, right, decision };
 }
 
 // A leg counts delivered when the send succeeded and didn't degrade to Findings.
@@ -188,6 +191,7 @@ async function runNotice(hermitDir: string, routine?: string, watch?: string, ta
       ? { text: p.maintainer, fallback: p.fallback, sensitive: p.sensitive }
       : undefined,
     kind: p.kind,
+    right: p.right,
     routine,
     watch,
     task,

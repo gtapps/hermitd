@@ -177,7 +177,7 @@ A notice has two audiences. The `client` part is plain language for the people i
 The script picks every destination, so a skill never names a chat:
 
 - The flags `--task <id>`, `--routine <id>` and `--watch <id>` send the `client` part to that task's, routine's or watch's own chat, else where `briefing` messages go, by default the home chat.
-- The key `decision` (`{"task":"<id>","generation":<n>}`) asks a pending question of whoever decides it. An admin decision goes where `send.operator_question` says. With nothing set it goes to the chat it was requested in when someone there may answer it, otherwise to the host. Any other decision goes to its task's chat with only the `client` text, and is not sent without one.
+- The key `decision` (`{"task":"<id>","generation":<n>}`) asks a pending question of whoever decides it. An admin decision goes where `send.operator_question` says, when someone there may answer it, otherwise to the host. With nothing set it goes to the chat it was requested in when someone there may answer it, otherwise to the host. Any other decision goes to its task's chat with only the `client` text, and is not sent without one.
 - The `maintainer` part goes where `send.technical` says, by default Findings on the host (`state/watchdog-events.jsonl`). With `fallback` `primary` it goes where the agent's questions go. With `fallback` `findings` it skips the home chat.
 - The key `kind` picks another kind of message, built in or your own (`{"kind":"refunds","client":"..."}`), and [`send`](config-reference.md#access-and-delivery) maps it to chats. A kind the lab has not mapped stays on the host.
 - A destination that is off or fails never falls back to another chat.

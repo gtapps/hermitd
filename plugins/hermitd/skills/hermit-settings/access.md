@@ -30,7 +30,7 @@ Four settings, changed together or one at a time. `groups` names people. `grants
    ```
 
    It saves everything or nothing. `stale_proposal` means the settings moved since the preview: preview again and show what changed. `not_converted` means the access settings are not in effect: the `chat-access` health check says whether to finish the upgrade or turn them on, on the host. A refusal is the answer; never write the keys another way.
-6. Tell them the result in their language: each change with what was there before, the people and chats by name with their IDs, every line in `say` as it is meant, and how to undo it. With `areas`, say in plain words what the grant covers, that it includes rights added later, and what members can no longer do. With `existing_groups`, say who is already in each group. With `unreachable`, say which chat the agent cannot write to.
+6. Tell them the result in their language: each change with what was there before, the people and chats by name with their IDs, every line in `say` as it is meant, and how to undo it. With `areas`, say in plain words what the grant covers, that it includes rights added later, and what members can no longer do. With `existing_groups`, say who is already in each group. With `unreachable`, say which chat the agent cannot write to. With `nobody_answers`, say that nobody in that chat may answer the agent's questions, so they wait on the host until someone is named, and ask who may answer there. Nobody is a fine answer.
 7. When a chat now gets messages, send one test line to it with `.hermit/bin/hermitd-run channel-send .hermit --route <route> '<text>'` and say whether it arrived. A failure means the bot is not in that chat or may not write there.
 
 **A whole area.** `area:*` gives every right in one area, later ones included: `{"grants":{"settings:*":["operators","leads"]}}`. Use it when they ask for all of an area, and name single rights otherwise. For one chat, set `chat_grants.<conversation key>.<area>:*` with `settings-edit`. That has no preview, so read `access show <conversation key>` first and say yourself what members would lose there. `search:everything`, the closed rights, custom commands, lab skills, host commands and connected tools are always named one by one.
@@ -49,7 +49,7 @@ A person named in a group still has to be let in on the channel. When `access sh
 
 ### Starting points
 
-Examples to adapt with real IDs. Leave out what they do not need. With nothing set, operators hold these rights, and technical details, spending and the agent's sign-in stay on the host. An approval question that comes from someone's request is asked in their chat when someone there may answer it, and other questions wait on the host. Once `send.operator_question` names a place, a yes to a new question counts only there or on the host.
+Examples to adapt with real IDs. Leave out what they do not need. With nothing set, operators hold these rights, and technical details, spending and the agent's sign-in stay on the host. An approval question that comes from someone's request is asked in their chat when someone there may answer it, and other questions wait on the host. Once `send.operator_question` names a place, a yes to a new question counts only there or on the host. A question nobody there may answer waits on the host.
 
 **One person runs the agent and wants everything in the home chat:**
 

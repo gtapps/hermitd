@@ -182,7 +182,7 @@ describe('access show, one question', () => {
       for (const other of Object.values(PEOPLE)) if (other !== user) expect(JSON.stringify(answer)).not.toContain(`slack:${other}`);
     }
     const anyone = await show('slack:C1', 'agent:stop');
-    expect(anyone).toEqual({ conversation: 'slack:C1', right: 'agent:stop', from: 'agent', rule: 'grants.agent:stop', open_to: [['leads']] });
+    expect(anyone).toEqual({ conversation: 'slack:C1', right: 'agent:stop', from: 'agent', rule: 'grants.agent:stop', open_to: [['leads']], someone_may: true });
   });
 
   test('in a thread whose chat is unknown, another chat\'s rule that closes the right is not named', async () => {

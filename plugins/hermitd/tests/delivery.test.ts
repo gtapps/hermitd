@@ -15,7 +15,6 @@ import { sendOperatorNotice, type OperatorNotice } from '../scripts/lib/channel-
 import { deliveryDue, pendingDecisions, recordDecisionAttempts, tasksFor, taskView, waitingOnHost } from '../scripts/lib/decisions';
 import { briefDigest, briefView } from '../scripts/lib/brief-digest';
 import { costLogPath } from '../scripts/lib/cc-compat';
-import { loadMessages } from '../scripts/lib/messages';
 import { loadDashboardState } from '../scripts/lib/dashboard';
 import { search } from '../scripts/lib/search';
 import { composeStatusReply } from '../scripts/lib/prompt-stages/channel-status-responder';
@@ -149,22 +148,16 @@ describe('operating questions', () => {
     expect(delivered(two.id)).toBe(0);
   });
 
-  test.serial('the chat it came up in hears once that an answer is awaited, in its language, never what was asked', async () => {
-    lab({ language: 'pt', send: { operator_question: ['finance'] } });
+  test.serial('the chat it came up in hears nothing of a question asked elsewhere', async () => {
+    lab({ send: { operator_question: ['finance'] } });
     const { id } = ask('discord:C5');
     const value: OperatorNotice = { maintainer: { text: 'Raise the cap to 90?', fallback: 'primary' }, client: 'Raise the cap?', task: id };
-    const first = (await notice(value)).sent;
-    expect(first.map(([chat]) => chat)).toEqual(['C5', 'C8']);
-    expect(first[0][1]).not.toContain('cap');
-    expect(first[0][1]).toBe(loadMessages(dir, 'pt').t('question_waiting'));
-    expect(first[1][1]).toBe('Raise the cap to 90?');
-    expect((await notice(value)).sent.map(([chat]) => chat)).toEqual(['C8']);
+    for (let i = 0; i < 2; i++) expect((await notice(value)).sent).toEqual([['C8', 'Raise the cap to 90?']]);
     // Asked where it came up, the question itself is there.
     lab({ send: { operator_question: ['home'] } });
     expect((await notice({ client: 'May I?', task: ask('discord:C1').id })).sent).toEqual([['C1', 'May I?']]);
-    // On the host alone it is still awaited, and still not told.
     lab();
-    expect((await notice({ client: 'May I?', task: ask('discord:C5').id })).sent.map(([chat, text]) => [chat, text.includes('May I')])).toEqual([['C5', false]]);
+    expect((await notice({ client: 'May I?', task: ask('discord:C5').id })).sent).toEqual([]);
   });
 
   test.serial('a question no chat gets wakes nobody and is named only on the host, until a route is picked', async () => {
@@ -199,7 +192,7 @@ describe('operating questions', () => {
     expect(deliveryDue(row(), Date.now())).toBe(true);
     expect(waitingOnHost(dir)).toEqual([]);
     expect((await start('host-questions.ts', 'startup')).stdout).toBe('');
-    expect((await notice({ client: 'Open the vault?', decision: { task: id, generation: 1 } })).sent.map(([chat]) => chat)).toEqual(['C5', 'C8']);
+    expect((await notice({ client: 'Open the vault?', decision: { task: id, generation: 1 } })).sent.map(([chat]) => chat)).toEqual(['C8']);
     expect(row().delivered).toBe(2);
     expect((await notice({ client: 'Open the vault?', decision: { task: id, generation: 1 } })).sent).toEqual([]);
   });
@@ -320,7 +313,7 @@ describe('what a question may show, and where it is answered', () => {
     mutateTask(dir, 'block', id, { 'result-stdin': true, 'waiting-on': 'requester' }, 'Opened');
     mutateTask(dir, 'block', id, { 'status-line': 'Close it again?', next: 'Close', 'waiting-on': 'admin', option: ['Yes', 'No'] }, '');
     expect(reply('discord:C8')).toEqual({ status: 'none', reason: 'no_pending' });
-    expect((await notice({ client: 'Close it?', task: id })).sent).toEqual([['C5', loadMessages(dir, 'en').t('question_waiting')], ['C8', 'Close it?']]);
+    expect((await notice({ client: 'Close it?', task: id })).sent).toEqual([['C8', 'Close it?']]);
   });
 
   test.serial('a chat that was not asked sees the question in no brief, page or search, before and after the answer', async () => {
@@ -356,14 +349,6 @@ describe('what a question may show, and where it is answered', () => {
     for (let i = 0; i < 3; i++) await sendOperatorNotice(dir, { client: 'May I?', task: id });
     expect(sent).toHaveLength(2);
   });
-
-  test.serial('two asks at once give the chat one waiting line', async () => {
-    lab({ send: { operator_question: ['finance'] } });
-    const id = ask('discord:C5');
-    sent.length = 0;
-    await Promise.all([1, 2].map(() => sendOperatorNotice(dir, { client: 'May I?', task: id })));
-    expect(sent.filter(([chat]) => chat === 'C5')).toHaveLength(1);
-  });
 });
 
 describe('an admin question from a request, with no place chosen for these questions', () => {
@@ -373,7 +358,6 @@ describe('an admin question from a request, with no place chosen for these quest
   const ask = (conversation: string, requester = 'discord:BOSS') => task(conversation, { requester, title: 'Publish it?', 'waiting-on': 'admin', decision: '{"purpose":"input","authority":"admin","generation":1}' });
   const send = async (id: string, text = 'THE DRAFT') => await notice({ maintainer: { text, fallback: 'primary' }, task: id });
   const reply = (chat: string, id?: string, user = 'BOSS', extra = {}) => mutateTask(dir, 'answer', id, { chat, user, reply: 'yes', ...extra }, '') as any;
-  const line = (key: 'question_waiting' | 'question_elsewhere') => loadMessages(dir, 'en').t(key);
   const elsewhere = { status: 'refused', reason: 'asked_elsewhere' };
 
   for (const requester of ['discord:BOSS', 'discord:MEM']) test.serial(`it is asked where ${requester} asked, and only someone with the right answers it`, async () => {
@@ -399,13 +383,11 @@ describe('an admin question from a request, with no place chosen for these quest
     }
   });
 
-  test.serial('a chosen place wins, and the chat it came up in hears whether a yes counts there', async () => {
+  test.serial('a chosen place wins, and its public threads are part of it', async () => {
     start(place);
-    expect((await send(ask('discord:C5'))).sent).toEqual([['C5', line('question_elsewhere')], ['C9', 'THE DRAFT']]);
-    expect((await send(ask('discord:C5', 'discord:MEM'))).sent).toEqual([['C5', line('question_waiting')], ['C9', 'THE DRAFT']]);
-    // A public thread of the chosen chat is part of it.
+    for (const requester of ['discord:BOSS', 'discord:MEM']) expect((await send(ask('discord:C5', requester))).sent).toEqual([['C9', 'THE DRAFT']]);
     const id = ask('discord:T9');
-    expect((await send(id)).sent).toEqual([['C9', 'THE DRAFT'], ['T9', line('question_waiting')]]);
+    expect((await send(id)).sent).toEqual([['C9', 'THE DRAFT']]);
     expect(mutateTask(dir, 'answer', id, { chat: 'discord:T9', user: 'BOSS', reply: 'yes' }, '', true, 'C9')).toMatchObject({ status: 'match' });
   });
 
@@ -416,8 +398,6 @@ describe('an admin question from a request, with no place chosen for these quest
       cut.add(chat.slice(8));
       const { out } = await send(id, 'x'.repeat(5000));
       cut.clear();
-      // Nothing tells the chat it is answered in that a yes there does not count.
-      if (from === chat) expect(sent.map(([, text]) => text)).not.toContain(line('question_elsewhere'));
       expect((out.client ?? out.maintainer)!.partial).toBe(true);
       expect(reply(chat, id)).toEqual(elsewhere);
       await send(id);
@@ -434,7 +414,7 @@ describe('an admin question from a request, with no place chosen for these quest
     refuse.delete('C5');
     expect(row()).toEqual([{ id, host: false, due: true }]);
     expect((await send(id)).sent).toEqual([['C5', 'THE DRAFT']]);
-    // Asked while the host was the place, so its chat heard only that it waits.
+    // Asked while the host was the place, so it was not written for its chat.
     start({ send: { operator_question: ['host'] } });
     const old = ask('discord:C5');
     await send(old);
@@ -470,6 +450,14 @@ describe('an admin question from a request, with no place chosen for these quest
     expect(reply('discord:C5', id, 'BOSS', { generation: '2' })).toMatchObject({ status: 'match' });
   });
 
+  test.serial('an archived thread\'s question stays out of a parent chat where nobody may answer it', async () => {
+    start({ chat_grants: { 'discord:C5': { 'answer:questions': [] }, 'discord:T1': { 'answer:questions': ['operators'] } } });
+    const id = ask('discord:T1');
+    refuse.add('T1');
+    expect((await send(id)).sent.filter(([, text]) => text.includes('THE DRAFT')).map(([chat]) => chat)).toEqual(['T1']);
+    refuse.delete('T1');
+  });
+
   test.serial('an archived thread is asked in its parent chat, and answered there', async () => {
     start();
     const id = ask('discord:T1');
@@ -477,13 +465,6 @@ describe('an admin question from a request, with no place chosen for these quest
     expect((await send(id)).sent.map(([chat]) => chat)).toEqual(['C5', 'T1']);
     refuse.delete('T1');
     expect(reply('discord:C5', id)).toMatchObject({ status: 'match' });
-  });
-
-  test.serial('a chat only the reply tool reaches gets its line from the caller', async () => {
-    start({ ...place, channels: { slack: { enabled: true, operators: ['BOSS'] } } });
-    const { out, sent } = await notice({ maintainer: { text: 'THE DRAFT', fallback: 'primary' }, task: ask('slack:S', 'slack:BOSS'), relay: true });
-    expect(sent).toEqual([['C9', 'THE DRAFT']]);
-    expect(out.origin).toEqual({ chat: 'slack:S', text: line('question_elsewhere') });
   });
 });
 
@@ -669,7 +650,7 @@ describe('every surface shows a question only where it was asked', () => {
     expect(taskView(dir, ['discord:C5'])(readTasks(dir)[0]!)!.body).not.toMatch(/Waiting again; next/);
   });
 
-  // `search:everything` and sharing a chat do what they say: they include admin questions.
+  // `search:everything` and sharing a chat do what they say: they include admin questions. A brief names only what its chat can answer.
   test.serial('a chat that may recall everything finds everything, admin questions included', async () => {
     const all = { chat_grants: { 'discord:C5': { 'search:everything': ['members'] } } };
     for (const asked of ['C8', null]) for (const state of STATES) {
@@ -679,7 +660,7 @@ describe('every surface shows a question only where it was asked', () => {
       const found = (word: string, chat = 'discord:C5') => JSON.stringify(search(dir, word, { chat }));
       expect(found('SECRETQ'), `${asked} ${state}`).toContain('SECRETQ first question?');
       expect(found('SECRETW'), `${asked} ${state}`).toContain('SECRETW which vault pays?');
-      if (state === 'waiting') expect((await surfaces('C5', 'C5')).brief).toContain('SECRETQ first question?');
+      if (state === 'waiting') expect((await surfaces('C5', 'C5')).brief).not.toContain('SECRETQ first question?');
       if (state === 'closed') {
         await runScript('weekly-review.ts', { cwd: wd.dir, env: { AGENT_DIR: dir }, args: [dir] });
         expect(found('SECRETQ')).toContain('review-weekly-');

@@ -142,7 +142,7 @@ test('all oversized sections pack below exact stdout ceiling including escaped c
     const base = await seed(f);
     const huge = '\u0001'.repeat(2000);
     const routines = Array.from({ length: 30 }, (_, i) => ({ id: `${i}${huge}`, schedule: huge }));
-    f.put('config.json', upgraded({ routines, channels: { discord: { default_chat_id: 'home', maintainer_channel_id: 'lab' } } }));
+    f.put('config.json', upgraded({ routines, channels: { discord: { default_chat_id: 'home', maintainer_channel_id: 'lab', operators: ['boss'] } } }));
     fs.mkdirSync(path.join(f.dir, 'proposals'), { recursive: true });
     f.put('state/proposals-index.json', { sentinel: true });
     const before = fs.readFileSync(path.join(f.dir, 'state/proposals-index.json'));
@@ -217,7 +217,7 @@ test('brief selectors scope all record sections and suppress agent-wide sections
   const f = taskFixture();
   try {
     const base = await seed(f);
-    f.put('config.json', upgraded({ channels: { discord: { default_chat_id: 'home', maintainer_channel_id: 'lab', shared_chats: ['grant'] } }, routines: [{ id: 'group', chat: 'discord:group' }, { id: 'home' }] }));
+    f.put('config.json', upgraded({ channels: { discord: { default_chat_id: 'home', maintainer_channel_id: 'lab', shared_chats: ['grant'], operators: ['boss'] } }, routines: [{ id: 'group', chat: 'discord:group' }, { id: 'home' }] }));
     f.put('state/channel-chats.json', { discord: { chats: {
       group: { type: 0 }, child: { type: 11, parent_id: 'group' }, private: { type: 12, parent_id: 'group' },
       category: { type: 0, parent_id: 'group' }, grant: { type: 0 }, sibling: { type: 11, parent_id: 'grant' },
@@ -243,9 +243,9 @@ test('brief selectors scope all record sections and suppress agent-wide sections
     save(f.dir, decision);
     save(f.dir, { ...decision, id: 'T-20261020-100011', conversation: null, audience: 'operator' });
     expect((await briefDigest(f.dir, 'morning', reference, { chat: 'discord:group' })).decisions_pending).toEqual([]);
-    // Asked in the group, it is the group's to read; the one with no chat of its own needs the agent-wide view.
+    // Asked in the group, both are the group's to answer, with a chat of their own or not.
     fs.writeFileSync(path.join(f.dir, 'state', 'decision-deliveries.json'), JSON.stringify(Object.fromEntries(['0', '1'].map(n => [`T-20261020-10001${n}:1`, { delivered: 1, attempted_at: null, asked: ['discord:group'] }]))));
-    expect((await briefDigest(f.dir, 'morning', reference, { chat: 'discord:group' })).decisions_pending.map(row => row.id)).toEqual([decision.id]);
+    expect((await briefDigest(f.dir, 'morning', reference, { chat: 'discord:group' })).decisions_pending.map(row => row.id)).toEqual([decision.id, 'T-20261020-100011']);
     expect(await briefDigest(f.dir, 'morning', reference, { agent: true })).toMatchObject({ scope: 'agent', destination: null });
     expect(await briefDigest(f.dir, 'morning', reference, { routine: 'home' })).toMatchObject({ scope: 'agent', destination: 'discord:home' });
     const run = (args: string[]) => runScript('brief-digest.ts', { cwd: path.dirname(f.dir), env: { AGENT_DIR: f.dir }, args: [f.dir, ...args] });
@@ -293,7 +293,7 @@ test('labels summary sources, pending decisions, latest status and routine duty 
   const f = taskFixture();
   try {
     const base = await seed(f);
-    f.put('config.json', upgraded({ channels: { discord: { default_chat_id: 'home', maintainer_channel_id: 'lab' } }, routines: [{ id: 'skip', schedule: '0 8 * * *' }, { id: 'fail', schedule: '0 9 * * *' }, { id: 'quiet', schedule: '0 10 * * *' }, { id: 'paused', schedule: '0 11 * * *' }] }));
+    f.put('config.json', upgraded({ channels: { discord: { default_chat_id: 'home', maintainer_channel_id: 'lab', operators: ['boss'] } }, routines: [{ id: 'skip', schedule: '0 8 * * *' }, { id: 'fail', schedule: '0 9 * * *' }, { id: 'quiet', schedule: '0 10 * * *' }, { id: 'paused', schedule: '0 11 * * *' }] }));
     fs.writeFileSync(path.join(f.dir, 'state/routine-metrics.jsonl'), [
       { ts: '2026-10-20T08:00:00Z', routine_id: 'skip', event: 'skipped-precheck' },
       { ts: '2026-10-20T09:00:00Z', routine_id: 'fail', event: 'failed-reported' },

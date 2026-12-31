@@ -137,7 +137,7 @@ describe('escapeHtml', () => {
 
 // ---------- loadDashboardState ----------
 
-const LAB_CHAT = { discord: { enabled: true, default_chat_id: 'HOME', maintainer_channel_id: 'LAB' } };
+const LAB_CHAT = { discord: { enabled: true, default_chat_id: 'HOME', maintainer_channel_id: 'LAB', operators: ['BOSS'] } };
 
 describe('loadDashboardState', () => {
   test('degrades to placeholders when all state files are missing', withHermitDir((hermitDir) => {

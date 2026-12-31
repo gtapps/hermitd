@@ -21,7 +21,7 @@ Use this protocol for proactive notifications (`prompts/resident.md` § Operator
   - add `"sensitive": true` for credential-bearing text (keeps it out of the searchable channel log).
 
   A notice about one open task adds `--task <id>` after `--notice`: the client part goes to that task's own chat, or the home chat when the task has none.
-  A question for whoever runs the agent is `--task <id>` with `{ "maintainer": "<the question>", "fallback": "primary" }`: the script asks in the place the lab chose, and tells the task's chat only that an answer is awaited. With no place chosen it asks in the task's own chat when someone there may answer, otherwise on the host, so leave out what that chat should not read. Never put that question in another chat yourself. When the result has `origin`, send its `text` to its `chat` with the reply tool.
+  A question for whoever runs the agent is `--task <id>` with `{ "maintainer": "<the question>", "fallback": "primary" }`: the script asks in the place the lab chose, when someone there may answer, otherwise on the host. With no place chosen it asks in the task's own chat when someone there may answer, otherwise on the host, so leave out what that chat should not read. Never put that question in another chat yourself.
 
   Compose each version in the operator's configured `language` and apply §0 Message formatting
   to the completed message bodies before sending.

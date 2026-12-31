@@ -230,7 +230,7 @@ describe('heartbeat tick', () => {
     ({ count: 9, consecutive_clean: 0, suppressed: true, first_seen, last_seen: '2026-07-09', text: `item ${first_seen}`, ...extra });
 
   test('decision_refresh lists only records with an unspent generation budget, capped at five', async () => {
-    const hermit = fixture({ config: { ...BASE_CONFIG, channels: { discord: { default_chat_id: '100', maintainer_channel_id: '900' } } } });
+    const hermit = fixture({ config: { ...BASE_CONFIG, channels: { discord: { default_chat_id: '100', maintainer_channel_id: '900', operators: ['1'] } } } });
     const ids: string[] = [];
     for (let index = 0; index < 7; index++) ids.push((mutateTask(hermit, 'open', undefined, { requester: 'agent', kind: 'proposal', title: `Proposal ${index}`, done: 'Done' }, '') as { id: string }).id);
     write(hermit, 'state/decision-deliveries.json', { [ids[0] + ':1']: 1 });
