@@ -181,4 +181,8 @@ function wakeOwners(triggerText: string, opener?: Json): { routines: string[]; w
   return cron ? { routines: [cron[1]], watches: [] } : null;
 }
 
-export { classifySource, wakeOwners, notificationKind, isPeerFrame };
+/** Text in a frame that only Claude Code, a channel, another session or a routine writes, never a person at the terminal. */
+const isFramed = (text: string, opener?: Json): boolean =>
+  /^\s*<(?:task-notification|channel)[\s>]/.test(text) || isPeerFrame(text.trim()) || wakeOwners(text, opener) !== null;
+
+export { classifySource, wakeOwners, notificationKind, isPeerFrame, isFramed };

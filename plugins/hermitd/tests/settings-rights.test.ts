@@ -432,6 +432,66 @@ describe('someone without the right opens the turn and another person asks in it
   });
 });
 
+describe('messages that waited during a reply open one turn together', () => {
+  const RESEND = 'Another message joined this turn';
+  const SET = edit('set agent_name Rex');
+  const REPLIED = { type: 'assistant', message: { model: 'claude', content: [{ type: 'text', text: 'ok' }] } };
+  const NO_REPLY = { type: 'assistant', message: { model: '<synthetic>', content: [{ type: 'text', text: 'No response requested.' }] } };
+  const local = (kind?: string) => [user('<local-command-caveat>Caveat</local-command-caveat>', kind, { isMeta: true }), user('<command-name>/clear</command-name>', kind)];
+  /** Entries that are neither a reply nor a message, over `bytes` of them. */
+  const filler = (bytes: number) => Array.from({ length: Math.ceil(bytes / 65536) }, () => ({ type: 'progress', data: 'x'.repeat(65536) }));
+  const setIn = (turn: object[]) => decide(SET, turn);
+
+  test('two people: whoever wrote last, nothing changes and it is asked for again', () => {
+    for (const mode of MODES) for (const turn of [[from('member'), from('op')], [from('op'), from('member')], [from('op'), from('member'), from('op')], [from('op', '7'), from('op')]]) {
+      expect(decide(SET, turn, { mode })).toContain(RESEND);
+    }
+    expect(setIn([from('member'), REPLIED, from('op')])).toBeNull();
+    expect(setIn([from('op'), REPLIED, from('member')])).toContain('This sender may not do this');
+  });
+
+  test('a person and someone at the terminal', () => {
+    expect(setIn([from('member'), TYPED])).toContain(RESEND);
+    // The terminal lends nobody its rights.
+    expect(setIn([TYPED, from('member')])).toContain('This sender may not do this');
+    expect(setIn([TYPED, from('op')])).toBeNull();
+  });
+
+  test('one person alone, whatever else is written before their message', () => {
+    for (const before of [[from('op')], local(), local('plugin'), [user('[Request interrupted by user]')], [REPLIED, ...local('plugin'), NO_REPLY]]) {
+      expect(setIn([...before, from('op')])).toBeNull();
+    }
+    expect(setIn([WAKE, from('op')])).toContain(RESEND);
+  });
+
+  test('a message nobody answered before an error or a restart still counts', () => {
+    expect(setIn([from('member'), NO_REPLY, from('op')])).toContain(RESEND);
+    expect(setIn([from('member'), NO_REPLY, user('Continue from where you left off.', undefined, { isMeta: true }), NO_REPLY, from('op')])).toContain(RESEND);
+    // It was picked up between two tool calls, and the agent stopped before it wrote anything.
+    const result = user('', 'x');
+    (result.message as any).content = [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }];
+    expect(setIn([from('op'), REPLIED, result, joining('member'), from('op')])).toContain(RESEND);
+  });
+
+  test('wakes that arrive together stay as they are, and a message before one unproves it', () => {
+    const bound = user('<task-notification>\n<event>ROUTINE_DUE [hermit-routine:own]</event>\n</task-notification>', 'task-notification');
+    const config = { routines: [{ id: 'own', schedule: '0 9 * * *', skill: 'x', enabled: true, chat: 'discord:100', creator: 'discord:member' }] };
+    const pause = edit('set routines.0.enabled false');
+    expect(decide(pause, [bound], { config })).toBeNull();
+    expect(decide(pause, [WAKE, bound], { config })).toBeNull();
+    expect(decide(pause, [from('member', '7'), bound], { config })).toBeTruthy();
+  });
+
+  test('a group longer than one read is read further back, and past the limit nobody is taken for the only one', () => {
+    for (const bytes of [600 * 1024, 9 * 1024 * 1024]) {
+      expect(setIn([from('member'), ...filler(bytes), from('op')])).toContain(RESEND);
+    }
+    expect(setIn([REPLIED, ...filler(600 * 1024), from('op')])).toBeNull();
+    // A turn of its own that is longer than the first read keeps its sender.
+    expect(setIn([from('member'), REPLIED, from('op'), ...filler(600 * 1024)])).toBeNull();
+  });
+});
+
 test('enabling Chrome password saving requires credential access', () => {
   expect(decide(edit('set browser.chrome_save_passwords true'), [from('op')])).toContain('security:credentials');
 });
