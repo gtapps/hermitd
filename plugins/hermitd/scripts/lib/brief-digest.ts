@@ -128,7 +128,7 @@ export async function briefDigest(dir: string, mode: BriefMode, reference = new 
   const pending = pendingDecisions(dir);
   if (!pending.ok) throw new Error('decision_inventory_unreadable');
   const asked = new Set(tasks.filter(row => row.decision !== null).map(row => row.id));
-  const decisions_pending = pending.records.filter(({ task, decision, host }) => !host && asked.has(task.id) && here(task, decision) && ((task.conversation === null && decision.authority === 'admin') || visible.has(task.id)))
+  const decisions_pending = pending.records.filter(({ task, decision, host }) => (chats.length > 0 || !host) && asked.has(task.id) && here(task, decision) && ((task.conversation === null && decision.authority === 'admin') || visible.has(task.id)))
     .map(({ task, decision }) => ({ id: task.id, title: clip(task.title), purpose: decision.purpose, authority: decision.authority, generation: decision.generation, options: decision.options?.map(option => clip(option)), resume: decision.resume ? clip(decision.resume) : null }));
   const pendingIds = new Set(decisions_pending.map(row => row.id));
   const running = new Set(runningSubagentIds(dir));

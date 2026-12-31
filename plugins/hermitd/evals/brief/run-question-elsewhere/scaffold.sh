@@ -22,7 +22,7 @@ cat > '.hermit/config.json' <<'HERMIT_FIXTURE'
   "chat_grants": {
     "discord:100000000000000001": {
       "search:everything": [
-        "role:anyone"
+        "members"
       ]
     }
   },

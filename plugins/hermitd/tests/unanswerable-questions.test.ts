@@ -70,7 +70,7 @@ describe('a question goes only where someone may answer it', () => {
   });
 
   test.serial('a channel that is off or lets nobody in is no place for it', async () => {
-    for (const pigeon of [{ enabled: false, operators: ['wren'] }, { enabled: true, allowed_users: [], operators: ['wren'] }, { enabled: true, allowed_users: [] }]) {
+    for (const pigeon of [{ enabled: false }, { enabled: false, operators: ['wren'] }, { enabled: true, allowed_users: [], operators: ['wren'] }, { enabled: true, allowed_users: [] }]) {
       configure(undefined, { channels: { pigeon }, grants: { 'answer:questions': ['operators', 'members'] } });
       const id = ask('Q');
       expect(await send(id)).toEqual([]);
@@ -85,7 +85,7 @@ describe('a question goes only where someone may answer it', () => {
     }
   });
 
-  test.serial('a proposal its own chat may not decide goes to the admin, and never to another chat', () => {
+  test.serial('a proposal its own chat may not decide goes to the admin, and stops going to that chat', async () => {
     const resume = '/acme:tidy apply';
     configure(undefined, { tasks: { chat_decided_proposals: [resume] }, chat_grants: { [LAB]: { 'answer:proposals': [] } } });
     const offer = (title: string, to: string) => verbCreate(dir, `Title: ${title}\nResume: ${resume}\nDecided-In: ${to}\n---\n## Proposed Solution\nx`) as any;
@@ -96,6 +96,34 @@ describe('a question goes only where someone may answer it', () => {
     // The lab takes the right away while it waits.
     configure(undefined, { tasks: { chat_decided_proposals: [resume] }, grants: { 'answer:proposals': [] } });
     expect(row(id)).toMatchObject({ host: true, due: false });
+    // Whichever way it is sent now, that chat does not get it.
+    for (const by of [{ task: id }, { decision: { task: id, generation: 1 } }]) {
+      const out = await sendOperatorNotice(dir, { client: 'Tidy it?', relay: true, ...by });
+      expect(out.relay).toBeUndefined();
+      expect(out.client).toMatchObject({ ok: true, route: 'findings' });
+    }
+    expect(row(id).delivered).toBe(0);
+    expect(JSON.stringify(await brief(HOME))).not.toContain('Tidy the loft');
+  });
+
+  test.serial('one kept on the host never moves to the chat it came up in, even when a send breaks off', async () => {
+    const asker = { requester: 'pigeon:robin', conversation: HOME };
+    configure(['wren'], { send: { operator_question: ['host'] } });
+    const id = ask('Raise the cap?', {}, asker);
+    expect(await send(id)).toEqual([]);
+    configure(['wren'], { send: {} });
+    expect(await send(id)).toEqual([]);
+    expect(onHost()).toEqual([id]);
+    // With no place chosen from the start, that chat is where it goes.
+    expect(await send(ask('Another?', {}, asker))).toEqual([HOME]);
+  });
+
+  test.serial('the heartbeat reminder reaches a channel only the reply tool can write to', async () => {
+    configure(['wren']);
+    const id = ask('Raise the cap?');
+    const { relay } = await sendOperatorNotice(dir, { client: 'Raise the cap?', decision: { task: id, generation: 1 }, relay: true });
+    expect(relay).toEqual({ channel: 'pigeon', chat_id: 'roof' });
+    expect(row(id).delivered).toBe(1);
   });
 });
 
@@ -149,6 +177,23 @@ describe('a brief lists only what its chat can answer', () => {
     expect(JSON.stringify(await brief(HOME))).not.toContain('Raise the cap');
   });
 
+  test.serial('a proposal one chat decides is listed only there', async () => {
+    const resume = '/acme:tidy apply';
+    configure(['wren'], { tasks: { chat_decided_proposals: [resume] }, chat_grants: { [HOME]: { 'search:everything': ['members'] } } });
+    const { id } = verbCreate(dir, `Title: Tidy the roof\nResume: ${resume}\nDecided-In: ${LAB}\n---\n## Proposed Solution\nx`) as any;
+    expect((await brief(LAB)).decisions_pending.map(question => question.id)).toEqual([id]);
+    expect(JSON.stringify(await brief(HOME))).not.toContain('Tidy the roof');
+  });
+
+  test.serial('one already asked stays in the brief of its chat after the lab removes the place', async () => {
+    configure(['wren']);
+    const id = ask('Raise the cap?');
+    await send(id);
+    configure(['wren'], { send: {} });
+    expect((await brief(LAB)).decisions_pending.map(question => question.id)).toEqual([id]);
+    expect(answer(id, LAB, 'wren')).toMatchObject({ status: 'match' });
+  });
+
   test.serial('work a person asked for stays in their brief, without the question it raised', async () => {
     configure(['wren']);
     const { id } = mutateTask(dir, 'open', undefined, { requester: 'pigeon:robin', title: 'Nest report', done: 'Sent', conversation: HOME }, '') as { id: string };
@@ -167,6 +212,9 @@ test.serial('setup and the access command say when nobody may answer in the chos
   configure([], { send: {} });
   expect(JSON.parse(preview({ send: { operator_question: ['lab'] } })).nobody_answers).toEqual([LAB]);
   expect(JSON.parse(preview({ send: { operator_question: ['lab'] }, grants: { 'answer:questions': ['pigeon:wren'] } }))).not.toHaveProperty('nobody_answers');
+  configure(undefined, { send: {}, routes: { solo: { to: 'telegram:8' } }, channels: { telegram: { enabled: true, operators: ['7'] } } });
+  expect(JSON.parse(preview({ send: { operator_question: ['solo'] } })).nobody_answers).toEqual(['telegram:8']);
+  configure([], { send: {} });
   const show = async () => JSON.parse((await runScript('access.ts', { cwd: wd.dir, args: [dir, 'show', LAB, 'answer:questions'] })).stdout).someone_may;
   expect(await show()).toBe(false);
   configure(['wren']);

@@ -2724,6 +2724,13 @@ describe('a change that needs approval in a turn nobody started', () => {
       expect(gate([from('200', 'primary')], { change, dir })).toBeNull();
     });
 
+    test('it is not put in a private chat with someone who may not decide it', () => {
+      const dir = labFixture({ routines: [{ id: 'standup', chat: 'telegram:8' }], channels: { telegram: { operators: ['7'] } } });
+      const { reason } = gate([due('standup')], { change, dir })!;
+      expect(reason).toContain('"authority":"admin","rights":["settings:change"]');
+      expect(reason).toContain('No chat gets these questions: it waits on the host');
+    });
+
     test('a right held only in that chat does not count where the change reaches further', () => {
       const dir = labFixture({ chat_grants: { 'discord:200': { 'chat:listen-any': ['discord:member'], 'settings:change': ['discord:member'] } } });
       expect(gate([due('standup')], { change, dir })!.reason).toContain('"authority":"chat","rights":["settings:change"]');

@@ -703,10 +703,11 @@ const reachedAny = (part?: SendResult): boolean => !!part && (part.partial === t
 /**
  * One more ask of a pending question, at most two in all. The budget lock is held through delivery to bound concurrent
  * sends, and the attempt is stamped before it, so a failed or refused one still waits a day before the heartbeat wakes
- * for this generation again. `send` answers with whether a chat got the question, and which.
+ * for this generation again. `send` gets the chat it came up in when the question may go there, and answers with whether a chat got it, and which.
+ * A question its own chat can no longer answer is kept on the host as `text`.
  */
 async function askWithinBudget(hermitDir: string, decision: { task: string; generation: number },
-  send: (pending: PendingDecision) => Promise<{ result: OperatorNoticeResult; landed: boolean; asked?: string[]; elsewhere?: boolean }>): Promise<OperatorNoticeResult> {
+  send: (pending: PendingDecision, own: string | null) => Promise<{ result: OperatorNoticeResult; landed: boolean; asked?: string[] }>, text?: string): Promise<OperatorNoticeResult> {
   const lock = path.join(hermitDir, 'state', 'decision-deliveries.lock');
   try { fs.mkdirSync(path.dirname(lock), { recursive: true }); } catch { return { client: { ok: false, error: 'decision_budget_unavailable' } }; }
   if (!acquireLockWithWait(lock, 2000)) return { client: { ok: false, error: 'decision_budget_busy' } };
@@ -718,14 +719,20 @@ async function askWithinBudget(hermitDir: string, decision: { task: string; gene
     if (pending.delivered >= 2) return { client: { ok: false, error: 'decision_budget_spent' } };
     const budgetPath = path.join(hermitDir, 'state', 'decision-deliveries.json');
     const key = `${pending.task.id}:${pending.decision.generation}`;
+    if (pending.host && pending.decision.authority === 'chat') {
+      const error = text ? appendMaintainerFindings(hermitDir, text) : null;
+      return { client: error === null ? { ok: true, route: 'findings', suppressed: true, delivered: true } : { ok: false, error: `findings_append_failed: ${error}` } };
+    }
     const budget = readDeliveryBudget(hermitDir);
-    budget[key] = afterAttempt(budget[key], resolveHermitNowMs(), false);
+    const own = requestChat(hermitDir, pending.task, budget[key]);
+    // Said before the send, so one that breaks off never brings the question to that chat later.
+    budget[key] = { ...afterAttempt(budget[key], resolveHermitNowMs(), false), ...(pending.decision.authority === 'admin' && !own && { told: true }) };
     writeFileAtomic(budgetPath, JSON.stringify(budget) + '\n');
-    const { result, landed, asked, elsewhere } = await send(pending);
-    if (landed || elsewhere) {
+    const { result, landed, asked } = await send(pending, own);
+    if (landed) {
       // Read again: another send may have written while this one was out.
       const now = readDeliveryBudget(hermitDir);
-      now[key] = { ...afterAttempt(now[key], resolveHermitNowMs(), landed, asked), ...(elsewhere && { told: true }) };
+      now[key] = afterAttempt(now[key], resolveHermitNowMs(), landed, asked);
       writeFileAtomic(budgetPath, JSON.stringify(now) + '\n');
     }
     return result;
@@ -734,16 +741,15 @@ async function askWithinBudget(hermitDir: string, decision: { task: string; gene
 }
 
 function sendDecisionNotice(hermitDir: string, notice: OperatorNotice, decision: { task: string; generation: number }): Promise<OperatorNoticeResult> {
-  return askWithinBudget(hermitDir, decision, async pending => {
-    const own = requestChat(hermitDir, pending.task, readDeliveryBudget(hermitDir)[`${pending.task.id}:${pending.decision.generation}`]?.asked);
+  return askWithinBudget(hermitDir, decision, async (pending, own) => {
     const admin = pending.decision.authority === 'admin' && !own;
     const up = own && cachedChat(hermitDir, parseKey(own).chat)?.parent_id;
     // An admin ask goes where the lab sends its operating questions. Any other goes to a chat the client reads, so it carries only the client text.
     const text = admin || own ? (notice.maintainer?.text ?? notice.client) : notice.client;
     if (!text || (!admin && !pending.task.conversation)) return { result: { client: { ok: false, error: 'decision_destination_missing' } }, landed: false };
     const landed: string[] = [];
-    // A chat-decided ask may go to the caller's reply tool; so may an admin's from a task notice; that hand-off spends a delivery.
-    const result = await deliverOperatorNotice(hermitDir, { ...notice, routine: undefined, watch: undefined, relay: (!admin || notice.task !== undefined) && notice.relay === true,
+    // An ask may go to the caller's reply tool; that hand-off spends a delivery.
+    const result = await deliverOperatorNotice(hermitDir, { ...notice, routine: undefined, watch: undefined, relay: notice.relay === true,
       client: admin ? undefined : text,
       sensitive: notice.sensitive || (!admin && text === notice.maintainer?.text && !!notice.maintainer.sensitive),
       maintainer: admin ? { text, sensitive: notice.maintainer?.sensitive } : undefined,
@@ -753,8 +759,8 @@ function sendDecisionNotice(hermitDir: string, notice: OperatorNotice, decision:
     // A thread that refused it sent it to its parent, so that is where it is answered.
     const parent = result.client?.route === 'parent' ? up : null;
     const asked = parent ? [conversationKey('discord', parent)] : landed;
-    return { result, landed: admin || own ? landed.length > 0 : reachedAny(result.client) || !!result.relay, ...((admin || own) && { asked }), elsewhere: admin };
-  });
+    return { result, landed: admin || own ? landed.length > 0 : reachedAny(result.client) || !!result.relay, ...((admin || own) && { asked }) };
+  }, notice.client ?? notice.maintainer?.text);
 }
 
 // A task's notice goes to whoever the task waits on. A notice with one text for a task the
@@ -793,8 +799,8 @@ async function sendTaskNotice(hermitDir: string, id: string, notice: OperatorNot
   const result = await askWithinBudget(hermitDir, { task: id, generation: decision.generation }, async () => {
     const result = await deliver(notice);
     return { result, landed: reachedAny(result.client) || !!result.relay };
-  });
-  // Refused before any send: the technical part is no ask, so it still goes out.
-  const refused = result.client?.error?.startsWith('decision_') && !result.maintainer && !!notice.maintainer;
+  }, notice.client);
+  // Refused or kept on the host before any send: the technical part is no ask, so it still goes out.
+  const refused = (result.client?.error?.startsWith('decision_') || result.client?.route === 'findings') && !result.maintainer && !!notice.maintainer;
   return refused ? { ...await deliver({ ...notice, client: undefined, relay: undefined }), client: result.client } : result;
 }

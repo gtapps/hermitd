@@ -15,7 +15,7 @@
 // chat). What the text does show is judged strictly: a target the shell would
 // expand at run time is refused, because the hook cannot know what it names.
 
-import { accessMark, accessPolicy, ACTIONS, CLOSED_ACTIONS, commandAction, heldOn, may, newlyHeld, ONE_CHAT_RIGHTS, openToWords, OWN_CHAT_RIGHTS, type AccessPolicy, type Sender, type Verdict } from './lib/access';
+import { accessMark, accessPolicy, ACTIONS, CLOSED_ACTIONS, commandAction, may, newlyHeld, ONE_CHAT_RIGHTS, openToWords, OWN_CHAT_RIGHTS, type AccessPolicy, type Sender, type Verdict } from './lib/access';
 import { chatCommandEntry, chatCommands } from './lib/chat-commands';
 import { FILE_RIGHTS, PROTECTED_FILES, PROTECTED_FOLDERS } from './lib/settings/protected-files';
 import { parseDecideArgs, canonicalDecideCommand } from './lib/task-decide-args';
@@ -757,18 +757,14 @@ function unattendedRefusal(payload: Json, what: string, changes: Change[], turn:
   // A turn something else joined may be doing that work, which can belong to another chat.
   const tPath = transcriptPath(payload);
   const several = turn.kind === 'unknown' || (turn.kind === 'channel' && !turn.proven) || !tPath || currentTurn(tPath).prompt.joined;
-  const place = (chat: string) => {
-    const { source, chat: chatId } = parseKey(chat);
-    return { source, conversation: chat, chatId, parent: cachedParentChat(dir, source, chatId) };
-  };
   // The chats the change is about: a right held in one chat only covers that chat.
   const reaches = [...new Set(changes.flatMap(change => change.chat ?? []))];
-  const { chatsHolding } = require('./lib/decisions') as typeof import('./lib/decisions');
+  const { chatsHolding, heldIn } = require('./lib/decisions') as typeof import('./lib/decisions');
   const chats = chatsHolding(dir, rights, reaches);
   // The record names the chat the change came up in, unless that chat is where these questions go.
   const own = turn.kind === 'channel' && !several && !chats.includes(turn.key) ? turn.key : null;
   // The question itself goes there only when the lab chose no other place and someone there can say yes.
-  const inChat = own !== null && !Object.hasOwn(policy.send, 'operator_question') && heldOn(config, policy, place(own), rights, reaches);
+  const inChat = own !== null && !Object.hasOwn(policy.send, 'operator_question') && heldIn(dir, own, rights, reaches);
   const answered = inChat || chats.length > 0;
   let earlier = '';
   try {

@@ -79,8 +79,7 @@ export function recordDecisionAttempts(dir: string, keys: string[], nowMs: numbe
 }
 
 /** May someone in this chat answer a question that takes these rights? */
-export function heldIn(dir: string, key: string, rights: string[], reaches?: string[]): boolean {
-  const config = readSettledConfig(dir);
+export function heldIn(dir: string, key: string, rights: string[], reaches?: string[], config = readSettledConfig(dir)): boolean {
   const policy = accessPolicy(config);
   const { source, chat: chatId } = parseKey(key);
   const place = { source, conversation: key, chatId, parent: cachedParentChat(dir, source, chatId) };
@@ -121,11 +120,14 @@ export function askedIn(dir: string, budget = readDeliveryBudget(dir)): (task: T
   };
 }
 
-/** Was this admin question asked in every one of these chats, or in the chat they are a thread of, with someone there who may answer it? */
+/** A proposal or settings question that one chat decides: it takes a right held there, unlike a plain question to the people in it. */
+const chatBound = (task: Task, decision: Decision): boolean => decision.authority === 'chat' && task.conversation !== null && (task.kind === 'proposal' || !!decision.rights);
+
+/** Can this question be answered in every one of these chats? An admin question was asked there or in the chat they are a thread of; a chat's own is answered only in it. */
 export function answeredIn(dir: string, chats: string[]): (task: Task, decision: Decision) => boolean {
   const asked = askedIn(dir);
-  return (task, decision) => decision.authority !== 'admin'
-    || chats.every(chat => asked(task, decision).some(to => partOf(dir, to, chat)) && answerableIn(dir, chat, task, decision));
+  return (task, decision) => chats.every(chat => decision.authority === 'admin' ? asked(task, decision).some(to => partOf(dir, to, chat)) && answerableIn(dir, chat, task, decision)
+    : !chatBound(task, decision) || (task.conversation === chat && answerableIn(dir, chat, task, decision)));
 }
 
 /** Is a conversation this chat, or a public thread of it? */
@@ -138,13 +140,13 @@ export function partOf(dir: string, chat: string, conversation: string | null): 
 
 /**
  * The chat an admin question is asked in when the lab chose no place for these questions: the one it was requested in, when
- * someone there may answer. One already asked in another chat was written for that chat, so it never moves here.
+ * someone there may answer. One already asked in another chat, or kept on the host, was not written for this one, so it never moves here.
  */
-export function requestChat(dir: string, task: Task, asked?: string[]): string | null {
+export function requestChat(dir: string, task: Task, entry?: BudgetEntry): string | null {
   const chat = requestedIn(task);
   const config = readSettledConfig(dir);
   const policy = accessPolicy(config);
-  if (chat === null || Object.hasOwn(policy.send, 'operator_question') || (asked && !asked.some(key => partOf(dir, key, chat)))) return null;
+  if (chat === null || Object.hasOwn(policy.send, 'operator_question') || (entry?.asked ? !entry.asked.some(key => partOf(dir, key, chat)) : entry?.told)) return null;
   if (askerDecides(dir, task)) return chat;
   const { source, chat: chatId } = parseKey(chat);
   // Nobody else reads a chat that is private with the person who asked.
@@ -161,13 +163,13 @@ export function hostQuestions(dir: string, budget: Record<string, BudgetEntry>):
   const asked = askedIn(dir, budget);
   return (task, decision) => {
     // A chat's own proposal or settings question stays there while someone in it may decide.
-    if (decision.authority === 'chat' && task.conversation !== null && (task.kind === 'proposal' || decision.rights)) return !answerableIn(dir, task.conversation, task, decision);
+    if (chatBound(task, decision)) return !answerableIn(dir, task.conversation!, task, decision);
     if (decision.authority !== 'admin') return false;
     const entry = budget[`${task.id}:${decision.generation}`];
     if (entry && spentInVain(dir, task, decision, entry.delivered, asked(task, decision))) return true;
     if (chosenChats(dir, task, decision).length) return false;
-    // A send to its own chat that failed is tried again there. One sent past that chat was not written for it.
-    return !(entry?.asked || (entry?.attempted_at && !entry.told)) || !requestChat(dir, task, entry.asked);
+    // A send to its own chat that failed is tried again there.
+    return !(entry?.asked || entry?.attempted_at) || !requestChat(dir, task, entry);
   };
 }
 
