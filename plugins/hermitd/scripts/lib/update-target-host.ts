@@ -10,7 +10,7 @@ import { stampUpdateInterruption } from './routines/unfinished';
 import path from 'node:path';
 import { readSettledConfig } from './config-read';
 import { readHermitMeta } from './plugin-siblings';
-import { readRuntimeJson } from './runtime';
+import { adoptSessionConfigDir, readRuntimeJson } from './runtime';
 import { cmpSemver } from './semver';
 import { expandSessionName } from './tmux';
 import {
@@ -27,10 +27,9 @@ export interface ClaudeCodeUpdate {
 export function hostTarget(projectDir: string, options: { ccUpdate: boolean } = { ccUpdate: true }): UpdateTarget {
   const session = expandSessionName(readSettledConfig(path.join(projectDir, '.hermit')), projectDir);
   const stateDir = path.join(projectDir, '.hermit', 'state');
-  // The agent's Claude Code profile: hermitd-start records the CLAUDE_CONFIG_DIR it launched with.
-  const configDir = readRuntimeJson(stateDir)?.config_dir;
-  const profile: Record<string, string> = typeof configDir === 'string' && configDir ? { CLAUDE_CONFIG_DIR: configDir } : {};
-  const claudeVersion = async () => (await run(['claude', '--version'], { env: profile })).out.match(/[0-9]+(\.[0-9]+)+/)?.[0] ?? null;
+  // Plugins, Claude Code and the restart all use the agent's own Claude folder.
+  adoptSessionConfigDir(readRuntimeJson(stateDir));
+  const claudeVersion = async () => (await run(['claude', '--version'])).out.match(/[0-9]+(\.[0-9]+)+/)?.[0] ?? null;
   let ccUpdate: ClaudeCodeUpdate = { status: 'skipped', before: null, after: null };
   const markerPath = path.join(stateDir, 'update-in-progress.json');
   const run = (argv: string[], opts?: RunOptions) => spawnCommand(argv, projectDir, opts);
@@ -71,7 +70,7 @@ export function hostTarget(projectDir: string, options: { ccUpdate: boolean } = 
       if (!options.ccUpdate) return;
       const before = await claudeVersion();
       out('[hermit] Updating Claude Code...');
-      const r = await run(['claude', 'update'], { stdout: 'inherit', stderr: 'inherit', env: profile });
+      const r = await run(['claude', 'update'], { stdout: 'inherit', stderr: 'inherit' });
       const after = await claudeVersion();
       if (r.code !== 0) err(`[hermit] Warning: \`claude update\` failed (exit ${r.code}); continuing with Claude Code ${after ?? 'as installed'}.`);
       ccUpdate = { status: r.code !== 0 ? 'failed' : before !== after ? 'updated' : 'unchanged', before, after };

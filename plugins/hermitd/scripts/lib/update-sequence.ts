@@ -182,8 +182,9 @@ export async function spawnCommand(argv: string[], cwd: string, opts: RunOptions
   const stderr = opts.stderr ?? 'ignore';
   let proc;
   try {
-    // A piped stderr joins the captured stdout (2>&1).
-    proc = Bun.spawn({ cmd: argv, cwd, stdin: opts.stdin ?? 'ignore', stdout, stderr, ...(opts.env ? { env: { ...process.env, ...opts.env } } : {}) });
+    // A piped stderr joins the captured stdout (2>&1). Without `env`, Bun passes the environment
+    // this process started with, not a Claude folder it adopted since.
+    proc = Bun.spawn({ cmd: argv, cwd, stdin: opts.stdin ?? 'ignore', stdout, stderr, env: { ...process.env, ...opts.env } });
   } catch {
     return { code: 127, out: '' };
   }

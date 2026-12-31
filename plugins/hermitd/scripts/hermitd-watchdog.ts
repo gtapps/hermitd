@@ -36,7 +36,7 @@ import { passesExecutionBoundary, type BoundaryReason } from './lib/tasks';
 import { evolveTurnRunning, readExecution } from './lib/turn-state';
 import { contextPolicyHash } from './lib/context-policy';
 import { utcISOStamp as utcStamp, currentHHMM, currentHHMMOrUTC, friendlyBoundary, parseDuration as parseDurationMs } from './lib/time';
-import { writeRuntimeJson, readRuntimeJson, sessionConfigDir, refuseProjectionRoot, STATE_DIR } from './lib/runtime';
+import { writeRuntimeJson, readRuntimeJson, adoptSessionConfigDir, refuseProjectionRoot, STATE_DIR } from './lib/runtime';
 import { tmuxSessionAlive, getSessionName as deriveSessionName } from './lib/tmux';
 import { enqueue, failedLeg, readOutcome, upgradePending, type EnqueueResult, type QueueOutcome, type QueueRequest } from './lib/harness-mod';
 import { appendEvent as appendUpgradeEvent, current as currentUpgrade, isTerminal as upgradeTerminal } from './lib/upgrade-attempt';
@@ -1105,22 +1105,6 @@ function reauthRelayActive(): boolean {
     appendEvent('reauth-relay', 'cleared stale marker');
   } catch {}
   return false;
-}
-
-/**
- * Adopt the session's own config dir from runtime.json, before any auth decision,
- * transcript read, or child spawn that resolves defaultConfigDir() — the re-auth
- * relay and hermitd-start among them.
- *
- * startup-context.ts stamps `config_dir` from inside the session, so it also carries
- * a value set in user or managed settings — a source this process cannot observe at
- * all. Assigning it here reaches every defaultConfigDir() call without special-casing
- * each one. Absent field → today's behavior, so a session booted before this shipped
- * is unaffected.
- */
-function adoptSessionConfigDir(runtime: Json): void {
-  const configDir = sessionConfigDir(runtime);
-  if (configDir) process.env.CLAUDE_CONFIG_DIR = configDir;
 }
 
 /**

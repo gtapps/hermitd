@@ -118,7 +118,8 @@ Argument: `root`. Runtime digest distinguishes `missing` vs `invalid` vs `ok`.
 plus up to 20 normalized task records (newest first). `paused` and
 `liveness_age_secs` as in `list_hermits`. `resident` is the validated
 registry entry for `runtime.session_pid` looked up in the per-root stamped
-`runtime.config_dir` (never the server's own default config dir); absent
+`runtime.config_dir`, or in Claude's default folder when the agent runs with
+that one (never the server's own config dir); absent
 enrichment is `null`, not an error.
 
 ### `get_health`

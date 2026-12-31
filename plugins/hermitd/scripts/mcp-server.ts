@@ -7,6 +7,7 @@ import { composeFiles } from './lib/compose-files';
 // frames only; logs go to stderr. The process never writes under a hermit root.
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { spawnSync } from 'node:child_process';
@@ -16,7 +17,7 @@ import { readConfigOrNull } from './lib/config-read';
 import { LIVENESS_FRESH_SECS, sharedLivenessAgeSecs } from './lib/liveness';
 import { isPaused } from './lib/pause';
 import { postToSession } from './lib/peer-post';
-import { readRuntimeState, type RuntimeRead } from './lib/runtime';
+import { readRuntimeState, sessionConfigDir, type RuntimeRead } from './lib/runtime';
 import { findResident } from './lib/session-registry';
 import { readTaskReports } from './lib/task-report';
 import { readExecution } from './lib/turn-state';
@@ -172,7 +173,9 @@ function agentName(hermit: string): string | null {
 }
 
 function residentOf(runtime: Json): Json | null {
-  const entry = findResident(runtime, runtime?.config_dir);
+  // Named per agent: this server answers for several, each with its own Claude folder.
+  const configDir = sessionConfigDir(runtime);
+  const entry = findResident(runtime, configDir === null ? path.join(os.homedir(), '.claude') : configDir);
   if (!entry) return null;
   return { status: entry.status, statusUpdatedAt: entry.statusUpdatedAt, pid: entry.pid };
 }
