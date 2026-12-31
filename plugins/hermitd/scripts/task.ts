@@ -3,7 +3,7 @@ import { noticeStoredReport, submitHelperReport } from './lib/helper-reports';
 import { parseDecideArgs } from './lib/task-decide-args';
 import { pinStateDirOrExit } from './lib/cc-compat';
 import { briefVisibility, isAllowedSender } from './lib/channel-auth';
-import { tasksFor } from './lib/decisions';
+import { reaskUnanswerable, tasksFor } from './lib/decisions';
 import { accessPolicy, may } from './lib/access';
 import { classifyChat, needsThread, parentChat, threadParent } from './lib/channel-chats';
 import { isKey, parseKey } from './lib/conversation-key';
@@ -25,7 +25,7 @@ const allowed: Record<string, string[]> = {
   lesson: ['actor'], 'check-snapshot': [],
   block: ['decision', 'option', 'waiting-on', 'waiting-label', 'result-stdin', 'status-line', 'next', 'asked'],
   close: ['local', 'chat', 'user', 'by', 'actor', 'result-rev', 'reason', 'reason-stdin', 'claim'], cancel: ['chat', 'user', 'actor', 'reason', 'reason-stdin'], dismiss: ['reason-stdin'],
-  'helper-eligible': ['conversation', 'folder'], receipt: ['report'], 'migrate-waiting': [], 'migrate-approvers': [],
+  'helper-eligible': ['conversation', 'folder'], receipt: ['report'], 'migrate-waiting': [], 'migrate-approvers': [], reask: [],
   list: ['open', 'recover-reports', 'all', 'conversation', 'requester', 'handle', 'id', 'dedupe-key', 'dedupe-prefix', 'json', 'owner', 'with-check', 'with-decisions', 'limit', 'chat', 'user'], standup: ['json', 'days', 'chat', 'user'],
 };
 const ID_VERBS = ['note', 'block', 'close', 'cancel', 'dismiss', 'lesson', 'check-snapshot', 'receipt'];
@@ -151,6 +151,7 @@ async function main(): Promise<void> {
   } else if (verb === 'receipt') result = claimReportReceipt(dir, id!, typeof flags.report === 'string' ? flags.report : undefined);
   else if (verb === 'migrate-waiting') result = migrateWaitingOn(dir);
   else if (verb === 'migrate-approvers') result = migrateApprovers(dir);
+  else if (verb === 'reask') result = reaskUnanswerable(dir);
   else if (verb === 'list') result = listTasks(dir, flags, await askingChatRecords(dir, flags, record => !!flags.all || record.status === 'open'));
   else if (verb === 'standup') {
     const days = flags.days === undefined ? 7 : Number(flags.days);

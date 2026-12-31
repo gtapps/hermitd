@@ -2,12 +2,12 @@ import path from 'node:path';
 import { briefVisibility } from './channel-auth';
 import { baseChat, conversationKey, isKey } from './conversation-key';
 import { ownedTarget } from './home-chat';
-import { HELPER_OWNER, readTasks, taskListing, workerOf } from './tasks';
+import { pendingDecision, HELPER_OWNER, readTasks, taskListing, workerOf } from './tasks';
 import { runningSubagentIds } from './turn-state';
 import { taskReport, selectTodayReports, type TaskReport } from './task-report';
 import { readSettledConfig } from './config-read';
 import { dutyRows } from './duty-summary';
-import { pendingDecisions, tasksFor } from './decisions';
+import { answeredIn, pendingDecisions, tasksFor, titleAsks } from './decisions';
 import { briefingChats, homeChatKey } from './home-chat';
 import { clip as clipText } from './sanitize';
 
@@ -65,8 +65,12 @@ export async function briefDigest(dir: string, mode: BriefMode, reference = new 
   const all = readTasks(dir);
   const config = readSettledConfig(dir);
   const { chats } = await briefView(dir, config, selector, []);
-  // A question asked in another chat is not named here, neither as one nor as the work it is the title of.
-  const tasks = tasksFor(dir, chats.length ? chats : 'agent', all);
+  // A question nobody can answer here is not named, neither as one nor as the work it is the title of. Work a person asked for stays without it.
+  const here = answeredIn(dir, chats);
+  const tasks = tasksFor(dir, chats.length ? chats : 'agent', all).filter(row => {
+    const decision = pendingDecision(row);
+    return !decision || !titleAsks(row) || here(row, decision);
+  });
   const reports = tasks.map(record => taskReport(dir, record));
   const selected = selectTodayReports(reports, config.timezone ?? 'UTC', reference);
   const recentDecision = (line: string) => {
@@ -124,7 +128,7 @@ export async function briefDigest(dir: string, mode: BriefMode, reference = new 
   const pending = pendingDecisions(dir);
   if (!pending.ok) throw new Error('decision_inventory_unreadable');
   const asked = new Set(tasks.filter(row => row.decision !== null).map(row => row.id));
-  const decisions_pending = pending.records.filter(({ task, decision, host }) => !host && asked.has(task.id) && (task.conversation === null && decision.authority === 'admin' ? agent_steps : visible.has(task.id)))
+  const decisions_pending = pending.records.filter(({ task, decision, host }) => !host && asked.has(task.id) && here(task, decision) && ((task.conversation === null && decision.authority === 'admin') || visible.has(task.id)))
     .map(({ task, decision }) => ({ id: task.id, title: clip(task.title), purpose: decision.purpose, authority: decision.authority, generation: decision.generation, options: decision.options?.map(option => clip(option)), resume: decision.resume ? clip(decision.resume) : null }));
   const pendingIds = new Set(decisions_pending.map(row => row.id));
   const running = new Set(runningSubagentIds(dir));

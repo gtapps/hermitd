@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { capDiscordParts, convertText, formatFor, splitForPlatform } from './channel-format';
-import { afterAttempt, askedIn, chosenChats, claimOriginLine, partOf, pendingDecisions, readDeliveryBudget, requestChat, type PendingDecision } from './decisions';
-import { askerDecides, pendingDecision, readTaskInventory, waitsOnAdmin } from './tasks';
+import { afterAttempt, chosenChats, heldIn, pendingDecisions, readDeliveryBudget, requestChat, type PendingDecision } from './decisions';
+import { answerRight, pendingDecision, readTaskInventory, waitsOnAdmin } from './tasks';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
 // channel-send.ts — the first script-owned (non-model) channel send.
@@ -366,14 +366,14 @@ type OwnedSendResult = SendResult & { route: 'chat' | 'parent' };
 /** Only a confirmed rejection of a public thread can move content to its parent. */
 async function fallbackToParent(
   hermitDir: string, target: { id: string; chat_id: string }, text: string,
-  result: SendResult, opts: SendOptions,
+  result: SendResult, opts: SendOptions, only?: string[],
 ): Promise<OwnedSendResult> {
   const unchanged: OwnedSendResult = { ...result, route: 'chat' };
   if (result.ok || target.id !== 'discord' || result.partial
     || ![10003, 50083, 160005].includes(result.platform_code ?? 0)
     || !getEnabledChannels(opts.config).includes(target.id)) return unchanged;
   const chat = cachedChat(hermitDir, target.chat_id);
-  if (!chat || (chat.type !== 10 && chat.type !== 11) || !chat.parent_id) return unchanged;
+  if (!chat || (chat.type !== 10 && chat.type !== 11) || !chat.parent_id || (only && !only.includes(conversationKey(target.id, chat.parent_id)))) return unchanged;
   const parent = await lookupChat(hermitDir, opts.config, chat.parent_id);
   if (!isGuildChannelType(parent)) return unchanged;
   const note = loadMessages(hermitDir, opts.config?.language).t('owned_chat_thread_unreachable');
@@ -385,7 +385,7 @@ async function fallbackToParent(
 
 /** Deliver unattended output to its owning chat, preserving a safe public parent fallback. */
 export async function sendToOwnedChat(
-  hermitDir: string, chatKey: string, text: string, opts: Omit<SendOptions, 'target'> = {},
+  hermitDir: string, chatKey: string, text: string, opts: Omit<SendOptions, 'target'> = {}, only?: string[],
 ): Promise<OwnedSendResult> {
   if (!isKey(chatKey)) return { ok: false, error: 'invalid_chat', route: 'chat' };
   const { source, chat, thread } = parseKey(chatKey);
@@ -397,7 +397,7 @@ export async function sendToOwnedChat(
   if (target.id === 'discord') await lookupChat(hermitDir, config, target.chat_id);
   const options = { ...opts, config, recordHealth: false };
   const result = await sendToChannel(hermitDir, text, { ...options, target });
-  return fallbackToParent(hermitDir, target, text, result, options);
+  return fallbackToParent(hermitDir, target, text, result, options, only);
 }
 
 /**
@@ -437,8 +437,6 @@ export interface OperatorNoticeResult {
   // delivers the client text (the detail, when it came alone) through this chat's reply
   // tool, and through each of `also`.
   relay?: { channel: string; chat_id: string; also?: { channel: string; chat_id: string }[] };
-  // The one line for the chat a question came up in, when only the caller's reply tool reaches it.
-  origin?: { chat: string; text: string };
 }
 
 /**
@@ -541,9 +539,9 @@ type Stop = { key: string; route: string; owned: boolean; parts: Part[] };
 /**
  * Deliver a notice, owning all destination policy so callers never inspect routing: one config snapshot, each part's
  * chats, one message where both parts share a chat, and Findings for what the host keeps or a chat could not take.
- * `landed` collects the chats a part reached. Never throws.
+ * `landed` collects the chats a part reached. `only`, when given, are the chats it may reach. Never throws.
  */
-async function deliverOperatorNotice(hermitDir: string, notice: OperatorNotice, taskChat?: string | null, landed: string[] = []): Promise<OperatorNoticeResult> {
+async function deliverOperatorNotice(hermitDir: string, notice: OperatorNotice, taskChat?: string | null, landed: string[] = [], only?: string[]): Promise<OperatorNoticeResult> {
   const config: Json = readSettledConfig(hermitDir);
   const policy = accessPolicy(config);
   const { kind } = notice;
@@ -570,9 +568,10 @@ async function deliverOperatorNotice(hermitDir: string, notice: OperatorNotice, 
   const unreachable: Record<Part, string[]> = { client: [], maintainer: [] };
   const place = (part: Part, of: string, skipHome = false) => {
     const to = destinationsFor(config, policy, of);
-    const chats = to.chats.filter(chat => !(skipHome && chat.route === 'home'));
-    host[part] = to.host || chats.length < to.chats.length;
-    unreachable[part] = to.closed;
+    const open = to.chats.filter(chat => !only || only.includes(chat.key));
+    const chats = open.filter(chat => !(skipHome && chat.route === 'home'));
+    host[part] = to.host || chats.length < open.length;
+    unreachable[part] = only && !open.length ? [] : to.closed;
     for (const chat of chats) {
       const stop = stops.find(row => row.key === chat.key);
       if (stop) stop.parts.unshift(part);
@@ -606,7 +605,7 @@ async function deliverOperatorNotice(hermitDir: string, notice: OperatorNotice, 
       // A Discord thread is its own chat id; this would post to its parent.
       result = { ok: false, error: 'invalid_chat' };
     } else if (own && !both) {
-      result = await sendToOwnedChat(hermitDir, key, text, { ...options, sensitive: secret, discordCapNotice: notice.discordCapNotice });
+      result = await sendToOwnedChat(hermitDir, key, text, { ...options, sensitive: secret, discordCapNotice: notice.discordCapNotice }, only);
     } else {
       if (own && target.id === 'discord') await lookupChat(hermitDir, config, target.chat_id);
       result = await sendToChannel(hermitDir, text, {
@@ -695,35 +694,7 @@ async function deliverOperatorNotice(hermitDir: string, notice: OperatorNotice, 
 export async function sendOperatorNotice(hermitDir: string, notice: OperatorNotice): Promise<OperatorNoticeResult> {
   if (notice.task) return sendTaskNotice(hermitDir, notice.task, notice);
   if (!notice.decision) return deliverOperatorNotice(hermitDir, notice);
-  const result = await sendDecisionNotice(hermitDir, notice, notice.decision);
-  await tellOrigin(hermitDir, notice.decision.task, result);
-  return result;
-}
-
-/**
- * The chat an admin question came up in hears once, in one fixed line, that an answer is awaited: never the question,
- * nor who is asked. Someone who may answer hears that it does not count here. Nothing when the question itself went there.
- */
-async function tellOrigin(hermitDir: string, id: string, result: OperatorNoticeResult): Promise<void> {
-  try {
-    if (!result.maintainer && !result.relay) return; // refused before any send
-    const inventory = readTaskInventory(hermitDir);
-    const task = inventory.ok ? inventory.records.find(record => record.id === id) : undefined;
-    const decision = task && pendingDecision(task);
-    if (!task?.conversation || decision?.authority !== 'admin') return;
-    const key = `${task.id}:${decision.generation}`;
-    const config = readSettledConfig(hermitDir);
-    // The chosen chats too: a send that failed there is tried again, and answered there.
-    const asked = [...askedIn(hermitDir)(task, decision), ...chosenChats(hermitDir)];
-    if (requestChat(hermitDir, task) || asked.includes(task.conversation)) return;
-    if (!claimOriginLine(hermitDir, key)) return;
-    // A thread of a chat that was asked is part of it, so a yes there does count.
-    const elsewhere = askerDecides(hermitDir, task) && !asked.some(chat => partOf(hermitDir, chat, task.conversation));
-    const line = loadMessages(hermitDir, config?.language).t(elsewhere ? 'question_elsewhere' : 'question_waiting');
-    const sent = await sendToOwnedChat(hermitDir, task.conversation, line, { config, timeoutMs: 8000 });
-    if (sent.error === 'no_send_path') result.origin = { chat: task.conversation, text: line };
-    else if (!sent.ok) claimOriginLine(hermitDir, key, false);
-  } catch { /* the question itself is out; this line is a courtesy */ }
+  return sendDecisionNotice(hermitDir, notice, notice.decision);
 }
 
 /** Whether a chat has this part: a part that reached one chat and missed another was asked. */
@@ -735,7 +706,7 @@ const reachedAny = (part?: SendResult): boolean => !!part && (part.partial === t
  * for this generation again. `send` answers with whether a chat got the question, and which.
  */
 async function askWithinBudget(hermitDir: string, decision: { task: string; generation: number },
-  send: (pending: PendingDecision) => Promise<{ result: OperatorNoticeResult; landed: boolean; asked?: string[] }>): Promise<OperatorNoticeResult> {
+  send: (pending: PendingDecision) => Promise<{ result: OperatorNoticeResult; landed: boolean; asked?: string[]; elsewhere?: boolean }>): Promise<OperatorNoticeResult> {
   const lock = path.join(hermitDir, 'state', 'decision-deliveries.lock');
   try { fs.mkdirSync(path.dirname(lock), { recursive: true }); } catch { return { client: { ok: false, error: 'decision_budget_unavailable' } }; }
   if (!acquireLockWithWait(lock, 2000)) return { client: { ok: false, error: 'decision_budget_busy' } };
@@ -750,11 +721,11 @@ async function askWithinBudget(hermitDir: string, decision: { task: string; gene
     const budget = readDeliveryBudget(hermitDir);
     budget[key] = afterAttempt(budget[key], resolveHermitNowMs(), false);
     writeFileAtomic(budgetPath, JSON.stringify(budget) + '\n');
-    const { result, landed, asked } = await send(pending);
-    if (landed) {
+    const { result, landed, asked, elsewhere } = await send(pending);
+    if (landed || elsewhere) {
       // Read again: another send may have written while this one was out.
       const now = readDeliveryBudget(hermitDir);
-      now[key] = afterAttempt(now[key], resolveHermitNowMs(), true, asked);
+      now[key] = { ...afterAttempt(now[key], resolveHermitNowMs(), landed, asked), ...(elsewhere && { told: true }) };
       writeFileAtomic(budgetPath, JSON.stringify(now) + '\n');
     }
     return result;
@@ -766,6 +737,7 @@ function sendDecisionNotice(hermitDir: string, notice: OperatorNotice, decision:
   return askWithinBudget(hermitDir, decision, async pending => {
     const own = requestChat(hermitDir, pending.task, readDeliveryBudget(hermitDir)[`${pending.task.id}:${pending.decision.generation}`]?.asked);
     const admin = pending.decision.authority === 'admin' && !own;
+    const up = own && cachedChat(hermitDir, parseKey(own).chat)?.parent_id;
     // An admin ask goes where the lab sends its operating questions. Any other goes to a chat the client reads, so it carries only the client text.
     const text = admin || own ? (notice.maintainer?.text ?? notice.client) : notice.client;
     if (!text || (!admin && !pending.task.conversation)) return { result: { client: { ok: false, error: 'decision_destination_missing' } }, landed: false };
@@ -776,12 +748,12 @@ function sendDecisionNotice(hermitDir: string, notice: OperatorNotice, decision:
       sensitive: notice.sensitive || (!admin && text === notice.maintainer?.text && !!notice.maintainer.sensitive),
       maintainer: admin ? { text, sensitive: notice.maintainer?.sensitive } : undefined,
       kind: admin ? 'operator_question' : undefined,
-    }, admin ? null : pending.task.conversation, landed);
+    }, admin ? null : pending.task.conversation, landed, admin ? chosenChats(hermitDir, pending.task, pending.decision) : up ? [conversationKey('discord', up)].filter(key => heldIn(hermitDir, key, [answerRight(pending.task)])) : undefined);
     if (result.relay) landed.push(...[result.relay, ...result.relay.also ?? []].map(chat => `${chat.channel}:${chat.chat_id}`));
     // A thread that refused it sent it to its parent, so that is where it is answered.
-    const parent = own && result.client?.route === 'parent' ? cachedChat(hermitDir, parseKey(own).chat)?.parent_id : null;
+    const parent = result.client?.route === 'parent' ? up : null;
     const asked = parent ? [conversationKey('discord', parent)] : landed;
-    return { result, landed: admin || own ? landed.length > 0 : reachedAny(result.client) || !!result.relay, ...((admin || own) && { asked }) };
+    return { result, landed: admin || own ? landed.length > 0 : reachedAny(result.client) || !!result.relay, ...((admin || own) && { asked }), elsewhere: admin };
   });
 }
 
@@ -807,12 +779,9 @@ async function sendTaskNotice(hermitDir: string, id: string, notice: OperatorNot
   if (!task) return { client: { ok: false, error: 'unknown_task' } };
   const decision = pendingDecision(task);
   if (decision?.authority === 'admin') {
-    // What the record says an admin decides is that question, whatever the caller called the text. The chat it came up in
-    // gets one fixed line instead of the caller's words (`tellOrigin`).
+    // What the record says an admin decides is that question, whatever the caller called the text.
     const text = task.conversation && notice.maintainer ? notice.maintainer.text : [notice.client, notice.maintainer?.text].filter(Boolean).join('\n\n');
-    const result = await sendDecisionNotice(hermitDir, { ...notice, client: undefined, maintainer: { ...notice.maintainer, text } }, { task: id, generation: decision.generation });
-    await tellOrigin(hermitDir, id, result);
-    return result;
+    return sendDecisionNotice(hermitDir, { ...notice, client: undefined, maintainer: { ...notice.maintainer, text } }, { task: id, generation: decision.generation });
   }
   // The plain text of a question with no chat of its own goes with its detail, never out as a briefing.
   const asked = notice.maintainer?.fallback === 'primary' || notice.kind === 'operator_question';

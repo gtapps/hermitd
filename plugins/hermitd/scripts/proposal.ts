@@ -12,6 +12,7 @@ import { auditConfigChange } from './lib/config-audit';
 import { writeFileAtomic } from './lib/md-write';
 import { slugify } from './lib/prop-id';
 import { utcISOStamp } from './lib/time';
+import { heldIn } from './lib/decisions';
 import { chatDecidable, mutateTask, readTaskInventory } from './lib/tasks';
 import { run as runGate } from './lib/proposals/gate';
 import { run as runMetrics } from './lib/proposals/metrics';
@@ -46,10 +47,10 @@ export function parseStringArray(raw: string | null): string[] | null {
 // `Decided-In: home` or a `<source>:<chat>` key asks for the offer to be decided in that chat.
 // Only a `Resume:` procedure listed in `tasks.chat_decided_proposals` qualifies, and only a home chat or
 // one that gets the agent's questions decides: any other chat rebinds to the home chat. Otherwise the admin consents,
-// with a warning naming why.
+// with a warning naming why. So it does when nobody in the chat it belongs to may decide: no other chat is tried.
 // Nobody asked for an `auto-detected` offer, so the chat it names is not the asker's: it belongs to the
 // routine's own `chat` (`Routine: <id>`) when that chat may decide, else the home chat.
-function chatDecider(stateDir: string, header: string, source: string, resume: string | null, warnings: string[]): string | null {
+function decidingChat(stateDir: string, header: string, source: string, resume: string | null, warnings: string[]): string | null {
   let raw = grabHeader(header, 'Decided-In');
   if (!raw) return null;
   const config = readSettledConfig(stateDir);
@@ -72,6 +73,13 @@ function chatDecider(stateDir: string, header: string, source: string, resume: s
   }
   if (home && chatDecidable(config, resume, home)) return home;
   warnings.push('decided_in_no_home_chat');
+  return null;
+}
+
+function chatDecider(stateDir: string, header: string, source: string, resume: string | null, warnings: string[]): string | null {
+  const chat = decidingChat(stateDir, header, source, resume, warnings);
+  if (chat === null || ['answer:proposals', 'answer:proposals-any'].some(right => heldIn(stateDir, chat, [right]))) return chat;
+  warnings.push('decided_in_nobody_may');
   return null;
 }
 

@@ -3,8 +3,9 @@
 
 import { isDeepStrictEqual } from 'node:util';
 import { validate } from '../validate-config';
-import { type AccessPolicy, accessPolicy, agentRule, areaRights, destinationsFor, routesFor, SEND_KINDS } from './access';
+import { type AccessPolicy, accessPolicy, agentRule, areaRights, destinationsFor, heldOn, questionChats, routesFor, SEND_KINDS } from './access';
 import { isPlainObject } from './config-read';
+import { parseKey } from './conversation-key';
 import { sha256 } from './hash';
 
 type Json = any;
@@ -101,6 +102,12 @@ export function accessSetup(config: Json, { verb, digest, reuse, proposal: text 
     for (const { kind, chats, was } of reach) for (const chat of chats) if (!was.includes(chat)) seen.set(chat, [...seen.get(chat) ?? [], kind]);
     const signIn = reach.filter(({ kind, chats, was }) => kind === 'operator_question' && chats.some(chat => !was.includes(chat)));
     const closed = kinds.flatMap(kind => destinationsFor(after, next, kind).closed.map(route => ({ kind, route })));
+    const unanswered = (of: Json, rules: AccessPolicy) => questionChats(of, rules).filter(chat => {
+      const { source, chat: chatId } = parseKey(chat);
+      return !heldOn(of, rules, { source, conversation: chat, chatId, parent: { status: 'none' } }, ['answer:questions']);
+    });
+    const before = unanswered(config, policy);
+    const nobody = unanswered(after, next).filter(chat => !before.includes(chat));
     const lists = Object.entries(proposal.grants).flatMap(([, list]) => Array.isArray(list) ? list : []);
     const used = Object.fromEntries([...new Set(lists)].filter(name => Object.hasOwn(next.groups, name) && !Object.hasOwn(proposal.groups, name)).map(name => [name, next.groups[name]]));
     // A right with a rule of its own does not follow its area's.
@@ -117,6 +124,7 @@ export function accessSetup(config: Json, { verb, digest, reuse, proposal: text 
       ...(Object.keys(used).length ? { existing_groups: used } : {}),
       ...(seen.size ? { new_messages: Object.fromEntries(seen) } : {}),
       ...(closed.length ? { unreachable: closed } : {}),
+      ...(nobody.length ? { nobody_answers: nobody } : {}),
       ...(say.length ? { say } : {}),
     } };
   }

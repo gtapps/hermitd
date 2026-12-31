@@ -2676,7 +2676,8 @@ describe('a change that needs approval in a turn nobody started', () => {
     const home = { channels: { discord: { ...channels.discord, maintainer_channel_id: undefined } }, routines: config.routines };
     for (const entries of [[heartbeat], [due('brief')], [due('home')], finished(from('100', 'primary'))]) {
       expect(reason(entries)).toContain('channel-send .hermit --notice --task <id>');
-      expect(reason(entries)).not.toContain('waits on the host');
+      // Nobody holds this right in chat, whatever chat gets the other questions.
+      expect(reason(entries)).toContain('it waits on the host');
       expect(reason(entries, { config: home })).toContain('No chat gets these questions: it waits on the host');
     }
     const several = reason([due('standup', 'other')]);
@@ -2771,7 +2772,8 @@ describe('a change that needs approval in a turn nobody started', () => {
     test('it waits on the host when nobody in the chat holds the right, or the lab sends such questions elsewhere', () => {
       const closed = gate([due('standup')], { change: CHANGE, dir: labFixture() })!.reason;
       expect(closed).toContain('"authority":"admin","rights":["security:permission-mode"]');
-      expect(closed).toContain('Nobody there holds this right in chat, so the change itself is made on the host');
+      expect(closed).toContain('No chat gets these questions: it waits on the host');
+      expect(closed).toContain('Make the change only in the turn where that yes is recorded on the host.');
       const sent = gate([due('standup')], { change, dir: labFixture({ routes: { lab: { to: 'discord:900' } }, send: { operator_question: ['lab'] } }) })!.reason;
       expect(sent).toContain('"authority":"admin"');
       expect(sent).toContain('It asks where admin questions go');

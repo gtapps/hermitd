@@ -93,14 +93,15 @@ If someone cannot decide, check what holds in that chat with `.hermit/bin/hermit
 
 An approval question, such as "publish this text?", can be answered by whoever holds `answer:questions` (operators by default), and only where it was asked or on the host.
 
-The **place** is where the lab told the agent to send these questions, in `send.operator_question`: one or more chats, or the host. It is not the home chat unless the lab chose that. With several chats, each question appears in all of them. The host means the terminal, or the agent's own session in the Claude app.
+The **place** is where the lab told the agent to send these questions, in `send.operator_question`: one or more chats, or the host. It is not the home chat unless the lab chose that. With several chats, each question appears in all of them where someone may answer it. The host means the terminal, or the agent's own session in the Claude app.
 
-| Place | Where the question goes | What the chat that asked hears |
-|---|---|---|
-| Nothing set | The chat where the work was asked for, when someone there may answer. Otherwise the host. | The question itself, or that an answer is awaited |
-| One or more chats | Those chats | That an answer is awaited. Someone who may answer hears that a yes here does not count. |
-| `["host"]` | The host | The same |
+| Place | Where the question goes |
+|---|---|
+| Nothing set | The chat where the work was asked for, when someone there may answer. Otherwise the host. |
+| One or more chats | Those of them where someone may answer. With none, the host. |
+| `["host"]` | The host |
 
+- **Nobody may answer there.** A question never goes to a chat where nobody may answer it. It waits on the host, at session start and in `hermitd status`. Once someone is named, it goes to the chat at the next heartbeat. This goes by who holds the right that question takes: a settings change can wait on the host while other questions reach the chat. No chat hears that a question waits elsewhere.
 - **Nothing set, and a member asks.** The question is asked in that chat too, and a yes from a member does not count. "Someone there may answer" goes by who holds the right on that channel, not by who is in the chat. A private chat with a person who may not answer is left out on Discord and Telegram, where the agent can tell. On other channels it cannot, and the question then waits there until someone answers it on the host.
 - **Work the agent starts itself** has nobody asking, so its questions wait on the host until a place is set.
 - **Changing the place** covers new questions. One already asked can still be answered where it was asked, and is never moved into the chat of the person who asked for the work.
@@ -211,7 +212,7 @@ These do not carry over by themselves. Set them with `/hermitd:hermit-settings a
 | `send.agent_login` | The agent asks to be signed in on the host, where it asked in the home chat before. | `send.agent_login` with a chat, and `grants.login:agent` with who may answer |
 | `send.operator_question` | Questions from a chat request go to that chat when someone there may answer; other questions wait on the host. | `send.operator_question` with a chat (or `["host"]` to keep all on the host) |
 | `chat_commands.permission-mode` | Nobody can use `!permission-mode` in chat. | `grants.security:permission-mode` |
-| `channels.<name>.operators` | That channel has no operators, so nobody there runs the agent. | `channels.<name>.operators` |
+| `channels.<name>.operators` | Nobody is named to run the agent from that channel, so nobody there may answer its questions, change its settings or approve an upgrade. Its questions wait on the host. Before, anyone in the lab's chat could answer. Ask who runs the agent from that channel, by user id, and say that nobody is a fine answer. | `channels.<name>.operators` with their ids, or `[]` for nobody |
 | `channels.<name>.members_only` | The people in that channel's `operators` now run the agent from there. | An empty `channels.<name>.operators` |
 | `chat_commands.<name>` | Being in the home chat no longer allows that custom command. | `chat_grants.<home chat>.command:<name>` |
 | `chat_commands.<name>.allow` | An entry that was not a valid person, chat or group is gone. A custom command whose own name is not valid does not run at all. | `grants` with the people meant, and the command under a name of up to 64 lowercase letters, digits, `_` or `-` |

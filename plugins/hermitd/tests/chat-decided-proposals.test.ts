@@ -18,8 +18,8 @@ import { checkChatAccess, resolvePaths } from '../scripts/doctor-check';
 import { applyEdit } from '../scripts/settings-edit';
 import { upgraded } from './helpers/access';
 
-const HOME = 'telegram:12345';
-const MAINTAINER = '999';
+const HOME = 'telegram:-10012345';
+const MAINTAINER = '-999';
 
 function setup(telegram: object = {}, top: object = {}): Workdir & { hermit: string; put: (config: object) => void } {
   const wd = setupWorkdir();
@@ -30,7 +30,7 @@ function setup(telegram: object = {}, top: object = {}): Workdir & { hermit: str
   fs.mkdirSync(path.join(hermit, 'tasks'), { recursive: true });
   const put = (config: object) => fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify(upgraded(config)));
   put({ operator_profile: 'non-technical', ...top, channels: { telegram: {
-    enabled: true, default_chat_id: '12345', maintainer_channel_id: MAINTAINER, allowed_users: ['owner', 'staff'],
+    enabled: true, default_chat_id: '-10012345', maintainer_channel_id: MAINTAINER, allowed_users: ['owner', 'staff'],
     state_dir: '.claude.local/channels/telegram', ...telegram,
   } } });
   return { ...wd, hermit, put };
@@ -74,7 +74,7 @@ describe('opening a chat-decided proposal', () => {
   });
 
   test('the maintainer chat may decide an offer asked for there', () => {
-    const wd = setup();
+    const wd = setup({ operators: ['owner'] });
     try {
       const out = verbCreate(wd.hermit, proposal(OFFER, `telegram:${MAINTAINER}`));
       expect(out.warnings).toBeUndefined();
@@ -97,14 +97,15 @@ describe('opening a chat-decided proposal', () => {
     const CONSOLE = `telegram:${MAINTAINER}`;
     const scheduled = (decidedIn?: string, routine?: string) => ['Source: auto-detected', ...(routine ? [`Routine: ${routine}`] : []), proposal(OFFER, decidedIn)].join('\n');
     const routines = (chat?: string) => ({ routines: [{ id: 'offers', skill: 'hermitd:make-me-proactive', schedule: '0 10 15 * *', enabled: true, ...(chat ? { chat } : {}) }] });
-    const NO_HOME = { default_chat_id: undefined };
+    const NO_HOME = { default_chat_id: undefined, operators: ['owner'] };
+    const LED = { operators: ['owner'] };
 
     for (const [name, telegram, top, header, decided, warnings] of [
       ['naming the maintainer chat goes home', {}, {}, scheduled(CONSOLE), HOME, ['decided_in_unasked']],
       ['of an unbound routine naming the maintainer chat goes home', {}, routines(), scheduled(CONSOLE, 'offers'), HOME, ['decided_in_unasked']],
       ['of an unknown routine goes home', {}, routines(CONSOLE), scheduled('home', 'other'), HOME, undefined],
-      ['of a routine bound to the maintainer chat is asked there', {}, routines(CONSOLE), scheduled('home', 'offers'), CONSOLE, ['decided_in_unasked']],
-      ['of a routine bound to the maintainer chat and naming it is asked there', {}, routines(CONSOLE), scheduled(CONSOLE, 'offers'), CONSOLE, undefined],
+      ['of a routine bound to the maintainer chat is asked there', LED, routines(CONSOLE), scheduled('home', 'offers'), CONSOLE, ['decided_in_unasked']],
+      ['of a routine bound to the maintainer chat and naming it is asked there', LED, routines(CONSOLE), scheduled(CONSOLE, 'offers'), CONSOLE, undefined],
       ['of a routine bound to a member chat goes home', {}, routines('telegram:-100777'), scheduled('home', 'offers'), HOME, undefined],
       ['of a routine bound to a thread of the maintainer chat goes home', {}, routines(`${CONSOLE}~7`), scheduled('home', 'offers'), HOME, undefined],
       ['with no home chat keeps the admin consent', NO_HOME, {}, scheduled('home'), null, ['decided_in_no_home_chat']],
@@ -122,8 +123,8 @@ describe('opening a chat-decided proposal', () => {
     test("of a routine bound to another channel's old home chat is asked in the agent's one home chat", () => {
       const wd = setup();
       try {
-        wd.put({ ...routines('discord:777'), channels: { primary: 'telegram', telegram: { enabled: true, default_chat_id: '12345' }, discord: { enabled: true, default_chat_id: '777' } } });
-        expect(verbCreate(wd.hermit, scheduled('home', 'offers'))).toMatchObject({ decided_in: 'telegram:12345' });
+        wd.put({ ...routines('discord:777'), channels: { primary: 'telegram', telegram: { enabled: true, default_chat_id: '-10012345' }, discord: { enabled: true, default_chat_id: '777' } } });
+        expect(verbCreate(wd.hermit, scheduled('home', 'offers'))).toMatchObject({ decided_in: 'telegram:-10012345' });
       } finally { wd.cleanup(); }
     });
 
@@ -137,7 +138,7 @@ describe('opening a chat-decided proposal', () => {
     });
 
     test('a requested offer from the maintainer chat stays there, whatever routine it names', () => {
-      const wd = setup({}, routines());
+      const wd = setup({ operators: ['owner'] }, routines());
       try {
         const out = verbCreate(wd.hermit, ['Source: operator-request', 'Routine: offers', proposal(OFFER, CONSOLE)].join('\n'));
         expect(out.warnings).toBeUndefined();
@@ -206,13 +207,13 @@ describe('answering and delivering', () => {
 
   test('the ask goes to the home chat, while an admin proposal still goes to the maintainer chat', async () => {
     const stub = startHttpStub();
-    const wd = setup();
+    const wd = setup({ operators: ['owner'] });
     try {
       const offer = verbCreate(wd.hermit, proposal(OFFER, 'home')).id;
       const admin = verbCreate(wd.hermit, proposal(null, undefined, 'Tidy the setup')).id;
       expect(JSON.parse((await notice(wd, stub.url, offer)).stdout).status).toBe('delivered');
       expect(JSON.parse((await notice(wd, stub.url, admin)).stdout).status).toBe('delivered');
-      expect(stub.requests.map(q => q.body.chat_id)).toEqual(['12345', MAINTAINER]);
+      expect(stub.requests.map(q => q.body.chat_id)).toEqual(['-10012345', MAINTAINER]);
       expect(delivered(wd.hermit)).toEqual([1, 1]);
     } finally { stub.stop(); wd.cleanup(); }
   });
@@ -224,7 +225,7 @@ describe('answering and delivering', () => {
       const { id } = verbCreate(wd.hermit, proposal(OFFER, 'home'));
       const out = await send(wd, stub.url, { client: 'Shall I remind you?', maintainer: 'routine hermitd:later-check, cron 0 9 * * *', decision: { task: id, generation: 1 } });
       expect(JSON.parse(out.stdout).status).toBe('delivered');
-      expect(stub.requests.map(q => [q.body.chat_id, q.body.text])).toEqual([['12345', 'Shall I remind you?']]);
+      expect(stub.requests.map(q => [q.body.chat_id, q.body.text])).toEqual([['-10012345', 'Shall I remind you?']]);
       expect(delivered(wd.hermit)).toEqual([1]);
     } finally { stub.stop(); wd.cleanup(); }
   });
@@ -256,7 +257,7 @@ describe('answering and delivering', () => {
 
   test('a yes the apply step cannot use renews consent with the admin, asked in the maintainer chat', async () => {
     const stub = startHttpStub();
-    const wd = setup();
+    const wd = setup({ operators: ['owner'] });
     try {
       const { id } = verbCreate(wd.hermit, proposal(OFFER, 'home'));
       expect(answer(wd.hermit, HOME, 'staff')).toMatchObject({ status: 'match' });
@@ -269,7 +270,7 @@ describe('answering and delivering', () => {
       expect(renewed).toMatchObject({ purpose: 'consent', authority: 'admin' });
       expect(answer(wd.hermit, HOME, 'staff', id)).toMatchObject({ status: 'refused', reason: 'not_decider' });
       expect(JSON.parse((await notice(wd, stub.url, id, renewed.generation)).stdout).status).toBe('delivered');
-      expect(stub.requests.map(q => q.body.chat_id).sort()).toEqual([MAINTAINER, HOME.split(':')[1]].sort());
+      expect(stub.requests.map(q => q.body.chat_id)).toEqual([MAINTAINER]);
     } finally { stub.stop(); wd.cleanup(); }
   });
 
@@ -278,7 +279,7 @@ describe('answering and delivering', () => {
     const wd = setup();
     try {
       wd.put({ channels: { primary: 'custom', custom: { default_chat_id: 'C1' },
-        telegram: { enabled: true, default_chat_id: '12345', state_dir: '.claude.local/channels/telegram' } } });
+        telegram: { enabled: true, default_chat_id: '-10012345', state_dir: '.claude.local/channels/telegram' } } });
       const { id } = verbCreate(wd.hermit, proposal(OFFER, 'home'));
       expect(read(wd.hermit, id).conversation).toBe('custom:C1');
       const out = JSON.parse((await notice(wd, stub.url, id)).stdout);
@@ -330,7 +331,7 @@ describe('proposal_deciders in the home chat', () => {
   });
 
   test('a reply with no id names who may even when another question waits first', () => {
-    const wd = setup({ proposal_deciders: ['helper'] });
+    const wd = setup({ allowed_users: ['owner', 'staff', 'helper'], proposal_deciders: ['helper'] });
     try {
       mutateTask(wd.hermit, 'open', undefined, { requester: 'telegram:owner', conversation: HOME, title: 'Which venue?', done: 'Answered', 'waiting-on': 'requester',
         decision: JSON.stringify({ purpose: 'input', authority: 'requester', generation: 1 }) }, '');
@@ -339,11 +340,12 @@ describe('proposal_deciders in the home chat', () => {
     } finally { wd.cleanup(); }
   });
 
-  test('a listed decider that allowed_users does not admit is refused', () => {
+  test('an offer goes to the admin when allowed_users does not admit its only listed decider', () => {
     const wd = setup({ proposal_deciders: ['outsider'] });
     try {
       const id = offer(wd.hermit);
-      expect(answer(wd.hermit, HOME, 'outsider', id)).toEqual({ status: 'refused', reason: 'not_decider' });
+      expect(read(wd.hermit, id)).toMatchObject({ conversation: null, waiting_on: 'admin' });
+      expect(answer(wd.hermit, HOME, 'outsider', id)).toEqual({ status: 'none', reason: 'no_pending' });
     } finally { wd.cleanup(); }
   });
 
@@ -361,7 +363,7 @@ describe('proposal_deciders in the home chat', () => {
     } finally { named.cleanup(); }
   });
   test('a home chat that is also the maintainer chat keeps the operators rule', () => {
-    const wd = setup({ maintainer_channel_id: '12345', operators: ['owner'], proposal_deciders: ['staff'] });
+    const wd = setup({ maintainer_channel_id: '-10012345', operators: ['owner'], proposal_deciders: ['staff'] });
     try {
       const id = offer(wd.hermit);
       expect(answer(wd.hermit, HOME, 'staff', id)).toEqual({ status: 'refused', reason: 'not_decider', open_to: ['operators'] });

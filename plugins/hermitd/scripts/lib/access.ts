@@ -430,7 +430,8 @@ export function heldOn(config: Json, policy: AccessPolicy, place: Place, actions
   const needs = actions.map(action => waysTo(action, wide).map(way => [...ruleFor(config, policy, place, way).lists,
     ...(wide || ONE_CHAT_RIGHTS.has(way) ? ruleFor(config, agentWide, place, way).lists : [])]));
   const met = (on: (list: string[]) => boolean) => needs.every(ways => ways.some(lists => lists.every(on)));
-  if (met(list => list.includes('members'))) return true;
+  // A channel whose list of people is empty admits nobody.
+  if (met(list => list.includes('members')) && config?.channels?.[place.source]?.allowed_users?.length !== 0) return true;
   const start = `${place.source}:`;
   const ids = new Set([...policy.operators[place.source] ?? [],
     ...[...Object.values(policy.groups), ...needs.flat(2)].flat().filter(item => item.startsWith(start)).map(item => item.slice(start.length))]);
