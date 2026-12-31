@@ -538,6 +538,7 @@ describe('ACP adapter', () => {
     expect(updates().at(-1)).toEqual(planUpdate([]));
     // The open prompt still waits for its answer.
     expect(await (await a.api('POST', '/idle')).json()).toMatchObject({ ended: 0 });
+    expect(await (await a.api('GET', '/status')).json()).toMatchObject({ open_turns: 1 });
     expect(await sendPlan(a, items, 'acp:gone')).toEqual({ ok: false, error: 'inactive_session' });
     for (const bad of [null, [{ text: ' ', status: 'pending' }], [{ text: 'x', status: 'done' }]])
       expect(await sendPlan(a, bad)).toEqual({ ok: false, error: 'invalid_plan' });
