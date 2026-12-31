@@ -8,6 +8,7 @@ import { runHook } from './lib/hook-input';
 import { readBootId } from './lib/routines/registry';
 import { loadMessages } from './lib/messages';
 import { clip, safeForLLM } from './lib/sanitize';
+import { chatsHolding } from './lib/decisions';
 import type { Decision } from './lib/tasks';
 import { residentMarker } from './model-switch-gate';
 import { accessPolicy, destinationsFor } from './lib/access';
@@ -54,7 +55,7 @@ function formContext(dir: string, payload: any, question: Extract<PendingQuestio
   } else {
     // Whoever may not answer it leaves it to the people who decide for the agent, where the agent's questions go.
     // With no such chat the question waits on the host.
-    chat = destinationsFor(config, accessPolicy(config), 'operator_question').chats[0]?.key ?? null;
+    chat = chatsHolding(dir, ['answer:questions'])[0] ?? null;
     authority = 'admin';
     who = chat ? `Ask in the admin chat ${chat}, only through the command below. Record the answer with task answer --chat and --user.`
       : `No chat gets this question, so it waits on the host: name it in no chat. ${TERMINAL}`;

@@ -24,7 +24,7 @@ import { spawnSync } from 'node:child_process';
 import { isDeepStrictEqual } from 'node:util';
 import { acquireLock, releaseLock } from './lib/lockfile';
 import { readConfigOrNull, readConfigRaw, readSettledConfig, agentNameFromConfig } from './lib/config-read';
-import { readRuntimeJson, sessionConfigDir } from './lib/runtime';
+import { adoptSessionConfigDir, readRuntimeJson } from './lib/runtime';
 import { flagValue, isHelp, printJson, printUsage, exitError, readJson, snakeToken } from './lib/cli';
 import { writeFileAtomic } from './lib/md-write';
 import { defaultConfigDir } from './lib/setup-token';
@@ -85,8 +85,7 @@ interface Agent { hermitDir: string; root: string; configDir: string }
  */
 function resolveAgent(): Agent {
   const hermitDir = path.resolve(HERMIT_DIR);
-  const configDir = sessionConfigDir(readRuntimeJson());
-  if (configDir) process.env.CLAUDE_CONFIG_DIR = configDir;
+  adoptSessionConfigDir(readRuntimeJson());
   return { hermitDir, root: fs.realpathSync(path.resolve(hermitDir, '..')), configDir: defaultConfigDir() };
 }
 

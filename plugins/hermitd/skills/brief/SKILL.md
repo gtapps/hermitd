@@ -18,9 +18,9 @@ If `config.always_on` is `true`, deliver all operator-facing output per `prompts
 
 1. Build `<selector>`: when told `This is routine <id>.`, use `--routine <id>`; otherwise, when asked in a chat, use `--chat <source>:<chat_id>` from that message's conversation key, including its `~<thread>` suffix when the channel maps threads; otherwise, from the terminal or Remote Control, use `--agent`.
 2. Resolve the active flag (`--morning`, `--evening`, "brief today"/"daily summary"/"what happened today", or no flag).
-3. Read `bun ${CLAUDE_PLUGIN_ROOT}/scripts/brief-digest.ts .hermit <mode> <selector>` once, with `morning`, `evening` or `daily` as the mode (`morning` for a no-flag brief), and compose the brief from it in this session. Its `scope` says which records the brief covers. When its `agent_steps` is `false`, skip agent-wide admin decisions, duties, the upgrade check, `last-brief.json` writes, dashboard refresh and `INSTRUCTIONS.md` priorities. Deliver to the answering chat; a routine uses the digest's `destination`. For a morning brief with `agent_steps: true`, also read `.hermit/INSTRUCTIONS.md` if present, for operator priorities.
+3. Read `bun ${CLAUDE_PLUGIN_ROOT}/scripts/brief-digest.ts .hermit <mode> <selector>` once, with `morning`, `evening` or `daily` as the mode (`morning` for a no-flag brief), and compose the brief from it in this session. Its `scope` says which records the brief covers. When its `agent_steps` is `false`, skip duties, the upgrade check, `last-brief.json` writes, dashboard refresh and `INSTRUCTIONS.md` priorities. Deliver to the answering chat; a routine uses the digest's `destination`. For a morning brief with `agent_steps: true`, also read `.hermit/INSTRUCTIONS.md` if present, for operator priorities.
 
-Read the digest fresh each turn and keep the project root as the working directory. It is the only task, duty and decision data a brief reads: never open task files, proposal archives, caches or frozen session archives to supplement it, and never recover left-out items with more reads. It already applies `agent_steps` and chat scope to `decisions_pending`; never age a queue or make a separate decision read.
+Read the digest fresh each turn and keep the project root as the working directory. It is the only task, duty and decision data a brief reads: never open task files, proposal archives, caches or frozen session archives to supplement it, and never recover left-out items with more reads. It already limits `decisions_pending` to what the brief's chats can answer; never age a queue or make a separate decision read.
 
 ### Reading the digest
 
@@ -51,7 +51,7 @@ Emphasize forward-looking content. Compose from the morning digest:
 - **Decisions:** `decisions`; omit the line when it is empty
 - If `agent_steps` is `true` and `config.always_on` is `true`: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/check-upgrade.sh" "${CLAUDE_PLUGIN_ROOT}"` from the project root; output nothing for `OK`. For `status: "upgrade_available"`, append `⚠ Plugin update available: v<config_version> → v<plugin_version>, type /hermitd:hermit-evolve in a terminal or the Claude app`. For `"stale_plugin_runtime"`, append `⚠ Stale plugin install` with both versions, and that the admin finishes it with `hermitd update` on the host. Never call it an update or suggest evolve: it cannot help. (Interactive operators see it at resident startup.)
 
-**Waiting decisions.** List `decisions_pending` quietly in this brief. Admin decisions appear only with `agent_steps: true`; requester and chat inputs follow the digest's visibility scope, including `agent_steps: false`. No queue aging, expiry, delivery-count write or extra push occurs here. Replies use the normal `task answer` route.
+**Waiting decisions.** List `decisions_pending` quietly in this brief. The digest lists only those this brief's chats can answer, whatever `agent_steps` says. No queue aging, expiry, delivery-count write or extra push occurs here. Replies use the normal `task answer` route.
 
 ### --evening (routine mode)
 

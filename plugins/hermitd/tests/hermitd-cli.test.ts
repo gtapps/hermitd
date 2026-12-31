@@ -1701,3 +1701,62 @@ test('outside alarm status stays local even with restart disabled', async () => 
   expect(result.stdout + result.stderr).not.toContain('private-marker');
   expect(JSON.parse((await f.run(['doctor', '--json'], f.p)).stdout).checks).toEqual([runtimeOk]);
 });
+
+// The profile a session recorded: a folder of its own, Claude's default, or none before its first session.
+for (const [agent, runtime, own] of [
+  ['a custom folder', { config_dir: '/agent/profile', env_auth: false }, '/agent/profile'],
+  ['the default folder', { env_auth: false }, 'unset'],
+  ['no record', {}, '/shell/profile'],
+] as const) {
+  test(`commands from another profile's shell use the agent's own: ${agent}`, async () => {
+    const f = auditFixture();
+    write(path.join(f.p, '.hermit/state/runtime.json'), JSON.stringify(runtime));
+    write(path.join(f.root, 'other-list.json'), JSON.stringify([{ id: 'hermitd@mp', scope: 'project', enabled: true, projectPath: '/elsewhere', installPath: f.core }]));
+    const record = (what: string) => `printf '%s|%s\\n' "${what}" "\${CLAUDE_CONFIG_DIR-unset}" >> "$CALLS"\n`;
+    // Only the agent's own profile has hermitd for this folder.
+    write(path.join(f.bin, 'claude'), `#!/bin/sh
+${record('claude $1 $2')}case "$1 $2" in
+  "plugin list") if [ "\${CLAUDE_CONFIG_DIR-unset}" = "${own}" ]; then cat "$LIST"; else cat "${f.root}/other-list.json"; fi ;;
+  -p*) cat "$ENVELOPE" ;;
+esac
+`);
+    for (const name of ['start', 'stop', 'run']) write(path.join(f.p, `.hermit/bin/hermitd-${name}`), `#!/bin/sh\n${record(`${name} $1`)}`);
+    write(path.join(f.core, 'scripts/hermitd-update.sh'), record('update-script'));
+    write(path.join(f.core, 'scripts/doctor-check.ts'), `import fs from 'node:fs';
+fs.appendFileSync(process.env.CALLS!, 'doctor-check|' + (process.env.CLAUDE_CONFIG_DIR ?? 'unset') + '\\n');
+console.log('{"checks":[{"id":"runtime","status":"ok","detail":"ready"}]}');
+`);
+    const env = { CLAUDE_CONFIG_DIR: '/shell/profile', ENVELOPE: f.envelope({ type: 'result', subtype: 'success', is_error: false, result: 'ok' }) };
+    const cases: [string[], string][] = [
+      [['doctor'], 'doctor-check'], [['audit'], 'claude -p /hermitd:hermit-audit'], [['agents'], 'claude agents '],
+      [['restart'], 'start '], [['update', '--yes'], 'update-script'],
+      [['run', 'backup', 'status'], 'run backup'], [['run', 'setup-token-mint', 'status'], 'run setup-token-mint'],
+      // Starting from another profile's shell is how an agent is moved there.
+      [['start'], 'start '],
+    ];
+    for (const [args, reached] of cases) {
+      const log = path.join(f.root, 'calls');
+      if (fs.existsSync(log)) fs.unlinkSync(log);
+      const r = await f.run(args, f.p, env);
+      const calls = f.calls().trim().split('\n').map(line => line.split('|'));
+      const profile = args[0] === 'start' ? '/shell/profile' : own;
+      expect([args, r.exitCode, r.stderr, calls.some(([what]) => what.startsWith(reached)), [...new Set(calls.map(call => call[1]))]])
+        .toEqual([args, 0, r.stderr, true, [profile]]);
+    }
+  });
+}
+test('a damaged runtime record does not keep a command from running', async () => {
+  const f = fixture();
+  write(path.join(f.p, '.hermit/state/runtime.json'), '{');
+  expect(await f.run(['run', 'backup', 'status'], f.p)).toMatchObject({ exitCode: 0, stderr: '' });
+  expect(f.calls()).toBe(`run|${f.p}|backup status\n`);
+});
+test("register keeps to the shell's profile", async () => {
+  const f = fixture();
+  const profile = (name: string) => path.join(f.root, name);
+  write(path.join(f.p, '.hermit/state/runtime.json'), JSON.stringify({ config_dir: profile('agent'), env_auth: false }));
+  const r = await f.run(['register'], f.p, { CLAUDE_CONFIG_DIR: profile('shell'), CLAUDE_CODE_PLUGIN_CACHE_DIR: '' });
+  expect(r).toMatchObject({ exitCode: 0 });
+  expect(fs.existsSync(path.join(profile('shell'), 'plugins/data'))).toBe(true);
+  expect(fs.existsSync(profile('agent'))).toBe(false);
+});

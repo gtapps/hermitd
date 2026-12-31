@@ -15,7 +15,7 @@
 // chat). What the text does show is judged strictly: a target the shell would
 // expand at run time is refused, because the hook cannot know what it names.
 
-import { accessMark, accessPolicy, ACTIONS, CLOSED_ACTIONS, commandAction, destinationsFor, heldOn, may, newlyHeld, ONE_CHAT_RIGHTS, openToWords, OWN_CHAT_RIGHTS, type AccessPolicy, type Sender, type Verdict } from './lib/access';
+import { accessMark, accessPolicy, ACTIONS, CLOSED_ACTIONS, commandAction, may, newlyHeld, ONE_CHAT_RIGHTS, openToWords, OWN_CHAT_RIGHTS, type AccessPolicy, type Sender, type Verdict } from './lib/access';
 import { chatCommandEntry, chatCommands } from './lib/chat-commands';
 import { FILE_RIGHTS, PROTECTED_FILES, PROTECTED_FOLDERS } from './lib/settings/protected-files';
 import { parseDecideArgs, canonicalDecideCommand } from './lib/task-decide-args';
@@ -757,18 +757,15 @@ function unattendedRefusal(payload: Json, what: string, changes: Change[], turn:
   // A turn something else joined may be doing that work, which can belong to another chat.
   const tPath = transcriptPath(payload);
   const several = turn.kind === 'unknown' || (turn.kind === 'channel' && !turn.proven) || !tPath || currentTurn(tPath).prompt.joined;
-  const { chats } = destinationsFor(config, policy, 'operator_question');
-  const place = (chat: string) => {
-    const { source, chat: chatId } = parseKey(chat);
-    return { source, conversation: chat, chatId, parent: cachedParentChat(dir, source, chatId) };
-  };
   // The chats the change is about: a right held in one chat only covers that chat.
   const reaches = [...new Set(changes.flatMap(change => change.chat ?? []))];
+  const { chatsHolding, heldIn } = require('./lib/decisions') as typeof import('./lib/decisions');
+  const chats = chatsHolding(dir, rights, reaches);
   // The record names the chat the change came up in, unless that chat is where these questions go.
-  const own = turn.kind === 'channel' && !several && !chats.some(chat => chat.key === turn.key) ? turn.key : null;
+  const own = turn.kind === 'channel' && !several && !chats.includes(turn.key) ? turn.key : null;
   // The question itself goes there only when the lab chose no other place and someone there can say yes.
-  const inChat = own !== null && !Object.hasOwn(policy.send, 'operator_question') && heldOn(config, policy, place(own), rights, reaches);
-  const answered = inChat || chats.some(chat => heldOn(config, policy, place(chat.key), rights, reaches));
+  const inChat = own !== null && !Object.hasOwn(policy.send, 'operator_question') && heldIn(dir, own, rights, reaches);
+  const answered = inChat || chats.length > 0;
   let earlier = '';
   try {
     const { readTasks } = require('./lib/tasks') as typeof import('./lib/tasks');
@@ -786,10 +783,9 @@ function unattendedRefusal(payload: Json, what: string, changes: Change[], turn:
   const open = `Save one question for someone who may decide it: \`.hermit/bin/hermitd-run task open .hermit --title '<the change and why, as a yes or no question>' --done 'Answered, and the change made or dropped' --requester agent${own ? ` --conversation '${own}'` : ''} --waiting-on admin --dedupe-key '${key}' --decision '${decision}'\`. `;
   const notice = 'Only if it prints "created":true, run `.hermit/bin/hermitd-run channel-send .hermit --notice --task <id>` once with ';
   const send = inChat ? `${notice}{"client":"<the question with the details, in the language of that chat>"} on stdin. It asks in that chat, where someone holds this right; put the question in no other chat. `
-    : `${notice}{"maintainer":"<the question with the details>","fallback":"primary"} on stdin. It asks where admin questions go${own ? ' and tells the chat the change came from only that an answer is awaited' : ''}; put the question in no chat yourself. `
+    : `${notice}{"maintainer":"<the question with the details>","fallback":"primary"} on stdin. It asks where admin questions go; put the question in no chat yourself. `
       + (chats.length ? '' : 'No chat gets these questions: it waits on the host, where the operator types /hermitd:task-decide <id> yes or no in a terminal or the Claude app. ');
-  return refused + earlier + open + send + (answered ? '' : 'Nobody there holds this right in chat, so the change itself is made on the host: say so in the question. ')
-    + (several ? 'Do not mention other chats or their events. ' : '')
+  return refused + earlier + open + send + (several ? 'Do not mention other chats or their events. ' : '')
     + `Make the change only in the turn where ${answered ? 'someone who holds this right says yes' : 'that yes is recorded on the host'}.`;
 }
 

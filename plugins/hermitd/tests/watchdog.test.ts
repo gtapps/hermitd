@@ -615,6 +615,24 @@ describe('restart subcommand', () => {
     }
   }));
 
+  test.each([
+    ['its own folder', { config_dir: '/agent/profile', env_auth: false }, '', '/agent/profile'],
+    ['the default folder', { env_auth: false }, '', 'unset'],
+    ['the default folder, in a container', { env_auth: false }, 'docker', '/shell/profile'],
+    ['none recorded', {}, '', '/shell/profile'],
+  ] as const)("restart from another Claude profile starts the agent under its own (%s)", (_, recorded, container, used) => withHermit(async (h) => {
+    writeConfig(h);
+    patchRuntime(h, recorded);
+    writeFakeTmux(h, 0);
+    writeFakePgrep(h, 1);
+    const seen = path.join(h.dir, 'start-profile');
+    fs.writeFileSync(path.join(h.dir, '.hermit/bin/hermitd-start'),
+      `#!/bin/sh\necho "\${CLAUDE_CONFIG_DIR-unset}" > "${seen}"\ntouch "${h.dir}/hermit-start-called"\n`, { mode: 0o755 });
+    expect((await watchdog(h, 'restart', { env: { CLAUDE_CONFIG_DIR: '/shell/profile', container } })).exitCode).toBe(0);
+    expect(await waitForStartMarker(h)).toBe(true);
+    expect(fs.readFileSync(seen, 'utf8').trim()).toBe(used);
+  })());
+
   test('restart with a resumable transcript inside the loop guard → resumes, restored notice', withHermit(async (h) => {
     writeConfig(h);
     configureChannel(h);
@@ -1284,6 +1302,7 @@ describe('launch whose session has not begun', () => {
   test('an expired token starts no sign-in relay until the session has begun', withHermit(async (h) => {
     launched(h, 700, { session_pid: null, env_auth: false });
     const env = { CLAUDE_CONFIG_DIR: writeSetupToken(h, -1) };
+    patchRuntime(h, { config_dir: env.CLAUDE_CONFIG_DIR });
     await watchdog(h, 'run', { env });
     expect(events(h)).toContain('startup-stalled');
     expect(events(h)).not.toContain('reauth-relay');
@@ -1294,7 +1313,8 @@ describe('launch whose session has not begun', () => {
 
   test('an expired token past 24 hours gets the relay again', withHermit(async (h) => {
     launched(h, 25 * HOUR, { session_pid: null, env_auth: false });
-    await watchdog(h, 'run', { env: { CLAUDE_CONFIG_DIR: writeSetupToken(h, -1) } });
+    patchRuntime(h, { config_dir: writeSetupToken(h, -1) });
+    await watchdog(h, 'run');
     expect(events(h)).toContain('reauth-relay');
   }));
 

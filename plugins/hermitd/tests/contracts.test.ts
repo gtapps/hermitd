@@ -1981,8 +1981,8 @@ describe('brief composition contract', () => {
   test('briefs take scope from the digest and skip queue aging outside agent steps', () => {
     expect(skill).not.toContain('context <selector>');
     expect(skill).toContain("a routine uses the digest's `destination`");
-    expect(skill).toContain('When its `agent_steps` is `false`, skip agent-wide admin decisions');
-    expect(skill).toContain('requester and chat inputs follow the digest');
+    expect(skill).toContain('When its `agent_steps` is `false`, skip duties');
+    expect(skill).toContain("limits `decisions_pending` to what the brief's chats can answer");
   });
 
   test('brief decisions are scoped digest data and never age or expire', () => {

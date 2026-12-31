@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { localISOStamp } from './time';
 import { resolveProjection } from './cc-compat';
+import { isContainer } from './container';
 
 type Json = any;
 
@@ -107,6 +108,19 @@ function sessionConfigDir(runtime: Json | null): string | null | undefined {
   return typeof runtime?.env_auth === 'boolean' ? null : undefined;
 }
 
+/**
+ * Use the agent's own Claude config folder in this process and the ones it starts,
+ * whatever folder this process was given. No recorded one changes nothing. Claude's
+ * default stays unset: with the variable set, even to that folder, Claude Code reads a
+ * different `.claude.json` (#1156). In a container the image's value names the volume,
+ * so it is never unset.
+ */
+function adoptSessionConfigDir(runtime: Json | null): void {
+  const configDir = sessionConfigDir(runtime);
+  if (configDir) process.env.CLAUDE_CONFIG_DIR = configDir;
+  else if (configDir === null && !isContainer()) delete process.env.CLAUDE_CONFIG_DIR;
+}
+
 /** Read-modify-write runtime.json with atomic write. */
 function updateRuntimeField(updates: Json): void {
   const runtime = readRuntimeJson() || {};
@@ -128,5 +142,5 @@ function refuseProjectionRoot(script: string): void {
   process.exit(1);
 }
 
-export { writeRuntimeJson, readRuntimeJson, readRuntimeState, sessionConfigDir, updateRuntimeField, refuseProjectionRoot, runtimeTmpPath, STATE_DIR, RUNTIME_JSON, RUNTIME_TMP, LIFECYCLE_LOCK };
+export { writeRuntimeJson, readRuntimeJson, readRuntimeState, sessionConfigDir, adoptSessionConfigDir, updateRuntimeField, refuseProjectionRoot, runtimeTmpPath, STATE_DIR, RUNTIME_JSON, RUNTIME_TMP, LIFECYCLE_LOCK };
 export type { RuntimeRead };

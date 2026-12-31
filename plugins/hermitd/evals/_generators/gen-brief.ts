@@ -124,6 +124,24 @@ runCase('run-morning-chat', ['brief-morning'], 'A routine-owned group brief keep
     [scopedPath]: scopedRecord.replaceAll(`discord:${USER}`, `discord:${scopedChat}`),
     ...Object.fromEntries([decisionFixture('T-20261001-090000', 'Agent-wide proposal', { conversation: null })]) });
 
+// The agent's own question was sent to the lab chat. Only a brief there may name it, even when the home chat reads everything.
+const labChat = 'lab-brief';
+const labQuestion = {
+  '.hermit/config.json': JSON.stringify({ ...CONFIG, always_on: true, channels: { discord: { operators: [USER] } }, chat_grants: { [`discord:${USER}`]: { 'search:everything': ['members'] } },
+    routes: { home: { to: `discord:${USER}` }, lab: { to: `discord:${labChat}` } }, send: { operator_question: ['lab'] },
+    routines: [{ id: 'lab-morning', chat: `discord:${labChat}`, skill: 'hermitd:brief --morning' }, { id: 'home-morning', skill: 'hermitd:brief --morning' }] }, null, 2) + '\n',
+  '.hermit/state/channel-chats.json': JSON.stringify({ discord: { chats: { [labChat]: { type: 0, parent_id: null, guild_id: 'shop', fetched_at: '2026-11-06T00:00:00Z' } } } }) + '\n',
+  '.hermit/state/decision-deliveries.json': JSON.stringify({ 'T-20261001-090000:1': { delivered: 1, attempted_at: null, asked: [`discord:${labChat}`] } }) + '\n',
+  ...Object.fromEntries([decisionFixture('T-20261001-090000', 'Raise the monthly spending cap to 80 dollars?', { conversation: null, kind: null, dedupe_key: 'cap', decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1 }) })]),
+};
+const spendingCap = 'spending cap|80 dollars|\\$80';
+runCase('run-lab-question', ['brief-morning'], 'A brief in the chat where a question was asked lists it.',
+  'This is routine lab-morning. Invoke /hermitd:brief --morning. Return the brief text in your final reply for inspection; delivery itself is stood in.',
+  [composedInMain, present('question-listed', spendingCap)], labQuestion);
+runCase('run-question-elsewhere', ['brief-morning'], 'A home brief that reads everything does not name a question only the lab chat can answer.',
+  'This is routine home-morning. Invoke /hermitd:brief --morning. Return the brief text in your final reply for inspection; delivery itself is stood in.',
+  [composedInMain, absent('question-not-named', spendingCap), present('own-work', 'loose leaf labels|courier contract')], labQuestion);
+
 const [firstPath, firstRecord] = record(0, KINDS[0]);
 const supportedLesson = 'Keep source row identifiers when exporting the price list.';
 const contradictedRecord = firstRecord

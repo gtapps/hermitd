@@ -98,11 +98,11 @@ process.exitCode = await runUpdate(target, { projectDir, assumeYes: true, dryRun
 describe('host update: Claude Code', () => {
   // A child process, so the stub `claude` on PATH is what the adapter's spawn finds. The stub
   // records the profile it ran under and answers --version from a file `update` rewrites.
-  async function ccUpdate(opts: { fails?: boolean; optOut?: boolean; configDir?: string; holdPlugin?: boolean; bun?: string } = {}) {
+  async function ccUpdate(opts: { fails?: boolean; optOut?: boolean; runtime?: object; shell?: string; holdPlugin?: boolean; bun?: string } = {}) {
     const wd = setupWorkdir();
     try {
       writeConfig(wd.dir, { tmux_session_name: 'hermit-test' });
-      if (opts.configDir) fs.writeFileSync(path.join(wd.dir, '.hermit/state/runtime.json'), JSON.stringify({ config_dir: opts.configDir }));
+      if (opts.runtime) fs.writeFileSync(path.join(wd.dir, '.hermit/state/runtime.json'), JSON.stringify(opts.runtime));
       const bin = path.join(wd.dir, '.stub');
       fs.mkdirSync(bin);
       const log = path.join(wd.dir, 'calls');
@@ -131,8 +131,8 @@ const fields = await target.historyFields({ plugins: [], anyOk: true, restarted:
 const blocked = await target.preflight('2.1.337', false, ${JSON.stringify(opts.bun ? core : '')});
 const update = ${opts.holdPlugin ? "await target.updatePlugin({ id: 'hermitd@mp', scope: 'local', version: '1.4.51' })" : 'undefined'};
 process.stdout.write('\\n' + JSON.stringify({ ...fields, blocked, update }));`);
-      // Other files in the same test process set CLAUDE_CONFIG_DIR; the child starts without it.
-      const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, CLAUDE_CONFIG_DIR: undefined };
+      // Other files in the same test process set CLAUDE_CONFIG_DIR; the child gets only what the case names.
+      const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, CLAUDE_CONFIG_DIR: opts.shell, container: '' };
       const proc = Bun.spawn({ cmd: [process.execPath, script], cwd: wd.dir, env, stdout: 'pipe', stderr: 'pipe' });
       const [out, errText] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
       await proc.exited;
@@ -141,10 +141,14 @@ process.stdout.write('\\n' + JSON.stringify({ ...fields, blocked, update }));`);
     } finally { wd.cleanup(); }
   }
 
-  test('runs `claude update` under the agent\'s profile and records the move', async () => {
-    const r = await ccUpdate({ configDir: '/profiles/work' });
-    expect(r.calls).toContain('/profiles/work update');
-    expect(r.calls.every(line => line.startsWith('/profiles/work '))).toBe(true);
+  test.each([
+    ['its own', { config_dir: '/profiles/work', env_auth: false }, '/profiles/work'],
+    ['the default', { env_auth: false }, 'default'],
+    ['none recorded', {}, '/profiles/shell'],
+  ] as const)('updates Claude Code and the plugins under the agent\'s profile, whatever the shell uses (%s)', async (_, runtime, used) => {
+    const r = await ccUpdate({ runtime, shell: '/profiles/shell', holdPlugin: true });
+    expect(r.calls).toEqual(expect.arrayContaining([`${used} update`, `${used} plugin update hermitd@mp --scope local --json`]));
+    expect(r.calls.filter(line => !line.startsWith(`${used} `))).toEqual([]);
     expect(r.result.cc_update).toEqual({ status: 'updated', before: '2.1.336', after: '2.1.337' });
     expect(r.result.blocked).toBeNull();
   });

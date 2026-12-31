@@ -870,7 +870,7 @@ export function applyEdit(config: Json, op: string, args: string[], hermitDir: s
       const digest = verb === 'apply' ? rest[0] : undefined;
       if (proposal === undefined || (verb === 'preview' ? rest.length > 0
         : verb !== 'apply' || !digest || digest.startsWith('-') || rest.length !== (reuse.length ? 3 : 1))) throw new Error('usage');
-      const result = accessSetup(config, { verb, digest, reuse, proposal });
+      const result = accessSetup(hermitDir, config, { verb, digest, reuse, proposal });
       return 'stop' in result ? result : { write: true, reply: result.reply };
     }
 

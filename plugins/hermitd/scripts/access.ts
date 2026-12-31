@@ -16,6 +16,7 @@ import { failJson, isHelp, printJson, printUsage } from './lib/cli';
 import { chatCommands, enabledAddedCommands } from './lib/chat-commands';
 import { readSettledConfig } from './lib/config-read';
 import { parseKey } from './lib/conversation-key';
+import { heldIn } from './lib/decisions';
 import { pinKey, pinState } from './lib/script-pins';
 
 type Json = any;
@@ -29,7 +30,7 @@ async function show(dir: string, key: string, asked?: string, person?: string): 
   const place: Place = { source, conversation: key, chatId: chat, parent: await parentChat(dir, config, source, chat, { cacheResult: false }) };
   const off = Object.entries(chatCommands(config)).filter(([, entry]) => entry?.enabled === false).map(([name]) => name);
   const closed = new Set(off.map(commandAction));
-  if (asked !== undefined) return showOne(config, policy, place, commandRight(asked), { person, off: asked.startsWith('!') && closed.has(commandRight(asked)) });
+  if (asked !== undefined) return showOne(dir, config, policy, place, commandRight(asked), { person, off: asked.startsWith('!') && closed.has(commandRight(asked)) });
   const actions = [...[...new Set([...ACTIONS.keys(), ...hostRules(policy), ...toolGrants(policy)])].filter(action => !closed.has(action)), ...enabledAddedCommands(config).map(([name]) => `command:${name}`), ...new Set(Object.values(policy.skill_actions).map(name => `skill:${name}`))];
   const rows = new Map<string, { who: string[]; from: string; actions: string[] }>();
   const people = new Set<string>();
@@ -61,7 +62,7 @@ async function show(dir: string, key: string, asked?: string, person?: string): 
 }
 
 /** Who holds one right here, and whether `person` does. Names groups only, never another person. `open_to` has more than one entry in a thread whose parent chat narrows the right: each of them has to be met. */
-function showOne(config: Json, policy: AccessPolicy, place: Place, right: string, { person, off }: { person?: string; off: boolean }): Json {
+function showOne(dir: string, config: Json, policy: AccessPolicy, place: Place, right: string, { person, off }: { person?: string; off: boolean }): Json {
   const { source, conversation } = place;
   if (!registered(config, policy, right)) return { status: 'none', reason: 'unknown_right', rights: [...ACTIONS.keys()] };
   if (person !== undefined && (!isPerson(person) || parseKey(person).source !== source)) throw new Error('invalid_person');
@@ -79,6 +80,8 @@ function showOne(config: Json, policy: AccessPolicy, place: Place, right: string
     // In a thread of an unknown chat the rule can be any chat's, and that one is not this reader's to see.
     from, rule: place.parent.status === 'unresolved' && keys.indexOf(rule) > 0 ? 'chat_grants' : rule,
     open_to: lists.map(list => openTo(policy, source, list)),
+    // What the lists say is not who is there: a named group can be empty or not let in on this channel.
+    ...(person === undefined ? { someone_may: heldIn(dir, conversation, [right]) } : {}),
     ...(isDeepStrictEqual(inTask, lists) ? {} : { in_task_thread_open_to: inTask.map(list => openTo(policy, source, list)) }),
   };
 }

@@ -147,7 +147,7 @@ describe('pending decision delivery budget', () => {
     const tokenDir = path.join(f.dir, '..', '.claude.local', 'channels', 'telegram');
     fs.mkdirSync(tokenDir, { recursive: true });
     fs.writeFileSync(path.join(tokenDir, '.env'), 'TELEGRAM_BOT_TOKEN=test-token\n');
-    f.put('config.json', upgraded({ operator_profile: 'non-technical', timezone: 'UTC', heartbeat: { active_hours: { start: '00:00', end: '24:00' } }, channels: { telegram: { enabled: true, default_chat_id: 'home', state_dir: tokenDir, ...extra } } }));
+    f.put('config.json', upgraded({ operator_profile: 'non-technical', timezone: 'UTC', heartbeat: { active_hours: { start: '00:00', end: '24:00' } }, channels: { telegram: { operators: ['admin'], enabled: true, default_chat_id: 'home', state_dir: tokenDir, ...extra } } }));
     fs.writeFileSync(path.join(f.dir, 'HEARTBEAT.md'), HEARTBEAT_DEFAULT);
     const receipt = mutateTask(f.dir, 'open', undefined, { requester: 'agent', title: 'Question', done: 'Answered',
       ...(authority === 'admin' ? { kind: 'proposal' } : { conversation }),
