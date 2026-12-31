@@ -89,7 +89,10 @@ function mapFiles(dir: string, from: string, text: (text: string) => string): vo
     if (bytes.includes(0)) continue;
     const before = bytes.toString('utf8');
     if (scanCredentials(before)) throw new Error(`credential_in:${path.join(from, path.relative(dir, file))}`);
-    const after = text(before);
+    // The plugin's and its servers' own names are part of their tools' names.
+    const own = ['.mcp.json', 'plugin.json'].includes(entry.name) ? readJson(file) : null;
+    const after = [own?.name, ...Object.keys(own?.mcpServers ?? own ?? {})].filter(name => typeof name === 'string')
+      .reduce((out, name) => out.replaceAll(JSON.stringify(text(name)), () => JSON.stringify(name)), text(before));
     if (after !== before) fs.writeFileSync(file, after);
   }
 }

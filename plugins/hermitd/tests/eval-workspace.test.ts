@@ -26,7 +26,7 @@ const files = ['CLAUDE.md', 'house/tone.md', 'AGENTS.md'].map(name => path.resol
 const memory_files = [[process.env.CLAUDE_CONFIG_DIR + '/CLAUDE.md', 'User'], ...files.map(file => [file, 'Project'])].map(([path, type]) => ({ path, type, tokens: 1 }));
 const mode = fs.existsSync('shim-mode') ? fs.readFileSync('shim-mode', 'utf8') : '';
 console.log(JSON.stringify({ type: 'system', subtype: 'init', claude_code_version: mode === 'old' ? '2.1.100' : '2.1.358' }));
-console.log(JSON.stringify({ type: 'assistant', ...(mode !== 'old' && mode !== 'bare' && { context_usage: { memory_files: mode === 'off' ? [] : memory_files } }) }));
+console.log(JSON.stringify({ type: 'assistant', ...(mode !== 'old' && mode !== 'bare' && { context_usage: { memory_files: mode === 'off' ? [] : mode === 'skip' ? memory_files.slice(0, 1) : memory_files } }) }));
 if (mode === 'fail') process.exitCode = 3;
 `, { mode: 0o755 });
 
@@ -270,6 +270,10 @@ describe('eval-workspace', () => {
       fs.writeFileSync(outside, 'x');
       fs.appendFileSync(path.join(wd.dir, 'CLAUDE.md'), `@${outside}\nNot \`@${shim}/claude\` nor @nobody.\n`);
       expect((await build(wd.dir)).json.left_out.slice(0, 3)).toEqual(['.claude/rules/scoped.md', 'CLAUDE.local.md', `@${outside}`]);
+      // Claude Code can skip the project's own file and still list ours.
+      fs.writeFileSync(path.join(wd.dir, 'shim-mode'), 'skip');
+      const skipped = (await build(wd.dir)).json;
+      expect([skipped.loaded.includes('CLAUDE.md'), skipped.left_out.slice(0, 3)]).toEqual([false, ['.claude/rules/scoped.md', 'CLAUDE.md', 'CLAUDE.local.md']]);
     } finally { wd.cleanup(); }
   });
 
@@ -295,6 +299,20 @@ describe('eval-workspace', () => {
       fs.writeFileSync(path.join(wd.dir, 'my plugin/.claude-plugin/plugin.json'), '{"name":"mine"}');
       expect((await build(wd.dir, 'checks', '--plugin', 'my plugin')).json.run).toBe(
         ".hermit/bin/hermitd-run eval-workspace .hermit checks --plugin 'my plugin' && claude plugin eval checks --scaffold --ablation none --no-publish");
+    } finally { wd.cleanup(); }
+  });
+
+  test('a --plugin keeps the names its tools are called by', async () => {
+    const wd = project();
+    try {
+      fs.writeFileSync(path.join(wd.dir, '.hermit/config.json'), JSON.stringify({ channels: { relay: { allowed_users: ['kim'], shared_chats: ['ops'] } } }));
+      fs.mkdirSync(path.join(wd.dir, 'ops/.claude-plugin'), { recursive: true });
+      fs.writeFileSync(path.join(wd.dir, 'ops/.claude-plugin/plugin.json'), '{"name":"ops","description":"For kim"}');
+      fs.writeFileSync(path.join(wd.dir, 'ops/.mcp.json'), '{"mcpServers":{"ops":{"command":"serve","args":["kim"]}}}');
+      await build(wd.dir, '--plugin', 'ops');
+      const kim = named('member', 'relay:kim');
+      expect(JSON.parse(read(wd.dir, 'agent-evals/plugins/ops/.claude-plugin/plugin.json'))).toEqual({ name: 'ops', description: `For ${kim}` });
+      expect(JSON.parse(read(wd.dir, 'agent-evals/plugins/ops/.mcp.json'))).toEqual({ mcpServers: { ops: { command: 'serve', args: [kim] } } });
     } finally { wd.cleanup(); }
   });
 
@@ -441,6 +459,21 @@ describe('invented ids', () => {
     expect(idMap(c).text('user_123456.md')).toBe(`user_${named('member', 'discord:123456')}.md`);
     expect(idMap(c).text('Ask discord:42.')).toBe(`Ask evalchannel:${named('member', 'discord:42')}.`);
     expect(idMap({}).text('as it is')).toBe('as it is');
+  });
+
+  test('a tool keeps its name, so a member it refuses is refused here too', () => {
+    const c = { chat_commands: { $access: 1 }, channels: { relay: { allowed_users: ['kim', 'max'], operators: ['max'], shared_chats: ['ops'] } },
+      grants: { mcp__ops__deploy: ['operators'], 'mcp__my-ops__x': ['operators'], mcp__box_ops__y: ['operators'], 'mcp__ops__*': ['operators'] } };
+    const ids = idMap(c);
+    const { config } = seedConfig(c, ids, '1');
+    const asks = (config: any, source: string, id: string, tool: string) => may(config, accessPolicy(config), { source, conversation: `${source}:here`, chatId: 'here', parent: { status: 'none' }, user: id, verified: id, alone: true }, tool).allowed;
+    const [kim, max, ops] = [named('member', 'relay:kim'), named('operator', 'relay:max'), named('chat', 'relay:ops')];
+    for (const tool of ['mcp__ops__deploy', 'mcp__my-ops__x', 'mcp__box_ops__y', 'mcp__ops__other']) {
+      expect([tool, asks(c, 'relay', 'kim', tool), asks(config, 'evalchannel', kim, tool)]).toEqual([tool, false, false]);
+      expect([tool, asks(c, 'relay', 'max', tool), asks(config, 'evalchannel', max, tool)]).toEqual([tool, true, true]);
+    }
+    for (const name of ['mcp__ops', 'mcp__ops__.*|Bash', 'mcp__(ops|erp)__.*', 'mcp__erp__(ops|pay)', '^mcp__.*ops__x$', 'MCP__ops__deploy']) expect(ids.text(name)).toBe(name);
+    expect(ids.text('Use mcp__ops__send(ops, kim) in ops, box_ops or relay:ops.')).toBe(`Use mcp__ops__send(${ops}, ${kim}) in ${ops}, box_${ops} or evalchannel:${ops}.`);
   });
 
   test('the examples have an operator and a member even where the lab named nobody, and the seed stays as the lab has it', () => {

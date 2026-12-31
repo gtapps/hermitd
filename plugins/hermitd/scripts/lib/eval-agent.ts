@@ -96,7 +96,9 @@ export function idMap(config: Json): IdMap {
   // Without its channel in front, a number this short is more likely a count in the prose.
   const short = (id: string) => /^\d{1,4}$/.test(id);
   const ids = [...byId.keys()].filter(id => id).sort((a, b) => b.length - a.length);
-  const known = ids.length ? new RegExp(`(?<![a-zA-Z0-9])((?:${[...sources].map(escapeRegExp).join('|')}):)?(${ids.map(escapeRegExp).join('|')})(?![a-zA-Z0-9])`, 'g') : null;
+  // A tool name goes first and stays whole, also in a hook matcher: with another name, the rule for that tool would no longer apply.
+  const tool = '(?<![a-zA-Z0-9])[mM][cC][pP]__(?:[\\w-]|\\.\\*|(?<=__)\\([\\w|?:.*-]+\\))+';
+  const known = ids.length ? new RegExp(`${tool}|(?<![a-zA-Z0-9])((?:${[...sources].map(escapeRegExp).join('|')}):)?(${ids.map(escapeRegExp).join('|')})(?![a-zA-Z0-9])`, 'g') : null;
   const personAt = (key: string): string | undefined => {
     const person = people.get(key);
     return person && `${channel(parseKey(key).source)}:${person}`;
@@ -107,7 +109,7 @@ export function idMap(config: Json): IdMap {
     return name && `${channel(source)}:${name}${thread ? `~${threads.get(thread) ?? 'thread'}` : ''}`;
   };
   const exact = (key: string) => personAt(key) ?? chatAt(key);
-  const text = (value: string) => known ? value.replace(known, (all, source, id) => (source && exact(source + id))
+  const text = (value: string) => known ? value.replace(known, (all, source, id) => !id ? all : (source && exact(source + id))
     ?? (short(id) ? all : `${source ? `${channel(source.slice(0, -1))}:` : ''}${byId.get(id)}`)) : value;
   const value = (item: Json): Json => typeof item === 'string' ? (isNamedWork(item) ? item : exact(item) ?? text(item))
     : Array.isArray(item) ? item.map(value)
@@ -227,11 +229,12 @@ export function instructionFiles(projectRoot: string, minimum: string): { files:
   const rulesDir = path.join(projectRoot, '.claude/rules');
   const rules = fs.existsSync(rulesDir) ? fs.readdirSync(rulesDir, { recursive: true, encoding: 'utf8' }).filter(name => name.endsWith('.md')).map(name => path.join('.claude/rules', name)) : [];
   const main = ['CLAUDE.md', '.claude/CLAUDE.md'].filter(name => readInput(projectRoot, name) !== null);
-  for (const name of [...rules, ...(main.length ? [] : ['AGENTS.md'])]) readInput(projectRoot, name);
+  // `AGENTS.md` next to a `CLAUDE.md` is not read by a live agent either.
+  const own = [...rules, ...(main.length ? main : ['AGENTS.md'])].filter(name => readInput(projectRoot, name) !== null);
 
   const files = nativeInstructionFiles(projectRoot, minimum).map(file => ({ ...file, content: rendered(readInput(projectRoot, rel(file.path)) ?? '') }));
   const listed = new Set(files.map(file => fs.realpathSync(file.path)));
-  const leftOut = rules.filter(name => !listed.has(fs.realpathSync(path.join(projectRoot, name))));
+  const leftOut = own.filter(name => !listed.has(fs.realpathSync(path.join(projectRoot, name))));
   if (exists(path.join(projectRoot, 'CLAUDE.local.md'))) leftOut.push('CLAUDE.local.md');
   for (const file of files) {
     const prose = file.content.replace(new RegExp(FENCE, 'gm'), '').replace(/`[^`\n]*`/g, '');
