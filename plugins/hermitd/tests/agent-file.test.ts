@@ -236,6 +236,8 @@ describe('where it may write', () => {
     expect(a.json(['backup', 'create', '--output', one.file])).toMatchObject({ code: 1, error: 'exists' });
     expect(a.json(['backup', 'create', '--output', path.join(a.root, '.hermit')])).toMatchObject({ code: 1, error: 'unsafe_output' });
     fs.mkdirSync(path.join(a.base, 'repo/.git'), { recursive: true });
+    fs.writeFileSync(path.join(a.base, 'repo/.git/HEAD'), 'ref: refs/heads/main\n');
+    fs.mkdirSync(path.join(a.base, '.git'));
     fs.mkdirSync(path.join(a.base, 'repo/in'));
     expect(a.json(['backup', 'create', '--output', path.join(a.base, 'repo/in')])).toMatchObject({ code: 1, error: 'unsafe_output' });
     expect(a.json(['backup', 'create', '--output', path.join(a.base, 'none/x.tar.gz')])).toMatchObject({ code: 1, error: 'no_folder' });

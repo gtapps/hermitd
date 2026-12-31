@@ -64,9 +64,10 @@ function workFolder(parent: string): string {
   return fs.mkdtempSync(path.join(parent, WORK_PREFIX));
 }
 
+// One for all files: an agent can have many small ones.
+const chunk = Buffer.allocUnsafe(1024 * 1024);
 function digest(file: string): { size: number; sha256: string; sqlite: boolean } {
   const hash = new Bun.CryptoHasher('sha256');
-  const chunk = Buffer.allocUnsafe(1024 * 1024);
   const fd = fs.openSync(file, 'r');
   try {
     let size = 0;
@@ -135,7 +136,8 @@ function collect(project: string): void {
       folders: got.folders, files, links: got.links,
     };
     fs.writeFileSync(path.join(work, 'manifest.json'), JSON.stringify(manifest), { mode: 0o600 });
-    const tar = spawnSync('tar', ['-czf', '-', '-C', work, 'manifest.json', 'agent'], { cwd: '/', env: tarEnv(), stdio: ['ignore', 'inherit', 'pipe'], encoding: 'utf8' });
+    // The fastest level: most of a large agent is Git packs and media, which hardly get smaller.
+    const tar = spawnSync('bash', ['-c', 'set -o pipefail; tar -cf - -C "$1" manifest.json agent | gzip -1', 'bash', work], { cwd: '/', env: tarEnv(), stdio: ['ignore', 'inherit', 'pipe'], encoding: 'utf8' });
     if (tar.status !== 0) {
       throw new Refusal('write_failed', `The file could not be written: ${tar.error?.message ?? tar.stderr.trim()}`, 'Check the free space where the file goes, and that `tar` and `gzip` are installed, then run the same command again.');
     }
@@ -248,7 +250,9 @@ function linksOutside(m: Manifest): string[] {
 /** The Git repository or agent that `dir` is in, or undefined. */
 function ownerOf(dir: string): string | undefined {
   for (let at = dir; ; at = path.dirname(at)) {
-    if (['.git', '.hermit/config.json'].some(name => fs.existsSync(path.join(at, name)))) return at;
+    // An empty `.git` is no repository: a sandbox can put one in the temporary folder for a moment.
+    const git = fs.statSync(path.join(at, '.git'), { throwIfNoEntry: false });
+    if ((git?.isFile() && git.size > 0) || ['.git/HEAD', '.hermit/config.json'].some(name => fs.existsSync(path.join(at, name)))) return at;
     if (at === path.dirname(at)) return;
   }
 }
@@ -368,7 +372,7 @@ function create(project: string, output: string | undefined, { cwd, root }: Cont
     if (fs.statSync(dest).mode & 0o077) c.warnings.unshift('This disk does not keep file permissions, so others on this machine may be able to read the file. Move it to a private place.');
     return {
       json: { status: 'created', file: dest, size, checked: true, ...c },
-      lines: [`Backup made and checked: ${dest} (${byteText(size)})`, "  It holds the agent's secrets. Only your user can read it: keep it private.", ...contentLines(c)],
+      lines: [`Backup made and checked: ${dest} (${byteText(size)})`, "  It holds the agent's secrets: keep it private.", ...contentLines(c)],
       next: [
         { text: 'Copy the file to a private place on another machine. On this disk alone it does not help when the disk is lost.', person: true },
         { text: 'To bring the agent back on a machine with hermitd:', run: `hermitd restore ${quote(path.basename(dest))} --target <new folder>` },
