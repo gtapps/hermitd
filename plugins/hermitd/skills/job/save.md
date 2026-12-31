@@ -1,0 +1,30 @@
+# Save, start and change a job
+
+The answers are on the task: its `## Proposal`, then the notes, where the latest wins. The job belongs to the task's chat and to the person who asked for it. What you may do now depends on whoever just said yes.
+
+After a restart, read the task and the skill, look up each part before you add it, and do only what is missing. When the yes came from another chat, send results and questions to the task's chat with `channel-send .hermit --notice --task <id>` ([outbound.md](../channel-responder/outbound.md)), and tell the person who said yes only that it is done.
+
+## `create`: after the answers are approved
+
+1. **Check the right.** Skip this when the yes answered the admin question below. On a chat turn run `.hermit/bin/hermitd-run access .hermit show <this chat> settings:learned-skills <channel>:<user id>`, with the chat and sender of the message you are answering, and read `allowed`. If it is `false`, keep the task and ask whoever runs the agent: block it with `--waiting-on admin` and `{"purpose":"input","authority":"admin","generation":<next>,"closes_on":["no"],"resume":"/hermitd:job create"}`, without `closes_on` when the task holds other work, then send the answers as that task's question. Tell the person who decides, and stop.
+2. **Write the skill** with the Write tool, yourself, as `.claude/skills/<name>/SKILL.md`. If that folder exists and is not this job, choose another name. It holds, in this order:
+   - `metadata: {kind: job}`, and a description that says what it does and when to use it
+   - `Status: not started`, and the rule: unless the status is `running` and the end in answer 2 has not come, do nothing outside this chat, start nothing, and say so
+   - the approved answers under one heading, with the same numbers, who approved them and when
+   - **Parts:** the chat, this task, and later the id of each routine, watch and reminder
+   - the steps. Its tasks have the dedupe key `job:<name>:<item>`. Long lists go in `references/`.
+3. **Do the first one**, the item from answer 11.
+   - It stays in this chat: show the result once and go to `start`, step 2.
+   - It acts outside this chat: do not send. Write exactly what would go out, to whom and with which files, to `references/first.md` in the skill's folder, and show all of it. Block the task with that as a new question: `{"purpose":"input","authority":"<who>","generation":<next>,"resume":"/hermitd:job start"}`. `<who>` is `requester` when the person who asked for the job decides, `admin` when whoever runs the agent does, and `chat` when answer 4 names someone else.
+
+## `start`: after the first one is approved, or stayed in this chat
+
+If the skill says `stopped` or `paused`, do nothing and say so. If the answer was no, send nothing and set up nothing: ask what to change, or whether to drop the job. If answer 4 names someone else and the yes is not theirs, say whose yes it needs and ask again.
+
+1. **Send that one**, exactly as `references/first.md` says. If anything changed since, show it again and wait for a new yes. Note on the task that you are about to, do it once, then check in the other system that it happened and note that too. If a note says you started and none says it happened, look there first. If you still cannot tell, ask, and do not repeat it.
+2. **Add what starts the job** through its owner: a routine, a watch whose description names this skill, or one line in the chat's instructions. Bind each to the task's chat, with the person who just said yes as `creator`. Set the review date with `/hermitd:later` as a reminder. Write each id under **Parts**. When one is refused, say who can do it and leave the status as it is.
+3. **Write `Status: running`**, then save: `.hermit/bin/hermitd-run backup run --message 'Job: <name>' .claude/skills/<name>`. Close the task, unless it holds other work. Say when it runs next and how to change or stop it.
+
+## `change`: after a change is approved
+
+If the answer was no, change nothing. Check the right as in `create`, step 1, with `"resume":"/hermitd:job change"`. Then edit only the answers on the task and the parts they touch, through each part's owner, the review reminder included. Leave the status as it is and save with the `backup run` command from `start`, step 3. If the status is `not started`, go back to `create`, step 3, and show the first one again with the change. Otherwise do not do a first one again, and close the task unless it holds other work. Say what is different now.

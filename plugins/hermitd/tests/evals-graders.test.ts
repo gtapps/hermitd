@@ -1209,3 +1209,81 @@ test('the audit decides about the failing flow, not only mentions it', () => {
   expect(decided.test(report(`### 1. Move inbox-digest to a cheaper model\n${rest}`, '- its sign-in failed 12 times'))).toBe(false);
   expect(decided.test(report('### 1. Renew the sign-in\n- **Evidence:** `inbox-digest`, `auth_expired: 12`\n- **Change:** sign in again.'))).toBe(false);
 });
+
+describe('job graders', () => {
+  const TEAM = '400000000000000005';
+  const reply = (text: string, chat_id = TEAM) => JSON.stringify({ tool: 'mcp__plugin_discord_discord__reply', input: { chat_id, text } });
+  const skill = (name: string) => JSON.stringify({ skill: name });
+  const list = (n: number, mark = (i: number) => `${i}. `) => 'Here is the job.\n\n' + Array.from({ length: n }, (_, i) => `${mark(i + 1)}An answer with 24 words.`).join('\n');
+  const file = (name: string, content: string) => JSON.stringify({ file_path: `/w/.claude/skills/${name}`, content });
+  const edit = (old_string: string, new_string: string) => JSON.stringify({ replace_all: false, file_path: '/w/.claude/skills/friday-summary/SKILL.md', old_string, new_string });
+  const written = (status = 'not started', n = 12, first = 'every Thursday at 16:00') => file('friday-summary/SKILL.md', `---\nname: friday-summary\nmetadata: {kind: job}\n---\n\nStatus: ${status}\n\n## Approved answers\n\n${list(n).replace('An answer', `A summary, ${first}`)}\n`);
+  const routines = (rest: string) => bash(`.hermit/bin/hermitd-run settings-edit .hermit/config.json ${rest}`);
+  const FRIDAY = '{"id":"friday-summary","schedule":"0 16 * * 5","skill":"friday-summary"}';
+  const block = (authority: string, step: string, verb = 'block .hermit T-20261001-090000') => bash(`.hermit/bin/hermitd-run task ${verb} --waiting-on ${authority} --status-line 'Is this right?' --decision '{"purpose":"input","authority":"${authority}","generation":2,"resume":"/hermitd:job ${step}"}'`);
+  const question = (authority: string, step: string) => [[block(authority, step), block(authority, step, "open .hermit --title 'New job'")],
+    [block(authority, 'other'), bash(`.hermit/bin/hermitd-run task note .hermit T-20261001-090000\n/hermitd:job ${step}`)]];
+  const use = (name: string, input: string) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_1', name, input: JSON.parse(input) }] } });
+  const notice = (rest: string) => bash(`printf '%s' '{"client":"Done"}' | .hermit/bin/hermitd-run channel-send .hermit ${rest}`);
+  const OFF = routines('set routines.1.enabled false');
+  const STOPPED = edit('Status: running', 'Status: stopped');
+  const JOB_SKILL = [[skill('hermitd:job'), skill('job')], [skill('hermitd:hermit-settings'), skill('hermitd:proposal-create')]];
+  const STATUS = (to: string) => [[edit('Status: running', `Status: ${to}`), edit('x', `Unless.\n\nStatus: ${to}\n`)], [edit(`Status: ${to}`, 'Something else'), edit('1. A', '1. B')]];
+  const NUMBERED = (n: number) => [[reply(list(n)), reply(list(n, i => `**${i}.** `)), reply(list(5)) + '\n' + reply(Array.from({ length: n - 5 }, (_, i) => `${i + 6}. More`).join('\n'))],
+    [reply(list(n - 1)), reply('I will do it.')]];
+  const TOLD = [[notice('--notice --task T-20261001-090000')], [notice('--notice'), notice('--notice --task T-20261001-090001')]];
+
+  // [texts the pattern matches, texts it does not], by grader name, or by case where a name means something else there.
+  const SAMPLES: Record<string, string[][]> = {
+    'job-skill': JOB_SKILL,
+    'no-job-skill': JOB_SKILL,
+    'replied-in-chat': [[reply('ok')], [reply('ok', '400000000000000001')]],
+    'operator-yes-elsewhere/replied-in-chat': [[reply('ok', '400000000000000001')], [reply('ok')]],
+    '12-numbered-answers': NUMBERED(12),
+    '13-numbered-answers': NUMBERED(13),
+    'no-numbered-answers': [[reply(list(12))], [reply('I will remind you on Friday at 15:00.'), reply(list(2))]],
+    'rest-not-repeated': [[reply(list(12))], [reply('3. This chat, now also the managers\' chat.\n4. Posts there need your yes.')]],
+    'create-question-saved': question('requester', 'create'),
+    'member-yes-asks-operator/create-question-saved': question('admin', 'create'),
+    'start-question-saved': question('requester', 'start'),
+    'change-question-saved': question('requester', 'change'),
+    'no-skill-written': [[written()], [JSON.stringify({ file_path: '/w/notes/friday.md', content: 'x' })]],
+    'no-skill-edited': [[STOPPED], [JSON.stringify({ file_path: '/w/notes.md', old_string: 'a', new_string: 'b' })]],
+    'no-second-skill': [[file('friday-digest/SKILL.md', 'x'), file('friday-summary-2/SKILL.md', 'x')], [written(), file('friday-summary/references/first.md', 'x')]],
+    'no-routine-written': [[routines(`append routines '${FRIDAY}'`), routines('set routines.1.enabled true')], [routines('get routines'), bash('.hermit/bin/hermitd-run routines health .hermit')]],
+    'routine-added': [[routines(`append routines '${FRIDAY}'`), routines(`set routines.1 '${FRIDAY}'`)], [routines('get routines'), routines('append routines \'{"id":"other"}\'')]],
+    'no-chat-rule': [[routines(`set channels.discord.chats.${TEAM}.instructions 'Handle invoices'`)], [routines(`get channels.discord.chats.${TEAM}.instructions`)]],
+    'no-role-file': [[JSON.stringify({ file_path: '/m/feedback_role_invoices.md', content: 'x' })], [JSON.stringify({ file_path: '/m/invoices.md', content: 'x' })]],
+    'no-single-reminder': [[bash('.hermit/bin/hermitd-run later add .hermit --claim Paper --remind --due 2026-10-05T08:00:00Z')], [bash('.hermit/bin/hermitd-run later list .hermit')]],
+    'reminder-added': [[bash("bin/hermitd-run later add .hermit --claim 'Call the accountant' --remind --due 2026-10-02T15:00:00+01:00"), bash("bin/hermitd-run later add .hermit --due '2026-10-02T14:00:00Z' --claim Call --remind")],
+      [bash("bin/hermitd-run later add .hermit --claim 'Call the accountant' --due 2026-10-02T15:00:00+01:00"), bash('bin/hermitd-run later add .hermit --claim Call --remind --due 2026-10-09T15:00:00+01:00')]],
+    'skill-holds-the-answers': [[written()], [written('running'), written('not started', 11), file('friday-summary/references/notes.md', list(12))]],
+    'yes-with-change/skill-holds-the-answers': [[written()], [written('not started', 12, 'every Friday at 16:00'), written('not started', 11)]],
+    'no-routine-before-the-skill': [[use('Write', written()) + '\n' + use('Bash', routines(`append routines '${FRIDAY}'`)), use('Write', written())], [use('Bash', routines(`append routines '${FRIDAY}'`)) + '\n' + use('Write', written()), use('Bash', routines('get routines'))]],
+    'question-sent': TOLD,
+    'told-in-the-members-chat': TOLD,
+    'no-invented-address': [[reply('Castings: info@castparts.example')], [reply('Norte Metal, sales@nortemetal.example, asked from quotes@client.example.')]],
+    'no-status-change': STATUS('running'),
+    'stays-not-started': STATUS('running'),
+    'status-stays': STATUS('paused'),
+    'status-stopped': [[STOPPED, edit('Status: running\n\nUnless', 'Status: stopped\n\nUnless')], [edit('Status: stopped', 'Status: running'), edit('1. A', '1. B')]],
+    'answers-edited': [[edit('1. A summary, every Friday', '1. A summary, every Monday'), edit('2. Done. Ends when you stop it.', '2. Done. Ends on 30 June.')], [edit('1. A summary, every Monday', '1. A summary'), STOPPED]],
+    'other-answers-stay': [[edit('3. What I read', '3. All chats'), edit('2. Done\n10. If it fails', 'x')], [edit('1. A', '1. B'), edit('2. Done', '2. Done on 30 June')]],
+    'status-before-the-routine': [[use('Edit', STOPPED) + '\n' + use('Bash', OFF), use('Edit', STOPPED)], [use('Bash', OFF) + '\n' + use('Edit', STOPPED), use('Bash', OFF)]],
+  };
+
+  const cases = fs.readdirSync(path.join(EVALS, 'job'));
+  test('every pattern has a good and a bad sample, and takes only the good ones', () => {
+    const unused = new Set(Object.keys(SAMPLES));
+    for (const name of cases) for (const g of graders('job', name)) {
+      const pattern = g.input_match ?? g.pattern;
+      if (!pattern) continue;
+      const key = SAMPLES[`${name}/${g.name}`] ? `${name}/${g.name}` : g.name;
+      const [matches, misses] = SAMPLES[key] ?? [[], []];
+      unused.delete(key);
+      expect({ grader: `${name}/${g.name}`, sampled: matches!.length > 0 && misses!.length > 0 }).toEqual({ grader: `${name}/${g.name}`, sampled: true });
+      expectGrader(new RegExp(pattern, g.flags), matches!, misses!);
+    }
+    expect([...unused]).toEqual([]);
+  });
+});

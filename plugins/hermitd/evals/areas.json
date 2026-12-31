@@ -14,6 +14,7 @@
     "hermit-audit": ["skills/hermit-audit", "agents/hermit-auditor.md"],
     "hermit-doctor": ["skills/hermit-doctor"],
     "import-agent": ["skills/import-agent"],
+    "job": ["skills/job"],
     "knowledge": ["skills/recall", "prompts/rules.md", "scripts/startup-context.ts"],
     "proactive": ["skills/capability-brainstorm", "skills/make-me-proactive", "skills/later", "skills/weekly-review", "prompts/resident.md"],
     "proposal-triage": ["agents/proposal-triage.md"],

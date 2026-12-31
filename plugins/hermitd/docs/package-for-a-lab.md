@@ -16,6 +16,8 @@ The client's other teams usually own these, and they can take weeks to arrive. R
 - **Approvals:** who may [approve its actions](access-model.md#approvers).
 - **The Claude account:** which plan or API account the agent [runs on](always-on.md#account-and-sign-in).
 
+For ongoing work that reaches outside the chat, [Build a job for a client](build-your-agent.md#build-a-job-for-a-client) lists what the agent agrees with the client in chat, and which limits and scripts you build.
+
 Let the agent draft beside the person before it acts alone, as in the [weekly report](build-your-agent.md#weekly-client-report). Why ask early: [Don't let infrastructure slow down your agent build](https://claude.com/resources/articles/dont-let-infrastructure-slow-down-your-agent-build).
 
 ## One repository per client agent

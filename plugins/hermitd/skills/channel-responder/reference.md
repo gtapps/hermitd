@@ -11,6 +11,7 @@ Standing work is what the hermit does without being asked in the moment: routine
 - Routines: `settings-get-routines` (Commands) for id, schedule, skill, enabled, precheck.
 - Routine outcomes: `routines-health` (Commands) (JSON; add `--days N` for a longer window). Use `last_fire`, `last_outcome`, `failure_total`, `paused`, `last_precheck_error`, `open_attempt`, and `last_run` for when it last ran and on which versions (`dirty` means unsaved files; a missing field is unknown).
 - Config watches: read `.hermit/config.json` → `monitors[]` for id, description, enabled; match by id to `.hermit/state/watch-monitor.runtime.json` → `watches[]` for pid, started_at, restarts, last_exit_code. One with `held` is not running: its review refused it (`refused`) or has not passed it (`unreviewed`). An enabled watch absent from runtime is pending reconciliation.
+- Jobs: `grep -l "kind: job" .claude/skills/*/SKILL.md`, then each one's name, `Status:` line and **Parts**. List a job once, with its routines and watches under it, also when it has none or has not started.
 - Ad-hoc and session watches: read `.hermit/state/monitors.runtime.json` for id, description, source, class, started_at.
 - Roles: the `[role` lines already in this turn's context. Hermit-wide ones always apply; a pinned `[role <key>:<chat_id>]` line applies only to that chat (`SKILL.md` § 1). Also list the current chat's `[chat instructions]` line when present.
 - Current activity: the open-record digest and its execution observation.
@@ -34,7 +35,8 @@ Match the operator's phrase, case-insensitive, against routine `id` and skill na
 
 | Operator intent | Owner | Reply must state |
 |---|---|---|
-| Disable, enable, or retime a routine | **Settings change request** path: `hermit-settings routines` (index from a fresh `get routines`, then `hermit-routines load`) | Persists across restarts. |
+| Stop, pause, retime or change anything whose skill has `kind: job`, also when they name only its routine or watch | `/hermitd:job` | What stopped or changed, and what did not. |
+| Disable, enable, or retime any other routine | **Settings change request** path: `hermit-settings routines` (index from a fresh `get routines`, then `hermit-routines load`) | Persists across restarts. |
 | Resume a routine paused after failed runs | `/hermitd:hermit-routines resume <id>` | It fires at its next scheduled time. |
 | Stop a routine "for now" | `/hermitd:hermit-routines stop <id>`: single routines share one monitor, so relay its explanation and offer the durable disable | Nothing changed unless they choose the disable. |
 | Stop a watch | `/hermitd:watch stop <id>` | An ad-hoc watch is gone for this session. A config watch is set to `enabled: false` and stays off. |
@@ -89,7 +91,7 @@ A rule for one chat lives in that chat's instructions. Anyone who holds `chat:in
 ### Save, list, update and forget
 
 - **Standing role** ("remember (for this channel): when X, do Y", "forget the X rule", "update the X rule", "what do you remember (about this channel)?")
-  - A cadence or time without an inbound-message condition ("every Friday at 3pm post a digest") is a **Settings change request**, routed through hermit-settings. A rule conditioned on a message ("when someone...", "when a message...") is a standing rule even if it contains "every" or a weekday.
+  - New ongoing work ("every Friday at 3pm post a digest", "handle supplier quotes") is a job: invoke `/hermitd:job`. An installed skill on a schedule is a **Settings change request**. A rule that only answers or tells someone in this chat ("when someone posts X, tell Ana") is a standing rule.
   - Save a hermit-wide `[role]` for an operator (§1c) or someone the lab gave `settings:instructions`; when that save is refused, put the rule in this chat's instructions and reply "Saved for this channel only: …".
   - Pin a role to this chat (`[role <key>:<chat_id>]`) only when the refusal of its instructions says to. It takes `chat:memory`, open to every admitted sender unless the lab closed it. Reply "Saved as a note for this channel: …" and say that this chat's instructions come first.
   - To save a role, write one `type: feedback` auto-memory topic file and one `MEMORY.md` index line in the loaded `MEMORY.md`'s directory (`<CLAUDE_CONFIG_DIR, else ~/.claude>/projects/<path-key>/memory/`). Use `feedback_role_<key>_<chat_id>_<slug>.md` for pinned roles, otherwise `feedback_role_<slug>.md`, with the normalized bare key. Before choosing `<slug>`, match only `[role` index lines in the target tier (hermit-wide or this chat). Rewrite an existing rule's file for restatements; do not duplicate it.

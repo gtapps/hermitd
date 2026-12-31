@@ -103,6 +103,8 @@ The first 50 lines, up to 2,000 characters, load at startup, `/clear` and after 
 | How everyone works in this folder, such as code rules | `CLAUDE.md` | Read by every session here, helpers and subagents included. The check sees it too, but it is weaker than a saved rule for limits on actions Claude Code does not already treat as risky. |
 | The agent's role, tone and priorities | `INSTRUCTIONS.md`, with tone in the `voice` setting of `config.json` | Guides the main agent only. Not enforced: the check does not see it. |
 
+The approved answers of a [job](build-your-agent.md#build-a-job-for-a-client) are not in this table: they are instructions, not a lock. For a job that acts outside the chat without asking, use a call limit or your own script.
+
 A saved rule does not stop Claude's Read and Grep tools. To block a file, also add `Read(//full/path)` to `permissions.deny` in the project's `.claude/settings.json`. On its own, that misses scripts and searches of the whole folder.
 
 A saved rule goes in one of two lists. `hard_deny` holds even when someone asks. `soft_deny` gives way when someone asks for that exact action, and a helper's task that names the action counts as asking. For what must never happen, use `hard_deny` and write the sentence without an exception: "never place an order", not "never place an order unless someone asks".
@@ -182,6 +184,7 @@ Hermit isn't just a work engine. During any session, you can ask it to reflect a
 - **`!context`** shows Claude Code's context-usage table, **`!reload-plugins`** reloads plugins, and **`!mcp reconnect|enable|disable <server>`** manages an MCP server, all without a model turn. **`!mcp login <server>`** [signs the agent in](access-model.md#tool-sign-in) to one. They are open to operators by default; [`channel_mcp_gate`](config-reference.md#channel_mcp_gate) keeps `!mcp disable` from turning off a server the agent's own chat channel needs.
 - **`!scheduled`** lists this chat's routines and saved watches without a model turn, even while paused. Trusted senders see schedules, on or off state, each watch's check, and watches waiting for an admin's yes; other admitted senders see only the count.
 - **"Every Monday, check our repository for outdated dependencies in the cloud."** Creates a native cloud scheduled task that keeps running while this machine is off. See [Cloud scheduled tasks](always-on-ops.md#cloud-scheduled-tasks) for getting its results in chat.
+- **"Every Friday I want a summary for my team"**, or any other ongoing work, is a job. The agent shows twelve answers about how it will do it and starts after your yes. Say "make it Thursday" to change it, "stop the Friday summary" to end it, and "what are your jobs?" to list them. A member's new job or change, except its time, also waits for an operator. See [Build a job for a client](build-your-agent.md#build-a-job-for-a-client).
 - **"remember for this channel: when X, do Y"** saves a standing rule. "For this channel" puts it in that chat's instructions; a plain "remember" applies to every chat only from someone with the `settings:instructions` right, by default the channel's `operators`. For other senders it goes to the instructions of the chat they write in. Ask "what do you remember about this channel?" to list the rules or "forget the X rule" to remove one. For rules members must not change, [keep the instructions with operators](access-model.md#chat-instructions).
 - **"From now on, in this chat, do X"** adds the rule to that chat's instructions with a one-line confirmation. Every member may do it, change it and remove it. Ask “every Friday, review this chat's rules” to schedule [role-review](../skills/role-review/SKILL.md): repeated agreeing corrections become proposals in that chat, and a reply applies them.
 - **"Answer here without being mentioned"**, or **"only when we mention you"**, changes whether the agent follows the chat it is asked in. Even then it follows its task threads, and in a [passive chat](config-reference.md) the messages sent while a task is open.
@@ -465,7 +468,7 @@ Most common actions auto-trigger from natural language. Slash commands (`/hermit
 
 | Category       | Skills                                                             |
 | -------------- | ------------------------------------------------------------------ |
-| **Tasks**      | `resident-start`, `task`                        |
+| **Tasks**      | `resident-start`, `task`, `job`                 |
 | **Status**     | `brief`                                                            |
 | **Monitoring** | `watch`, `heartbeat`                                               |
 | **Proactive offers** | `make-me-proactive` |

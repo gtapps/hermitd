@@ -129,7 +129,7 @@ In task threads, apply `/hermitd:task`’s intake rules.
 - **Standing role** ("remember (for this channel): when X, do Y", "forget/update the X rule", "what do you remember?")
   - Read `reference.md` § Standing role first; hermit-wide needs the `settings:instructions` right (operators by default).
   - Approval rules follow **Settings change request**, not a role save.
-  - A cadence or time without an inbound-message condition ("every Friday at 3pm post a digest") is a **Settings change request**, routed through hermit-settings. A rule conditioned on a message ("when someone...", "when a message...") is a role even if it contains "every" or a weekday.
+  - New ongoing work ("every Friday at 3pm post a digest", "handle supplier quotes") is a job: invoke `/hermitd:job`. A rule that only answers or tells someone here ("when someone posts X, tell Ana") is a role.
 
 - **Question** ("why did you...", "what about...", "how does X work?")
   - Stored facts: §1b. Otherwise answer from session context and selected-record decisions

@@ -109,6 +109,7 @@ Every top-level key in the [configuration reference](config-reference.md#top-lev
 
 - `task`
 - `task-decide`
+- `job`
 - `later`
 - `brief`
 - `watch`

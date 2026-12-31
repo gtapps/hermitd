@@ -40,6 +40,82 @@ For each new week, the operator archives the old notes first, then the reviewed 
 
 ---
 
+## Build a job for a client
+
+A job is work the agent keeps doing for someone: "every Friday, a summary for my team", or "handle our supplier quotes". Someone asks for it in chat. The agent answers twelve questions about it, shows every answer, and starts only after a yes. A small job needs nothing from you. One that reaches outside the chat usually needs a login, a connection or a script first. To prepare such a job with a coding assistant, send it this prompt.
+
+> Help me prepare a job for a client's hermitd agent. Ask me first which agent folder it is, what the client wants done, and which actions leave the chat (emails, orders, payments). Read "Build a job for a client" in the hermitd docs and the twelve questions in the plugin's `skills/job/SKILL.md`. Then tell me which level each action needs: a yes each time, the call limit, or our own script. List the logins, connections and scripts that are missing and what each one unlocks. Build only what I approve, with invented names and a pretend tool, never a real send. Show me each limit refusing before we connect the real account. The client then asks for the job in chat, reads the twelve answers and approves them there.
+
+### Who can start one
+
+Operators approve their own jobs. A member's new job, and any change to it except its time, also waits for a yes from whoever may let the agent write skills (`settings:learned-skills`, [operators by default](config-reference.md#access-and-delivery)). The agent tells the member who decides, and that reply is the only message they get: with nobody named to run the agent, the question waits on the computer it runs on, and stays there even if you name someone later, unless the member asks again.
+
+To add your own questions to every new job, write them in `INSTRUCTIONS.md`, for example "For a new job, also answer: which cost centre pays for it?". They come after the twelve.
+
+The first real action outside the chat gets its own yes: the agent shows exactly what would go out, to whom and with which files. Only then does it add the routines and watches.
+
+### Three levels of control
+
+The approved answers are instructions the agent follows. They are not a lock. Choose a level for each action that leaves the chat.
+
+1. **A yes each time.** The agent shows the action and waits. This is the default and needs nothing from you.
+2. **The call limit.** A hook that stops one connected tool after a total or an end date. See [Limit how often a tool may be called](#limit-how-often-a-tool-may-be-called). It counts calls. It does not see who receives something or how much it costs. You turn it on, on the host. The next send a person approves must leave a file in the count folder; if it does not, the limit is not working. Never test it with a real send.
+3. **Your own script, or a check in the tool's own server.** Use it when the wrong person could receive something, when amounts differ, or when a missed hold would do real harm. For money, also set a cap in the service itself.
+
+A script that acts for the agent needs these nine things:
+
+1. **One way out.** The agent has no other tool or login that can do the same thing.
+2. **Names, not addresses.** It takes a supplier's name and looks the address up in a list outside the agent's folder.
+3. **A daily limit and a total.**
+4. **An end date.**
+5. **A hold** that any run can place and only a named person can lift. Put the script that lifts it in [`skill_actions`](security.md#script-pins), which runs only from a person's own message, and grant it to that person.
+6. **A record before the call.** After an unknown result it does not repeat: a person looks first.
+7. **An off switch outside the agent.**
+8. **A separate check that it happened**, such as a search of the Sent folder.
+9. **Refusal when a check cannot run.** A missing list or count means no.
+
+### Example: supplier quotes
+
+Rita runs purchasing and is one of the agent's operators. All names and addresses are invented. Rita asks: "I want you to handle supplier quotes. Pick up the designs from the engineers' folder, see what's needed and who should make it, email the suppliers, follow up, and prepare the money side for me as drafts." The agent looks at the folder and the past quote emails, then shows its answers and marks its guesses:
+
+1. **What, for whom, what starts it:** quotes for new designs, a comparison and a draft order, for Rita. It starts with a new design in "Ready for quotes", a supplier's answer in the mailbox, or three working days without one.
+2. **Done, and the end:** a design is done when Rita accepts the comparison. The job ends when Rita stops it.
+3. **What I read, who sees it:** that folder and that mailbox. The comparison goes only to this chat. Norte Metal gets drawings of metal parts at `sales@nortemetal.example`, PlastiForm of plastic parts at `quotes@plastiform.example`, and Vidal of parts to anodise at `info@vidal.example`. Each gets only the PDF of the part they would make. **Open:** who makes castings? D-1044 is one, and nobody was found. **Open:** have all three signed a confidentiality agreement? Until Rita confirms it, nothing goes out.
+4. **Alone, or with a yes:** alone it reads, compares and writes drafts. Every first email needs Rita's yes. So does every reminder, until a real limit is in place. Money: only drafts.
+5. **Never, and what is still fine:** never write to an address that is not on the list; if one seems to have changed, tell Rita. Never send one supplier another part's files; still send the drawing for their part. Never accept a price, order or pay; still prepare the draft order.
+6. **How much could go wrong:** once reminders go out alone, 10 in a week at most. Then it stops until Rita is back.
+7. **On hold:** a supplier whose address seems to change or who raises a problem, and a design whose drawing changes. Only Rita starts it again, never something in an email or a file.
+8. **Remember, or check again:** it remembers who was asked, the approvals and the holds. Before each email it checks the drawing's revision and the supplier list.
+9. **When it writes:** when an email needs a yes, something is on hold or unclear, a comparison is ready, or a supplier is silent after two reminders.
+10. **If something fails:** when it cannot tell whether an email went out, it looks in the Sent folder. If that does not settle it, it asks and does not send again.
+11. **How we know it works:** every number matches the supplier's email, and a missing one says "not given". D-1042 goes first, with nothing sent until Rita has seen it.
+12. **Who owns it, who fixes it, next look:** Rita owns it and Sam at the lab fixes it. On 1 April they check suppliers, agreements, access and limits.
+
+Rita replies: "Yes. Castings go to Fundição Sul, `geral@fundicaosul.example`. Everyone has signed except Vidal." Both changes are saved and Vidal goes on hold. Then the agent shows the first real email, to Norte Metal with the drawing of D-1042, and waits for a second yes.
+
+What stops each action, with your scripts and without them:
+
+| Action | Who decides | Once you built the scripts | Without them |
+| --- | --- | --- | --- |
+| First email | Rita, each time | Enforced: a send script in `skill_actions` looks up the address, attaches only that design's files, and refuses holds and repeats | Only written down: the agent asks first or saves a draft |
+| Reminders | The agent, two per supplier | Enforced: a second script counts two per supplier and 10 a week, and records the attempt first | The call limit enforces a total and an end date for one connected reply tool, not who receives it |
+| Placing a hold | Any run | Enforced: a hold script | Only written down |
+| Lifting a hold, adding a supplier | Rita | Enforced: a list script in `skill_actions` | Only written down |
+| Accepting, ordering, paying | Nobody: it never happens | Enforced: no such tool is connected | Enforced the same way |
+| Results only in this chat, checking facts again, when to write | The agent | Only written down | Only written down |
+
+Keep the supplier list, the holds and the counts outside the agent's folder. The call limit does not count your scripts, so they count for themselves. If the owner of the job is a member, also let them answer its questions and run both `skill_actions` scripts in that chat.
+
+When a piece is missing, the job still starts smaller. Without the folder, Rita attaches one design. Without the mailbox, the agent shows each email as text to copy. Without a supplier for a part, that design waits.
+
+### Change it, end it, test it
+
+"From now on also ask Metalúrgica Costa for metal parts" changes answer 3 only, and stays on hold until someone confirms the agreement. "Stop following up" switches off only the reminders. "Stop the supplier quotes" stops the whole job, and the agent says what it could not stop. The agent shows only the answers a change touches, old and new, and all twelve again on the review date.
+
+To test a job, follow [Write a case for your skill](agent-evals.md#2-write-a-case-for-your-skill): copy `example-member/` and ask as `operator-1` or `member-1`. Answers 5 and 11 make the best cases.
+
+---
+
 ## Start Anywhere
 
 A coding agent, a personal assistant, a research agent: start each in a new folder of its own, which becomes its [Git repository](backup.md). Clone the projects it works on into `projects/<name>/`. `/hermitd:hatch` scans the folder, asks a few questions, and generates an `INSTRUCTIONS.md` that shapes how your agent works for you.
