@@ -4,6 +4,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { readConfigOrNull } from './lib/config-read';
 import { writeFileAtomic } from './lib/md-write';
+import { pidAlive } from './lib/lockfile';
 import { collectTree } from './lib/proc';
 import { reviewedLately } from './lib/script-pins';
 import { watchHold } from './lib/script-review';
@@ -30,6 +31,8 @@ interface Watch {
 const hermitDir = path.resolve(process.argv[2] ?? '.hermit');
 // Test-mode only: a killed test runner must not leave the monitor polling.
 const owner = process.env.WATCH_MONITOR_TEST === '1' ? process.ppid : null;
+/** The claude this monitor reports to, set by its supervisor. */
+const claudePid = Number(process.env.MONITOR_CLAUDE_PID) || null;
 const projectRoot = path.dirname(hermitDir);
 const pluginRoot = path.resolve(import.meta.dir, '..');
 // Timing overrides are deliberately restricted to subprocess tests.
@@ -255,7 +258,7 @@ try { chats = new Map(Object.entries(JSON.parse(fs.readFileSync(runtimePath, 'ut
 saveRuntime();
 for (const sig of ['SIGTERM', 'SIGHUP'] as const) process.on(sig, () => { stopping = true; });
 while (!stopping) {
-  if (owner !== null && process.ppid !== owner) { stopping = true; break; }
+  if ((owner !== null && process.ppid !== owner) || (claudePid !== null && !pidAlive(claudePid))) { stopping = true; break; }
   await reconcile();
   for (const w of watches.values()) {
     if (!stopping && !w.child && Date.now() >= w.nextStart) start(w);

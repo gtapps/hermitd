@@ -3,16 +3,18 @@
  *
  * The monitor subprocesses (routine-monitor.sh, heartbeat-monitor.sh) and the
  * resident write these files under the project state dir — which is
- * bind-mounted into the Docker container at the same path — and they die with
- * the claude process that spawned them. So a fresh mtime on any of them proves
- * *some* instance of this project is alive right now, readable identically from
- * the host or from inside the container, with no shared PID namespace required.
+ * bind-mounted into the Docker container at the same path. The monitors end
+ * themselves once the claude process that spawned them is gone, at their next
+ * poll. So a fresh mtime on any of them proves *some* instance of this project
+ * is alive or died minutes ago, readable identically from the host or from
+ * inside the container, with no shared PID namespace required. Where the pid is
+ * visible, the watchdog checks `session_pid` before it trusts one.
  * Files older than the current boot are ignored: no process survives a reboot.
  * Files older than this agent's last launch (`state/.boot-id`, stamped by
  * hermitd-start) are ignored too: a live instance keeps writing after a launch,
  * so only a dead session's leftovers fall below it.
  *
- * Asymmetry that matters: fresh proves alive; stale proves nothing. The routine
+ * Asymmetry that matters: fresh is evidence of life; stale proves nothing. The routine
  * monitor writes every 60s, but heartbeat-liveness tracks `heartbeat.every`
  * (can be hours), so with routines
  * disabled or the Monitor tool unavailable an idle-but-alive instance reads

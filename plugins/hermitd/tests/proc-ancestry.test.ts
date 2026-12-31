@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parsePsRow, procfsReader, residentAncestorPid } from '../scripts/lib/proc-ancestry';
+import { pidAlive } from '../scripts/lib/lockfile';
+import { collectTree } from '../scripts/lib/proc';
 import { SCRIPTS_DIR } from './helpers/run';
 
 function fixture(): string {
@@ -92,5 +94,63 @@ sys.exit(subprocess.call(['bash', supervisor, 'heartbeat' if scenario == 'stoppe
         fs.rmSync(dir, { recursive: true });
       }
     });
+  }
+
+  const until = async (what: string, ready: () => boolean) => {
+    const deadline = Date.now() + 20_000;
+    while (!ready()) {
+      if (Date.now() > deadline) throw new Error(`timed out: ${what}`);
+      await Bun.sleep(20);
+    }
+  };
+
+  for (const leg of ['heartbeat', 'routines', 'watches']) {
+    test.skipIf(process.platform !== 'linux')(`${leg} leftovers end once their claude is killed, and take no due routine`, async () => {
+      const dir = fixture();
+      const read = (file: string) => { try { return fs.readFileSync(path.join(dir, file), 'utf8'); } catch { return ''; } };
+      let pids: number[] = [];
+      try {
+        fs.mkdirSync(path.join(dir, 'state'));
+        fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ monitors: [] }));
+        const due = path.join(dir, 'due.ts');
+        fs.writeFileSync(due, `import fs from 'node:fs';\nfs.appendFileSync('${dir}/ran', 'x');\n`);
+        // Keep the routine poller from sleeping its 60s: the test decides when a poll ends.
+        const bin = path.join(dir, 'bin');
+        fs.mkdirSync(bin);
+        fs.writeFileSync(path.join(bin, 'sleep'), `#!/bin/bash\necho $PPID > '${dir}/asleep'\nwhile [ ! -e '${dir}/wake' ]; do /bin/sleep 0.05; done\n`, { mode: 0o755 });
+        const launcher = path.join(dir, 'launch.py');
+        fs.writeFileSync(launcher, `import ctypes, json, os, subprocess, sys
+ctypes.CDLL(None).prctl(15, b'claude', 0, 0, 0)
+directory, leg, supervisor = sys.argv[1:]
+with open(directory + '/state/runtime.json', 'w') as f:
+    json.dump({'session_pid': os.getpid()}, f)
+child = subprocess.Popen(['bash', supervisor, leg, directory])
+with open(directory + '/supervisor', 'w') as f:
+    f.write(str(child.pid))
+child.wait()
+`);
+        const claude = Bun.spawn({
+          cmd: ['python3', launcher, dir, leg, path.join(SCRIPTS_DIR, 'monitor-supervisor.sh')],
+          env: { ...process.env, HERMIT_RESIDENT: '1', ROUTINE_DUE_SCRIPT: due, PATH: `${bin}:${process.env.PATH}` },
+          stdout: 'ignore', stderr: 'ignore',
+        });
+        // Each poller is in its wait: the shell ones asleep, the watch monitor past its first save.
+        await until(`${leg} poller up`, () => read('supervisor') !== '' &&
+          (leg === 'watches' ? read('state/watch-monitor.runtime.json').includes('"chats"') : read('asleep') !== ''));
+        const supervisor = Number(read('supervisor'));
+        pids = collectTree([supervisor]).pids;
+        expect(pids.length).toBeGreaterThan(1);
+        const ran = read('ran');
+        if (leg === 'routines') expect(ran).toBe('x');
+        claude.kill('SIGKILL');
+        await claude.exited;
+        fs.writeFileSync(path.join(dir, 'wake'), '');
+        await until(`${leg} leftovers gone`, () => !pids.some(pidAlive));
+        expect(read('ran')).toBe(ran);
+      } finally {
+        for (const pid of pids) try { process.kill(pid, 'SIGKILL'); } catch {}
+        fs.rmSync(dir, { recursive: true });
+      }
+    }, 60_000);
   }
 });

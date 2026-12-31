@@ -11,7 +11,7 @@ import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { runScript, processRunning } from './helpers/run';
+import { killedMeanwhile, runScript, processRunning } from './helpers/run';
 import { verdictLine } from '../scripts/doctor-check';
 import { setupWorkdir, type Workdir } from './helpers/workdir';
 import { validatePrecheckValue, validatePrecheckTimeout, resolveGate, resolveProjectScript } from '../scripts/lib/routines/gate';
@@ -75,6 +75,16 @@ describe('routine gate — verdicts', () => {
     expect(fs.existsSync(path.join(dir, 'tools', 'gate-ran'))).toBe(false);
     expect(readRows(dir).map((r) => r.event)).toEqual(['skipped-late']);
     expect(readSchedule(dir).gated.last_consumed_mark).toBe(MARK);
+  }));
+
+  test('an agent killed while the precheck runs keeps its routine for the next one', withDir(async (dir) => {
+    const rel = writeGate(dir, 'slow.sh', '#!/usr/bin/env bash\ntouch tools/started\nwhile [ ! -e tools/go ]; do sleep 0.02; done\necho WAKE\n');
+    writeConfig(dir, [ROUTINE({ precheck: rel })]);
+    writeSchedule(dir, PRIMED);
+    const left = await killedMeanwhile(path.join(dir, 'tools/started'), path.join(dir, 'tools/go'), env => runDue(dir, NOW, env));
+    expect(left.stdout).toBe('');
+    expect(readSchedule(dir)).toEqual(PRIMED);
+    expect((await runDue(dir, NOW, { MONITOR_CLAUDE_PID: String(process.pid) })).stdout.trim()).toBe('ROUTINE_DUE [hermit-routine:gated]');
   }));
 
   test('SKIP consumes the fire, stamps skipped-precheck, emits nothing', withDir(async (dir) => {

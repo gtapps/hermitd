@@ -2,3 +2,5 @@
 
 - When messages from several people reach the agent together while it is still replying, it now changes nothing protected and asks for the request again on its own. Before, it could go by the wrong person's rights. This affects every agent that more than one person can write to.
 - A lead, or anyone else the lab lets decide on a job, can say yes in the chat where the job was asked for, also when the lab sends the agent's questions to another chat. Before, that yes was refused. Questions the lab keeps on the host are still answered there.
+- An agent on a host whose Claude process was killed stayed down with one notice, because its leftover monitors still looked alive. The watchdog now restarts it at its next check, and the leftover monitors end by themselves without taking a due routine.
+- "Your agent was not restarted" was also sent when another waiting restart had already restarted the agent.

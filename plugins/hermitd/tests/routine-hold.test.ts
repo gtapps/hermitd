@@ -10,7 +10,7 @@ import { describe, test, expect } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { runScript } from './helpers/run';
+import { killedMeanwhile, runScript } from './helpers/run';
 import { setupWorkdir, type Workdir } from './helpers/workdir';
 import { dutyRows } from '../scripts/lib/duty-summary';
 import { routineEventHealth } from '../scripts/lib/routines/history';
@@ -94,6 +94,20 @@ describe('HOLD: gate verdict', () => {
     expect((await due(dir)).stdout).toBe('');
     expect(events(dir)).toEqual(['held', 'skipped-held']);
     expect(sent(dir)).toBe(before);
+  }));
+
+  test('an agent killed during the first hold leaves both notices to the next one', withDir(async dir => {
+    setup(dir);
+    fs.writeFileSync(path.join(dir, 'tools/gate.sh'), "#!/bin/sh\ntouch tools/started\nwhile [ ! -e tools/go ]; do sleep 0.02; done\necho 'HOLD mail_token'\n", { mode: 0o755 });
+    pinFixtureScript(dir, 'tools/gate.sh');
+    await killedMeanwhile(path.join(dir, 'tools/started'), path.join(dir, 'tools/go'), env => due(dir, env));
+    expect(pause(dir)).toBeNull();
+    expect(events(dir)).toEqual([]);
+    expect(sent(dir)).toBe('');
+    await due(dir);
+    expect(events(dir)).toEqual(['held']);
+    expect(pause(dir)).toMatchObject({ kind: 'held', notice: 'sent' });
+    expect(sent(dir).split('gated is on hold').length).toBe(2);
   }));
 
   test('an undeclared or bare HOLD is `other` with the generic line, and gate text never leaves', withDir(async dir => {

@@ -66,7 +66,7 @@ export function watchdogWorld() {
       writeRuntime: runtime => { step('runtime'); world.files.writeJson(path.join(stateDir, 'runtime.json'), runtime); },
       start: args => { step('start'); effects.startArgs.push(args); return effects.startPresent; },
     },
-    proc: { heartbeatMonitorDead: () => true, agentAlive: pid => effects.alivePids.includes(pid) },
+    proc: { heartbeatMonitorDead: () => true, agentAlive: pid => pid == null || effects.alivePids.includes(pid), runtimeMode: () => 'tmux' },
     files: {
       readJson: file => { try { return JSON.parse(fs.readFileSync(file, 'utf-8')); } catch { return null; } },
       readText: file => { try { return fs.readFileSync(file, 'utf-8'); } catch { return null; } },

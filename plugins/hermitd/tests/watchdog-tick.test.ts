@@ -37,11 +37,18 @@ test('weekly chat cleanup waits for upgrade and a week, independent of backup an
   } finally { f.cleanup(); }
 });
 
+/** The session is gone from tmux and a monitor wrote its file seconds ago. */
+function withoutTmux(f: ReturnType<typeof watchdogWorld>, runtime: Record<string, unknown> = {}) {
+  f.put('state/runtime.json', { runtime_mode: 'tmux', tmux_session: 'resident', cc_session_id: 'resident', env_auth: false, session_pid: 4242, ...runtime });
+  f.signals.alive = false;
+  f.signals.age = 10;
+}
+
 test('orphan across two ticks sends one notice and never restarts', async () => {
   const f = watchdogWorld();
   try {
-    f.signals.alive = false;
-    f.signals.age = 10;
+    withoutTmux(f);
+    f.effects.alivePids = [4242];
     await tick(f.world);
     await tick(f.world);
     expect(f.notices).toHaveLength(1);
@@ -52,8 +59,8 @@ test('orphan across two ticks sends one notice and never restarts', async () => 
 test('a live session in between lets the next orphan notify again', async () => {
   const f = watchdogWorld();
   try {
-    f.signals.alive = false;
-    f.signals.age = 10;
+    withoutTmux(f);
+    f.effects.alivePids = [4242];
     await tick(f.world);
     f.signals.alive = true;
     await tick(f.world);
@@ -64,6 +71,32 @@ test('a live session in between lets the next orphan notify again', async () => 
     expect(f.restarts).toEqual([]);
   } finally { f.cleanup(); }
 });
+
+test('a killed agent restarts at the next tick while its leftover monitors still write', async () => {
+  const f = watchdogWorld();
+  try {
+    withoutTmux(f);
+    f.effects.alivePids = [5151]; // a helper session in the same folder does not count
+    await tick(f.world);
+    expect(f.restarts).toEqual(['dead-process']);
+    expect(f.notices).toEqual([]);
+  } finally { f.cleanup(); }
+});
+
+for (const [name, runtime] of [
+  ['a record without a pid', { session_pid: undefined }],
+  ['a container agent seen from its host', { runtime_mode: 'docker' }],
+] as const) {
+  test(`${name} stays an orphan and never restarts`, async () => {
+    const f = watchdogWorld();
+    try {
+      withoutTmux(f, runtime);
+      await tick(f.world);
+      expect(f.restarts).toEqual([]);
+      expect(f.notices).toEqual([expect.stringContaining('pgrep -af')]);
+    } finally { f.cleanup(); }
+  });
+}
 
 test('dead session requests one restart', async () => {
   const f = watchdogWorld();

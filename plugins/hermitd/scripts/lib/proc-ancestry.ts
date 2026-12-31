@@ -51,7 +51,8 @@ if (import.meta.main) {
     const runtime = JSON.parse(fs.readFileSync(path.join(process.argv[2], 'state/runtime.json'), 'utf8'));
     const read = fs.existsSync('/proc/self/stat') ? procfsReader('/proc') : psReader;
     const ancestor = residentAncestorPid(process.ppid, read);
-    process.exit(ancestor !== null && ancestor === runtime.session_pid ? 0 : 1);
+    if (ancestor === null || ancestor !== runtime.session_pid) process.exit(1);
+    console.log(ancestor);
   } catch {
     process.exit(1);
   }

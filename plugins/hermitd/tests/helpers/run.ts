@@ -161,3 +161,20 @@ export async function runBash(
   ]);
   return { exitCode, stdout, stderr };
 }
+
+/** Runs `poll` for a stand-in claude that is killed once `started` exists, then lets the poll go on by creating `go`. */
+export async function killedMeanwhile<T>(started: string, go: string, poll: (env: Record<string, string>) => Promise<T>): Promise<T> {
+  const claude = Bun.spawn(['sleep', '60']);
+  try {
+    const result = poll({ MONITOR_CLAUDE_PID: String(claude.pid) });
+    const deadline = Date.now() + 20_000;
+    while (!fs.existsSync(started)) {
+      if (Date.now() > deadline) throw new Error(`never started: ${started}`);
+      await Bun.sleep(10);
+    }
+    claude.kill('SIGKILL');
+    await claude.exited;
+    fs.writeFileSync(go, '');
+    return await result;
+  } finally { claude.kill('SIGKILL'); }
+}

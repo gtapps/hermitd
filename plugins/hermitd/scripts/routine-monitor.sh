@@ -28,6 +28,10 @@ fail_count=0
 # load-bearing: record-operator-action.ts isRoutinePrompt() drops these lines;
 # tests/heartbeat-monitor-emissions.test.ts drift guard syncs them.
 while true; do
+  # `due` saves its position before it prints, so a leftover would take a routine nobody hears about.
+  if [[ -n "${MONITOR_CLAUDE_PID:-}" ]] && ! kill -0 "$MONITOR_CLAUDE_PID" 2>/dev/null; then
+    exit 0
+  fi
   # Under the supervisor, a fallback recorded after this poller started (a spawn
   # slower than arm commit's wait) hands routines to CronCreate: exit so both
   # schedulers never fire the same routine.

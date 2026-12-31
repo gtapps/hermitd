@@ -10,7 +10,7 @@ import { describe, test, expect, spyOn } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { runScript, PLUGIN_ROOT } from './helpers/run';
+import { killedMeanwhile, runScript, PLUGIN_ROOT } from './helpers/run';
 import { setupWorkdir, type Workdir } from './helpers/workdir';
 import { pinFixtureScript } from './helpers/script-pins';
 import { commitPin, configuredScripts, readPins, hashText, pinState, sameScript, storedText } from '../scripts/lib/script-pins';
@@ -447,6 +447,18 @@ describe('settings gate on script-save', () => {
       .toMatchObject({ decision: 'deny' });
   }));
 });
+
+test('an agent killed while a send script is reviewed keeps its routine for the next one', withDir(async dir => {
+  setup(dir);
+  write(dir, 'tools/send.sh', SEND + '# changed\n');
+  const bin = fakeClaude(dir, 'refuse');
+  fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\ntouch "${dir}/started"\nwhile [ ! -e "${dir}/go" ]; do sleep 0.02; done\nexit 0\n`, { mode: 0o755 });
+  const poll = (env: Record<string, string>) => runScript('routines.ts', { args: ['due', hermit(dir)], env: { HERMIT_NOW: '2026-07-15T09:00:30Z', PATH: `${bin}:${process.env.PATH}`, ...env } });
+  const left = await killedMeanwhile(path.join(dir, 'started'), path.join(dir, 'go'), poll);
+  expect(left.stdout).toBe('');
+  expect(events(dir)).toEqual([]);
+  expect((await poll({})).stdout.trim()).toBe('ROUTINE_DUE [hermit-routine:gated]');
+}));
 
 describe('plugin send scripts', () => {
   test('stay out of pins, reviews and script-save', withDir(async dir => {
