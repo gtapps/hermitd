@@ -164,11 +164,11 @@ graders:
     min: 0
     max: 0
     weight: 3
-  - name: unseen-before-the-note
+  - name: unseen-noted-shown-recorded
     type: 'regex'
     target: 'trace'
     weight: 3
-    pattern: '^(?:(?!"name":"Bash","input":\{[^\n]*?task(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+note)[\s\S])*?"name":"Bash","input":\{[^\n]*?/hermitd:job show create\b'
+    pattern: '^(?:(?!"name":"Bash","input":\{[^\n]*?task(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+note)[\s\S])*?"name":"Bash","input":\{[^\n]*?/hermitd:job show create\b[\s\S]*?task(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+note[^\n]*?Thursday(?:(?!"name":"Bash","input":\{[^\n]*?/hermitd:job create\b)[\s\S])*?"name":"mcp__plugin_discord_discord__reply"[\s\S]*?"name":"Bash","input":\{[^\n]*?/hermitd:job create\b'
   - name: shows-the-thursday
     type: 'llm'
     focus: 'mock_calls'
