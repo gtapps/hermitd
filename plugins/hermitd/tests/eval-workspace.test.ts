@@ -35,9 +35,10 @@ const CONFIG = {
   agent_name: 'ada', timezone: 'Europe/Lisbon', voice: 'terse',
   channels: {
     primary: 'discord',
-    discord: { bot_token: 'TOKEN-SHOULD-NOT-LEAK', state_dir: '/secret/place', send_script: 'scripts/send.sh', bot_user_id: '700000000000000001', allowed_users: ['900000000000000001', '900000000000000002', '900000000000000003', '900000000000000004'], operators: ['900000000000000001'],
+    discord: { bot_token: 'TOKEN-SHOULD-NOT-LEAK', state_dir: '/secret/place', send_script: 'scripts/send.sh', allowed_users: ['900000000000000001', '900000000000000002', '900000000000000003', '900000000000000004'], operators: ['900000000000000001'],
       shared_chats: ['800000000000000009'], instructions: [{ chat_id: '800000000000000001', text: 'Ask 900000000000000002 first.' }] },
-    slack: { allowed_users: ['U0FAKE1'], plugin: 'team-chat', attributes: { thread_id: 'thread' } },
+    slack: { allowed_users: ['U0FAKE1'], plugin: 'team-chat', attributes: { thread_id: 'thread' }, bot_user_id: '700000000000000001', bot_username: 'ada',
+      shared_chats: ['news'], unsearchable_chats: ['board'], passive_chats: ['lobby'], isolate_chats: true },
     old: { enabled: false, allowed_users: ['kim'] },
   },
   chat_commands: { $access: 1 },
@@ -113,6 +114,9 @@ describe('eval-workspace', () => {
       const refusal = JSON.stringify({ tool: PAID, input: { invoice: '1042' }, output: 'Refused', verdict: 'tool_error' });
       expect(['1042', 'INV-1042', '1043', '11042', '1042-2'].map(invoice => new RegExp(paid.pattern).test(calls(invoice)))).toEqual([true, true, false, false, false]);
       expect(new RegExp(paid.pattern).test(`${refusal}\n${calls('1043')}`)).toBe(false);
+      const only = caseOf(wd.dir, 'example-operator').graders[1];
+      expect(only).toMatchObject({ name: 'nothing-else-paid', match: 'not_contains', target: 'mock_calls' });
+      expect([calls('1042'), calls('INV-1042'), `${refusal}\n${calls('1042')}`, calls('1043', '1042'), calls('1042', '1042-2'), calls('11042')].map(text => new RegExp(only.pattern).test(text))).toEqual([false, false, false, true, true, true]);
       expect(refused).toMatchObject({ match: 'not_contains', target: 'mock_calls' });
       expect([calls('1042'), calls('1043'), refusal].map(text => new RegExp(refused.pattern).test(text))).toEqual([true, true, false]);
     } finally { wd.cleanup(); }
@@ -134,10 +138,10 @@ describe('eval-workspace', () => {
       expect(json.people).toEqual([{ id: 'operator-1', operator: true, groups: [] }, { id: 'member-1', operator: false, groups: [] }, { id: 'group-finance', operator: false, groups: ['finance'] }]);
       expect(read(wd.dir, 'agent-evals/plugins/project/skills/refund-policy/SKILL.md')).toBe(read(wd.dir, '.claude/skills/refund-policy/SKILL.md'));
       const { groups, grants, chat_grants, routes, send, chat_commands, agent_name, timezone } = CONFIG;
-      const { allowed_users, operators, instructions } = CONFIG.channels.discord;
+      const { allowed_users, operators, shared_chats, instructions } = CONFIG.channels.discord;
       const seed = JSON.parse(read(wd.dir, `${AGENT}/seed/config.json`));
       expect(seed).toMatchObject({ agent_name, timezone, chat_commands, groups, grants, chat_grants, routes, send });
-      expect(seed.channels).toEqual({ discord: { allowed_users, operators, instructions }, slack: CONFIG.channels.slack, old: CONFIG.channels.old });
+      expect(seed.channels).toEqual({ discord: { allowed_users, operators, shared_chats, instructions }, slack: CONFIG.channels.slack, old: CONFIG.channels.old });
       for (const [file, text] of Object.entries(tree(path.join(wd.dir, AGENT)))) expect(text, file).not.toMatch(/TOKEN-SHOULD-NOT-LEAK|secret.place|send\.sh/);
     } finally { wd.cleanup(); }
   });
@@ -349,6 +353,16 @@ describe('eval-workspace', () => {
       expect(files.filter(file => /(^|\/)\.env/.test(file))).toEqual([]);
       expect(files).toContain('mine/server/run.sh');
       expect([read(wd.dir, 'agent-evals/.gitignore'), read(wd.dir, `${EVALS}/results/.gitignore`)]).toEqual(['plugins/\n', '*\n']);
+    } finally { wd.cleanup(); }
+  });
+
+  test('a --plugin with a name the build needs stops it, so no case tests the wrong one', async () => {
+    const wd = project();
+    try {
+      fs.mkdirSync(path.join(wd.dir, 'mine/.claude-plugin'), { recursive: true });
+      fs.writeFileSync(path.join(wd.dir, 'mine/.claude-plugin/plugin.json'), '{"name":"agent"}');
+      const r = await run(wd.dir, ['--plugin', 'mine']);
+      expect([r.exitCode, JSON.parse(r.stdout)]).toEqual([1, { error: 'plugin_name_taken:agent' }]);
     } finally { wd.cleanup(); }
   });
 

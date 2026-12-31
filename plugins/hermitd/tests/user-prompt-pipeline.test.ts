@@ -67,7 +67,8 @@ describe('an eval case', () => {
   test('a person or channel the settings do not have stops the case, and only in an eval run', async () => {
     const run = { EVAL_HERMIT_RESIDENT: '1' };
     expect(await Promise.all([blocked(run, 'evalchannel', 'member-1'), blocked(run, 'evalchannel', 'membr-1'), blocked(run, 'evalchanel', 'member-1'), blocked(run, 'old', 'member-1'),
-      blocked({}, 'evalchannel', 'membr-1'), blocked({ ...run, HERMIT_RESIDENT: '1' }, 'evalchannel', 'membr-1')])).toEqual([false, true, true, true, false, false]);
+      blocked(run, 'plugin:evalchannel:evalchannel', 'member-1'), blocked(run, 'plugin:evalchannel:evalchannel', 'membr-1'), blocked(run, 'plugin:old:old', 'member-1'),
+      blocked({}, 'evalchannel', 'membr-1'), blocked({ ...run, HERMIT_RESIDENT: '1' }, 'evalchannel', 'membr-1')])).toEqual([false, true, true, true, false, true, true, false, false]);
   });
 });
 

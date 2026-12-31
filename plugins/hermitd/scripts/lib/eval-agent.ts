@@ -21,8 +21,9 @@ type EvalPerson = { id: string; operator: boolean; groups: string[] };
 
 // --- Settings ----------------------------------------------------------------------------------
 
-/** What a case may see of a channel: who is let in, how its messages look and what the lab says about its chats. No token, folder or script. */
-const CHANNEL_KEYS = ['enabled', 'plugin', 'marketplace', 'format', 'attributes', 'allowed_users', 'operators', 'instructions'];
+/** What a case may see of a channel: who is let in, how its messages look, and which of its chats are shared, private or quiet. No token, folder or script. */
+const CHANNEL_KEYS = ['enabled', 'plugin', 'marketplace', 'format', 'attributes', 'bot_user_id', 'bot_username', 'allowed_users', 'operators', 'instructions',
+  'shared_chats', 'isolate_chats', 'unsearchable_chats', 'passive_chats'];
 const pick = (from: Json, keys: readonly string[]): Json => Object.fromEntries(keys.filter(key => from[key] != null).map(key => [key, from[key]]));
 
 /** The settings a case runs with: who the agent is and what the lab's access rules say, as the lab wrote them. */

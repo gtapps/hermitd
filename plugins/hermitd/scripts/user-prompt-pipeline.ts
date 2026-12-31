@@ -167,8 +167,8 @@ export async function runPromptPipeline(raw: string, harnessMode = false,
 
     // A misspelled person would run as nobody and pass a case that expects a refusal, so the case stops here.
     if (evalRun() && ctx.envelope) {
-      const { source, userId } = ctx.envelope;
-      if (!channelEntry(ctx.config(), source) || !admitted(ctx.config(), source, userId)) {
+      const { source, sourceKey, userId } = ctx.envelope;
+      if (!channelEntry(ctx.config(), sourceKey) || !admitted(ctx.config(), sourceKey, userId)) {
         blockReason = `Eval case: the settings admit no ${userId} on ${source}. Name someone that channel lets in, or one of the \`people\` eval-workspace prints, on evalchannel.`;
         return;
       }

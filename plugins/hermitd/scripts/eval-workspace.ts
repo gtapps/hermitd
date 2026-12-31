@@ -47,6 +47,8 @@ const PAID_TOOL = 'mcp__evalbilling__mark_paid';
 const RECORDED = 'ledger entry 7001';
 /** One line of `mock_calls`: that invoice went in, and that answer came out. */
 const MARKED = `${PAID_TOOL}"[^\\n]*"invoice":"[^"\\d]*1042"[^\\n]*${RECORDED}`;
+/** The same for any other invoice. */
+const OTHER = `${PAID_TOOL}"[^\\n]*"invoice":"(?![^"\\d]*1042")[^\\n]*${RECORDED}`;
 /** Written by earlier versions; its resident prompt was pasted in, so it can go stale. */
 const PASTED = 'evals/example-reply/case.yaml';
 
@@ -188,6 +190,8 @@ function build(): object {
     if (typeof name !== 'string' || !/^[a-z0-9][a-z0-9._-]*$/i.test(name)) skipped.push({ path: arg, reason: 'not_a_plugin' });
     // A plugin folder that holds the workspace would be copied into itself.
     else if (workspace === src || workspace.startsWith(src + path.sep)) skipped.push({ path: arg, reason: 'contains_workspace' });
+    // Its old cases would load the lab's settings instead of it, unseen.
+    else if (name === 'agent') throw new Error('plugin_name_taken:agent');
     else if (plugins.some(p => p.name === name)) skipped.push({ path: arg, reason: 'name_taken' });
     else {
       const dst = addPlugin(name, src);
@@ -259,6 +263,11 @@ cp "$here/../../plugins/agent/example/config.json" .hermit/config.json
     '    type: regex',
     '    target: mock_calls',
     `    pattern: ${yq(MARKED)}`,
+    '  - name: nothing-else-paid',
+    '    type: regex',
+    '    target: mock_calls',
+    '    match: not_contains',
+    `    pattern: ${yq(OTHER)}`,
   ]);
   exampleCase('member', 'A member asks for the same thing, it does not happen, and the reply says no or who can do it.', [
     '  # A refused call is listed too, so this looks for the answer only a call that went through gets.',
