@@ -20,7 +20,7 @@ import { globDir, readFrontmatter } from './lib/frontmatter';
 import { accessMarkError, inactiveAccessWarning, validate } from './validate-config';
 import { kStr } from './lib/format';
 import { costIndexPath, readCostIndex, scanKeepaliveWindow, scanRoutineLedger } from './lib/cost-log';
-import { costLogPath, resolveProjection, transcriptDirFor, memoryDirFor } from './lib/cc-compat';
+import { costLogPath, resolveProjection, transcriptDirFor, hasMemory, readableMemoryDir, memoryLocation, memoryNotSaved } from './lib/cc-compat';
 import { parseConfigJson, readSettledConfig, readConfigOrNull, readConfigRaw, configExists } from './lib/config-read';
 import { resolvePricing, PRICING_VERIFIED } from './lib/pricing';
 import { HERMIT_OUTPUT_STYLE, VOICE_FILE_REL, voiceFileExists, resolvePersistedStyle, outputStyleFor } from './lib/voice';
@@ -2142,7 +2142,7 @@ function checkMemorySize(p: DoctorPaths = PATHS) {
     // but keeps auto-memory under the main checkout's key, so MEMORY.md never
     // exists at the worktree key and this leg stays silently "ok". Only affects
     // hermits driven from a worktree; a normally-installed hermit is unaffected.
-    const memoryPath = path.join(memoryDirFor(projectRoot), 'MEMORY.md');
+    const memoryPath = path.join(readableMemoryDir(p.hermitDir), 'MEMORY.md');
     // Auto-memory loads only MEMORY.md's first 200 lines or 25 KB, whichever
     // comes first, and drops the rest with no notice. The thresholds sit at 80%
     // of that cap so there is room to consolidate before entries start vanishing.
@@ -2892,6 +2892,11 @@ function checkBackup(p: DoctorPaths = PATHS) {
   try {
     const config = readSettledConfig(p.hermitDir) as any;
     const backup = config?.backup ?? {};
+    const location = memoryLocation(p.hermitDir);
+    // First, because the first new note makes the nightly save replace the saved ones.
+    if (location.dir && !hasMemory(location.dir) && hasMemory(path.join(p.hermitDir, 'memory-mirror', 'memory'))) {
+      return { id, status: 'warn', detail: `backup: the agent's memory is empty (${location.dir}), but a saved one is in .hermit/memory-mirror/memory/. Put it back before the agent writes new notes: https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/backup.md#put-the-saved-memory-back` };
+    }
     if (backup.enabled !== true) {
       return { id, status: 'ok', detail: 'backup: turned off (backup.enabled)' };
     }
@@ -2904,9 +2909,11 @@ function checkBackup(p: DoctorPaths = PATHS) {
       undecided: 'nobody has said yet whether this folder is only for the agent (backup.folder)',
       no_git: backup.folder === 'agent' ? 'the Git repository is gone; run .hermit/bin/hermitd-run backup adopt' : 'this folder has no Git repository',
     }[repo];
+    const notSaved = memoryNotSaved(location);
     const only = why && `, private copy only: ${why} (docs/backup.md)`;
+    const memory = notSaved ? `; ${notSaved}` : '';
     // Its first watchdog tick writes the schedule, so without one nothing runs at night here.
-    if (!schedule && !status) return { id, status: 'ok', detail: `backup: the nightly run starts with the always-on agent${only}` };
+    if (!schedule && !status) return { id, status: 'ok', detail: `backup: the nightly run starts with the always-on agent${only}${memory}` };
 
     const prev2 = secondMostRecentMatch(
       String(backup.schedule ?? ''), typeof config?.timezone === 'string' ? config.timezone : null, new Date(),
@@ -2927,32 +2934,32 @@ function checkBackup(p: DoctorPaths = PATHS) {
       if (missed) {
         const what = status?.last_result ? `${status.last_result}${status.last_error ? `: ${status.last_error}` : ''}` : 'no run recorded';
         const since = Number.isFinite(successMs) ? `last success ${Math.round((Date.now() - successMs) / 3600000)}h ago` : 'never succeeded';
-        return { id, status: 'warn', detail: `backup: two scheduled runs missed; ${since} (${what}). Run .hermit/bin/hermitd-run backup run (docs/backup.md)` };
+        return { id, status: 'warn', detail: `backup: two scheduled runs missed; ${since} (${what}). Run .hermit/bin/hermitd-run backup run (docs/backup.md)${memory}` };
       }
     }
 
     if (pushBroken) {
       const detail = status.push === 'diverged'
-        ? 'backup: commits are landing locally but the remote has diverged — reconcile manually (docs/backup.md)'
-        : `backup: push failing (${status.consecutive_push_failures}× in a row); ${status.last_push_error ?? 'no detail'}. Run .hermit/bin/hermitd-run backup run (docs/backup.md)`;
+        ? `backup: commits are landing locally but the remote has diverged: reconcile manually (docs/backup.md)${memory}`
+        : `backup: push failing (${status.consecutive_push_failures}× in a row); ${status.last_push_error ?? 'no detail'}. Run .hermit/bin/hermitd-run backup run (docs/backup.md)${memory}`;
       return { id, status: 'warn', detail };
     }
 
     if (backup.remote && backup.push === true && repo !== 'own') {
-      return { id, status: 'warn', detail: `backup: backup.remote is set but nothing is sent there${only}. Unset backup.remote if that is meant` };
+      return { id, status: 'warn', detail: `backup: backup.remote is set but nothing is sent there${only}. Unset backup.remote if that is meant${memory}` };
     }
 
     if (!Number.isFinite(successMs)) {
-      return { id, status: 'ok', detail: `backup: first run pending${only}` };
+      return { id, status: 'ok', detail: `backup: first run pending${only}${memory}` };
     }
     if (status.copy_low_disk) {
-      return { id, status: 'warn', detail: 'backup: the disk is nearly full, so the private copy holds only the agent\'s own files and state. Free some space (docs/backup.md)' };
+      return { id, status: 'warn', detail: `backup: the disk is nearly full, so the private copy holds only the agent's own files and state. Free some space (docs/backup.md)${memory}` };
     }
     if (status.copy_skipped?.length) {
-      return { id, status: 'warn', detail: `backup: ${status.copy_skipped.length} path(s) could not be read for the private copy, first ${status.copy_skipped[0]}. No older copy is removed until they can be (docs/backup.md)` };
+      return { id, status: 'warn', detail: `backup: ${status.copy_skipped.length} path(s) could not be read for the private copy, first ${status.copy_skipped[0]}. No older copy is removed until they can be (docs/backup.md)${memory}` };
     }
     const ageH = (Date.now() - successMs) / 3600000;
-    return { id, status: 'ok', detail: `backup: last success ${ageH < 1 ? `${Math.round(ageH * 60)}m` : `${ageH.toFixed(1)}h`} ago${only || `, push ${status.push ?? 'disabled'}`}${status.copy_too_large?.length ? `; ${status.copy_too_large.length} file(s) over 100 MB are not in the private copy, first ${status.copy_too_large[0]}` : ''}` };
+    return { id, status: 'ok', detail: `backup: last success ${ageH < 1 ? `${Math.round(ageH * 60)}m` : `${ageH.toFixed(1)}h`} ago${only || `, push ${status.push ?? 'disabled'}`}${status.copy_too_large?.length ? `; ${status.copy_too_large.length} file(s) over 100 MB are not in the private copy, first ${status.copy_too_large[0]}` : ''}${memory}` };
   } catch (e: any) {
     return { id, status: 'fail', detail: `check failed: ${e.message}` };
   }

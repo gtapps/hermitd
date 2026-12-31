@@ -5,8 +5,7 @@
 set -euo pipefail
 export BUN_OPTIONS="--config=/dev/null --no-env-file"
 
-SCRIPT_DIR="$PWD/.hermit/bin"
-CONFIG="$SCRIPT_DIR/../config.json"
+CONFIG="$PWD/.hermit/config.json"
 CMD="${1:?Usage: hermitd docker <up|down|attach|agents|bash|login|setup-token|logs|restart [--build] [--fresh]|update|doctor|audit> [args...]}"
 shift
 
@@ -16,7 +15,7 @@ if [ ! -f "$CONFIG" ]; then
   exit 1
 fi
 
-PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
+PROJECT_DIR="$PWD"
 HOST_SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 COMPOSE="$PROJECT_DIR/docker-compose.hermit.yml"
 COMPOSE_SEC="$PROJECT_DIR/docker-compose.security.yml"

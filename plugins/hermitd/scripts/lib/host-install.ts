@@ -31,6 +31,24 @@ export function hostRemedy(host: Host): string {
     ? `claude plugin install ${host.id} --scope local` : `claude plugin update ${host.id} --scope ${host.scope}`);
 }
 
+const BIN = '.hermit/bin';
+/**
+ * Put missing commands of `.hermit/bin/` back from this agent's own installed core, as in a clone:
+ * Git never carries that folder. What is there stays.
+ */
+export function restoreBin(project: string, host: Host): void {
+  const bin = path.join(project, BIN);
+  fs.mkdirSync(bin, { recursive: true });
+  // A link could lead a write out of the agent's folder.
+  if (fs.realpathSync(bin) !== path.join(fs.realpathSync(project), BIN)) return;
+  const source = path.join(host.installPath, 'state-templates/bin');
+  for (const name of fs.readdirSync(source)) {
+    const target = path.join(bin, name);
+    if (fs.lstatSync(target, { throwIfNoEntry: false })) continue;
+    writeFileAtomic(target, fs.readFileSync(path.join(source, name), 'utf8'), 0o755, { enforceMode: true });
+  }
+}
+
 export const HOST_MARKER = '# hermitd: managed host CLI';
 interface Binding { id: string; scope: string; projectPath?: string }
 const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;

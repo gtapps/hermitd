@@ -59,6 +59,7 @@ import {
   writeBackupStatus,
   writeGitignore,
 } from './lib/backup';
+import { memoryLocation, memoryNotSaved } from './lib/cc-compat';
 import { allowProjectServers, mcpScope, writeSettings } from './lib/project-servers';
 import { syncSettingsMirror } from './lib/settings-mirror';
 import { latestSnapshot, mirrorDir, takeSnapshot } from './lib/snapshot';
@@ -534,10 +535,12 @@ function doStatus({ hermitDir, root, configDir }: Agent): Json {
   const oldMirror = mirrorDir(configDir, root);
   const repo = repoState(root, config?.backup?.folder);
   const newest = latestSnapshot(configDir, root);
+  const notSaved = memoryNotSaved(memoryLocation(path.join(root, HERMIT_DIR), configDir));
   return {
     ...statusDigest(readBackupStatus(hermitDir)),
     enabled: config?.backup?.enabled === true,
     repo,
+    ...(notSaved ? { memory_not_saved: notSaved } : {}),
     mcp_scope: mcpScope(root, configDir, ownsFolder(root, config, repo)),
     ...(newest ? { newest_copy: newest } : {}),
     undo: `${repo === 'own' ? 'Find the change with `git log -p -- <file>`, or, when it was not saved apart, by comparing' : 'Find the change by comparing'} the file with older copies beside newest_copy. `

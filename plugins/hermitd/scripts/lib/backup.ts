@@ -12,7 +12,7 @@ import { latestFires } from './cron';
 import { validateCronSchedule } from '../validate-config';
 import { lockHeld } from './lockfile';
 import { scanCredentials, scanWith } from './sanitize';
-import { transcriptPathKey } from './cc-compat';
+import { hasMemory, isWithin, memoryLocation, transcriptPathKey } from './cc-compat';
 import { readJson, snakeToken } from './cli';
 import { claudeStateFile, defaultConfigDir } from './setup-token';
 import { writeFileAtomic } from './md-write';
@@ -517,13 +517,24 @@ export function evaluateBackupDue(config: Json, hermitDir: string, now: Date): b
 export function syncMemoryMirror(hermitDir: string, configDir: string, root: string, include: string[]): void {
   const src = path.join(configDir, 'projects', transcriptPathKey(root));
   const dest = path.join(hermitDir, 'memory-mirror');
-  fs.rmSync(dest, { recursive: true, force: true });
-  const memSrc = path.join(src, 'memory');
-  if (fs.existsSync(memSrc)) {
+  const location = memoryLocation(path.join(root, '.hermit'), configDir);
+  // Memory that Claude Code keeps in here itself is no copy.
+  if (location.dir && isWithin(dest, location.dir)) return;
+  // Git already carries a folder a lab chose inside the agent's, and one outside may hold other projects' notes.
+  // A missing or empty source says nothing about the saved copy, which may then be the only one left.
+  const memSrc = location.kind === 'default' && hasMemory(location.dir) ? fs.realpathSync(location.dir) : null;
+  const transcripts = include.includes('transcripts');
+  // Only the link goes, never what it leads to.
+  if (fs.lstatSync(dest, { throwIfNoEntry: false })?.isSymbolicLink()) fs.unlinkSync(dest);
+  for (const name of fs.existsSync(dest) ? fs.readdirSync(dest) : []) {
+    const replaced = name === 'memory' ? memSrc !== null : !transcripts || fs.existsSync(src);
+    if (replaced) fs.rmSync(path.join(dest, name), { recursive: true, force: true });
+  }
+  if (memSrc) {
     fs.mkdirSync(dest, { recursive: true });
     fs.cpSync(memSrc, path.join(dest, 'memory'), { recursive: true, dereference: false, preserveTimestamps: true });
   }
-  if (include.includes('transcripts') && fs.existsSync(src)) {
+  if (transcripts && fs.existsSync(src)) {
     fs.mkdirSync(dest, { recursive: true });
     for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
       if (entry.isFile() && entry.name.endsWith('.jsonl')) {

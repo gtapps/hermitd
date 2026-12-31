@@ -40,6 +40,7 @@ const readRuntime = (dir: string) => JSON.parse(fs.readFileSync(runtimePath(dir)
 const BLANK_ENV = {
   HERMIT_MANAGED: '',
   CLAUDE_CONFIG_DIR: '',
+  CLAUDE_CODE_PROJECT_DIR_NAME: '',
   CLAUDE_CODE_MESSAGING_SOCKET: '',
   ANTHROPIC_API_KEY: '',
   ANTHROPIC_AUTH_TOKEN: '',
@@ -330,6 +331,20 @@ describe('startup-context.ts — session launch stamp', () => {
       const res = await run(wd.dir, { HERMIT_MANAGED: '1', CLAUDE_CONFIG_DIR: wd.dir });
       expect(res.exitCode).toBe(0);
       expect(fs.existsSync(runtimePath(wd.dir))).toBe(false);
+    } finally {
+      wd.cleanup();
+    }
+  });
+
+  it('records a chosen project folder name, which the backup timer cannot see, and drops it again', async () => {
+    const wd = setupWorkdir();
+    try {
+      seedRuntime(wd.dir);
+      const env = { HERMIT_MANAGED: '1', CLAUDE_CONFIG_DIR: path.join(wd.dir, 'session-config') };
+      await run(wd.dir, { ...env, CLAUDE_CODE_PROJECT_DIR_NAME: 'work' });
+      expect(readRuntime(wd.dir).project_dir_name).toBe('work');
+      await run(wd.dir, env);
+      expect(readRuntime(wd.dir)).not.toHaveProperty('project_dir_name');
     } finally {
       wd.cleanup();
     }

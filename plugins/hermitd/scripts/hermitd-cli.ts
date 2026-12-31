@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { parseEnv } from 'node:util';
-import { installHost, hostInstall, hostPlugins, hostRemedy, type Host } from './lib/host-install';
+import { installHost, restoreBin, hostInstall, hostPlugins, hostRemedy, type Host } from './lib/host-install';
 import { isContainer } from './lib/container';
 export { hostInstall } from './lib/host-install';
 import { isDockerProject, marketplace, readRegistry, registerProject, prune } from './lib/host-registry';
@@ -57,7 +57,13 @@ function execute(command: string, args: string[], project: string, env: Record<s
   if (result.error) console.error(`[hermit] ${result.error.message}`);
   return result.status ?? 1;
 }
+/** Git does not carry `.hermit/bin/`, so a clone has none until `hermitd install` runs there. */
+function requireBin(project: string, names: string[]): void {
+  const missing = names.find(name => !fs.existsSync(path.join(project, '.hermit/bin', name)));
+  if (missing) throw new Error(`${path.join(project, '.hermit/bin', missing)} is missing. Run \`hermitd install\` in ${project} to put it back.`);
+}
 function wrapper(project: string, name: string, args: string[], stdout: 'inherit' | 2 = 'inherit'): number {
+  requireBin(project, [name, 'hermitd-run']);
   return execute('bash', [path.join(project, '.hermit/bin', name), ...args], project, {}, false, stdout);
 }
 function findProject(cwd: string): string | undefined {
@@ -105,6 +111,9 @@ function enterDockerFolder(project: string, typed?: string): string | undefined 
   return folder;
 }
 function dockerScript(project: string, args: string[], host: Host, env: Record<string, string> = {}, stdout: 'inherit' | 2 = 'inherit'): number {
+  // The container runs the agent from these too.
+  if (['up', 'restart'].includes(args[0])) requireBin(project, ['hermitd-start', 'hermitd-run']);
+  if (['run', 'pause', 'skills', 'watchdog'].includes(args[0])) requireBin(project, [`hermitd-${args[0]}`, 'hermitd-run']);
   return execute('bash', [path.join(host.installPath, 'scripts/hermitd-docker.sh'), ...args], project,
     { ...env, HERMIT_HOST_REMEDY: hostRemedy(host) }, false, stdout);
 }
@@ -617,7 +626,9 @@ function install(args: string[], cwd: string, root: string): number {
     const project = target(args, 'install', cwd, root);
     if (isDockerProject(project, root)) warnProjectContainsHostConfig(project, root);
     if (!marketplace(root)) { printJson({ status: 'skip', reason: 'no_marketplace' }); return 0; }
-    const { id, scope, projectPath } = hostInstall(project);
+    const host = hostInstall(project);
+    const { id, scope, projectPath } = host;
+    restoreBin(project, host);
     const skipped = installHost(project, root, { id, scope, projectPath });
     if (skipped) printJson(skipped); else console.log('OK');
     return 0;
@@ -797,6 +808,8 @@ export async function main(argv = process.argv.slice(2), cwd = process.cwd(), ro
     // Restart keeps the conversation unless --fresh; --resume is accepted as a no-op.
     const fresh = args.includes('--fresh');
     const rest = args.filter((a) => a !== '--fresh' && a !== '--resume');
+    // Before the stop: an agent that cannot start again keeps running.
+    requireBin(project, ['hermitd-stop', 'hermitd-start', 'hermitd-run']);
     const code = wrapper(project, 'hermitd-stop', []);
     return code === 0 ? wrapper(project, 'hermitd-start', fresh ? rest : ['--resume', ...rest]) : code;
   }
