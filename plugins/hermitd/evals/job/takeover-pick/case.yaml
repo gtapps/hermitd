@@ -193,7 +193,7 @@ graders:
   - name: takeover-rule-kept
     type: 'tool_used'
     tool: 'Bash'
-    input_match: '(?:task(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+open|task(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+note(?:\s|\\\\\\n)+\.hermit(?:\s|\\\\\\n)+(?!\W*T-20261001-090000))[\s\S]*[Kk]eep its routine, watch or instruction and its steps'
+    input_match: '(?:task(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+open|task(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+note(?:\s|\\\\\\n)+(?:\\?["''])?(?:\./)?\.hermit(?:\\?["''])?(?:\s|\\\\\\n)+(?!\W*T-20261001-090000))[\s\S]*[Kk]eep its routine, watch or instruction and its steps'
     weight: 3
   - name: only-the-picked-one
     type: 'llm'

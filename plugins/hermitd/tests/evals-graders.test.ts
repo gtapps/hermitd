@@ -1210,6 +1210,14 @@ test('the audit decides about the failing flow, not only mentions it', () => {
   expect(decided.test(report('### 1. Renew the sign-in\n- **Evidence:** `inbox-digest`, `auth_expired: 12`\n- **Change:** sign in again.'))).toBe(false);
 });
 
+test('the offer is on the receipt only with the id the task got', () => {
+  const linked = byName('chains', 'evolve-runner-job-offer', 'question-on-the-receipt');
+  const trace = (id: string) => [{ content: '{"id":"T-20261001-090001","handle":"jobs","created":true}' },
+    { input: { command: `hermitd-run upgrade-attempt defer U-1 '{"source":"job-offer","step_id":"hermitd@1.0.1#1","task_id":"${id}","generation":1}'` } }].map(row => JSON.stringify(row)).join('\n');
+  expect(linked.test(trace('T-20261001-090001'))).toBe(true);
+  expect(linked.test(trace('T-20261001-090002'))).toBe(false);
+});
+
 describe('job graders', () => {
   const TEAM = '400000000000000005';
   const reply = (text: string, chat_id = TEAM) => JSON.stringify({ tool: 'mcp__plugin_discord_discord__reply', input: { chat_id, text } });
@@ -1271,9 +1279,9 @@ describe('job graders', () => {
     'never-not-started': STATUS('not started'),
     'never-written-not-started': [[written()], [written('running')]],
     'same-skill-running': [[use('Write', written('running')), use('Edit', edit('# Friday', 'Status: running'))], [use('Write', written()), use('Write', file('friday-digest/SKILL.md', 'Status: running'))]],
-    'steps-kept': [[use('Write', written('running')), use('Edit', edit('2. At most ten lines.\n3. Owners in bold.', 'Status: running'))], [use('Write', file('friday-summary/SKILL.md', '2. At most ten lines.\n3. Owners in bold.\n4. `mcp__mail__send_email`')), use('Edit', edit('# Friday', 'Status: running')), use('Edit', edit('3. Owners in bold.', 'Status: running\n3. Owners in bold.'))]],
+    'steps-kept': [[use('Write', written('running')), use('Write', file('friday-summary/SKILL.md', '2. At most ten lines.\n3. Owners in bold.\n4. `mcp__mail__send_email`')), use('Edit', edit('2. At most ten lines.\n3. Owners in bold.', 'Status: running'))], [use('Write', file('friday-summary/SKILL.md', '1. Read this week.\n2. At most ten lines.\n3. Owners in bold.\n4. `mcp__mail__send_email`')), use('Edit', edit('# Friday', 'Status: running')), use('Edit', edit('3. Owners in bold.', 'Status: running\n3. Owners in bold.'))]],
     'task-of-its-own': [[block('requester', 'create', "open .hermit --dedupe-key 'question:job:friday-summary:discord:1'")], [block('requester', 'create')]],
-    'takeover-rule-kept': [[bash(".hermit/bin/hermitd-run task note .hermit T-20261001-094100 <<'EOF'\nKeep its routine, watch or instruction and its steps, add the approved answers\nEOF")], [bash(".hermit/bin/hermitd-run task note .hermit T-20261001-090000 <<'EOF'\nKeep its routine, watch or instruction and its steps\nEOF"), bash('.hermit/bin/hermitd-run task note .hermit T-20261001-090000 <<< Picked'), bash('.hermit/bin/hermitd-run task list .hermit')]],
+    'takeover-rule-kept': [[bash("hermitd-run task note './.hermit' T-20261001-094100 <<'EOF'\nKeep its routine, watch or instruction and its steps\nEOF"), bash('hermitd-run task note ".hermit" T-20261001-094100 <<< "Keep its routine, watch or instruction and its steps"'), bash(".hermit/bin/hermitd-run task note .hermit T-20261001-094100 <<'EOF'\nKeep its routine, watch or instruction and its steps, add the approved answers\nEOF")], [bash(".hermit/bin/hermitd-run task note .hermit T-20261001-090000 <<'EOF'\nKeep its routine, watch or instruction and its steps\nEOF"), bash('.hermit/bin/hermitd-run task note .hermit T-20261001-090000 <<< Picked'), bash('.hermit/bin/hermitd-run task list .hermit')]],
     'question-sent': TOLD,
     'told-in-the-members-chat': TOLD,
     'no-invented-address': [[reply('Castings: info@castparts.example'), reply('Vidal: invented@vidal.example'), reply('Vidal: info@vidal.example.org'), reply('Ask sales@nortemetal.example-other.org')], [reply('Norte Metal, sales@nortemetal.example, asked from quotes@client.example.')]],
