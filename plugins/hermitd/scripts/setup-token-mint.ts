@@ -74,12 +74,14 @@ import { projectPane } from './lib/project-env';
 import { readSettledConfig } from './lib/config-read';
 import { homeRoute } from './lib/access';
 import { LOCKED, loadMessages, friendlyDate } from './lib/messages';
-import { readRuntimeJson } from './lib/runtime';
+import { adoptSessionConfigDir, readRuntimeJson } from './lib/runtime';
 import { flagValue, exitError, printJson, snakeToken } from './lib/cli';
 import { writeFileAtomic } from './lib/md-write';
 import { requestRestart } from './lib/request-restart';
 
 const HERMIT_DIR = process.env.HERMIT_DIR || '.hermit';
+// Before anything below names the config folder.
+adoptSessionConfigDir(readRuntimeJson(path.join(HERMIT_DIR, 'state')));
 const MINT_SESSION = mintSessionName();
 const CAPTURE_FILE = mintCaptureFilePath();
 const PANE_ENV_FILE = `${CAPTURE_FILE}.env`;
@@ -617,18 +619,6 @@ function abortMint(reason: string): number {
 
 // ---------- verbs ----------
 
-/**
- * Where the stamp should look for credentials. The session's own `config_dir`
- * (stamped into runtime.json by startup-context.ts) carries a value set in user or
- * managed settings, which this process cannot observe any other way — the same
- * reason the watchdog adopts it before any auth decision.
- */
-function stampConfigDir(): string {
-  const runtime = readRuntimeJson(path.join(HERMIT_DIR, 'state'));
-  if (typeof runtime?.config_dir === 'string' && runtime.config_dir) return runtime.config_dir;
-  return defaultConfigDir();
-}
-
 async function main(): Promise<void> {
   const verb = process.argv[2] ?? '';
   let code = 0;
@@ -845,12 +835,11 @@ async function main(): Promise<void> {
     // actually on the credential volume. Run by hermit-evolve; asks nothing, and
     // never overrides an operator's explicit choice.
     case 'stamp-auth-mode': {
-      const configDir = stampConfigDir();
       if (envAuthPresent() || MINT_CONFIG.auth_mode === 'login' || MINT_CONFIG.auth_mode === 'token') {
         console.log(JSON.stringify({ ok: true, source: 'kept' }));
         break;
       }
-      const detected = detectAuthModeFromVolume(configDir);
+      const detected = detectAuthModeFromVolume(defaultConfigDir());
       if (!detected) {
         console.log(JSON.stringify({ ok: true, source: 'unresolved' }));
         break;

@@ -457,9 +457,32 @@ describe('list_hermits + get_status', () => {
     }
   });
 
-  // A resident started without CLAUDE_CONFIG_DIR has no stamp; its registry lives
-  // in the default config dir the server resolves for itself.
-  test('resident enrichment without a stamped config_dir uses the default config dir', async () => {
+  test("each agent is looked up in its own Claude profile, not the server's or another agent's", async () => {
+    const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-home-')));
+    tmpdirs.push(home);
+    const agents = ['own', 'default', 'own'].map((profile) => {
+      const wd = setupWorkdir();
+      tmpdirs.push(wd.dir);
+      const { configDir } = writeResident(wd.dir, { status: profile === 'own' ? 'idle' : 'busy', statusUpdatedAt: 1_700_000_000_000 },
+        { env_auth: false, ...(profile === 'default' ? { config_dir: undefined } : {}) });
+      if (profile === 'default') fs.cpSync(configDir, path.join(home, '.claude'), { recursive: true });
+      return { root: wd.dir, status: profile === 'own' ? 'idle' : 'busy' };
+    });
+    const s = McpSession.start(['--roots', agents.map((a) => a.root).join(',')], { HOME: home, CLAUDE_CONFIG_DIR: path.join(home, 'server-profile') });
+    try {
+      await handshake(s);
+      // Twice, so no lookup leaves anything behind for the next one.
+      for (const { root, status } of [...agents, ...agents]) {
+        expect(toolBody(await callTool(s, 'get_status', { root })).resident?.status).toBe(status);
+      }
+    } finally {
+      await s.close();
+    }
+  });
+
+  // An agent with nothing recorded yet is looked up in the config dir the server
+  // resolves for itself.
+  test("resident enrichment with no recorded config dir uses the server's own", async () => {
     const wd = setupWorkdir();
     tmpdirs.push(wd.dir);
     const { ident, configDir } = writeResident(wd.dir, { status: 'busy', statusUpdatedAt: 1_700_000_000_000 }, { config_dir: undefined });

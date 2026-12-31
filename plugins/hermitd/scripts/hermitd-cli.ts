@@ -15,6 +15,7 @@ import { deploymentState, HOST_BEHIND, newerSnapshot, rendererCheck } from './li
 import { dockerFolder, runningAgents } from './lib/docker-folder';
 import { pingStatus } from './lib/watchdog-ping';
 import { readProjectEnv } from './lib/project-env';
+import { adoptSessionConfigDir, readRuntimeJson } from './lib/runtime';
 import { cmpSemver } from './lib/semver';
 import { checkDockerApproval, resolvePaths, hostDriftRow, verdictLine } from './doctor-check';
 import { browserEnabled } from './lib/browser-runtime';
@@ -395,9 +396,7 @@ function doctorProject(project: string, args: string[], useDocker: boolean, up: 
     console.error(`doctor needs \`claude plugin list\` to find the installed plugin: ${error instanceof Error ? error.message : error}. Check \`claude --version\`.`);
     return 1;
   }
-  const runtime = useDocker ? {} : readRuntime(project);
-  const env = { ...process.env, CLAUDE_PLUGIN_ROOT: host.installPath,
-    ...(runtime.config_dir ? { CLAUDE_CONFIG_DIR: runtime.config_dir } : {}) };
+  const env = { ...process.env, CLAUDE_PLUGIN_ROOT: host.installPath };
   const capture = (command: string, argv: string[]) => {
     const result = spawnSync(command, argv, { cwd: project, env, encoding: 'utf8', timeout: 120000 });
     if (result.error || result.status !== 0) throw new Error(result.error?.message || result.stderr.trim() || result.stdout.trim() || `exit ${result.status}`);
@@ -668,6 +667,7 @@ function auditProject(project: string, args: string[], root: string): number {
     const result = spawnSync('bash', [path.join(root, 'scripts/hermitd-docker.sh'), ...dockerArgs], { ...capture, env });
     return auditOutput(result, options.json);
   }
+  adoptSessionConfigDir(readRuntimeJson(path.join(project, '.hermit/state')));
   const install = auditInstall(project);
   if (!fs.existsSync(path.join(install, 'skills/hermit-audit/SKILL.md'))) {
     console.log(JSON.stringify({ error: 'core_predates_audit' }));
@@ -680,8 +680,6 @@ function auditProject(project: string, args: string[], root: string): number {
   const env: Record<string, string | undefined> = { ...process.env, HERMIT_PLUGIN_ROOT: install, BUN_OPTIONS: bunIsolation };
   delete env.HERMIT_RESIDENT;
   delete env.HERMIT_MANAGED;
-  const configDir = readRuntime(project).config_dir;
-  if (configDir) env.CLAUDE_CONFIG_DIR = configDir;
   const result = spawnSync('claude', auditLaunchArgs(install, options, settings, schema), { ...capture, env, stdio: ['ignore', 'pipe', 'pipe'] });
   if (result.stderr) process.stderr.write(result.stderr);
   return auditOutput(result, options.json);
@@ -820,6 +818,8 @@ export async function main(argv = process.argv.slice(2), cwd = process.cwd(), ro
   const hostStore = verb === 'credproxy' || verb === 'connector' || channelToken;
   if (useDocker && !hostStore) warnProjectContainsHostConfig(project, root);
   if (!hostStore && verb !== 'docker' && !useDocker) {
+    // `start` moves an agent to this shell's Claude folder. `register` writes to this shell's registry.
+    if (verb !== 'start' && verb !== 'register') adoptSessionConfigDir(readRuntimeJson(path.join(project, '.hermit/state')));
     restoreTmuxEnvironment(project);
   }
   if (verb === 'register') {
@@ -874,7 +874,7 @@ export async function main(argv = process.argv.slice(2), cwd = process.cwd(), ro
   if (verb === 'update') return updateProject(project, args, useDocker, timeoutMs);
   if (verb === 'agents') {
     if (useDocker) return dockerScript(project, ['agents', ...args], hostInstall(project));
-    return execute('claude', ['agents', ...args], project, runtime.config_dir ? { CLAUDE_CONFIG_DIR: runtime.config_dir } : {});
+    return execute('claude', ['agents', ...args], project);
   }
   if (interactive && verb === 'attach') { console.error('[hermit] Interactive session: nothing to attach to.'); return 1; }
   if (interactive && verb === 'stop') return wrapper(project, 'hermitd-stop', args);

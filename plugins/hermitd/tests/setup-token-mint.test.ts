@@ -251,6 +251,23 @@ describe('auth-mode verbs', () => {
     }
   });
 
+  test("status reads the agent's own Claude profile, whatever the shell uses", async () => {
+    const { root, hermitDir, configDir } = fixture();
+    try {
+      const own = path.join(root, 'agent-profile');
+      for (const dir of [own, path.join(root, '.claude')]) {
+        fs.mkdirSync(dir);
+        fs.writeFileSync(path.join(dir, '.hermit-setup-token'), `${VALID}\n`, { mode: 0o600 });
+      }
+      for (const [runtime, found] of [[{ config_dir: own, env_auth: false }, true], [{ env_auth: false }, true], [{}, false]] as const) {
+        fs.writeFileSync(path.join(hermitDir, 'state/runtime.json'), JSON.stringify(runtime));
+        expect(JSON.parse((await run(hermitDir, configDir, ['status'], { HOME: root, container: '' })).stdout).token_mode).toBe(found);
+      }
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test('status reports the resolved mode, and --target overrides it for one run', async () => {
     const { root, hermitDir, configDir } = fixture();
     try {

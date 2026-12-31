@@ -57,7 +57,7 @@ function agent(kind: Kind, config: any = {}) {
   };
   const copies = snapshotsDir(configDir, fs.realpathSync(root));
   return {
-    project, root, write, run, answer, mirror: mirrorDir(configDir, fs.realpathSync(root)),
+    project, root, configDir, write, run, answer, mirror: mirrorDir(configDir, fs.realpathSync(root)),
     config: () => JSON.parse(fs.readFileSync(path.join(root, '.hermit/config.json'), 'utf-8')),
     // The backup's own two files are the only ones a run may write in there.
     state: () => Object.fromEntries((fs.readdirSync(path.join(root, '.hermit/state'), { recursive: true }) as string[])
@@ -95,6 +95,17 @@ describe('backup adopt', () => {
     const commits = a.subjects();
     expect((await a.run('adopt')).status).toBe('unchanged');
     expect(a.subjects()).toEqual(commits);
+  });
+
+  test.each(['its own folder', 'the default folder'])("adopt from another Claude profile keeps the private copy in the agent's own (%s)", async (recorded) => {
+    const a = agent('ignored', { backup: { folder: 'agent' } });
+    const home = freshDir();
+    const own = path.join(home, recorded === 'the default folder' ? '.claude' : 'agent-profile');
+    a.write('.hermit/state/runtime.json', JSON.stringify({ env_auth: false, ...(recorded === 'its own folder' ? { config_dir: own } : {}) }));
+    const res = await runScript('backup.ts', { args: ['adopt'], cwd: a.root, env: { ...gitEnv, HOME: home, CLAUDE_CONFIG_DIR: a.configDir, HERMIT_BACKUP_TOKEN: '', container: '' } });
+    expect(JSON.parse(res.stdout).status).toBe('adopted');
+    expect(fs.readdirSync(snapshotsDir(own, fs.realpathSync(a.root))).length).toBeGreaterThan(0);
+    expect(a.copies()).toEqual([]);
   });
 
   test('never touches the project it is inside of', async () => {

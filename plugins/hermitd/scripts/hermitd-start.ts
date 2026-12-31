@@ -961,6 +961,8 @@ export function buildLaunchEnv(stale: string[], forwarded: string[], env: NodeJS
   for (const key of stale) content += `unset ${key}\n`;
   // A tmux server started by another start can hold a setup token.
   if (mode === 'login') content += `unset ${TOKEN_ENV_VAR}\n`;
+  // A tmux server started for another agent can hold that agent's Claude folder.
+  content += `unset CLAUDE_CONFIG_DIR\n`;
   // HERMIT_MANAGED marks this as THE unattended managed session — the one path
   // ask-gate.ts denies AskUserQuestion on. It rides the process-scoped env-file
   // only (sourced then rm'd by the tmux shell), never settings.local.json

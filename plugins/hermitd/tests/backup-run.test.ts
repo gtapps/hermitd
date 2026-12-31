@@ -217,6 +217,26 @@ describe('backup run', () => {
     expect(trackedFiles(f.root)).toContain('.hermit/memory/MEMORY.md');
   });
 
+  test.each([
+    ['its own folder', false, 'agent'], ['the default folder', false, 'agent'],
+    ['the default folder, in a container', true, 'shell'], ['none recorded', false, 'shell'],
+  ] as const)("run from another Claude profile saves the agent's own memory (%s)", async (recorded, container, used) => {
+    const f = fixture();
+    const home = path.join(freshDir(), 'home');
+    const agent = recorded.startsWith('the default') ? path.join(home, '.claude') : path.join(home, 'agent-profile');
+    const memory = path.join('projects', f.key, 'memory/MEMORY.md');
+    write(agent, memory, '- agent\n');
+    write(f.configDir, memory, '- shell\n');
+    write(f.hermit, 'state/runtime.json', JSON.stringify(
+      recorded === 'none recorded' ? {} : { env_auth: false, ...(recorded === 'its own folder' ? { config_dir: agent } : {}) }));
+    const env = { HOME: home, container: container ? 'docker' : '' };
+    expect((await run(f, 'run', [], env)).exitCode).toBe(0);
+    expect(fs.readFileSync(path.join(f.hermit, 'memory-mirror/memory/MEMORY.md'), 'utf8')).toBe(`- ${used}\n`);
+    const kept = snapshotsDir(used === 'agent' ? agent : f.configDir, fs.realpathSync(f.root));
+    expect(path.dirname(JSON.parse((await run(f, 'status', [], env)).stdout).newest_copy)).toBe(kept);
+    expect(fs.existsSync(snapshotsDir(used === 'agent' ? f.configDir : agent, fs.realpathSync(f.root)))).toBe(false);
+  });
+
   test('commits agent files plus the memory mirror and pushes to the remote', async () => {
     const f = fixture();
     const res = await run(f);

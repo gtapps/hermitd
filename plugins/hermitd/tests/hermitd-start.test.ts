@@ -2949,6 +2949,25 @@ describe('tmux client environment and launch file', () => {
   }
 });
 
+(TMUX_BIN ? bunTest.serial : bunTest.skip)("an agent does not get the Claude profile of whoever started the tmux server", () => {
+  const socket = `hermit-2444-${process.pid}`;
+  const tmux = (args: string[]) =>
+    spawnSync(TMUX_BIN!, ['-L', socket, '-f', '/dev/null', ...args], { env: { ...process.env, CLAUDE_CONFIG_DIR: '/other/profile' }, timeout: 10_000 }).status;
+  const out = path.join(tmpdir, 'seen');
+  const file = path.join(tmpdir, 'env-profile');
+  try {
+    expect(tmux(['new-session', '-d', '-s', 'keeper', 'sleep 60'])).toBe(0);
+    for (const [name, env, used] of [['default', {}, 'unset'], ['own', { CLAUDE_CONFIG_DIR: '/agent/profile' }, '/agent/profile']] as const) {
+      fs.writeFileSync(file, buildLaunchEnv([], ['CLAUDE_CONFIG_DIR'], env, 'login'));
+      expect(tmux(['new-session', '-d', '-s', name, `. ${file} && echo "\${CLAUDE_CONFIG_DIR-unset}" > ${out}; tmux -L ${socket} wait-for -S ${name}`])).toBe(0);
+      expect(tmux(['wait-for', name])).toBe(0);
+      expect(fs.readFileSync(out, 'utf8').trim()).toBe(used);
+    }
+  } finally {
+    tmux(['kill-server']);
+  }
+});
+
 (TMUX_BIN ? bunTest.serial : bunTest.skip)('a sign-in agent does not get a setup token the tmux server already holds', () => {
   const socket = `hermit-1785-login-${process.pid}`;
   const tmux = (args: string[], env: NodeJS.ProcessEnv = process.env) =>
