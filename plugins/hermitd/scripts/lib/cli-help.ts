@@ -174,7 +174,14 @@ export const COMMANDS: Record<string, CommandHelp> = {
       render: { summary: 'Rewrite the connector server file (start and restart do this)' },
     },
   },
-  approve: { summary: 'Review and approve pending Docker changes' },
+  approve: {
+    summary: 'Review and approve pending Docker changes', args: '[name] [--preview | --expect <fingerprint> --by <person> --via <tool>] [--json]',
+    notes: ['Without flags, a person reviews the changes and answers in this terminal.', '--preview                show what approval would ask about and its fingerprint; approves nothing',
+      '--expect <fingerprint>   approve exactly what that preview showed, after a person said yes in another tool',
+      '--by <person>            who said yes, as the tool reports it (saved, not verified)', '--via <tool>             the tool that took the yes',
+      '--json                   print one JSON object, with names only and the next step'],
+    example: 'hermitd approve --preview --json',
+  },
   setup: { summary: "Open Claude Code in this folder to run one of hermitd's setup skills", args: '[skill]', example: 'hermitd setup channel-setup' },
   mcp: {
     summary: 'Serve agent status to other tools over MCP', args: 'serve [--roots <dir,dir>]',

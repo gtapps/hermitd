@@ -1090,6 +1090,101 @@ test('approve calls the installed host script from outside the Docker project', 
     .toContain('Run `claude plugin marketplace update mp && claude plugin install hermitd@mp --scope local` in the project on the host first');
   expect(f.calls()).toBe('');
 });
+const answer = (r: { stdout: string }) => JSON.parse(r.stdout);
+test('approve --preview and --expect pass a yes from another tool through the installed core', async () => {
+  const f = fixture();
+  write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
+  fs.mkdirSync(path.join(f.p, '.hermit/state'), { recursive: true });
+  expect(answer(await f.run(['approve', 'demo', '--preview', '--json']))).toMatchObject({ status: 'no_baseline', project_dir: f.p });
+  expect((await f.run(['approve', 'demo'])).exitCode).toBe(0);
+  write(path.join(f.p, '.env'), 'TOKEN=fake-secret-value\n');
+  write(path.join(f.p, 'docker-compose.override.yml'), 'services: {hermit: {environment: ["A=$TOKEN"]}}');
+  // An attempt inherited from an update is not this command's to change.
+  const preview = await f.run(['approve', '--json', 'demo', '--preview'], f.root, { HERMIT_UPGRADE_ATTEMPT: 'not-an-attempt' });
+  expect(preview).toMatchObject({ exitCode: 0, stderr: '' });
+  const { fingerprint, changed } = answer(preview);
+  expect(changed).toEqual(['docker-compose.override.yml', '.env TOKEN']);
+  const plain = await f.run(['approve', '--preview'], f.p);
+  expect(plain.stdout.split('\n')[0]).toBe('Fingerprint: ' + fingerprint);
+  expect(plain.stdout + preview.stdout).not.toContain('fake-secret-value');
+  const yes = ['approve', 'demo', '--expect', fingerprint, '--by', 'Ana', '--via', 'chat card', '--json'];
+  write(path.join(f.p, '.env'), 'TOKEN=fake-other-value\n');
+  const refused = await f.run(yes);
+  expect(refused).toMatchObject({ exitCode: 1, stderr: '' });
+  expect(answer(refused)).toMatchObject({ status: 'changed' });
+  write(path.join(f.p, '.env'), 'TOKEN=fake-secret-value\n');
+  for (let i = 0; i < 2; i++) {
+    const approved = await f.run(yes);
+    expect(approved).toMatchObject({ exitCode: 0, stderr: '' });
+    expect(answer(approved)).toMatchObject({ status: 'approved', last_approval: { by: 'Ana', via: 'chat card' } });
+  }
+  expect((await f.run(['approve', 'demo'])).stdout).toContain('No changes since the last approval.');
+  expect(f.calls()).toBe('');
+});
+test('approve --preview leaves the credential store alone and agrees with the lifecycle check', async () => {
+  const f = fixture();
+  write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
+  write(path.join(f.p, '.hermit/config.json'), JSON.stringify({ agent_name: 'demo', channels: {}, docker: { packages: [] } }));
+  expect((await f.run(['approve', 'demo'])).exitCode).toBe(0);
+  const config = JSON.parse(fs.readFileSync(path.join(f.p, '.hermit/config.json'), 'utf8'));
+  write(path.join(f.p, '.hermit/config.json'), JSON.stringify({ ...config, docker: { packages: [], security: { credential_proxy: { enabled: true } } } }));
+  const store = path.join(f.root, '.claude/hermitd');
+  const before = fs.readdirSync(store, { recursive: true });
+  const { fingerprint, status, changed } = answer(await f.run(['approve', 'demo', '--preview', '--json']));
+  expect(status).toBe('approval_required');
+  expect(changed).toEqual(['docker.security.credential_proxy']);
+  expect(fs.readdirSync(store, { recursive: true })).toEqual(before);
+  expect((await f.run(['approve', 'demo', '--expect', fingerprint, '--by', 'Ana', '--via', 'bot'])).exitCode).toBe(0);
+  const folders = () => (fs.readdirSync(store, { recursive: true }) as string[]).filter(name => path.basename(name) === 'sidecar');
+  expect(folders()).toEqual([]);
+  // The lifecycle check makes the folders the approved overlay mounts, and renders the same inputs.
+  expect((await f.run(['approve', 'demo'])).stdout).toContain('No changes since the last approval.');
+  expect(folders()).toHaveLength(1);
+});
+test('approve with tool flags answers every refusal as JSON with a next step', async () => {
+  const f = fixture();
+  const yes = ['--expect', 'a'.repeat(64), '--by', 'Ana', '--via', 'bot'];
+  const refusal = async (args: string[], cwd = f.root, extra = {}) => {
+    const r = await f.run(['approve', ...args, '--json'], cwd, extra);
+    expect(r).toMatchObject({ exitCode: 1, stderr: '' });
+    expect(answer(r).next).toBeString();
+    return answer(r).error;
+  };
+  expect(await refusal(['demo', '--preview'])).toBe('not_docker');
+  write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
+  expect(await refusal(['unknown', '--preview'])).toBe('agent_not_found');
+  expect(await refusal(['--preview'])).toBe('agent_not_found');
+  for (const args of [[], ['--preview', ...yes], ['--preview', 'extra'], yes.slice(0, 4), ['--preview', '--preview', '--yes'], [...yes, '--by', 'Bruno'], ['--by']]) {
+    expect(await refusal(['demo', ...args])).toBe('invalid_arguments');
+  }
+  // Help exits 0, which a tool would read as approved.
+  expect((await f.run(['approve', 'demo', '--expect', 'a'.repeat(64), '--by', '-h', '--via', 'bot', '--json'])).exitCode).toBe(1);
+  expect((await f.run(['approve', 'demo', '--preview', '--help'])).stdout).toStartWith('Usage: hermitd approve');
+  expect(await refusal(['demo', '--expect', 'short', '--by', 'Ana', '--via', 'bot'])).toBe('invalid_fingerprint');
+  expect(await refusal(['demo', '--preview'], f.root, { container: 'docker' })).toBe('host_only');
+  expect(await refusal(['demo', ...yes], f.root, { container: 'docker' })).toBe('host_only');
+  expect((await f.run(['approve', 'demo'])).exitCode).toBe(0);
+  write(path.join(f.p, '.hermit/config.json'), '{"agent_name":"demo","docker":{"packages":["Fake Secret Value"]}, fake-secret-value');
+  const broken = await f.run(['approve', 'demo', '--preview', '--json']);
+  expect(broken).toMatchObject({ exitCode: 1, stderr: '' });
+  expect(answer(broken).error).toBe('review_failed');
+  expect(broken.stdout).not.toMatch(/fake.secret/i);
+  write(path.join(f.core, 'scripts/approve.ts'), 'console.error("[hermit] usage"); process.exitCode = 1;');
+  expect(await refusal(['demo', '--preview'])).toBe('core_too_old');
+  fs.unlinkSync(path.join(f.core, 'scripts/approve.ts'));
+  expect(await refusal(['demo', ...yes])).toBe('core_too_old');
+  expect((await f.run(['approve', 'demo', '--preview'])).stderr).toContain('Run `hermitd update` first');
+  expect(f.calls()).toBe('');
+});
+test('an agent registered under a flag name cannot turn a preview into an approval', async () => {
+  const f = fixture();
+  const other = f.project('other', '--preview');
+  write(path.join(f.p, 'docker-compose.hermit.yml'), 'services: {}');
+  write(path.join(other, 'docker-compose.hermit.yml'), 'services: {}');
+  f.register([f.p, other]);
+  expect(answer(await f.run(['approve', '--preview', '--json'], f.p))).toMatchObject({ project_dir: f.p, status: 'no_baseline' });
+  expect(fs.existsSync(path.join(f.root, '.claude/hermitd/approvals'))).toBe(false);
+});
 test('setup opens a project-scope skill with user settings even when the skill matches an agent name', async () => {
   const f = fixture();
   f.register([f.p, f.project('docker-security')]);
