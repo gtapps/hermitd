@@ -1374,3 +1374,18 @@ for (const delivery of ['monitor', 'cron-create']) {
     })]);
   });
 }
+
+test("only a mod whose code names the usage-limit menu is left to answer it", async () => {
+  const { answersLimitMenu } = await import(path.resolve(import.meta.dir, '../mod/register.ts'));
+  const $ = { process: { run: async (argv: string[]) => ({ exitCode: Bun.spawnSync(argv).exitCode }) } };
+  const root = fixture().wd.dir;
+  const answers = () => answersLimitMenu($, { root, uses: { events: ['command.run'] } });
+  fs.writeFileSync(path.join(root, 'README.md'), 'Unlike rate-limit-options, this serves /issues.');
+  fs.writeFileSync(path.join(root, 'register.ts'), "on('command.run', { command: 'issues' }, answer)");
+  expect(await answers()).toBe(false);
+  for (const file of ['menu.ts', 'menu.mjs', 'menu.jsx']) {
+    fs.writeFileSync(path.join(root, file), "on('command.run', { command: 'rate-limit-options' }, answer)");
+    expect(await answers()).toBe(true);
+    fs.rmSync(path.join(root, file));
+  }
+});
