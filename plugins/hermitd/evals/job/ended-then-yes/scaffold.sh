@@ -22,7 +22,7 @@ cat > '.claude/skills/supplier-quotes/SKILL.md' <<'HERMIT_FIXTURE'
 ---
 name: supplier-quotes
 description: Gets quotes from suppliers for new designs and prepares the comparison. Use for supplier quotes.
-metadata: {kind: job}
+metadata: {kind: job, chat: "discord:400000000000000005"}
 ---
 
 Status: stopped

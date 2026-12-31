@@ -56,6 +56,14 @@ function keys(text: string): Set<string> {
   return result;
 }
 
+/** The chat a job belongs to, `none:none` when it names none, or null when the skill is no job. */
+export function jobChat(text: string): string | null {
+  try {
+    const metadata = (Bun.YAML.parse(frontmatter(text).raw) as any)?.metadata;
+    return metadata?.kind === 'job' ? String(metadata.chat ?? 'none:none') : null;
+  } catch { return null; }
+}
+
 /** `file` is the path relative to the skill folder. Existing forbidden content may stay. */
 export function checkWrite(file: string, current: string, next: string): string | null {
   const relative = file.replaceAll('\\', '/');
@@ -230,6 +238,10 @@ export class LearnedSkills {
     if (!fs.existsSync(this.skillDir(skill))) return;
     this.locked(() => { if (this.unsaved(skill)) this.copyRevision(skill); });
   }
+  /** The revision a rollback goes back to. */
+  rollbackTarget(skill: string): string | undefined {
+    return this.revisions(skill).findLast(revision => !sameFolder(this.skillDir(skill), revision));
+  }
   /** Go back to the newest revision that differs from the current text. It stays in history as the last seen text. */
   restoreRevision(skill: string): boolean {
     const destination = this.skillDir(skill);
@@ -237,12 +249,12 @@ export class LearnedSkills {
       // An archived skill comes back through restore; rolling it back here would strand the archived copy.
       if (!fs.existsSync(destination)) return false;
       const revisions = this.revisions(skill);
-      const target = revisions.findLastIndex(revision => !sameFolder(destination, revision));
-      if (target < 0) return false;
+      const target = this.rollbackTarget(skill);
+      if (!target) return false;
       const restored = this.aside();
-      fs.cpSync(revisions[target], restored, { recursive: true, verbatimSymlinks: true });
+      fs.cpSync(target, restored, { recursive: true, verbatimSymlinks: true });
       // Before the swap: after a stop here or later the next rollback must find this target, not a newer text.
-      for (const undone of revisions.slice(target + 1)) fs.renameSync(undone, this.aside());
+      for (const undone of revisions.slice(revisions.indexOf(target) + 1)) fs.renameSync(undone, this.aside());
       // Swapped by rename, so the live folder never holds half of a restored text.
       fs.renameSync(destination, this.aside());
       fs.renameSync(restored, destination);

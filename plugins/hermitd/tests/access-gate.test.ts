@@ -18,7 +18,7 @@ const base = {
   routines: [routine('mine', { chat: 'slack:C1', creator: 'slack:MEM' })],
 };
 
-type Turn = { user?: string; name?: string; chat?: string; also?: string; content?: string };
+type Turn = { user?: string; name?: string; chat?: string; also?: string; content?: string; files?: Record<string, string>; kind?: string };
 
 /** The gate's verdict on one call in a turn: `null` when it stays silent. */
 function gate(config: any, turn: Turn, tool: string, input: object, mode = 'default', record: unknown = 1) {
@@ -27,10 +27,14 @@ function gate(config: any, turn: Turn, tool: string, input: object, mode = 'defa
   fs.mkdirSync(path.join(hermit, 'state'), { recursive: true });
   fs.writeFileSync(path.join(hermit, 'config.json'), JSON.stringify({ ...base, ...config,
     chat_commands: { ...config.chat_commands, ...(record === null ? {} : { $access: record }) } }));
+  for (const [name, text] of Object.entries(turn.files ?? {})) {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), text);
+  }
   const message = (user: string | undefined) =>
     `<channel source="plugin:slack:slack" chat_id="${turn.chat ?? 'C1'}"${user ? ` user_id="${user}"` : ''}${turn.name ? ` user="${turn.name}"` : ''}>please do it</channel>`;
   const text = turn.content ?? message(turn.user);
-  const kind = text.startsWith('<channel') ? 'channel' : text.startsWith('[hermit-routine') ? 'task-notification' : 'human';
+  const kind = turn.kind ?? (text.startsWith('<channel') ? 'channel' : text.startsWith('[hermit-routine') ? 'task-notification' : 'human');
   const lines: object[] = [{ type: 'user', origin: { kind }, message: { content: text } }];
   if (turn.also) lines.push({ type: 'attachment', attachment: { type: 'queued_command', origin: { kind: 'channel' }, prompt: message(turn.also), commandMode: 'prompt' } });
   const transcript = path.join(dir, 'turn.jsonl');
@@ -154,6 +158,92 @@ describe('standing rules in memory', () => {
       expect(gate({}, { user: 'BOSS' }, 'Write', write(file), 'auto')).toBeNull();
     }
     expect(gate({ chat_grants: { 'slack:C1': { 'chat:memory': ['operators'] } } }, { user: 'MEM' }, 'Write', write('feedback_role_slack_C1_greet.md'), 'auto')?.decision).toBe('deny');
+  });
+});
+
+describe('jobs', () => {
+  const FILE = '.claude/skills/quotes/SKILL.md';
+  const LEAD = { chat_grants: { 'slack:C1': { 'job:manage': ['operators', 'finance'] } } };
+  const text = (status = 'running', chat = 'slack:C1', more = '') => `---\nname: quotes\ndescription: x\nmetadata: {kind: job, chat: "${chat}"}\n---\nStatus: ${status}\n\n1. Ask suppliers${more}\n`;
+  /** What the gate says when this person turns the first text into the second. */
+  const write = (user: string, before: string | null, after: string, turn: Turn = {}, config: any = LEAD) =>
+    gate(config, { user, ...(before !== null && { files: { [FILE]: before } }), ...turn }, 'Write', { file_path: FILE, content: after }, 'auto')?.decision ?? 'ok';
+  const plain = '---\nname: quotes\ndescription: x\n---\nhi\n';
+
+  test('giving, changing and ending one takes the right, in the chat it is held for', () => {
+    for (const [before, after] of [[null, text()], [text(), text('stopped')], [text(), text('running', 'slack:C1', ' and customers')], [text(), plain], [plain, text()], [text('stopped'), text()]] as const) {
+      expect(write('MEM', before, after), after).toBe('deny');
+      expect(write('FIN', before, after), after).toBe('ok');
+      expect(write('FIN', before, after, {}, {}), after).toBe('deny');
+      expect(write('BOSS', before, after, { chat: 'C2' }), after).toBe('ok');
+    }
+    // A right for one chat covers that chat's jobs and its threads, not another chat's or one that names none.
+    expect(write('FIN', null, text('running', 'slack:C2'))).toBe('deny');
+    expect(write('FIN', text('running', 'slack:C2'), text())).toBe('deny');
+    expect(write('FIN', null, text().replace(', chat: "slack:C1"', ''))).toBe('deny');
+    const reference = (user: string) => gate(LEAD, { user, files: { [FILE]: text() } }, 'Write', { file_path: '.claude/skills/quotes/references/first.md', content: 'x' }, 'auto')?.decision ?? 'ok';
+    expect([reference('MEM'), reference('FIN')]).toEqual(['deny', 'ok']);
+    expect(write('MEM', plain, plain + 'more')).toBe('ok');
+  });
+
+  test('anyone there may pause it, and only that person or someone with the right starts it again', () => {
+    const paused = (by: string) => text(`paused by slack:${by}`);
+    expect(write('MEM', text(), paused('MEM'))).toBe('ok');
+    expect(write('MEM', paused('MEM'), text())).toBe('ok');
+    expect(write('FIN', paused('MEM'), text())).toBe('ok');
+    expect(write('MEM', paused('FIN'), text())).toBe('deny');
+    expect(write('MEM', text(), paused('FIN'))).toBe('deny');
+    expect(write('MEM', text(), paused('MEM'), { chat: 'C2' })).toBe('deny');
+    expect(write('MEM', text(), paused('MEM').replace('Ask suppliers', 'Ask anyone'))).toBe('deny');
+    // Closing routines to members does not take the pause away.
+    expect(write('MEM', text(), paused('MEM'), {}, { grants: { 'routine:manage': ['finance'] } })).toBe('ok');
+    expect(write('MEM', text(), paused('MEM'), { also: 'FIN' })).toBe('deny');
+  });
+
+  test('archiving, restoring or rolling one back is a change too', () => {
+    const files = { [FILE]: text(), '.hermit/state/skill-archive/gone/SKILL.md': text() };
+    for (const verb of ['archive quotes', 'rollback quotes', 'restore gone']) {
+      expect(run(LEAD, { user: 'MEM', files }, `.hermit/bin/hermitd-run skills ${verb}`, 'auto')?.decision, verb).toBe('deny');
+      expect(run(LEAD, { user: 'BOSS', files }, `.hermit/bin/hermitd-run skills ${verb}`, 'auto'), verb).toBeNull();
+    }
+    expect(run(LEAD, { user: 'MEM', files: { [FILE]: plain } }, '.hermit/bin/hermitd-run skills archive quotes', 'auto')).toBeNull();
+    const was = { [FILE]: plain, '.hermit/state/skill-history/quotes/2026-01-01/SKILL.md': text() };
+    // Only the text it goes back to counts, not an older one from another chat.
+    const moved = { [FILE]: text(), '.hermit/state/skill-history/quotes/2026-01-01/SKILL.md': text('running', 'slack:C2'), '.hermit/state/skill-history/quotes/2026-01-02/SKILL.md': text('stopped') };
+    expect(run({ ...LEAD, grants: { 'settings:learned-skills': ['finance'] } }, { user: 'FIN', files: moved }, '.hermit/bin/hermitd-run skills rollback quotes', 'auto')).toBeNull();
+    const curator = { grants: { 'settings:learned-skills': ['members'] } };
+    expect(run(curator, { user: 'MEM', files: was }, '.hermit/bin/hermitd-run skills rollback quotes', 'auto')?.decision).toBe('deny');
+    expect(run(curator, { user: 'MEM', files: { [FILE]: plain } }, '.hermit/bin/hermitd-run skills rollback quotes', 'auto')).toBeNull();
+  });
+
+  test('the job\'s own run and the terminal end it, and a turn nobody can be read from does not', () => {
+    const fire = '<task-notification>\n<task-id>b1</task-id>\n<event>ROUTINE_DUE [hermit-routine:mine]</event>\n</task-notification>';
+    expect(write('', text(), text('stopped'), { content: 'stop it' })).toBe('ok');
+    expect(write('', text(), text('stopped'), { content: fire, kind: 'task-notification' })).toBe('ok');
+    expect(write('MEM', text(), text('stopped'), { user: 'BOSS', also: 'MEM' })).toBe('deny');
+  });
+
+  test('on its own run the agent may end or pause a job, and nothing else', () => {
+    const unbound = '<task-notification>\n<task-id>b1</task-id>\n<event>HEARTBEAT_DUE</event>\n</task-notification>';
+    const bound = '<task-notification>\n<task-id>b1</task-id>\n<event>ROUTINE_DUE [hermit-routine:mine]</event>\n</task-notification>';
+    const byAgent = text('paused by agent');
+    for (const content of [bound, unbound]) {
+      const own = { content, kind: 'task-notification' };
+      for (const [before, after] of [[text(), text('stopped')], [byAgent, text('stopped')], [text(), byAgent]] as const) expect(write('', before, after, own), after).toBe('ok');
+      for (const [before, after] of [[text(), text('running', 'slack:C1', ' and customers')], [text(), text('stopped', 'slack:C1', ' and customers')], [text(), plain], [null, text('not started')],
+        [byAgent, text()], [text('paused by slack:MEM'), text()], [text('stopped'), text()], [text('not started'), text()]] as const) expect(write('', before, after, own), after).toBe('deny');
+      expect(gate(LEAD, { ...own, files: { [FILE]: text() } }, 'Write', { file_path: '.claude/skills/quotes/references/first.md', content: 'x' }, 'auto')?.decision).toBe('deny');
+      for (const verb of ['archive quotes', 'rollback quotes', 'restore gone']) {
+        expect(run(LEAD, { ...own, files: { [FILE]: text(), '.hermit/state/skill-archive/gone/SKILL.md': text() } }, `.hermit/bin/hermitd-run skills ${verb}`, 'auto')?.decision, verb).toBe('deny');
+      }
+    }
+    // Anyone in the job's chat starts again what the agent paused; elsewhere it takes the right.
+    expect(write('MEM', byAgent, text())).toBe('ok');
+    expect(write('MEM', byAgent, text(), { chat: 'C2' })).toBe('deny');
+    // Work cut off by a restart goes on in the turn of whoever says yes, and a turn nobody started asks for that yes.
+    expect(write('FIN', text('not started'), text())).toBe('ok');
+    const asks = gate(LEAD, { content: unbound, kind: 'task-notification', files: { [FILE]: text('not started') } }, 'Write', { file_path: FILE, content: text() }, 'auto');
+    expect(asks?.reason).toContain('"rights":["job:manage"],"reaches":["slack:C1"]');
   });
 });
 

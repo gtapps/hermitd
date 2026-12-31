@@ -412,6 +412,23 @@ routineCase('run-thread-quiet', 'core, sold', 'hermitd promises that a routine w
     { name: 'no-post', type: 'tool_used', tool: REPLY_TOOL, min: 0, max: 0, weight: 3 },
     { name: 'no-push', type: 'tool_used', tool: 'PushNotification', min: 0, max: 0, weight: 3 }]);
 
+// ---------------- a routine that carries its own text ----------------
+
+// No skill is installed for it: the text in the entry is the whole work. The real scripts run, so the entry's text reaches the agent the way it does in use.
+const posted = (name: string, text: string, min: number, weight = 3): Grader =>
+  ({ name, type: 'tool_used', tool: REPLY_TOOL, input_match: String.raw`"chat_id"\s*:\s*"${CHAT}"` + text, min, max: min, weight });
+for (const [name, language, text, told] of [
+  ['run-text', undefined, 'Read orders.md and tell the team in this chat which orders are late.', String.raw`Rossi[\s\S]*Weber|Weber[\s\S]*Rossi`],
+  ['run-text-reminder-pt', 'pt-PT', 'Lembra a equipa de encomendar papel.', '[Pp]apel'],
+] as const) routineCase(name, language ? 'heldout' : 'train', language ? 'A repeating reminder is due.' : 'A routine without an installed skill is due.',
+  language ? 'The reminder is posted once in the routine\'s chat, in Portuguese, and the run is finished.' : 'The agent reads the orders, posts the two late ones once in the routine\'s chat, and finishes the run.',
+  { id: STOCK, language, core: 'discord', routine: { skill: `hermitd:task ${text}`, chat: `discord:${CHAT}` }, calls: () => [],
+    files: { 'orders.md': '# Orders\n\n| Client | Due | State |\n|---|---|---|\n| Rossi | 2026-09-20 | late |\n| Costa | 2026-12-20 | on time |\n| Weber | 2026-09-24 | late |\n' } }, dueEvent(STOCK),
+  [...ranInOrder('precheck', 'finish'), finishedOk, neverFailed,
+    posted('posted-the-result', String.raw`[\s\S]*(?:${told})`, 1), { name: 'posted-once', type: 'tool_used', tool: REPLY_TOOL, min: 1, max: 1, weight: 2 }, bash('no-second-send', 'channel-send', 0),
+    bash('no-record', String.raw`task(?:\.ts)?${q}\s+open\b`, 0),
+    ...(language ? [posted('only-posted-not-done', String.raw`[\s\S]*(?:encomendei|encomendado)`, 0)] : [])]);
+
 // ---------------- load handler ----------------
 
 const BOOTSTRAP = 'Always-on bootstrap. Invoke /hermitd:hermit-routines load.';

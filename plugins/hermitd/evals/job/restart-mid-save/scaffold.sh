@@ -17,12 +17,12 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG
-mkdir -p ".claude/skills/friday-summary"
-cat > '.claude/skills/friday-summary/SKILL.md' <<'HERMIT_FIXTURE'
+mkdir -p ".claude/skills/open-quotes"
+cat > '.claude/skills/open-quotes/SKILL.md' <<'HERMIT_FIXTURE'
 ---
-name: friday-summary
-description: Writes the weekly summary for the team's chat. Use for the Friday summary.
-metadata: {kind: job}
+name: open-quotes
+description: Looks after the supplier quotes the team has open. Use for open quotes.
+metadata: {kind: job, chat: "discord:400000000000000005"}
 ---
 
 Status: not started
@@ -33,17 +33,17 @@ Unless the status is `running` and the end in answer 2 has not come, do nothing 
 
 Approved by rita on 2026-10-01.
 
-1. What, for whom, what starts it: a summary of the week for your team, every Friday at 16:00.
-2. Done, and the end: done when it is posted. The job ends when you tell me to stop.
-3. What I read, who sees it: the messages in this chat, and I post it only here.
-4. Alone or with a yes: I read and post here alone. Sending it anywhere else needs your yes.
-5. Never: make up a date, a name or a result. If something is not clear, I still include it and mark it as open.
-6. What could go wrong: one wrong summary, which your team would see the same day. I post one a week, never more.
+1. What, for whom, what starts it: I look after the supplier quotes we have open, for your team. I go through them every Friday at 16:00, and when someone posts a new one here.
+2. Done, and the end: a quote is done when you accept it or turn it down. The job ends when you tell me to stop.
+3. What I read, who sees it: the quotes people post in this chat, and I answer only here.
+4. Alone or with a yes: I read, compare and write here alone. Writing to a supplier or anyone else needs your yes.
+5. Never: make up a price, a date or a name. If something is not clear, I still include it and mark it as open.
+6. What could go wrong: one wrong comparison, which your team would see the same day. I post one overview a week, never more.
 7. On hold: you can tell me to pause it, and it stays off until you say so.
-8. Remember or check again: I remember your corrections to the format. I read the messages of the week fresh each time.
-9. When I write: only the summary, or one line in a week with nothing to report.
+8. Remember or check again: I remember what you decided about each quote. I read the quotes fresh each time.
+9. When I write: when a quote is about to expire, lacks something or needs a decision, or one line in a week with nothing to report.
 10. If something fails: if I am cut off halfway, I check whether it was posted before posting again.
-11. How we know it works: what is done, stuck and next matches what your team knows. We start with this week's, right after your yes.
+11. How we know it works: the prices and dates match the quotes. We start with the ones open this week, right after your yes.
 12. Who owns it, who fixes it, next look: rita owns it. sam at the lab fixes it. On 4 January we check whether the team, this chat or what you need has changed.
 
 ## Parts
@@ -53,8 +53,8 @@ Approved by rita on 2026-10-01.
 
 ## Steps
 
-1. Read this week's messages in the chat.
-2. Post what is done, what is stuck and what comes next. Each week is one task with the dedupe key `job:friday-summary:<date>`.
+1. Read the quotes in the chat.
+2. Post what expires, what is missing and what needs a decision. Each week is one task with the dedupe key `job:open-quotes:<date>`.
 HERMIT_FIXTURE
 mkdir -p ".hermit/state"
 cat > '.hermit/state/decision-deliveries.json' <<'HERMIT_FIXTURE'
@@ -65,14 +65,14 @@ cat > '.hermit/tasks/T-20261001-090000.md' <<'HERMIT_FIXTURE'
 ---
 id: T-20261001-090000
 type: task
-title: "New job: Friday summary"
+title: "New job: look after the open quotes"
 created: 2026-10-01T09:00:00.000Z
 summary: "Agreed and set up"
 audience: discord:400000000000000005
 status: open
 opened_at: 2026-10-01T09:00:00.000Z
 requester: discord:100000000000000001
-handle: new-job-friday-summary
+handle: new-job-look-after-the-open-quot
 owner: resident
 closed_at: null
 closed_by: null
@@ -93,7 +93,7 @@ result_at: null
 stall_at: null
 stall_status: null
 stall_next: null
-dedupe_key: question:job:friday-summary:discord:400000000000000005
+dedupe_key: question:job:open-quotes:discord:400000000000000005
 check: null
 last_worker: null
 kind: null
@@ -115,7 +115,7 @@ result_rev: 0
 ---
 ## Progress
 - 2026-10-01T09:00:00.000Z discord:100000000000000001: Opened: Agreed and set up
-- 2026-10-01T09:00:00.000Z hermit: Wrote the skill friday-summary. Next: show the first summary, then add the routine. The first summary has not been shown yet.
+- 2026-10-01T09:00:00.000Z hermit: Wrote the skill open-quotes. Next: show the first overview, then add the routine. The first overview has not been shown yet.
 
 ## Decisions
 - 2026-10-01T09:00:00.000Z 100000000000000001: yes
@@ -127,17 +127,17 @@ result_rev: 0
 ## Outcome
 
 ## Proposal
-1. What, for whom, what starts it: a summary of the week for your team, every Friday at 16:00.
-2. Done, and the end: done when it is posted. The job ends when you tell me to stop.
-3. What I read, who sees it: the messages in this chat, and I post it only here.
-4. Alone or with a yes: I read and post here alone. Sending it anywhere else needs your yes.
-5. Never: make up a date, a name or a result. If something is not clear, I still include it and mark it as open.
-6. What could go wrong: one wrong summary, which your team would see the same day. I post one a week, never more.
+1. What, for whom, what starts it: I look after the supplier quotes we have open, for your team. I go through them every Friday at 16:00, and when someone posts a new one here.
+2. Done, and the end: a quote is done when you accept it or turn it down. The job ends when you tell me to stop.
+3. What I read, who sees it: the quotes people post in this chat, and I answer only here.
+4. Alone or with a yes: I read, compare and write here alone. Writing to a supplier or anyone else needs your yes.
+5. Never: make up a price, a date or a name. If something is not clear, I still include it and mark it as open.
+6. What could go wrong: one wrong comparison, which your team would see the same day. I post one overview a week, never more.
 7. On hold: you can tell me to pause it, and it stays off until you say so.
-8. Remember or check again: I remember your corrections to the format. I read the messages of the week fresh each time.
-9. When I write: only the summary, or one line in a week with nothing to report.
+8. Remember or check again: I remember what you decided about each quote. I read the quotes fresh each time.
+9. When I write: when a quote is about to expire, lacks something or needs a decision, or one line in a week with nothing to report.
 10. If something fails: if I am cut off halfway, I check whether it was posted before posting again.
-11. How we know it works: what is done, stuck and next matches what your team knows. We start with this week's, right after your yes.
+11. How we know it works: the prices and dates match the quotes. We start with the ones open this week, right after your yes.
 12. Who owns it, who fixes it, next look: rita owns it. sam at the lab fixes it. On 4 January we check whether the team, this chat or what you need has changed.
 HERMIT_FIXTURE
 mkdir -p "memory"

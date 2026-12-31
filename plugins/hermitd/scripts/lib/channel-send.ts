@@ -756,7 +756,7 @@ function sendDecisionNotice(hermitDir: string, notice: OperatorNotice, decision:
       sensitive: notice.sensitive || (!admin && text === notice.maintainer?.text && !!notice.maintainer.sensitive),
       maintainer: admin ? { text, sensitive: notice.maintainer?.sensitive } : undefined,
       kind: admin ? 'operator_question' : undefined,
-    }, admin ? null : pending.task.conversation, landed, admin ? chosenChats(hermitDir, pending.task, pending.decision) : up ? [conversationKey('discord', up)].filter(key => heldIn(hermitDir, key, [answerRight(pending.task)])) : undefined);
+    }, admin ? null : pending.task.conversation, landed, admin ? chosenChats(hermitDir, pending.task, pending.decision) : up ? [conversationKey('discord', up)].filter(key => heldIn(hermitDir, key, pending.decision.rights ?? [answerRight(pending.task)], pending.decision.reaches)) : undefined);
     if (result.relay) landed.push(...[result.relay, ...result.relay.also ?? []].map(chat => `${chat.channel}:${chat.chat_id}`));
     // A thread that refused it sent it to its parent, so that is where it is answered.
     const parent = result.client?.route === 'parent' ? up : null;

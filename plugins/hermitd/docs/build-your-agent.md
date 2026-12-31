@@ -42,17 +42,25 @@ For each new week, the operator archives the old notes first, then the reviewed 
 
 ## Build a job for a client
 
-A job is work the agent keeps doing for someone: "every Friday, a summary for my team", or "handle our supplier quotes". Someone asks for it in chat. The agent answers twelve questions about it, shows every answer, and starts only after a yes. A small job needs nothing from you. One that reaches outside the chat usually needs a login, a connection or a script first. To prepare such a job with a coding assistant, send it this prompt.
+A job is something the agent looks after for someone, such as "handle our supplier quotes": they say what, and it works out what that needs. Someone asks for it in chat. The agent answers twelve questions about it, shows every answer, and starts only after a yes. Work they spell out, such as "every Friday, tell us which deals are stuck", is a routine: any member asks for it, and the agent sets it up at once. A job that reaches outside the chat usually needs a login, a connection or a script first. To prepare such a job with a coding assistant, send it this prompt.
 
 > Help me prepare a job for a client's hermitd agent. Ask me first which agent folder it is, what the client wants done, and which actions leave the chat (emails, orders, payments). Read "Build a job for a client" in the hermitd docs and the twelve questions in the plugin's `skills/job/SKILL.md`. Then tell me which level each action needs: a yes each time, the call limit, or our own script. List the logins, connections and scripts that are missing and what each one unlocks. Build only what I approve, with invented names and a pretend tool, never a real send. Show me each limit refusing before we connect the real account. The client then asks for the job in chat, reads the twelve answers and approves them there.
 
-### Who can start one
+### Who can give one
 
-Operators approve their own jobs. A member's new job, and any change to it except its time, also waits for a yes from whoever runs the agent. Two [rights](config-reference.md#access-and-delivery) decide this, both held by operators by default: someone with `settings:learned-skills` needs no second yes, and someone with `answer:questions` gives it. The agent tells the member who decides, and that reply is the only message they get: with nobody named to run the agent, the question waits on the computer it runs on, and stays there even if you name someone later, unless the member asks again.
+Giving, changing and ending a job takes the [`job:manage`](config-reference.md#access-and-delivery) right, which operators hold by default. When a member asks, the agent agrees the job with them, then asks someone who holds the right, in the same chat when one of them may answer there. With nobody named and no other chat set for questions, it waits on the computer the agent runs on, and stays there even if you name someone later, unless the member asks again. Anyone in the job's chat can pause it. Whoever paused it, or someone with the right, starts it again. When the agent paused it, anyone in the chat can.
+
+To let a department lead decide jobs in their own chat, ask the agent or set this. A chat's list replaces the one for the whole agent, so it repeats `operators`:
+
+```json
+{"groups": {"finance_leads": ["slack:U2"]}, "chat_grants": {"slack:C7": {"job:manage": ["operators", "finance_leads"]}}}
+```
+
+A job gives no access. Name every connected tool that sends or pays in [`grants`](security.md#connected-tools): until then anyone who may ask for work can have the agent use it, also in a routine.
 
 To add your own questions to every new job, write them in `INSTRUCTIONS.md`, for example "For a new job, also answer: which cost centre pays for it?". They come after the twelve.
 
-The first real action outside the chat gets its own yes: the agent shows exactly what would go out, to whom and with which files. Only then does it add the routines and watches.
+The first real action outside the chat gets its own yes: the agent shows exactly what would go out, to whom and with which files. Only then does it add the routines and watches. A routine that sends something outside is shown the same way before it is added.
 
 ### Three levels of control
 

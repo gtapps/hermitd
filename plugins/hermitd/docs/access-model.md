@@ -98,7 +98,7 @@ The **place** is where the lab told the agent to send these questions, in `send.
 | Place | Where the question goes |
 |---|---|
 | Nothing set | The chat where the work was asked for, when someone there may answer. Otherwise the host. |
-| One or more chats | Those of them where someone may answer. With none, the host. |
+| One or more chats | Those of them where someone may answer. With none, the host. A question about a [job](build-your-agent.md#who-can-give-one) stays in the chat where it was asked for when `chat_grants` names who decides jobs there. |
 | `["host"]` | The host |
 
 - **Nobody may answer there.** A question never goes to a chat where nobody may answer it. It waits on the host, at session start and in `hermitd status`. Once someone is named, the agent asks it in the chosen chat within a day. With no place chosen it stays on the host. This goes by who holds the right that question takes: a settings change can wait on the host while other questions reach the chat. No chat hears that a question waits elsewhere.

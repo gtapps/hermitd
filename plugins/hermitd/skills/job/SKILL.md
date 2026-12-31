@@ -1,19 +1,19 @@
 ---
 name: job
-description: Take on, change or end work you keep doing for someone. Use for "every Friday do X", "handle X from now on", or changing or ending one. Not for a one-time reminder, an alert or a rule about replies here.
+description: Take on, change, pause or end work you look after. Use for "handle X from now on". Not for work they spell out, even repeated ("every Friday tell us X"), a reminder, an alert or a rule for replies here.
 ---
 
 # Job
 
 A skill says how to do something. A job is a skill someone counts on: twelve answers a person approved, then the steps. One job is one skill, however many routines, watches and tasks it has.
 
-These are not jobs: a one-time reminder or check (`/hermitd:later`), a plain alert (`/hermitd:watch`), a skill that is installed and not a job, on a schedule (`/hermitd:hermit-settings routines`), a one-off task, and a rule that only answers or tells someone in this chat. A reminder that repeats is a job. For "what are your jobs", follow [Standing work](../channel-responder/reference.md#standing-work).
+With a job they say what to look after, and you work out what it needs. When they say what to do, it is not a job, however often it repeats: work or a reminder that repeats (`/hermitd:hermit-settings routines`), a one-time reminder or check (`/hermitd:later`), a plain alert (`/hermitd:watch`), a one-off task, and a rule that only answers or tells someone in this chat. If you would decide by yourself what to tell or promise someone outside, it is a job. If you are still not sure, it is not. For "what are your jobs", follow [Standing work](../channel-responder/reference.md#standing-work).
 
-Write in the person's language, in words they use. On a channel turn, use the reply tool. With `create`, `start` or `change`, a saved question was answered: go to [save.md](save.md).
+Write in the person's language, in words they use. On a channel turn, use the reply tool. With `create`, `start` or `change`, a saved question was answered: go to [save.md](save.md). With `end`, go to § End: a yes there is the right.
 
 ## Questions
 
-Go through all of these for every job, big or small. The reasons are in [our article](https://dev.to/gtapps/building-a-persistent-agent-for-a-client-is-a-maintenance-job-1a46) and Anthropic's [guide to always-on agents](https://claude.com/resources/articles/building-always-on-agents); you do not need to open them.
+Go through all of these for every job. The reasons are in [our article](https://dev.to/gtapps/building-a-persistent-agent-for-a-client-is-a-maintenance-job-1a46) and Anthropic's [guide to always-on agents](https://claude.com/resources/articles/building-always-on-agents); you do not need to open them.
 
 1. **What do I deliver, for whom, and what starts it?** The result in one sentence, and the time, event or request that starts each piece of work.
 2. **When is one piece done, and when does the whole job end?** What finishes a piece, and a date, an event or their word for the job.
@@ -43,13 +43,17 @@ A login, a connection or a script is for the lab. Ask it one question that lists
 
 ## Change
 
-Go through all the questions again and find every answer the change touches. If that is only what they said, change it and offer to undo it. If it touches anything else, show those answers, old and new, say the rest stays, and wait for a yes on a task as above, with `"resume":"/hermitd:job change"` and only the changed answers. Then follow `change` in [save.md](save.md). Show all the answers again on the review date, when someone else takes over the job, or when they ask. Keep every word a person wrote. Check the right as in `create`, step 1, even when no question was needed. Only a new time is lighter: whoever may change the routine may move it, and you update the answer with it.
+Go through all the questions again and find every answer the change touches. If that is only what they said, change it and offer to undo it. If it touches anything else, show those answers, old and new, say the rest stays, and wait for a yes on a task as above, with `"resume":"/hermitd:job change"` and only the changed answers. Then follow `change` in [save.md](save.md). Show all the answers again on the review date, when someone else takes over the job, or when they ask. Keep every word a person wrote. Check the right as in `create`, step 1, even when no question was needed.
 
-To stop one part, such as follow-ups, switch off that routine or watch and update the answer. To pause the whole job, write `Status: paused` and switch off its routines and watches; going on again reverses both.
+To stop one part, such as follow-ups, switch off that routine or watch and update the answer.
+
+## Pause
+
+Anyone in the job's chat may pause it. In one edit, change only the line `Status: running` to `Status: paused by <channel>:<user id>`, with the id of whoever asked, then switch off its routines and watches. If that is refused, the line alone holds the job. That person, or someone who may manage jobs here, starts it again: reverse both. For anyone else, say who can. On a run nobody started, you may only pause or end a job: write `paused by agent` and say so in its chat, where anyone may start it again.
 
 ## End
 
-Their request is the yes. Work from the parts the skill lists:
+Check the right first, as in `create`, step 1. With it, their request is the yes. Without it, save and send that question with `"resume":"/hermitd:job end"`, offer to pause the job meanwhile, and stop. After a no, change nothing. Work from the parts the skill lists:
 
 1. Write `Status: stopped` in the skill first, so nothing acts while you do the rest.
 2. Switch off each routine and watch, cancel the review reminder, and remove the job's line from the chat's instructions.

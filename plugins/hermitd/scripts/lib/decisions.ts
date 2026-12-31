@@ -4,7 +4,7 @@ import path from 'node:path';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
 import { MAINTAINER_NEXT, readTaskInventory, readTasks, answerRight, askerDecides, decodeDecision, pendingDecision, requestedIn, type Task, type Decision } from './tasks';
-import { accessPolicy, destinationsFor, heldOn, isPerson, mayChange, questionChats } from './access';
+import { accessPolicy, destinationsFor, heldOn, isPerson, mayChange, questionChats, ruleFor } from './access';
 import { audienceVisible, recallScope } from './channel-auth';
 import { readSettledConfig } from './config-read';
 import { cachedChat, cachedParentChat, cachedThreadParent, directPerson } from './channel-chats';
@@ -146,12 +146,17 @@ export function requestChat(dir: string, task: Task, entry?: BudgetEntry): strin
   const chat = requestedIn(task);
   const config = readSettledConfig(dir);
   const policy = accessPolicy(config);
-  if (chat === null || Object.hasOwn(policy.send, 'operator_question') || (entry?.asked ? !entry.asked.some(key => partOf(dir, key, chat)) : entry?.told)) return null;
-  if (askerDecides(dir, task)) return chat;
+  if (chat === null || (entry?.asked ? !entry.asked.some(key => partOf(dir, key, chat)) : entry?.told)) return null;
   const { source, chat: chatId } = parseKey(chat);
+  const place = { source, conversation: chat, chatId, parent: cachedParentChat(dir, source, chatId) };
+  const { rights, reaches } = pendingDecision(task)!;
+  // The lab chose another chat for questions, but also who decides this one here. One it keeps on the host stays there.
+  const namedHere = !!rights?.every(right => ruleFor(config, policy, place, right).source === 'chat') && questionChats(config, policy).length > 0;
+  if (Object.hasOwn(policy.send, 'operator_question') && !namedHere) return null;
+  if (askerDecides(dir, task)) return chat;
   // Nobody else reads a chat that is private with the person who asked.
   if (directPerson(dir, source, chatId) !== null || (source === 'discord' && cachedChat(dir, chatId)?.type === 1)) return null;
-  return heldOn(config, policy, { source, conversation: chat, chatId, parent: cachedParentChat(dir, source, chatId) }, [answerRight(task)]) ? chat : null;
+  return heldOn(config, policy, place, rights ?? [answerRight(task)], reaches) ? chat : null;
 }
 
 /** Whether its two sends are spent on chats where nobody may answer it any more. */

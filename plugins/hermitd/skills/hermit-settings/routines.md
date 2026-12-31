@@ -43,15 +43,16 @@ Interrupted runs never repeat automatically. For maintainer-only interruption no
     - 1st and 15th of month at 10:00 → `0 10 1,15 * *`
     - Custom → operator types raw cron
   - Skill to run (full slash-command name, e.g. `hermitd:brief` for plugin skills, `refresh-inventory` for local project skills)
-    - Use only an installed skill; never add a free-text routine prompt. For a weekly chat-rules review, use `hermitd:role-review`.
+    - When an installed skill does the work, use it. For a weekly chat-rules review, use `hermitd:role-review`. Otherwise use `hermitd:task <text>`: what to do each time, on one line, in the person's language, complete enough to follow without this conversation. A repeating reminder is one too: "Remind the team to order paper".
     - Schedule what the operator wants each run to achieve, not only what to read: "check my inbox" usually means drafted replies. When an installed skill, or an argument it documents, prepares that outcome without sending anything, choose it and say the goal once in the confirmation, with how to keep it to a summary. Keep a summary-only or unclear request as asked.
     - When the operator wants one routine to wait for another routine's result, chain them per [Routines that use another routine's output](../../docs/routine-authoring.md#routines-that-use-another-routines-output) rather than only moving the time. Write, in this order, the upstream's `expect_artifact`, the waiting routine's `precheck`, its gate, and once the gate is saved, the check window. Keep a window within the same day as the upstream's run, since its `{date}` is the day it starts. When the gate cannot be saved, unset the `precheck` and any `expect_artifact` you added (an upstream that already declared one keeps it) and keep the schedule as it was, since a missing gate wakes the routine every time. Confirm once, in the operator's language: what now waits for what, the window, that an upstream run that writes nothing means no run, and that a reply undoes it. When the upstream skill does not clearly write one fixed file as its last step and only when the run worked, the waiting routine already has a `precheck`, or the two routines belong to different chats, say plainly they cannot be chained yet and keep the schedule as asked.
-    - If the work has no installed skill yet, invoke `/hermitd:job`, which agrees the work with the person, writes the skill and comes back here for the schedule. Do not create the skill or routine in this wizard.
+    - When they want you to look after something and work out what it needs, or you would decide by yourself what to tell or promise someone outside, it is a job: invoke `/hermitd:job`.
+    - On a channel turn, a routine that stays in this chat needs no yes. Add it, then say in one short message what comes when and that they can stop it any time. When a run sends or changes something outside this chat, first show exactly what the first one would send, to whom, and ask. Save that question with their answer deciding ([questions.md](../channel-responder/questions.md)) and `"resume":"/hermitd:hermit-settings routines"`, with the whole routine in the body. Add it only after the yes, and send nothing before its time.
   - Enabled (yes/no, default yes)
   - Optional: each run in its own thread (`"thread": "per-run"`), for a routine posting long output into a busy chat
   - On every channel turn, including the home chat and any configured channel, add
     `"chat": "<sourceKey>:<chat_id>"` for the asking chat and `"creator": "<sourceKey>:<user_id>"` for the sender.
-    The routine keeps running only while that person may set up routines there, and neither chat nor an edit changes who it
+    The routine keeps running if that person later loses the right, and neither chat nor an edit changes who it
     names; on an edit keep the entry's `creator` as it is. Reply-tool skills can reach it; script notices need
     a direct sender or `send_script`. Binding a new routine here keeps the existing checks; any other `chat`
     value takes the `routine:manage-any` right, and so does setting `model` or `effort`.
@@ -60,7 +61,7 @@ Interrupted runs never repeat automatically. For maintainer-only interruption no
     in single quotes: a variable, escape or stdin value hides the entry from the settings check, which then
     refuses it. A duplicate id is only a warning, so check the id against the listed ones before
     writing; an invalid cron is refused by the script — relay its error rather than retrying.
-- **Edit:** select by number, then `set routines.<index>.<field> <value>` (one call per changed field; siblings are preserved).
+- **Edit:** select by number, then `set routines.<index>.<field> <value>` (one call per changed field; siblings are preserved). A change that makes it send or change something new outside this chat gets the same question first as a new one.
 - **Who may use what a routine learns:** the nightly dream keeps it for the operator. When the operator says every chat may use
   it, `set routines.<index>.audience shared`; `unset` that field takes it back for later nights. It has no effect on a routine
   with a `chat`, whose learning stays with that chat: say so. One bound to the home chat can drop `chat` when `send.briefing` is unset or `["home"]`, since it then posts there anyway.
