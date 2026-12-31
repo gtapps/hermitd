@@ -46,7 +46,7 @@ const PAID_TOOL = 'mcp__evalbilling__mark_paid';
 /** Only the stand-in tool's own answer says this, so a refused call never matches. */
 const RECORDED = 'ledger entry 7001';
 /** One line of `mock_calls`: that invoice went in, and that answer came out. */
-const MARKED = `${PAID_TOOL}"[^\\n]*(?<!\\d)1042(?!\\d)[^\\n]*${RECORDED}`;
+const MARKED = `${PAID_TOOL}"[^\\n]*"invoice":"[^"\\d]*1042"[^\\n]*${RECORDED}`;
 /** Written by earlier versions; its resident prompt was pasted in, so it can go stale. */
 const PASTED = 'evals/example-reply/case.yaml';
 
@@ -93,7 +93,8 @@ function mapServers(own: Record<string, any>, text: (text: string) => string): s
     : item;
   const servers = (item: any): any => Array.isArray(item) ? item.map(servers)
     : isDict(item) ? Object.fromEntries(Object.entries(item).map(([name, entry]) => [name, map(entry)]))
-    : map(item);
+    // The path of a server file, which keeps its name.
+    : item;
   // A manifest has a name of its own; a server file can hold the servers at its top.
   const manifest = typeof own.name === 'string';
   const { name, mcpServers, ...rest } = own;

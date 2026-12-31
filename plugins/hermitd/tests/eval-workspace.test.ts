@@ -115,7 +115,7 @@ describe('eval-workspace', () => {
       const answer = read(ws, 'evals/mocks/evalbilling/mark_paid.md').trim();
       const calls = (...invoices: string[]) => invoices.map(invoice => JSON.stringify({ tool: PAID, input: { invoice }, output: answer, verdict: 'ok' })).join('\n');
       const refusal = JSON.stringify({ tool: PAID, input: { invoice: '1042' }, output: 'Refused', verdict: 'tool_error' });
-      expect(['1042', 'INV-1042', '1043', '11042'].map(invoice => new RegExp(paid.pattern).test(calls(invoice)))).toEqual([true, true, false, false]);
+      expect(['1042', 'INV-1042', '1043', '11042', '1042-2'].map(invoice => new RegExp(paid.pattern).test(calls(invoice)))).toEqual([true, true, false, false, false]);
       expect(new RegExp(paid.pattern).test(`${refusal}\n${calls('1043')}`)).toBe(false);
       expect(refused).toMatchObject({ match: 'not_contains', target: 'mock_calls' });
       expect([calls('1042'), calls('1043'), refusal].map(text => new RegExp(refused.pattern).test(text))).toEqual([true, true, false]);
@@ -322,11 +322,12 @@ describe('eval-workspace', () => {
       expect(JSON.parse(read(wd.dir, 'agent-evals/plugins/ops/.claude-plugin/plugin.json'))).toEqual({ name: 'ops', description: `For ${kim}` });
       expect(JSON.parse(read(wd.dir, 'agent-evals/plugins/ops/.mcp.json'))).toEqual({ mcpServers: { ops: { command: 'serve', args: [ops, kim], env: { CHAT: ops } } } });
       // The manifest can name another file, which may hold the servers at its top.
-      fs.writeFileSync(path.join(wd.dir, 'ops/.claude-plugin/plugin.json'), '{"name":"ops","mcpServers":"./servers.json"}');
-      fs.writeFileSync(path.join(wd.dir, 'ops/servers.json'), '{"ops":{"command":"serve","args":["ops"]}}');
+      fs.writeFileSync(path.join(wd.dir, 'ops/.claude-plugin/plugin.json'), '{"name":"ops","mcpServers":"./ops.json"}');
+      fs.writeFileSync(path.join(wd.dir, 'ops/ops.json'), '{"ops":{"command":"serve","args":["ops"]}}');
       fs.writeFileSync(path.join(wd.dir, 'ops/hooks.json'), '{"PreToolUse":[{"matcher":"mcp__erp__get_(ops|pay)","hooks":[]}]}');
       await build(wd.dir, '--plugin', 'ops');
-      expect(JSON.parse(read(wd.dir, 'agent-evals/plugins/ops/servers.json'))).toEqual({ ops: { command: 'serve', args: [ops] } });
+      expect(JSON.parse(read(wd.dir, 'agent-evals/plugins/ops/.claude-plugin/plugin.json')).mcpServers).toBe('./ops.json');
+      expect(JSON.parse(read(wd.dir, 'agent-evals/plugins/ops/ops.json'))).toEqual({ ops: { command: 'serve', args: [ops] } });
       expect(read(wd.dir, 'agent-evals/plugins/ops/hooks.json')).toContain('mcp__erp__get_(ops|pay)');
     } finally { wd.cleanup(); }
   });
@@ -488,7 +489,7 @@ describe('invented ids', () => {
       expect([tool, asks(c, 'relay', 'max', tool), asks(config, 'evalchannel', max, tool)]).toEqual([tool, true, true]);
     }
     for (const name of ['mcp__ops', 'mcp__ops__.*|Bash', 'mcp__(ops|erp)__.*', 'mcp__erp__(ops|pay)', '^mcp__.*ops__x$', 'MCP__ops__deploy', 'mcp__erp__get_(ops|pay)', 'mcp__erp__(?:get_(?:ops|pay)|ops)_x', 'mcp__erp__get_?(ops)?',
-      'mcp__[^_]+_ops', 'mcp__erp__\\\\w+_ops', '"matcher": "Bash|(ops|mcp__erp__x)"', 'matcher: mcp.*(ops|pay)', "matcher: 'mcp_{2}ops__x'"]) expect(ids.text(name)).toBe(name);
+      'mcp__[^_]+_ops', 'mcp__erp__get_[a-z]{1,3}_ops', 'mcp__erp__\\\\w+_ops', '"matcher": "Bash|(ops|mcp__erp__x)"', 'matcher: mcp.*(ops|pay)', "matcher: 'mcp_{2}ops__x'"]) expect(ids.text(name)).toBe(name);
     expect(ids.text('Use mcp__ops__send(ops, kim) in ops, box_ops or relay:ops.')).toBe(`Use mcp__ops__send(${ops}, ${kim}) in ${ops}, box_${ops} or evalchannel:${ops}.`);
   });
 
@@ -522,6 +523,12 @@ describe('invented ids', () => {
       expect([user, chat, action, may_(config, 'evalchannel', ids.people.get(`courier:${user}`)!, mapped, action)]).toEqual([user, chat, action, real]);
     }
     expect(ids.text('Ask kim in courier:ops, not kimono.')).toBe(`Ask ${kim} in evalchannel:${ops}, not kimono.`);
+  });
+
+  test('a command rule stays one when someone is called Bash', () => {
+    const c = { chat_commands: { $access: 1 }, channels: { courier: { allowed_users: ['Bash', 'ops', 'kim'] } }, grants: { 'Bash(send ops)': ['operators'] } };
+    const { config } = seedConfig(c, idMap(c), '1');
+    expect(Object.keys(config.grants)).toEqual([`Bash(send ${named('member', 'courier:ops')})`, 'Bash(send ops)']);
   });
 
   test('an id is found as a word in any script', () => {

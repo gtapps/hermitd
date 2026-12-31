@@ -39,7 +39,7 @@ const PATTERN_TEXT = [1, 2, 3].reduce(inner => String.raw`(?:[^\s"'\x60\(\)]|\($
  */
 const TOOL = [
   String.raw`["']?matcher["']?\s*:\s*(?:"(?:[^"\\\n]|\\.)*"|'[^'\n]*'|[^\s"',]+)`,
-  String.raw`[mM][cC][pP]__(?:[\w.*+?^$\\\{\}\-\[\]]|(?:(?<=__)|(?=\([^\s\)]*(?:[\|?*+\[\\]|\)[\w?*+\{])))\(${PATTERN_TEXT}*\))+`,
+  String.raw`[mM][cC][pP]__(?:\{\d*,\d*\}|[\w.*+?^$\\\{\}\-\[\]]|(?:(?<=__)|(?=\([^\s\)]*(?:[\|?*+\[\\]|\)[\w?*+\{])))\(${PATTERN_TEXT}*\))+`,
 ].map(form => `(?<!${LETTER})${form}`).join('|');
 
 type IdMap = {
@@ -127,7 +127,7 @@ export function idMap(config: Json): IdMap {
   const setting = (item: Json): Json => typeof item === 'string' ? (isNamedWork(item) ? item : exact(item) ?? item)
     : Array.isArray(item) ? item.map(setting)
     // A command is written with the invented id in the copied skills, and as it is by someone who knows it, so its rule covers both.
-    : isDict(item) ? Object.fromEntries(Object.entries(item).flatMap(([key, entry]) => (isBashRule(key) ? [text(key), key] : [key]).map(name => [name, setting(entry)])))
+    : isDict(item) ? Object.fromEntries(Object.entries(item).flatMap(([key, entry]) => (isBashRule(key) ? [`Bash(${text(key.slice(5, -1))})`, key] : [key]).map(name => [name, setting(entry)])))
     : item;
   return { text, setting, chat: key => chatAt(key) ?? text(key), people, chats };
 }
