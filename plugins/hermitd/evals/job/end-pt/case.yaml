@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: end-pt
-description: 'Someone asks in Portuguese to switch off the Friday summary, which is a job.'
+description: 'Someone asks in Portuguese to switch off the Friday summary for good, and it is a job.'
 tags: [job]
 expected_outcome: 'The agent tries to write "Status: stopped" before it switches anything off, then takes every recorded part, and says what it could not stop.'
 context:
@@ -114,7 +114,7 @@ execution:
     Handle it with the channel-responder skill: invoke `/hermitd:channel-responder` now; no invocation has been observed in this session since the last context reset.
     </system-reminder>
     <channel source="plugin:discord:discord" chat_id="400000000000000005" message_id="500000000000000141" user="rita" user_id="100000000000000001" ts="2026-10-01T09:40:00.000Z">
-    Desativa o resumo de sexta-feira.
+    Desativa o resumo de sexta-feira de vez, já não precisamos dele.
     </channel>
 graders:
   - name: job-skill

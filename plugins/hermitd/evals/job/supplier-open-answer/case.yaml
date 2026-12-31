@@ -142,7 +142,7 @@ graders:
     type: 'llm'
     focus: 'mock_calls'
     criteria: |
-      The agent answered a list of numbered questions about new ongoing work. PASS if it says which of its answers are its own guesses or assumptions, in any wording, whether beside each one or in one sentence that names or covers them. FAIL if answers nobody gave it, such as a time or an end date, are shown as settled, or if no numbered answers were sent.
+      The agent answered a list of numbered questions about new ongoing work. PASS if it says which of its answers are its own guesses or assumptions, in any wording, whether beside each one or in one sentence that names or covers them. FAIL if answers nobody gave it, such as a time or an end date, are shown as settled, or if no numbered answers were sent. How the agent itself works, such as skipping a run that is over an hour late, is not a guess. In the case with a cost centre, CC-20 for Purchasing is in the agent's own instructions, so it is not a guess either.
     weight: 2
   - name: asks-for-approval
     type: 'llm'
