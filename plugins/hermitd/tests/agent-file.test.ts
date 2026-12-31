@@ -244,21 +244,107 @@ describe('memory', () => {
     expect(settings(a, '.claude/settings.local.json').autoMemoryDirectory).toBe(a.at('my-notes'));
   });
 
+  describe('comes from the Claude folder the agent itself used', () => {
+    // `configDir` has the agent's notes and `other` has another profile's.
+    const profiles = (runtime?: object) => {
+      const a = agent();
+      const home = path.join(a.base, '.claude');
+      const other = path.join(a.base, 'other');
+      a.remember();
+      for (const [dir, note] of [[home, 'of the default\n'], [other, 'of the shell\n']]) {
+        a.remember(memoryDirFor(a.root, dir));
+        fs.writeFileSync(path.join(memoryDirFor(a.root, dir), 'MEMORY.md'), note);
+      }
+      if (runtime) a.write('.hermit/state/runtime.json', JSON.stringify(runtime));
+      const notes = (file: string) => { expect(a.restore(file).code).toBe(0); return fs.readFileSync(a.at('.hermit/memory/MEMORY.md'), 'utf8'); };
+      const create = (more = {}) => a.json(['backup', 'create', '--output', a.out], a.root, { CLAUDE_CONFIG_DIR: other, ...more });
+      return { a, home, other, notes, create };
+    };
+
+    test('the default one, whatever the shell has', () => {
+      const { a, home, other, notes, create } = profiles({ env_auth: false });
+      const made = create({ CLAUDE_CODE_PROJECT_DIR_NAME: 'x' });
+      expect(made).toMatchObject({ code: 0, memory: 'in the file', memory_from: memoryDirFor(a.root, home) });
+      expect(made.warnings.join()).toContain(`This shell uses the Claude folder ${other}, but the agent uses ${home}. The agent's was used.`);
+      expect(notes(made.file)).toBe('of the default\n');
+    });
+
+    test('a recorded one', () => {
+      const { a, notes, create } = profiles();
+      a.write('.hermit/state/runtime.json', JSON.stringify({ env_auth: false, config_dir: a.configDir }));
+      const made = create();
+      expect(made.memory_from).toBe(a.memory);
+      expect(made.warnings.join()).toContain(`but the agent uses ${a.configDir}`);
+      expect(notes(made.file)).toBe('a fact\n');
+    });
+
+    test("the shell's for an agent that never started, and with a warning when a start recorded none", () => {
+      for (const runtime of [undefined, { version: 1, runtime_mode: 'interactive' }]) {
+        const { a, other, notes, create } = profiles(runtime);
+        const made = create();
+        expect(made.memory_from).toBe(memoryDirFor(a.root, other));
+        expect(made.warnings.join().includes('has not recorded')).toBe(!!runtime);
+        expect(notes(made.file)).toBe('of the shell\n');
+      }
+    });
+
+    for (const [name, input, json] of [['Enter', '\r', false], ['yes', 'y\r', false], ['no', 'n\r', false], ['Ctrl-D', '\x04', false], ['--json', '', true]] as const) {
+      test(`in a terminal: ${name}`, async () => {
+        const { a, home, other, notes } = profiles({ env_auth: false });
+        const env: Record<string, string | undefined> = { ...process.env, HOME: a.base, CLAUDE_CONFIG_DIR: other };
+        delete env.HERMIT_RESIDENT;
+        let output = '';
+        let asked = 0;
+        const child = Bun.spawn([process.execPath, path.join(import.meta.dir, '../scripts/hermitd-cli.ts'), 'backup', 'create', '--output', a.out, ...(json ? ['--json'] : [])], {
+          cwd: a.root, env, timeout: 30_000,
+          terminal: { cols: 1000, data(terminal, bytes) {
+            output += Buffer.from(bytes).toString();
+            if (!asked && output.includes('[Y/n]')) { asked++; terminal.write(input); }
+          } },
+        });
+        expect(await child.exited).toBe(0);
+        child.terminal?.close();
+        expect(asked).toBe(json ? 0 : 1);
+        const files = fs.readdirSync(a.out);
+        if (name === 'no' || name === 'Ctrl-D') {
+          expect(output).toContain('Stopped, nothing was made.');
+          expect(files).toEqual([]);
+          return;
+        }
+        if (!json) expect(output).toContain(`This shell uses the Claude folder ${other}, but the agent uses ${home}.`);
+        expect(output).toContain(memoryDirFor(a.root, home));
+        expect(notes(path.join(a.out, files[0]))).toBe('of the default\n');
+      });
+    }
+  });
+
   test('an agent without notes gets its memory folder too', () => {
     const a = agent();
     expect(a.restore(a.create().file).memory).toBe('no notes yet. New ones go to .hermit/memory');
     expect(settings(a, '.claude/settings.local.json').autoMemoryDirectory).toBe(a.at('.hermit/memory'));
   });
 
-  test('one outside the agent is said on both sides, and its setting is not changed', () => {
+  test('one outside the agent is said on both sides, and new notes go in its own', () => {
     const a = agent();
     const dir = path.join(a.base, 'shared-notes');
     a.remember(dir);
     a.write('.claude/settings.local.json', JSON.stringify({ autoMemoryDirectory: dir }));
+    a.write('.hermit/memory-mirror/memory/old.md', 'old\n');
     const made = a.create();
     expect(made.memory).toContain(dir);
-    expect(a.restore(made.file).memory).toContain('not restored');
-    expect(settings(a, '.claude/settings.local.json')).toEqual({ autoMemoryDirectory: dir });
+    // An old saved copy is not what the agent knew.
+    expect(a.restore(made.file).memory).toBe(`not in the file: the notes were in ${dir}, outside the agent's folder. New ones go to .hermit/memory. Copy the old ones there before you start the agent`);
+    expect(settings(a, '.claude/settings.local.json').autoMemoryDirectory).toBe(a.at('.hermit/memory'));
+    expect(fs.existsSync(a.at('.hermit/memory-mirror/memory/old.md'))).toBe(true);
+  });
+
+  test('a folder outside that only the old machine had set is replaced too', () => {
+    const a = agent();
+    const dir = path.join(a.base, 'shared-notes');
+    a.remember(dir);
+    fs.writeFileSync(path.join(a.configDir, 'settings.json'), JSON.stringify({ autoMemoryDirectory: dir }));
+    expect(a.restore(a.create().file).memory).toContain(dir);
+    expect(settings(a, '.claude/settings.local.json').autoMemoryDirectory).toBe(a.at('.hermit/memory'));
   });
 
   test('empty memory falls back to the saved copy, and a taken folder is not written over', () => {

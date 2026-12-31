@@ -201,7 +201,7 @@ To have a coding assistant do it, open one on the machine and send:
 Move or restore my hermitd agent with one backup file, following https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/backup.md#one-file-with-everything. First ask me whether to make the file or bring an agent back from one, and which agent, file and new folder. Add --json to the hermitd commands, run the check after each step, and stop when one fails: `next` in the answer says what to do. Hand me the steps marked "a person". The file can hold sign-ins, keys and conversations: never print what is in it. Finish with hermitd doctor.
 ```
 
-The commands never ask a question. With `--json` they print one object: what was done, `left_out`, `warnings` and the steps in `next`. On a failure they exit with 1, change nothing, and `error`, `detail` and `next` say what to do. They run on the host, and the agent itself is refused.
+With `--json` the commands never ask a question, and print one object: what was done, `left_out`, `warnings` and the steps in `next`. On a failure they exit with 1, change nothing, and `error`, `detail` and `next` say what to do. They run on the host, and the agent itself is refused.
 
 ### Make the file
 
@@ -212,7 +212,7 @@ The commands never ask a question. With `--json` they print one object: what was
    hermitd backup create <name> --output <folder> --json
    ```
 
-   Check: `"status":"created"`. The file was unpacked and compared before it got its name. Read `memory`, `left_out` and `warnings`.
+   Check: `"status":"created"`. The file was unpacked and compared before it got its name. Read `memory`, `memory_from`, `left_out` and `warnings`. The notes come from the Claude folder the agent itself uses. In a terminal without `--json`, it asks once when your shell uses another one.
 3. **To move, stop the old agent (a person):** `hermitd stop <name>`.
 4. **Copy the file to a private place on the other machine (a person decides where)**, for example with `scp`.
 
@@ -244,14 +244,14 @@ What the host keeps elsewhere has to be set up again, such as `hermitd credproxy
    cd <new folder> && claude plugin install hermitd --marketplace gtapps/hermitd --scope project && hermitd install
    ```
 
-   Check: `ls .hermit/bin/hermitd-start` in the new folder finds the file, and `memory` in the answer says `restored`, or `no notes yet` for an agent without any.
+   Check: `ls .hermit/bin/hermitd-start` in the new folder finds the file, and `memory` in the answer says `restored`, `no notes yet` for an agent without any, or the outside folder to copy the notes from.
 3. **Do the steps it printed, in order:** the other plugins, what only the old host had, the sign-in (a person), the start.
 
    Check: `hermitd status` says it is running.
 4. **Check the whole:** `hermitd doctor --full`, and ask the agent about something it should remember. End a pause with `.hermit/bin/hermitd-pause off`.
 5. **Confirm the rest (a person).** Approvals, access, reminders and open tasks are as they were on the date of the file.
 
-The restored memory is in the agent's folder, in `.hermit/memory/`, and so are the first notes of an agent that had none, so a Docker volume no longer holds it. A folder the lab chose inside the agent's stays where it was. See [Memory in another folder](#memory-in-another-folder).
+The restored memory is in the agent's folder, in `.hermit/memory/`, and so are the first notes of an agent that had none, so a Docker volume no longer holds it. A folder the lab chose inside the agent's stays where it was. Notes kept in a folder outside the agent's are not in the file: copy them to `.hermit/memory/` before the start. On the same machine, to keep using that outside folder, set `autoMemoryDirectory` in `.claude/settings.local.json` to it again by hand. See [Memory in another folder](#memory-in-another-folder).
 
 ## Restore
 

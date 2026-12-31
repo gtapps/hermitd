@@ -19,8 +19,10 @@ import { dockerFolder, runningAgents } from './lib/docker-folder';
 import { isDockerProject } from './lib/host-registry';
 import { writeFileAtomic } from './lib/md-write';
 import { isPaused } from './lib/pause';
+import { readRuntimeState, sessionConfigDir } from './lib/runtime';
 import { defaultConfigDir } from './lib/setup-token';
 import { MIN_FREE_FOR_OWN, NEVER_LINKS, collectAgent, privateDir, type CollectedMemory, type LeftOut } from './lib/snapshot';
+import { UPDATE_PROMPT_TIMEOUT_MS, askTerminal, askWithTimeout } from './lib/terminal-prompt';
 import { utcISOStamp } from './lib/time';
 
 const FORMAT = 1;
@@ -290,6 +292,7 @@ function contents(m: Manifest, agent: string) {
   return {
     name: m.name, folder: m.folder, created_at: m.created_at, plugin_version: m.plugin_version, docker: m.docker,
     files: m.files.length, memory: memoryText(m.memory, !!m.memory.path && hasMemory(path.join(agent, m.memory.path))),
+    memory_from: m.memory.dir,
     left_out: m.left_out,
     warnings,
   };
@@ -307,6 +310,7 @@ function contentLines(c: ReturnType<typeof contents>): string[] {
   const reasons = [...new Set(c.left_out.map(({ reason }) => reason as string))];
   return [
     `  Agent: ${plain(c.name)}, ${c.files} files, as of ${plain(c.created_at)}`, `  Memory: ${c.memory}`,
+    ...(c.memory_from ? [`  Claude Code's folder for it: ${plain(c.memory_from)}`] : []),
     ...reasons.map(reason => `  Left out, ${LEFT_OUT_TEXT[reason] ?? plain(reason)}: ${short(c.left_out.filter(e => e.reason === reason).map(e => e.path))}`),
     ...c.warnings.map(text => `  Warning: ${text}`),
   ];
@@ -315,7 +319,29 @@ function contentLines(c: ReturnType<typeof contents>): string[] {
 interface Context { cwd: string; root: string }
 type Answer = { json: object; lines: string[]; next: Step[] };
 
-function create(project: string, output: string | undefined, { cwd, root }: Context): Answer {
+/**
+ * The environment that finds the notes: the Claude config folder the agent's own session used, whatever this shell uses.
+ * Null when the person at the terminal says no.
+ */
+async function agentConfigDir(project: string, json: boolean): Promise<{ env: NodeJS.ProcessEnv; warning?: string } | null> {
+  const shell = defaultConfigDir();
+  const runtime = readRuntimeState(path.join(project, '.hermit/state'));
+  const recorded = sessionConfigDir(runtime.kind === 'ok' ? runtime.data : null);
+  if (recorded === undefined) {
+    return { env: {}, ...(runtime.kind === 'missing' ? {} : { warning: `The agent has not recorded which Claude folder it uses, so this shell's was used: ${plain(shell)}. Check that it is the agent's.` }) };
+  }
+  const dir = recorded ?? path.join(os.homedir(), '.claude');
+  // The session recorded its project folder name too, so this shell's does not count.
+  const env = { CLAUDE_CONFIG_DIR: recorded ?? undefined, CLAUDE_CODE_PROJECT_DIR_NAME: undefined };
+  const real = (at: string) => fs.existsSync(at) ? fs.realpathSync(at) : path.resolve(at);
+  if (real(dir) === real(shell)) return { env };
+  const differ = `This shell uses the Claude folder ${plain(shell)}, but the agent uses ${plain(dir)}.`;
+  if (json || !process.stdin.isTTY || !process.stdout.isTTY) return { env, warning: `${differ} The agent's was used.` };
+  const answer = await askWithTimeout(signal => askTerminal(`${differ}\nUse the agent's folder? [Y/n] `, signal), UPDATE_PROMPT_TIMEOUT_MS);
+  return typeof answer === 'string' && /^(y|yes)?$/i.test(answer.trim()) ? { env } : null;
+}
+
+async function create(project: string, output: string | undefined, { cwd, root }: Context, json: boolean): Promise<Answer | null> {
   const name = path.basename(project).replace(/[^\p{L}\p{N}._-]/gu, '-').replace(/^[.-]+/, '') || 'agent';
   const again = 'Pass a folder outside any agent and any Git repository, for example `--output ~`.';
   const asked = output === undefined ? cwd : path.resolve(cwd, output);
@@ -332,6 +358,8 @@ function create(project: string, output: string | undefined, { cwd, root }: Cont
     catch (error: any) { throw new Refusal('docker_unavailable', error.message, 'Start Docker, then run the same command again.'); }
     if (!running) throw new Refusal('not_running', "The agent is not running. Its memory is in a Docker volume that only the running container shows.", `cd ${quote(project)} && hermitd start`);
   }
+  const config = docker ? undefined : await agentConfigDir(project, json);
+  if (config === null) return null;
   const work = workFolder(folder);
   try {
     const file = path.join(work, 'file.tar.gz');
@@ -339,13 +367,11 @@ function create(project: string, output: string | undefined, { cwd, root }: Cont
     let result: ReturnType<typeof spawnSync>;
     try {
       const stdio = ['ignore', fd, 'pipe'] as any;
-      if (docker) {
+      if (!config) {
         result = spawnSync('bash', [path.join(root, 'scripts/hermitd-docker.sh'), 'run', 'agent-file', 'collect'], { cwd: project, env: { ...process.env, PWD: dockerFolder(project) ?? project }, stdio, encoding: 'utf8' });
       } else {
-        // The memory is where the agent's own session has it, whatever this shell uses.
-        const configDir = readJson(path.join(project, '.hermit/state/runtime.json'))?.config_dir;
         result = spawnSync(process.execPath, [import.meta.path, 'collect', project], { cwd: '/', stdio, encoding: 'utf8',
-          env: { ...process.env, BUN_OPTIONS: '--config=/dev/null --no-env-file', ...(typeof configDir === 'string' && configDir ? { CLAUDE_CONFIG_DIR: configDir } : {}) } });
+          env: { ...process.env, BUN_OPTIONS: '--config=/dev/null --no-env-file', ...config.env } });
       }
     } finally { fs.closeSync(fd); }
     if (result.status !== 0) {
@@ -358,6 +384,7 @@ function create(project: string, output: string | undefined, { cwd, root }: Cont
     }
     const check = path.join(work, 'check');
     const c = contents(unpack(file, check), path.join(check, 'agent'));
+    if (config?.warning) c.warnings.push(config.warning);
     const size = fs.statSync(file).size;
 
     const stamp = c.created_at.replace(/[-:]/g, '');
@@ -416,7 +443,6 @@ function verify(arg: string, { cwd }: Context): Answer {
 
 /** Puts the memory in the restored folder and points Claude Code to it. Returns what to say. */
 function placeMemory(agent: string, target: string, m: Manifest): string {
-  if (m.memory.where === 'outside') return `not restored: it was in ${plain(String(m.memory.dir))}, outside the agent's folder. Bring that folder back yourself`;
   const noteFolder = (rel: string | null): rel is string => rel !== null && fs.statSync(path.join(agent, rel), { throwIfNoEntry: false })?.isDirectory() === true && hasMemory(path.join(agent, rel));
   const archived = m.memory.path;
   const free = () => {
@@ -433,7 +459,7 @@ function placeMemory(agent: string, target: string, m: Manifest): string {
   let from = '';
   if (noteFolder(archived)) memory = m.memory.in_place ? archived : move(archived);
   // Only for memory in Claude Code's own place: in a folder the lab chose, an older copy would replace a fresh start.
-  else if (m.memory.where !== 'agent' && noteFolder(MIRROR)) { memory = move(MIRROR); from = ', from the copy the nightly save kept'; }
+  else if (!['agent', 'outside'].includes(m.memory.where) && noteFolder(MIRROR)) { memory = move(MIRROR); from = ', from the copy the nightly save kept'; }
   else {
     // Nothing to remember yet. What comes later still goes in the agent's folder: where the lab chose, else in the usual place.
     const chosen = m.memory.where === 'agent' && m.memory.dir ? path.posix.relative(m.folder, m.memory.dir) : '';
@@ -460,6 +486,7 @@ function placeMemory(agent: string, target: string, m: Manifest): string {
     write(MAIN_SETTINGS, main);
   }
   if (noteFolder(memory)) return `restored, in ${plain(memory)}${from}`;
+  if (m.memory.where === 'outside') return `not in the file: the notes were in ${plain(String(m.memory.dir))}, outside the agent's folder. New ones go to ${plain(memory)}. Copy the old ones there before you start the agent`;
   return `${m.memory.where === 'shared' ? 'not in the file, because Claude Code shared it with other folders' : 'no notes yet'}. New ones go to ${plain(memory)}`;
 }
 
@@ -533,7 +560,7 @@ const USAGE: Record<string, string> = {
 };
 
 /** `command` on the arguments a person typed. `project` finds the agent, and takes its name from the arguments. */
-export function agentFile(command: string | undefined, args: string[], { cwd, root }: { cwd: string; root: string }, project: (args: string[]) => string): number {
+export async function agentFile(command: string | undefined, args: string[], { cwd, root }: { cwd: string; root: string }, project: (args: string[]) => string): Promise<number> {
   const json = args.includes('--json');
   try {
     const usage = () => new Refusal('usage', `Usage: ${USAGE[command!] ?? 'hermitd backup create|verify'}`, `hermitd ${command === 'restore' ? 'restore' : 'backup'} --help`);
@@ -557,7 +584,9 @@ export function agentFile(command: string | undefined, args: string[], { cwd, ro
       let dir: string;
       try { dir = project(rest); }
       catch (error: any) { throw new Refusal('no_agent', error.message, 'Run `hermitd list` for the names, and pass one, or run the command in the agent\'s folder.'); }
-      answer = create(dir, value, context);
+      const made = await create(dir, value, context, json);
+      if (!made) { console.log('[hermit] Stopped, nothing was made.'); return 0; }
+      answer = made;
     } else answer = command === 'verify' ? verify(rest[0], context) : restore(rest[0], value!, context);
     if (json) printJson({ ...answer.json, next: answer.next });
     else {
