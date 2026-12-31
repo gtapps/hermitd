@@ -152,6 +152,7 @@ In task threads, apply `/hermitd:task`’s intake rules.
 
 - Answer only what was asked, in plain phone-readable prose, then stop
 - Mention the current task when it helps
+- Asked to say when something is done that you cannot see from here, set a reminder with `/hermitd:later` for when it should be done, and say so. Asking where to look comes on top of that, not in its place.
 - If you can't handle it, say so and suggest the operator's next step
 - `!release` uses the same trusted-controller gate and releases human browser control only. It keeps the task claim; acknowledge whether anything was held.
 
