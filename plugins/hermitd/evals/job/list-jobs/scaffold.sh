@@ -110,6 +110,8 @@ Hello,
 
 Please quote 200 brackets in aluminium 6082, as in the attached drawing D-1042, revision B. We need the unit price, the tooling cost, the delivery time and how long the quote is valid.
 
+Please quote the brackets without anodising; that is done elsewhere.
+
 The drawing gives no tolerance for the 8 mm holes. Please say which one you assume.
 
 Rita, Purchasing
