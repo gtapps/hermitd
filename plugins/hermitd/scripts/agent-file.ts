@@ -200,8 +200,8 @@ function manifestIn(dir: string): Manifest {
   }
   for (const { path: rel } of m.folders) folders.add(rel);
   if (![...seen].every(rel => folders.has(path.posix.dirname(rel)))) throw damaged('its manifest.json has a path beneath something that is not a folder');
-  if (!folders.has('.hermit') || m.links.some(({ path: rel }) => NEVER_LINKS.includes(rel))) throw damaged('it does not hold an agent, or has a link where a folder must be');
-  if (memory.path !== null && !folders.has(memory.path)) throw damaged('the memory it names is not in it');
+  if (!m.files.some(({ path: rel }) => rel === '.hermit/config.json') || m.links.some(({ path: rel }) => NEVER_LINKS.includes(rel))) throw damaged('it does not hold an agent, or has a link where a folder must be');
+  if (memory.path !== null && !(folders.has(memory.path) && (memory.in_place ? memory.where === 'agent' : /^claude-memory(?:-copy)*$/.test(memory.path)))) throw damaged('its memory is not where it says');
   return m;
 }
 
@@ -302,7 +302,7 @@ const short = (paths: string[]) => paths.slice(0, 10).map(plain).join(', ') + (p
 
 const LEFT_OUT_TEXT: Record<string, string> = {
   can_be_installed_again: 'installs and caches', helper_checkout: 'helper checkouts', git_history: 'Git history of a folder in the agent', own_repository: 'projects with their own repository',
-  over_100_mb: 'files over 100 MB', not_a_file: 'sockets and other special files', claude_sign_in: 'the Claude sign-in', claude_transcripts: "Claude Code's transcripts",
+  over_100_mb: 'files over 100 MB', not_a_file: 'sockets and other special files', broken_link: 'links that lead nowhere', claude_sign_in: 'the Claude sign-in', claude_transcripts: "Claude Code's transcripts",
   nightly_copies: 'the nightly private copies', git_in_another_folder: 'Git history kept in another folder', git_borrows_objects: 'Git history that needs another repository',
 };
 
@@ -432,7 +432,8 @@ function placeMemory(agent: string, target: string, m: Manifest): string {
   let memory: string;
   let from = '';
   if (noteFolder(archived)) memory = m.memory.in_place ? archived : move(archived);
-  else if (noteFolder(MIRROR)) { memory = move(MIRROR); from = ', from the copy the nightly save kept'; }
+  // Only for memory in Claude Code's own place: in a folder the lab chose, an older copy would replace a fresh start.
+  else if (m.memory.where !== 'agent' && noteFolder(MIRROR)) { memory = move(MIRROR); from = ', from the copy the nightly save kept'; }
   else {
     // Nothing to remember yet. A folder the lab chose still needs its new path, also when nothing made it so far.
     const chosen = m.memory.where === 'agent' && m.memory.dir ? path.posix.relative(m.folder, m.memory.dir) : '';

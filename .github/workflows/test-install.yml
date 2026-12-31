@@ -185,8 +185,6 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
-    env:
-      CLAUDE_CONFIG_DIR: ${{ runner.temp }}/cfg
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -216,6 +214,8 @@ jobs:
           done
 
       - name: Restore it with the installer
+        env:
+          CLAUDE_CONFIG_DIR: ${{ runner.temp }}/cfg
         run: |
           set -euo pipefail
           bash "$GITHUB_WORKSPACE/scripts/install.sh" restore "$RUNNER_TEMP/files/agent.tar.gz" "$RUNNER_TEMP/new" 2>&1 | tee "$RUNNER_TEMP/out.txt"

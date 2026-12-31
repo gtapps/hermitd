@@ -127,6 +127,33 @@ describe('what goes in', () => {
     expect(fs.existsSync(a.at('.hermit/memory/MEMORY.md'))).toBe(true);
   });
 
+  test('also of a config folder in the agent that its session does not use, but not a file of another program', () => {
+    const a = agent();
+    for (const name of ['.credentials.json', 'projects/id/chat.jsonl', 'backups/.claude.json.backup']) a.write(`.claude/${name}`, '{}');
+    for (const name of ['.claude.json', 'history.jsonl', 'projects/id/chat.jsonl', 'settings.json']) a.write(`second/${name}`, '{}');
+    a.write('tool/.credentials.json', '{}');
+    a.write('.hermit/state/runtime.json', JSON.stringify({ config_dir: a.configDir }));
+    const made = a.json(['backup', 'create', '--output', a.out], a.root, { CLAUDE_CONFIG_DIR: path.join(a.root, '.claude') });
+    expect(made.left_out).toContainEqual({ path: '.claude/.credentials.json', reason: 'claude_sign_in' });
+    a.restore(made.file);
+    expect(fs.readdirSync(a.at('.claude'))).toEqual(['settings.json']);
+    expect(fs.readdirSync(a.at('second'))).toEqual(['settings.json']);
+    expect(fs.existsSync(a.at('tool/.credentials.json'))).toBe(true);
+  });
+
+  test('a link that leads nowhere is kept, or named where a restore needs the real thing', () => {
+    const a = agent();
+    fs.rmSync(path.join(a.root, '.env'));
+    fs.symlinkSync('/nowhere/env', path.join(a.root, '.env'));
+    fs.symlinkSync('/nowhere/settings', path.join(a.root, '.claude/settings.local.json'));
+    fs.mkdirSync(path.dirname(a.memory), { recursive: true });
+    fs.symlinkSync('/nowhere/memory', a.memory);
+    const made = a.create();
+    expect(made.left_out.map((e: any) => `${e.path} ${e.reason}`).sort()).toEqual(['.claude/settings.local.json broken_link', 'claude-memory broken_link']);
+    expect(a.restore(made.file).code).toBe(0);
+    expect(fs.readlinkSync(a.at('.env'))).toBe('/nowhere/env');
+  });
+
   test('Git that lives or borrows elsewhere is left out and said', () => {
     for (const make of [
       (a: Agent) => a.write('.git', 'gitdir: /nowhere\n'),
@@ -197,6 +224,15 @@ describe('memory', () => {
       expect(settings(a, rel).model).toBe('x');
       if (rel.startsWith('.hermit')) expect(settings(a, rel)).toEqual({ model: 'x' });
     }
+  });
+
+  test('an empty folder the lab chose is not filled from an older copy', () => {
+    const a = agent();
+    fs.mkdirSync(path.join(a.root, 'chosen'));
+    a.write('.claude/settings.local.json', JSON.stringify({ autoMemoryDirectory: path.join(a.root, 'chosen') }));
+    a.write('.hermit/memory-mirror/memory/MEMORY.md', 'old\n');
+    expect(a.restore(a.create().file).memory).toBe('no notes yet, in chosen');
+    expect(fs.existsSync(a.at('.hermit/memory-mirror/memory/MEMORY.md'))).toBe(true);
   });
 
   test('a chosen folder that nothing made yet gets its new path', () => {

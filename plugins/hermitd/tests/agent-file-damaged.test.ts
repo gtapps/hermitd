@@ -91,6 +91,11 @@ describe('a file that is not as it was made', () => {
     refused(tamper(a, file, (_, m) => { m.memory = { path: '../..', in_place: true, where: 'agent', dir: '/x' }; }));
     refused(tamper(a, file, (_, m) => { m.files = 'x'; }));
     refused(tamper(a, file, (_, m) => { m.memory = {}; }));
+    refused(tamper(a, file, (_, m) => { m.memory = { path: '.hermit', in_place: false, where: 'default', dir: null }; }));
+    refused(tamper(a, file, (dir, m) => {
+      fs.rmSync(path.join(dir, 'agent/.hermit/config.json'));
+      m.files = m.files.filter((e: any) => e.path !== '.hermit/config.json');
+    }));
     refused(tamper(a, file, (_, m) => { m.format = 2; }), 'newer_format');
   });
 

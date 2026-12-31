@@ -37,7 +37,7 @@ export function ownPaths(root: string): string[] {
 }
 
 /** Claude Code's own state file, which holds its sign-in and the keys of MCP servers, and the copies it makes of it. */
-const CLAUDE_STATE_RE = /^\.claude\.json(?![a-z0-9])/i;
+export const CLAUDE_STATE_RE = /^\.claude\.json(?![a-z0-9])/i;
 
 // Refusal screen, not a secret boundary — see docs/backup.md. Filename shapes
 // only: `*TOKEN*`-style content globs were removed from deny-patterns.json as

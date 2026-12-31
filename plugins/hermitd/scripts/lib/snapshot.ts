@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { LEFTOVER_DIRS, STATE, WORKTREES, claudeFiles, ownPaths } from './backup';
+import { CLAUDE_STATE_RE, LEFTOVER_DIRS, STATE, WORKTREES, claudeFiles, ownPaths } from './backup';
 import { memoryLocation, transcriptPathKey } from './cc-compat';
 import { copyLog } from './channel-log';
 import { TOKEN_FILENAME } from './setup-token';
@@ -62,11 +62,21 @@ export function latestSnapshot(configDir: string, root: string): string | null {
 
 /** Why a path is not in the backup file. */
 export type LeftOutReason = 'can_be_installed_again' | 'helper_checkout' | 'git_history' | 'own_repository' | 'over_100_mb'
-  | 'not_a_file' | 'claude_sign_in' | 'claude_transcripts' | 'nightly_copies' | 'git_in_another_folder' | 'git_borrows_objects';
+  | 'not_a_file' | 'broken_link' | 'claude_sign_in' | 'claude_transcripts' | 'nightly_copies' | 'git_in_another_folder' | 'git_borrows_objects';
 export interface LeftOut { path: string; reason: LeftOutReason }
 
 /** Real folders and files in the backup file, also when the agent has a link there: a restore changes what is in them. */
-export const NEVER_LINKS = ['.hermit', '.claude', STATE, '.hermit/bin', '.hermit/memory-mirror', '.hermit/memory-mirror/memory', '.hermit/claude-settings.json', '.claude/settings.local.json'];
+export const NEVER_LINKS = ['.hermit', '.hermit/config.json', '.claude', STATE, '.hermit/bin', '.hermit/memory-mirror', '.hermit/memory-mirror/memory', '.hermit/claude-settings.json', '.claude/settings.local.json'];
+
+/** What a Claude Code config folder may not put in the file, by name, or null when `dir` is not one. An agent can hold more than the one it uses. */
+function claudeConfigFiles(dir: string, names: string[]): Map<string, LeftOutReason> | null {
+  const signIn = names.filter(name => name === '.credentials.json' || name === TOKEN_FILENAME || CLAUDE_STATE_RE.test(name));
+  const chats = names.filter(name => name === 'projects' || name === 'history.jsonl');
+  // Another program can have a `.credentials.json` too.
+  if (!signIn.length || (!chats.length && path.basename(dir) !== '.claude')) return null;
+  return new Map<string, LeftOutReason>([...signIn.map(name => [name, 'claude_sign_in'] as const), ...chats.map(name => [name, 'claude_transcripts'] as const),
+    ['backups', 'claude_sign_in'], ['hermit-backups', 'nightly_copies']]);
+}
 
 /** Collects entries under an agent's folder. `file` is for the backup file: it follows NEVER_LINKS and says what it leaves out. */
 function walker(root: string, configDir: string, file: boolean) {
@@ -84,6 +94,9 @@ function walker(root: string, configDir: string, file: boolean) {
       }
     }
   }
+  const names = fs.readdirSync(root);
+  let memory = 'claude-memory';
+  while (names.includes(memory)) memory += '-copy';
   const entries: Entry[] = [];
   const skipped: string[] = [];
   const leftOut: LeftOut[] = [];
@@ -108,20 +121,24 @@ function walker(root: string, configDir: string, file: boolean) {
         // A project the agent works on has its own history.
         if (!own && names.includes('.git')) { leave('own_repository'); return; }
         entries.push({ src, rel, stat, own });
+        for (const [name, reason] of (file && !all && claudeConfigFiles(src, names)) || []) skipFiles.set(path.join(src, name), reason);
         for (const name of names) walk(path.join(src, name), `${rel}/${name}`, own, all);
       } else if (!own && stat.isFile() && stat.size > LARGE_BYTES) leave('over_100_mb');
       else if (stat.isFile() || stat.isSymbolicLink()) entries.push({ src, rel, stat, own });
       else leave('not_a_file');
     } catch (e: any) {
+      if (file && e?.code === 'ENOENT' && fs.lstatSync(from, { throwIfNoEntry: false })?.isSymbolicLink()) {
+        // Kept as it is, unless a restore needs a real file or folder there.
+        if (rel === memory || NEVER_LINKS.includes(rel)) leave('broken_link');
+        else entries.push({ src: from, rel, stat: fs.lstatSync(from), own });
+        return;
+      }
       // A file can go away while the agent runs. A name that is not UTF-8 lost bytes in decoding, so it looks gone.
       if (e?.code !== 'ENOENT' || rel.includes('\uFFFD')) skipped.push(rel);
     }
   };
 
-  const names = fs.readdirSync(root);
   const known = [...ownPaths(root), 'CLAUDE.local.md', '.claude.local', ...names.filter(name => /^\.env(?:\..+)?$/.test(name))];
-  let memory = 'claude-memory';
-  while (names.includes(memory)) memory += '-copy';
   return {
     entries, skipped, leftOut, walk, memory,
     walkKnown: () => { for (const rel of known) walk(path.join(root, rel), rel, true); },
