@@ -37,12 +37,16 @@ const launched = (tool: string, agent: string) => ({ type: 'user', toolUseResult
 const messaged = (tool: string, agent: string, resumed: boolean) => ({ type: 'user', toolUseResult: { success: true, message: `to ${agent}`, ...(resumed ? { resumedAgentId: agent } : {}) }, message: { content: [{ type: 'tool_result', tool_use_id: tool, content: 'ok' }] } });
 const done = (tool: string, agent: string) => user(`<task-notification>\n<task-id>${agent}</task-id>\n<tool-use-id>${tool}</tool-use-id>\n<status>completed</status>\n</task-notification>`, 'task-notification');
 
-function decide(command: string, turn: object[], config: object = {}, extra: object = {}, setup = true): string | null {
+function decide(command: string, turn: object[], config: object = {}, extra: object = {}, setup = true, notes: Record<string, object | string> = {}): string | null {
   const dir = freshDir();
   fs.mkdirSync(path.join(dir, '.hermit/state'), { recursive: true });
   if (setup) fs.writeFileSync(path.join(dir, '.hermit/config.json'), JSON.stringify(upgraded({ ...BASE, ...config })));
   const transcript = path.join(dir, 'turn.jsonl');
   fs.writeFileSync(transcript, turn.map(entry => JSON.stringify(entry)).join('\n') + '\n');
+  for (const [agent, note] of Object.entries(notes)) {
+    fs.mkdirSync(path.join(dir, 'turn/subagents'), { recursive: true });
+    fs.writeFileSync(path.join(dir, `turn/subagents/agent-${agent}.meta.json`), typeof note === 'string' ? note : JSON.stringify(note));
+  }
   const verdict = decideSettingsGate({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: dir, permission_mode: 'auto', transcript_path: transcript, ...extra },
     { dir: path.join(dir, '.hermit') });
   if (verdict) expect(verdict.decision).toBe('deny');
@@ -175,7 +179,7 @@ describe('a subagent works for whoever started it', () => {
     expect(decide('docker ps', again(false), {}, agent)).toContain('open only to operators');
   });
   test('one the turn waits for is the turn\'s, and one nothing shows is nobody\'s', () => {
-    expect(decide('docker ps', [from('op'), starts('t1')], {}, agent)).toBeNull();
+    expect(decide('docker ps', [from('op'), starts('t1')], {}, agent, true, { a1: { toolUseId: 't1', requestShape: 'foreground' } })).toBeNull();
     const lost = decide('docker ps', [from('op'), starts('t9'), launched('t9', 'other')], {}, agent);
     expect(lost).toContain('No person started this turn');
     expect(lost).toContain('You are a subagent');
@@ -189,6 +193,93 @@ describe('a subagent works for whoever started it', () => {
   test('its report back keeps the right of the person who asked', () => {
     expect(decide('docker ps', [from('op'), ...start, done('t1', 'a1')])).toBeNull();
     expect(decide('docker ps', [from('member'), ...start, done('t1', 'a1')])).toContain('open only to operators');
+  });
+});
+
+// Shapes seen live on Claude Code 2.1.358: only the main session's transcript reaches the hook, and a subagent started
+// by another one is recorded there nowhere. Its note is the one place that names who started it.
+describe('a subagent the main session did not start, while another person\'s turn waits', () => {
+  const start = [starts('t1'), launched('t1', 'a1')];
+  const forked = [starts('t1', 'Skill'), { type: 'user', toolUseResult: { success: true, commandName: 'report', status: 'forked', background: true, agentId: 'a1' }, message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'launched' }] } }];
+  const workflow = [starts('t1', 'Workflow'), { type: 'user', toolUseResult: { status: 'async_launched', taskType: 'local_workflow', runId: 'wf_1' }, message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'launched' }] } }];
+  const main = { toolUseId: 't1', spawnDepth: 1, requestShape: 'background' };
+  const nested = { parentAgentId: 'a1', spawnDepth: 2 };
+  const NOTES = {
+    a1: main,
+    agent: { ...nested, toolUseId: 'n1', requestShape: 'background' },
+    fetch: { ...nested, toolUseId: 'n2', requestShape: 'foreground' },
+    fork: { ...nested, requestShape: 'foreground' },
+    deeper: { parentAgentId: 'agent', spawnDepth: 3, toolUseId: 'n3', requestShape: 'background' },
+  };
+  const answer = (who: string) => `.hermit/bin/hermitd-run task answer .hermit T-1 --chat discord:100 --user ${who} --reply yes`;
+  const run = (command: string, turn: object[], id: string, notes: Record<string, object | string> = NOTES) => decide(command, turn, {}, { agent_id: id }, true, notes);
+  // The two calls a turn waits for: an agent, and a skill that forks in the foreground, whose note names no call.
+  const WAITS = { agent: starts('t2'), skill: starts('t2', 'Skill') };
+
+  for (const [wait, waits] of Object.entries(WAITS)) {
+    for (const id of ['agent', 'fetch', 'fork', 'deeper']) {
+      test(`${id}, while the turn waits for its own ${wait}`, () => {
+        for (const command of ['docker ps', edit('set agent_name Rex')]) {
+          expect(run(command, [from('member'), ...start, from('op'), waits], id)).toContain('open');
+          expect(run(command, [from('op'), ...start, from('member'), waits], id)).toBeNull();
+          expect(run(command, [from('op'), ...start, from('op'), waits], id)).toBeNull();
+        }
+      });
+    }
+    test(`a skill that forked into the background, while the turn waits for its own ${wait}`, () => {
+      const note = { a1: { spawnDepth: 1, requestShape: 'background' } };
+      expect(run('docker ps', [from('member'), ...forked, from('op'), waits], 'a1', note)).toContain('open only to operators');
+      expect(run('docker ps', [from('op'), ...forked, from('member'), waits], 'a1', note)).toBeNull();
+    });
+    test(`a workflow's agent is nobody's, while the turn waits for its own ${wait}`, () => {
+      for (const [first, second] of [['member', 'op'], ['op', 'member'], ['op', 'op']]) {
+        expect(run('docker ps', [from(first), ...workflow, from(second), waits], 'w1', {})).toContain('No person started this turn');
+        expect(run('docker ps', [from(first), ...workflow, from(second), waits], 'deep', { deep: { parentAgentId: 'w1', requestShape: 'foreground' } })).toContain('No person started this turn');
+      }
+    });
+    test(`a missing, unreadable or empty note shows nobody, while the turn waits for its own ${wait}`, () => {
+      const turn = [from('op'), ...start, from('op'), waits];
+      for (const notes of [{}, { agent: '{"parentAg' }, { agent: '' }, { agent: 'null' }, { agent: {} }, { deeper: NOTES.deeper }]) {
+        for (const id of ['agent', 'deeper']) expect(run('docker ps', turn, id, notes)).toContain('No person started this turn');
+      }
+    });
+  }
+
+  test('one person\'s own keep that right with no call waiting, and when the waiting one started them', () => {
+    for (const id of ['agent', 'fetch', 'fork', 'deeper']) {
+      expect(run('docker ps', [from('op'), ...start], id)).toBeNull();
+      expect(run('docker ps', [from('op'), starts('t1')], id)).toBeNull();
+      expect(run('docker ps', [from('member'), starts('t1')], id)).toContain('open only to operators');
+    }
+    expect(run('docker ps', [from('op'), starts('t2', 'Skill')], 'a1', { a1: { spawnDepth: 1, requestShape: 'foreground' } })).toBeNull();
+  });
+  test('one whose starter was restarted since may be either person\'s', () => {
+    const again = (first: string, second: string) => [from(first), ...start, from(second), starts('t2', 'SendMessage'), messaged('t2', 'a1', true), starts('t3', 'Skill')];
+    for (const [first, second] of [['member', 'op'], ['op', 'member']]) expect(run('docker ps', again(first, second), 'agent')).toContain('No person started this turn');
+  });
+  test('notes that name each other end', () => {
+    expect(run('docker ps', [from('op'), starts('t2')], 'x', { x: { parentAgentId: 'y' }, y: { parentAgentId: 'x' } })).toContain('No person started this turn');
+  });
+  test('a launch further back than is read shows nobody', () => {
+    const filler = Array(9).fill({ type: 'assistant', message: { content: [{ type: 'text', text: 'x'.repeat(1024 * 1024) }] } });
+    for (const [first, second] of [['member', 'op'], ['op', 'member']]) {
+      const turn = [from(first), ...start, ...filler, from(second), starts('t2')];
+      for (const id of ['a1', 'agent']) expect(run('docker ps', turn, id)).toContain('No person started this turn');
+    }
+  });
+  test('it answers only for the person it works for', () => {
+    for (const late of [[], [starts('t2')]]) {
+      const turn = [from('member'), ...start, from('op'), ...late];
+      for (const id of ['a1', 'agent', 'deeper']) {
+        expect(run(answer('op'), turn, id)).toContain('did not write in this turn');
+        expect(run(answer('member'), turn, id)).toBeNull();
+      }
+      expect(run(answer('member'), [from('op'), ...start, from('member'), ...late], 'a1')).toContain('did not write in this turn');
+      expect(run(answer('op'), turn, 'w1', {})).toContain('did not write in this turn');
+    }
+    expect(run(answer('op'), [from('member'), ...start, from('op'), joining('op')], 'a1')).toContain('did not write in this turn');
+    expect(run(answer('op'), [from('member'), joining('op'), ...start], 'a1')).toBeNull();
+    expect(decide(answer('op'), [from('member'), ...start, from('op')])).toBeNull();
   });
 });
 
