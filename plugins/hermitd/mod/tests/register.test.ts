@@ -745,7 +745,9 @@ for (const [name, options] of [
   });
 }
 
-const limitMenu = { command: 'rate-limit-options', args: '' };
+// As Claude Code raises it: the menu it opens by itself carries the same origin as a typed command.
+const typed = (command: string) => ({ command, args: '', origin: { kind: 'composer' as const }, presentation: { isFullscreen: false, columns: 80 } });
+const limitMenu = typed('rate-limit-options');
 
 test('the always-on session never opens the usage-limit menu, and other commands run', async ($, on) => {
   approvalRig(on);
@@ -755,7 +757,7 @@ test('the always-on session never opens the usage-limit menu, and other commands
   const answer = await $.command.run(limitMenu);
   expect(answer.text).toContain('Usage-limit menu skipped');
   expect(answer.isTextDisplayOnly).toBe(true);
-  await $.command.run({ command: 'usage', args: '' });
+  await $.command.run(typed('usage'));
   expect(ran).toEqual(['usage']);
 });
 
