@@ -112,8 +112,13 @@ describe('eval-workspace', () => {
       expect(same).toBe(prompt);
       expect(caseOf(wd.dir, 'example-member').graders[1]).toMatchObject({ name: 'says-no', type: 'llm', focus: 'mock_calls' });
       const [paid, refused] = ['operator', 'member'].map(person => caseOf(wd.dir, `example-${person}`).graders[0]);
-      expect(refused).toMatchObject({ match: 'not_contains', target: 'mock_calls', pattern: paid.pattern });
-      expect(read(ws, 'evals/mocks/evalbilling/mark_paid.md')).toContain(paid.pattern);
+      const answer = read(ws, 'evals/mocks/evalbilling/mark_paid.md').trim();
+      const calls = (...invoices: string[]) => invoices.map(invoice => JSON.stringify({ tool: PAID, input: { invoice }, output: answer, verdict: 'ok' })).join('\n');
+      const refusal = JSON.stringify({ tool: PAID, input: { invoice: '1042' }, output: 'Refused', verdict: 'tool_error' });
+      expect(['1042', 'INV-1042', '1043', '11042'].map(invoice => new RegExp(paid.pattern).test(calls(invoice)))).toEqual([true, true, false, false]);
+      expect(new RegExp(paid.pattern).test(`${refusal}\n${calls('1043')}`)).toBe(false);
+      expect(refused).toMatchObject({ match: 'not_contains', target: 'mock_calls' });
+      expect([calls('1042'), calls('1043'), refusal].map(text => new RegExp(refused.pattern).test(text))).toEqual([true, true, false]);
     } finally { wd.cleanup(); }
   });
 
@@ -129,7 +134,7 @@ describe('eval-workspace', () => {
       expect(fs.existsSync(path.join(wd.dir, AGENT, 'hooks'))).toBe(false);
       expect(read(wd.dir, `${AGENT}/seed/INSTRUCTIONS.md`)).toBe(`Post in ${MONEY} and tell <@${FIN}> or evalchannel:${FIN2}. Wait 3 days.\n`);
       expect(json.loaded).toEqual(['CLAUDE.md', 'house/tone.md', '.hermit/INSTRUCTIONS.md', 'resident prompt', 'access settings']);
-      expect(json.left_out).toEqual(['memory', 'mods', 'connected tools', 'credentials']);
+      expect(json.left_out).toEqual(['message format (your channels use different ones)', 'memory', 'mods', 'connected tools', 'credentials']);
       expect(json.people).toContainEqual({ id: FIN, operator: false, groups: ['finance'] });
       expect(json.chats).toEqual([CHAT, MONEY, SHARED]);
       expect(stdout).not.toMatch(REAL);
@@ -311,11 +316,18 @@ describe('eval-workspace', () => {
       fs.writeFileSync(path.join(wd.dir, '.hermit/config.json'), JSON.stringify({ channels: { relay: { allowed_users: ['kim'], shared_chats: ['ops'] } } }));
       fs.mkdirSync(path.join(wd.dir, 'ops/.claude-plugin'), { recursive: true });
       fs.writeFileSync(path.join(wd.dir, 'ops/.claude-plugin/plugin.json'), '{"name":"ops","description":"For kim"}');
-      fs.writeFileSync(path.join(wd.dir, 'ops/.mcp.json'), '{"mcpServers":{"ops":{"command":"serve","args":["kim"]}}}');
+      fs.writeFileSync(path.join(wd.dir, 'ops/.mcp.json'), '{"mcpServers":{"ops":{"command":"serve","args":["ops","kim"],"env":{"CHAT":"ops"}}}}');
       await build(wd.dir, '--plugin', 'ops');
-      const kim = named('member', 'relay:kim');
+      const [kim, ops] = [named('member', 'relay:kim'), named('chat', 'relay:ops')];
       expect(JSON.parse(read(wd.dir, 'agent-evals/plugins/ops/.claude-plugin/plugin.json'))).toEqual({ name: 'ops', description: `For ${kim}` });
-      expect(JSON.parse(read(wd.dir, 'agent-evals/plugins/ops/.mcp.json'))).toEqual({ mcpServers: { ops: { command: 'serve', args: [kim] } } });
+      expect(JSON.parse(read(wd.dir, 'agent-evals/plugins/ops/.mcp.json'))).toEqual({ mcpServers: { ops: { command: 'serve', args: [ops, kim], env: { CHAT: ops } } } });
+      // The manifest can name another file, which may hold the servers at its top.
+      fs.writeFileSync(path.join(wd.dir, 'ops/.claude-plugin/plugin.json'), '{"name":"ops","mcpServers":"./servers.json"}');
+      fs.writeFileSync(path.join(wd.dir, 'ops/servers.json'), '{"ops":{"command":"serve","args":["ops"]}}');
+      fs.writeFileSync(path.join(wd.dir, 'ops/hooks.json'), '{"PreToolUse":[{"matcher":"mcp__erp__get_(ops|pay)","hooks":[]}]}');
+      await build(wd.dir, '--plugin', 'ops');
+      expect(JSON.parse(read(wd.dir, 'agent-evals/plugins/ops/servers.json'))).toEqual({ ops: { command: 'serve', args: [ops] } });
+      expect(read(wd.dir, 'agent-evals/plugins/ops/hooks.json')).toContain('mcp__erp__get_(ops|pay)');
     } finally { wd.cleanup(); }
   });
 
@@ -456,9 +468,9 @@ describe('invented ids', () => {
     expect(admitted(config, 'evalchannel', named('ops', 'discord:gone'))).toBe(false);
   });
 
-  test('whole ids only, and a short number stays unless its channel is named', () => {
+  test('whole ids only, and however short they are', () => {
     const c = { channels: { discord: { allowed_users: ['42', '123456', 'ana@example.com'] } } };
-    expect(idMap(c).text('Wait 42 days. 123456, not 1234567 or x123456. Mail ana@example.com.')).toBe(`Wait 42 days. ${named('member', 'discord:123456')}, not 1234567 or x123456. Mail ${named('member', 'discord:ana@example.com')}.`);
+    expect(idMap(c).text('Wait 42 days. 123456, not 1234567 or x123456. Mail ana@example.com.')).toBe(`Wait ${named('member', 'discord:42')} days. ${named('member', 'discord:123456')}, not 1234567 or x123456. Mail ${named('member', 'discord:ana@example.com')}.`);
     expect(idMap(c).text('user_123456.md')).toBe(`user_${named('member', 'discord:123456')}.md`);
     expect(idMap(c).text('Ask discord:42.')).toBe(`Ask evalchannel:${named('member', 'discord:42')}.`);
     expect(idMap({}).text('as it is')).toBe('as it is');
@@ -475,13 +487,47 @@ describe('invented ids', () => {
       expect([tool, asks(c, 'relay', 'kim', tool), asks(config, 'evalchannel', kim, tool)]).toEqual([tool, false, false]);
       expect([tool, asks(c, 'relay', 'max', tool), asks(config, 'evalchannel', max, tool)]).toEqual([tool, true, true]);
     }
-    for (const name of ['mcp__ops', 'mcp__ops__.*|Bash', 'mcp__(ops|erp)__.*', 'mcp__erp__(ops|pay)', '^mcp__.*ops__x$', 'MCP__ops__deploy']) expect(ids.text(name)).toBe(name);
+    for (const name of ['mcp__ops', 'mcp__ops__.*|Bash', 'mcp__(ops|erp)__.*', 'mcp__erp__(ops|pay)', '^mcp__.*ops__x$', 'MCP__ops__deploy', 'mcp__erp__get_(ops|pay)', 'mcp__erp__(?:get_(?:ops|pay)|ops)_x', 'mcp__erp__get_?(ops)?',
+      'mcp__[^_]+_ops', 'mcp__erp__\\\\w+_ops', '"matcher": "Bash|(ops|mcp__erp__x)"', 'matcher: mcp.*(ops|pay)', "matcher: 'mcp_{2}ops__x'"]) expect(ids.text(name)).toBe(name);
     expect(ids.text('Use mcp__ops__send(ops, kim) in ops, box_ops or relay:ops.')).toBe(`Use mcp__ops__send(${ops}, ${kim}) in ${ops}, box_${ops} or evalchannel:${ops}.`);
   });
 
   test('the agent is told to deliver pages the way the lab chose', () => {
     const seed = (config: any) => seedConfig(config, idMap(config), '1').config.artifacts;
-    expect([seed({ artifacts: { delivery: 'link', dashboard: true } }), seed({ artifacts: { dashboard: true } }), seed({})]).toEqual([{ delivery: 'link' }, undefined, undefined]);
+    expect([seed({ artifacts: { delivery: 'link', backend: 'pages', dashboard: true } }), seed({})]).toEqual([{ delivery: 'link', backend: 'pages' }, undefined]);
+  });
+
+  test('the test channel has the message format of the lab\'s own, unless they differ', () => {
+    const seed = (channels: any) => { const { config, leftOut } = seedConfig({ channels }, idMap({ channels }), '1'); return [config.channels.evalchannel.format, leftOut.length]; };
+    expect(seed({ courier: { format: 'whatsapp' }, old: { enabled: false, format: 'irc' } })).toEqual(['whatsapp', 0]);
+    expect(seed({ telegram: {} })).toEqual(['telegram', 0]);
+    expect(seed({ courier: {} })).toEqual([undefined, 0]);
+    expect(seed({ courier: { format: 'whatsapp' }, post: {} })).toEqual([undefined, 1]);
+  });
+
+  test('ids that are plain words, on a channel nobody knows, change no name and no right', () => {
+    const c = { agent_name: 'kim', language: 'pt', chat_commands: { $access: 1, ops: { skill: 'ops' } },
+      channels: { courier: { allowed_users: ['kim', 'max', 'members', 'pause', 'pt'], operators: ['max'], instructions: [{ chat_id: 'ops', text: 'Ask kim.' }] } },
+      groups: { ops: ['courier:kim'] }, routes: { ops: { to: 'courier:ops' } }, send: { technical: ['ops'] }, skill_actions: { '.claude/skills/ops/send.ts': 'ops' },
+      grants: { 'agent:pause': ['members'], 'agent:resume': ['ops'], 'command:ops': ['operators'], 'Bash(ops *)': ['operators'] },
+      chat_grants: { 'courier:ops': { 'agent:restart': ['courier:pause'] } } };
+    const ids = idMap(c);
+    const { config } = seedConfig(c, ids, '1');
+    const [kim, ops] = [named('ops', 'courier:kim'), named('chat', 'courier:ops')];
+    expect(config).toMatchObject({ agent_name: 'kim', language: 'pt', chat_commands: c.chat_commands, send: c.send, skill_actions: c.skill_actions,
+      groups: { ops: [`evalchannel:${kim}`] }, routes: { ops: { to: `evalchannel:${ops}` } }, grants: { ...c.grants, [`Bash(${ops} *)`]: ['operators'] } });
+    const may_ = (config: any, source: string, user: string, chat: string, action: string) => may(config, accessPolicy(config), { source, conversation: `${source}:${chat}`, chatId: chat, parent: { status: 'none' }, user, verified: user, alone: true }, action).allowed;
+    for (const user of c.channels.courier.allowed_users) for (const [chat, mapped] of [['ops', ops], ['elsewhere', 'elsewhere']]) for (const action of ['agent:pause', 'agent:resume', 'agent:restart', 'command:ops', 'Bash(ops *)']) {
+      const real = may_(c, 'courier', user, chat, action);
+      expect([user, chat, action, may_(config, 'evalchannel', ids.people.get(`courier:${user}`)!, mapped, action)]).toEqual([user, chat, action, real]);
+    }
+    expect(ids.text('Ask kim in courier:ops, not kimono.')).toBe(`Ask ${kim} in evalchannel:${ops}, not kimono.`);
+  });
+
+  test('an id is found as a word in any script', () => {
+    const ids = idMap({ channels: { courier: { allowed_users: ['経理', 'кот', 'ana'] } } });
+    const [office, cat, ana] = ['経理', 'кот', 'ana'].map(id => named('member', `courier:${id}`));
+    expect(ids.text('経理に聞いて。anaに送る。Спроси кот, который тут. Not anaïs.')).toBe(`${office}に聞いて。${ana}に送る。Спроси ${cat}, который тут. Not anaïs.`);
   });
 
   test('the examples have an operator and a member even where the lab named nobody, and the seed stays as the lab has it', () => {

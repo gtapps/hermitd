@@ -9,7 +9,9 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { ACCESS_KEYS, ACCESS_MARK, admitted, isNamedWork } from './access';
+import { isBashRule } from './bash-rules';
 import { getEnabledChannels, isDict, iterChannelConfigs } from './channel-config';
+import { formatFor } from './channel-format';
 import { readJson } from './cli';
 import { parseKey } from './conversation-key';
 import { parseFrontmatter } from './frontmatter';
@@ -25,11 +27,26 @@ type EvalPerson = { id: string; operator: boolean; groups: string[] };
 
 // --- Invented ids ------------------------------------------------------------------------------
 
+/** A letter or digit of a script that puts spaces between words. Where none do, an id can touch the text around it. */
+const LETTER = /[[\p{L}\p{M}\p{N}]--[\p{sc=Han}\p{sc=Hira}\p{sc=Kana}\p{sc=Hang}\p{sc=Thai}\p{sc=Laoo}\p{sc=Khmr}\p{sc=Mymr}]]/v.source;
+
+/** Text without spaces or quotes, with brackets that close, up to four deep. */
+const PATTERN_TEXT = [1, 2, 3].reduce(inner => String.raw`(?:[^\s"'\x60\(\)]|\(${inner}*\))`, String.raw`[^\s"'\x60\(\)]`);
+/**
+ * Where a tool is named, kept as written: with another name, the rule or hook for it would no longer apply. That is a whole
+ * `matcher` value, and any name or pattern from `mcp__` on. Brackets belong to a pattern right after `__`, when
+ * they hold one, as in `mcp__erp__get_(a|b)`, or when it goes on after them; in `mcp__erp__send(a)` they hold what the tool is given.
+ */
+const TOOL = [
+  String.raw`["']?matcher["']?\s*:\s*(?:"(?:[^"\\\n]|\\.)*"|'[^'\n]*'|[^\s"',]+)`,
+  String.raw`[mM][cC][pP]__(?:[\w.*+?^$\\\{\}\-\[\]]|(?:(?<=__)|(?=\([^\s\)]*(?:[\|?*+\[\\]|\)[\w?*+\{])))\(${PATTERN_TEXT}*\))+`,
+].map(form => `(?<!${LETTER})${form}`).join('|');
+
 type IdMap = {
   /** `text` with every known id replaced where it stands as a whole word. */
   text: (text: string) => string;
-  /** The same for a settings value, keys included. */
-  value: (value: Json) => Json;
+  /** The same for an access setting. People and chats are always `<channel>:<id>` there, so every other word is a name and stays. */
+  setting: (value: Json) => Json;
   /** The invented address of a chat. A direct chat can carry its person's id, so a place that takes a chat asks here. */
   chat: (key: string) => string;
   /** The invented id of each person and chat, by its real `<channel>:<id>`. */
@@ -93,12 +110,8 @@ export function idMap(config: Json): IdMap {
     const id = key.slice(source.length + 1);
     if (!byId.has(id)) byId.set(id, name);
   }
-  // Without its channel in front, a number this short is more likely a count in the prose.
-  const short = (id: string) => /^\d{1,4}$/.test(id);
   const ids = [...byId.keys()].filter(id => id).sort((a, b) => b.length - a.length);
-  // A tool name goes first and stays whole, also in a hook matcher: with another name, the rule for that tool would no longer apply.
-  const tool = '(?<![a-zA-Z0-9])[mM][cC][pP]__(?:[\\w-]|\\.\\*|(?<=__)\\([\\w|?:.*-]+\\))+';
-  const known = ids.length ? new RegExp(`${tool}|(?<![a-zA-Z0-9])((?:${[...sources].map(escapeRegExp).join('|')}):)?(${ids.map(escapeRegExp).join('|')})(?![a-zA-Z0-9])`, 'g') : null;
+  const known = ids.length ? new RegExp(`${TOOL}|(?<!${LETTER})((?:${[...sources].map(escapeRegExp).join('|')}):)?(${ids.map(escapeRegExp).join('|')})(?!${LETTER})`, 'gv') : null;
   const personAt = (key: string): string | undefined => {
     const person = people.get(key);
     return person && `${channel(parseKey(key).source)}:${person}`;
@@ -110,18 +123,19 @@ export function idMap(config: Json): IdMap {
   };
   const exact = (key: string) => personAt(key) ?? chatAt(key);
   const text = (value: string) => known ? value.replace(known, (all, source, id) => !id ? all : (source && exact(source + id))
-    ?? (short(id) ? all : `${source ? `${channel(source.slice(0, -1))}:` : ''}${byId.get(id)}`)) : value;
-  const value = (item: Json): Json => typeof item === 'string' ? (isNamedWork(item) ? item : exact(item) ?? text(item))
-    : Array.isArray(item) ? item.map(value)
-    : isDict(item) ? Object.fromEntries(Object.entries(item).map(([key, entry]) => [value(key), value(entry)]))
+    ?? `${source ? `${channel(source.slice(0, -1))}:` : ''}${byId.get(id)}`) : value;
+  const setting = (item: Json): Json => typeof item === 'string' ? (isNamedWork(item) ? item : exact(item) ?? item)
+    : Array.isArray(item) ? item.map(setting)
+    // A command is written with the invented id in the copied skills, and as it is by someone who knows it, so its rule covers both.
+    : isDict(item) ? Object.fromEntries(Object.entries(item).flatMap(([key, entry]) => (isBashRule(key) ? [text(key), key] : [key]).map(name => [name, setting(entry)])))
     : item;
-  return { text, value, chat: key => chatAt(key) ?? text(key), people, chats };
+  return { text, setting, chat: key => chatAt(key) ?? text(key), people, chats };
 }
 
 // --- Settings ----------------------------------------------------------------------------------
 
 /** The settings a case runs with: who the agent is and what the lab's access rules say, on one invented channel. */
-export function seedConfig(config: Json, ids: IdMap, version: string): { config: Json; people: EvalPerson[]; chats: string[] } {
+export function seedConfig(config: Json, ids: IdMap, version: string): { config: Json; people: EvalPerson[]; chats: string[]; leftOut: string[] } {
   const allowed = new Set<string>();
   const operators = new Set<string>();
   const instructions: Json[] = [];
@@ -138,21 +152,24 @@ export function seedConfig(config: Json, ids: IdMap, version: string): { config:
       if (typeof rule?.text === 'string') instructions.push({ chat_id: ids.chats.get(`${name}:${rule.chat_id}`), text: ids.text(rule.text) });
     }
   }
+  // There is one channel here, so it can only take a format all of the lab's share.
+  const formats = [...new Set(on.map(name => formatFor(config, name)))];
   // An invented plain member, the one the example case asks as.
   allowed.add('member-1');
   const kept = ['agent_name', 'timezone', 'language', 'chat_commands', ...ACCESS_KEYS].filter(key => config[key] != null);
   const seed: Json = {
-    ...Object.fromEntries(kept.map(key => [key, ids.value(config[key])])),
-    ...(isDict(config.chat_grants) && { chat_grants: Object.fromEntries(Object.entries(config.chat_grants).map(([chat, rules]) => [ids.chat(chat), ids.value(rules)])) }),
+    ...Object.fromEntries(kept.map(key => [key, ids.setting(config[key])])),
+    ...(isDict(config.chat_grants) && { chat_grants: Object.fromEntries(Object.entries(config.chat_grants).map(([chat, rules]) => [ids.chat(chat), ids.setting(rules)])) }),
     ...(isDict(config.routes) && { routes: Object.fromEntries(Object.entries<Json>(config.routes).map(([name, route]) => [name, typeof route?.to === 'string' ? { ...route, to: ids.chat(route.to) } : route])) }),
-    // The startup text tells the agent how to deliver a page.
-    ...(config.artifacts?.delivery != null && { artifacts: { delivery: config.artifacts.delivery } }),
-    channels: { [EVAL_CHANNEL]: { allowed_users: [...allowed], operators: [...operators], ...(instructions.length && { instructions }) }, [OFF_CHANNEL]: { enabled: false } },
+    // The startup text tells the agent how to deliver a page and how to format a message.
+    ...(isDict(config.artifacts) && { artifacts: { delivery: config.artifacts.delivery, backend: config.artifacts.backend } }),
+    channels: { [EVAL_CHANNEL]: { ...(formats.length === 1 && formats[0] && { format: formats[0] }), allowed_users: [...allowed], operators: [...operators], ...(instructions.length && { instructions }) }, [OFF_CHANNEL]: { enabled: false } },
     _hermit_versions: { hermitd: version },
   };
   const people = [...allowed].map(id => ({ id, operator: operators.has(id),
     groups: Object.keys(seed.groups ?? {}).filter(name => seed.groups[name].includes?.(`${EVAL_CHANNEL}:${id}`)) }));
-  return { config: seed, people, chats: [...ids.chats].filter(([key]) => on.includes(parseKey(key).source)).map(([, id]) => id) };
+  return { config: seed, people, chats: [...ids.chats].filter(([key]) => on.includes(parseKey(key).source)).map(([, id]) => id),
+    leftOut: formats.length > 1 ? ['message format (your channels use different ones)'] : [] };
 }
 
 /** The same settings for the two example cases: `tool` open to operators only, and an invented operator, `operator-1`. */
