@@ -96,7 +96,7 @@ export function idMap(config: Json): IdMap {
   // Without its channel in front, a number this short is more likely a count in the prose.
   const short = (id: string) => /^\d{1,4}$/.test(id);
   const ids = [...byId.keys()].filter(id => id).sort((a, b) => b.length - a.length);
-  const known = ids.length ? new RegExp(`(?<!\\w)((?:${[...sources].map(escapeRegExp).join('|')}):)?(${ids.map(escapeRegExp).join('|')})(?!\\w)`, 'g') : null;
+  const known = ids.length ? new RegExp(`(?<![a-zA-Z0-9])((?:${[...sources].map(escapeRegExp).join('|')}):)?(${ids.map(escapeRegExp).join('|')})(?![a-zA-Z0-9])`, 'g') : null;
   const personAt = (key: string): string | undefined => {
     const person = people.get(key);
     return person && `${channel(parseKey(key).source)}:${person}`;

@@ -438,6 +438,7 @@ describe('invented ids', () => {
   test('whole ids only, and a short number stays unless its channel is named', () => {
     const c = { channels: { discord: { allowed_users: ['42', '123456', 'ana@example.com'] } } };
     expect(idMap(c).text('Wait 42 days. 123456, not 1234567 or x123456. Mail ana@example.com.')).toBe(`Wait 42 days. ${named('member', 'discord:123456')}, not 1234567 or x123456. Mail ${named('member', 'discord:ana@example.com')}.`);
+    expect(idMap(c).text('user_123456.md')).toBe(`user_${named('member', 'discord:123456')}.md`);
     expect(idMap(c).text('Ask discord:42.')).toBe(`Ask evalchannel:${named('member', 'discord:42')}.`);
     expect(idMap({}).text('as it is')).toBe('as it is');
   });
