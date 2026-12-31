@@ -5,7 +5,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { allowProjectServers, mcpScope } from '../scripts/lib/project-servers';
+import { allowProjectServers, labSets, mcpScope, unapprovedServers } from '../scripts/lib/project-servers';
 import { scriptDisposition } from '../scripts/evolve-steps';
 import { runScript } from './helpers/run';
 import { freshDirFactory } from './helpers/workdir';
@@ -146,4 +146,58 @@ describe('the backup commands', () => {
       expect((await f.run('status')).mcp_scope).toBe('local');
     }
   });
+});
+
+// Claude Code's own answer, with the arguments it was asked with. `approved` stands for a source no file here shows.
+function withClaude<T>(approved: string[], run: () => T): { result: T; asked: string[] } {
+  const bin = freshDir(), log = path.join(bin, 'log'), before = process.env.PATH;
+  fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/bash
+echo "$*" >> '${log}'
+case " ${approved.join(' ')} " in *" \${@: -1} "*) echo '  Status: Connected';; *) echo '  Status: ⏸ Pending approval (run claude here)';; esac
+`, { mode: 0o755 });
+  process.env.PATH = `${bin}:${before}`;
+  try {
+    const result = run();
+    return { result, asked: fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [] };
+  } finally { process.env.PATH = before; }
+}
+
+describe('the servers an unattended start turns off', () => {
+  test('only those nobody approved, from the folders above too', () => {
+    const f = folder({ [LOCAL]: { enabledMcpjsonServers: ['crm'] } });
+    fs.writeFileSync(path.join(f.project, '.mcp.json'), JSON.stringify({ mcpServers: { above: { command: 'run' } } }));
+    const { result, asked } = withClaude([], () => unapprovedServers(f.root, f.configDir));
+    expect(result).toEqual(['mail', 'above']);
+    expect(asked).toEqual(['mcp get -- mail', 'mcp get -- above']);
+  });
+
+  test.each([PROJECT, LOCAL, LAUNCH, USER])('none that %s approves or already refuses, and Claude Code is not asked', (scope) => {
+    for (const settings of [{ enableAllProjectMcpServers: true }, { enabledMcpjsonServers: ['crm'], disabledMcpjsonServers: ['mail'] }]) {
+      const f = folder({ [scope]: settings });
+      expect(withClaude([], () => unapprovedServers(f.root, f.configDir))).toEqual({ result: [], asked: [] });
+    }
+  });
+
+  test('none that Claude Code knows an approval for, asked with the launch settings', () => {
+    const f = folder({ [LAUNCH]: { model: 'opus' } });
+    const { result, asked } = withClaude(['crm'], () => unapprovedServers(f.root, f.configDir));
+    expect(result).toEqual(['mail']);
+    expect(asked[0]).toBe(`--settings ${f.at(LAUNCH)} mcp get -- crm`);
+  });
+
+  test('none when a settings file is broken or Claude Code gives no answer', () => {
+    const broken = folder({ [LOCAL]: '{broken' });
+    expect(withClaude([], () => unapprovedServers(broken.root, broken.configDir)).result).toEqual([]);
+    const f = folder(), before = process.env.PATH;
+    process.env.PATH = freshDir();
+    try { expect(unapprovedServers(f.root, f.configDir)).toEqual([]); } finally { process.env.PATH = before; }
+  });
+});
+
+test.each([PROJECT, LOCAL, LAUNCH, USER])('a key the lab set in %s is seen, whatever its value', (scope) => {
+  const f = folder({ [scope]: { switchModelsOnFlag: false } });
+  expect(labSets(f.root, f.configDir, 'switchModelsOnFlag')).toBe(true);
+  expect(labSets(f.root, f.configDir, 'model')).toBe(false);
+  f.write(scope, '{broken');
+  expect(labSets(f.root, f.configDir, 'model')).toBe(true);
 });

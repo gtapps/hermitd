@@ -44,7 +44,7 @@ import { registerProject } from './lib/host-registry';
 import { writeFileAtomic } from './lib/md-write';
 import { repoState } from './lib/backup';
 import { memoryLocation, memoryNotSaved } from './lib/cc-compat';
-import { serverVariables } from './lib/project-servers';
+import { labSets, serverVariables, unapprovedServers } from './lib/project-servers';
 import { renderHelperPrompt, renderReportProtocol, withReportProtocol } from './lib/helper-prompt';
 import { buildResidentPrompt, resolveResumeTarget } from './lib/resident-prompt';
 export { resolveResumeTarget } from './lib/resident-prompt';
@@ -709,7 +709,7 @@ function notifyBypassUnaccepted(config: Json): void {
 }
 
 /** Build the claude launch command from config. */
-function buildClaudeCommand(config: Json, tools: Json, opts?: { resume?: string; managedSettingsPath?: string }): string[] {
+function buildClaudeCommand(config: Json, tools: Json, opts?: { resume?: string; managedSettingsPath?: string; unattended?: boolean }): string[] {
   // Claude Code watches new skills live only when this directory exists at launch.
   fs.mkdirSync(path.join(process.cwd(), '.claude', 'skills'), { recursive: true });
   const cmd = ['claude'];
@@ -821,9 +821,22 @@ function buildClaudeCommand(config: Json, tools: Json, opts?: { resume?: string;
     cmd.push('--no-chrome');
   }
 
+  let mode = 'permission_mode' in config ? config.permission_mode : 'auto';
+  // Exiting here would crash-loop the container under its restart policy, so a
+  // locked image starts in auto mode and says how to apply the config change.
+  if (mode === 'bypassPermissions' && isContainer()
+    && readJson(opts?.managedSettingsPath ?? MANAGED_SECURITY_SETTINGS)?.permissions?.disableBypassPermissionsMode === 'disable') {
+    console.log('[hermit] WARNING: the image locks bypass mode; starting in auto mode. hermitd restart --build applies the config change.');
+    mode = 'auto';
+  }
+  if (bypassUnaccepted(config)) {
+    console.log('[hermit] WARNING: nobody has accepted bypass mode for this agent on this machine; starting in auto mode. Run `hermitd restart` in a terminal to accept it.');
+    mode = 'auto';
+  }
+
   // The launch overlay carries resident safety gates as well as classifier policy.
   // A resident without its pause gate must not boot.
-  const overlay = renderLaunchOverlay(config);
+  const overlay = renderLaunchOverlay(config, opts?.unattended ? { bypass: mode === 'bypassPermissions' } : undefined);
   if (!overlay) process.exit(1);
   writeSystemPrompts(name);
   writeHelperSettings(config);
@@ -841,18 +854,6 @@ function buildClaudeCommand(config: Json, tools: Json, opts?: { resume?: string;
     cmd.push('--effort', config.effort);
   }
 
-  let mode = 'permission_mode' in config ? config.permission_mode : 'auto';
-  // Exiting here would crash-loop the container under its restart policy, so a
-  // locked image starts in auto mode and says how to apply the config change.
-  if (mode === 'bypassPermissions' && isContainer()
-    && readJson(opts?.managedSettingsPath ?? MANAGED_SECURITY_SETTINGS)?.permissions?.disableBypassPermissionsMode === 'disable') {
-    console.log('[hermit] WARNING: the image locks bypass mode; starting in auto mode. hermitd restart --build applies the config change.');
-    mode = 'auto';
-  }
-  if (bypassUnaccepted(config)) {
-    console.log('[hermit] WARNING: nobody has accepted bypass mode for this agent on this machine; starting in auto mode. Run `hermitd restart` in a terminal to accept it.');
-    mode = 'auto';
-  }
   if (mode === 'bypassPermissions') {
     cmd.push('--dangerously-skip-permissions');
   } else if (['acceptEdits', 'plan', 'dontAsk', 'auto'].includes(mode)) {
@@ -1173,8 +1174,11 @@ function userScopeSetsInbound(): boolean {
  *
  * Written via tmp + rename so a crash mid-write can never leave the launch
  * pointing at a half-written file.
+ *
+ * `unattended` is set when nobody is at the terminal: questions that would hold the
+ * agent there get the answer that changes least, unless the lab gave its own.
  */
-function renderLaunchOverlay(config: Json): string | null {
+function renderLaunchOverlay(config: Json, unattended?: { bypass: boolean }): string | null {
   const autoMode = generatedAutoMode();
   // Cross-session inbox. Claude Code holds an inbound peer message purely on
   // permission class: a prompting receiver (auto/acceptEdits/dontAsk — the hermit
@@ -1198,6 +1202,14 @@ function renderLaunchOverlay(config: Json): string | null {
   if (!userScopeSetsInbound()) overlay.crossSessionInbound = 'accept';
   // Leaving out --remote-control is not enough: the user's settings or Claude Code's default can still connect.
   if (remoteOff(config)) overlay.disableRemoteControl = true;
+  // Unset, Claude Code may ask before the switch it otherwise makes by itself.
+  if (unattended && !labSets(process.cwd(), defaultConfigDir(), 'switchModelsOnFlag')) overlay.switchModelsOnFlag = true;
+  // Bypass mode starts these servers without asking, so there is no question to avoid.
+  const serversOff = unattended && !unattended.bypass ? unapprovedServers(process.cwd(), defaultConfigDir()) : [];
+  if (serversOff.length) {
+    overlay.disabledMcpjsonServers = serversOff;
+    console.log(`[hermit] MCP servers off, because nobody approved them: ${serversOff.join(', ')}. To use one, add its name to enabledMcpjsonServers in .claude/settings.local.json, or run \`claude\` in this folder and approve it. Then restart the agent.`);
+  }
   if (publishesToClaude(config)) overlay.permissions = { allow: [...ARTIFACT_PUBLISH_ALLOW] };
 
   const overridePath = hermitFile('claude-settings.json');
@@ -1213,6 +1225,9 @@ function renderLaunchOverlay(config: Json): string | null {
         const own = isDict(override.permissions) ? override.permissions : {};
         overlay.permissions = { ...own, ...generated.permissions };
         if (generated.permissions.allow && Array.isArray(own.allow)) overlay.permissions.allow = [...generated.permissions.allow, ...own.allow];
+      }
+      if (serversOff.length && Array.isArray(override.disabledMcpjsonServers)) {
+        overlay.disabledMcpjsonServers = [...override.disabledMcpjsonServers, ...serversOff];
       }
       operatorAutoMode = override.autoMode;
       const merged = mergeOperatorAutoMode(generated.autoMode, operatorAutoMode);
@@ -1280,6 +1295,15 @@ function seedChromeOnboarding(cmd: string[]): void {
   seedClaudeState('Chrome onboarding', (state) => {
     if (state.hasCompletedClaudeInChromeOnboarding === true) return false;
     state.hasCompletedClaudeInChromeOnboarding = true;
+    return true;
+  });
+}
+
+/** Claude Code offers its fullscreen view on up to three launches, over a running agent. Count it as offered. */
+function seedFullscreenOffer(): void {
+  seedClaudeState('fullscreen offer', (state) => {
+    if (state.fullscreenUpsellSeenCount >= 3) return false;
+    state.fullscreenUpsellSeenCount = 3;
     return true;
   });
 }
@@ -1642,7 +1666,7 @@ async function main(): Promise<void> {
   const willBootstrap = bootstrap !== null && !setupMode && isAlwaysOn;
   const resume = willBootstrap ? resumeId : undefined;
   askBypassOnce(config);
-  const cmd = buildClaudeCommand(config, tools, { resume });
+  const cmd = buildClaudeCommand(config, tools, { resume, unattended: isAlwaysOn });
   if (willBootstrap) cmd.push(bootstrap);
 
   const interruptionCause = checkStaleRuntime(config, sessionName);
@@ -1688,6 +1712,7 @@ async function main(): Promise<void> {
   applyVoiceRender(config);
   seedWorkspaceTrust();
   seedChromeOnboarding(cmd);
+  if (isAlwaysOn) seedFullscreenOffer();
   clearChannelFailureCache(cmd);
   startConnector(process.cwd(), sessionName, { container: isContainer(), env: tmuxEnv });
   maybePrepareTranscription(config.transcription?.enabled);
@@ -1979,6 +2004,7 @@ export {
   renderLaunchOverlay,
   seedWorkspaceTrust,
   seedChromeOnboarding,
+  seedFullscreenOffer,
   clearChannelFailureCache,
   resolveHermitEnv,
   writeSettingsEnv,

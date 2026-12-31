@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing';
-import { bridge, classifyStdout, isCommandPrompt, judgeAgentMod } from '../register';
+import { bridge, classifyStdout, isCommandPrompt, judgeAgentMod, answersLimitMenu } from '../register';
 import type { ModelForkResult, ProcessRunResult } from 'claude-code';
 
 // Complete event inputs, so each test states only the fields the mod reads.
@@ -744,6 +744,54 @@ for (const [name, options] of [
     expect(r.calls.filter(c => c === 'park')).toEqual([]);
   });
 }
+
+const limitMenu = { command: 'rate-limit-options', args: '' };
+
+test('the always-on session never opens the usage-limit menu, and other commands run', async ($, on) => {
+  approvalRig(on);
+  const ran: string[] = [];
+  on('command.run', ($: unknown, e: any) => { ran.push(e.command); return {}; });
+  await boot($);
+  const answer = await $.command.run(limitMenu);
+  expect(answer.text).toContain('Usage-limit menu skipped');
+  expect(answer.isTextDisplayOnly).toBe(true);
+  await $.command.run({ command: 'usage', args: '' });
+  expect(ran).toEqual(['usage']);
+});
+
+test('a limit on the first turn, before the resident is known, opens no menu either', async ($, on) => {
+  let stamped = false;
+  on('env.get', ($: unknown, e: any) => ({ value: e.name === 'HERMIT_MANAGED' ? '1' : undefined }));
+  rig(on, { handlers: { loaded: () => stamped ? { decision: 'ok', state: '/state' } : { decision: 'pass' } } });
+  on('command.run', () => ({ text: 'menu' }));
+  await boot($);
+  stamped = true;
+  expect((await $.command.run(limitMenu)).text).toContain('Usage-limit menu skipped');
+});
+
+for (const [name, options] of [
+  ['a session a person opened', { env: {} }],
+  ['a background helper', { env: { HERMIT_MANAGED: '1', CLAUDE_JOB_DIR: '/jobs/job' } }],
+  ['a session that is not the recorded one', { state: false }],
+] as const) {
+  test(`${name} keeps the usage-limit menu`, async ($, on) => {
+    approvalRig(on, options);
+    on('command.run', () => ({ text: 'menu' }));
+    await boot($);
+    expect((await $.command.run(limitMenu)).text).toBe('menu');
+  });
+}
+
+test("a lab's own mod that names the usage-limit menu is recognized", async () => {
+  const roots: string[] = [];
+  const answers = (events: string[], exitCode: number) => answersLimitMenu({ process: { run: async (argv: string[]) => { roots.push(argv.at(-1)!); return { exitCode }; } } } as any,
+    { root: '/lab', uses: { events } });
+  expect(await answers(['tool.call'], 0)).toBe(false);
+  expect(roots).toEqual([]);
+  for (const event of ['command.run', '*', 'command.*']) expect(await answers([event], 0)).toBe(true);
+  expect(await answers(['command.run'], 1)).toBe(false);
+  expect(roots).toEqual(Array(4).fill('/lab'));
+});
 
 test('non-ask checks preserve the classifier verdict', async ($, on) => {
   const r = approvalRig(on);

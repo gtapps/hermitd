@@ -4,6 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { isPlainObject } from './config-read';
 import { writeFileAtomic } from './md-write';
 
@@ -78,6 +79,34 @@ export function allowProjectServers(root: string, configDir: string): Json {
   } catch {
     return { status: 'waiting', reason: 'settings_unreadable' };
   }
+}
+
+/** Whether one of the lab's settings files sets `key`. An unreadable file counts as yes: it may. */
+export function labSets(root: string, configDir: string, key: string): boolean {
+  try { return scopes(root, configDir).all.some(settings => key in settings); } catch { return true; }
+}
+
+/**
+ * The `.mcp.json` servers Claude Code would ask about at start. The settings files settle most of them. Claude Code
+ * itself confirms the rest, because it also reads approvals these files do not show, such as an organization's.
+ * Only its clear "pending" counts: a wrong answer here would turn off a server someone approved.
+ */
+export function unapprovedServers(root: string, configDir: string): string[] {
+  try {
+    const { all } = scopes(root, configDir);
+    if (inEffect(all) === true) return [];
+    const settled = new Set([...named(all, APPROVED), ...named(all, REFUSED)]);
+    const names = new Set<string>();
+    // Claude Code reads the file in every folder above too.
+    for (let dir = root; ; dir = path.dirname(dir)) {
+      try { for (const name of Object.keys(servers(dir))) names.add(name); } catch { /* Claude Code skips a broken one as well */ }
+      if (dir === path.dirname(dir)) break;
+    }
+    const own = path.join(root, '.hermit', 'claude-settings.json');
+    const settings = fs.existsSync(own) ? ['--settings', own] : [];
+    return [...names].filter(name => !settled.has(name) && /Status:.*Pending approval/.test(
+      spawnSync('claude', [...settings, 'mcp', 'get', '--', name], { cwd: root, env: process.env, encoding: 'utf8', timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'] }).stdout ?? ''));
+  } catch { return []; }
 }
 
 /** Where `claude mcp add` saves a server for this agent: `project` only where one saved there also starts. */

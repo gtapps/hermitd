@@ -208,7 +208,7 @@ See the [access model](access-model.md#connections) for connection ownership and
 
 **In an agent's own folder** (`backup.folder` is `agent`), a server added from chat is saved in `.mcp.json`, and setup writes `enableAllProjectMcpServers: true` in `.claude/settings.json`, so every server there starts. Both files are saved in Git with the agent. This also covers a server that someone pushes to the agent's repository, so give write access only to people who may add one. Set it to `false` to approve each server yourself: the agent then saves the ones it adds outside `.mcp.json`, on this machine only.
 
-**In a folder that is also a project,** nothing is approved for you. To enroll a server, add its name to `enabledMcpjsonServers` in the project's `.claude/settings.json`, preserving the file's other settings:
+**In a folder that is also a project,** nothing is approved for you. A server nobody approved stays off, and the start output names it. To enroll a server, add its name to `enabledMcpjsonServers` in the project's `.claude/settings.json`, preserving the file's other settings:
 
 ```json
 {

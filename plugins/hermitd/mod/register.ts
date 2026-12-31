@@ -525,13 +525,41 @@ async function park($: EngineInterface, payload: object): Promise<Decision> {
   return { decision: 'deny', reason: APPROVAL_FAILURE };
 }
 
+const LIMIT_MENU = 'rate-limit-options';
+// Mods loaded after this one whose source names the menu, so they may answer it.
+const limitMenuMods = new Set<string>();
+
+/** Whether a mod answers the usage-limit menu itself. Hooks run in load order, so this one has to step aside for it. */
+export async function answersLimitMenu($: EngineInterface, e: { root: string; uses: { events: readonly string[] } }): Promise<boolean> {
+  if (!e.uses.events.some(event => event === 'command.run' || /[*!]/.test(event))) return false;
+  const found = await $.process.run(['grep', '-rqF', '--exclude-dir=node_modules', '--exclude-dir=types', LIMIT_MENU, e.root]).catch(() => undefined);
+  return found?.exitCode === 0;
+}
+
 export const register: Register = on => {
   // The agent's mods load after hermitd (mod-install keeps their keys after its own), so
   // each one is judged here: it loads only while its files are the reviewed text. A refused
   // mod is reviewed outside this hook, which has a short budget.
-  on('plugin.register', ($, e, next) => judgeAgentMod($, e, () => next(e), $.plugin.root, () => {
-    try { $.clock.after(0, () => { bridge($, 'mod-review', e.root).catch(() => undefined); }); } catch { /* the next load tries again */ }
-  }));
+  on('plugin.register', async ($, e, next) => {
+    const result = await judgeAgentMod($, e, () => next(e), $.plugin.root, () => {
+      try { $.clock.after(0, () => { bridge($, 'mod-review', e.root).catch(() => undefined); }); } catch { /* the next load tries again */ }
+    });
+    if (e.name !== $.plugin.name) {
+      if (!result.refuse && await answersLimitMenu($, e)) limitMenuMods.add(e.name);
+      else limitMenuMods.delete(e.name);
+    }
+    return result;
+  });
+
+  // At a weekly limit Claude Code opens this menu by itself and waits in the terminal, even after the limit
+  // resets. No setting stops it. Answering here picks none of its options and buys nothing.
+  on('command.run', { command: LIMIT_MENU }, async ($, e, next) => {
+    if (limitMenuMods.size) return next(e);
+    // The first turn can hit the limit before a load retry has found the resident's state.
+    if (!stateDir) lastId = undefined;
+    if (!await alwaysOn($)) return next(e);
+    return { text: 'Usage-limit menu skipped: nobody is at this terminal. The agent works again after the limit resets. /usage shows the limits.', isTextDisplayOnly: true };
+  });
 
   on('tool.check', async ($, e, next) => {
     const result = await next(e);
