@@ -239,7 +239,7 @@ describe('a subagent the main session did not start, while another person\'s tur
     });
     test(`a missing, unreadable or empty note shows nobody, while the turn waits for its own ${wait}`, () => {
       const turn = [from('op'), ...start, from('op'), waits];
-      for (const notes of [{}, { agent: '{"parentAg' }, { agent: '' }, { agent: 'null' }, { agent: {} }, { deeper: NOTES.deeper }]) {
+      for (const notes of [{}, { agent: '{"parentAg' }, { agent: '' }, { agent: 'null' }, { agent: {} }, { deeper: NOTES.deeper }] as Array<Record<string, object | string>>) {
         for (const id of ['agent', 'deeper']) expect(run('docker ps', turn, id, notes)).toContain('No person started this turn');
       }
     });
