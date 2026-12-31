@@ -42,9 +42,9 @@ For each new week, the operator archives the old notes first, then the reviewed 
 
 ## Build a job for a client
 
-A job is something the agent looks after for someone, such as "handle our supplier quotes": they say what, and it works out what that needs. Someone asks for it in chat. The agent answers twelve questions about it, shows every answer, and starts only after a yes. Work they spell out, such as "every Friday, tell us which deals are stuck", is a routine: any member asks for it, and the agent sets it up at once. A job that reaches outside the chat usually needs a login, a connection or a script first. To prepare such a job with a coding assistant, send it this prompt.
+A job is something the agent looks after for someone, such as "handle our supplier quotes": they say what, and it works out what that needs. Someone asks for it in chat. The agent works out the answers to twelve questions about it, shows a short summary, and starts only after a yes. It shows every answer to anyone there who asks. Work they spell out, such as "every Friday, tell us which deals are stuck", is a routine: any member asks for it, and the agent sets it up at once. A job that reaches outside the chat usually needs a login, a connection or a script first. To prepare such a job with a coding assistant, send it this prompt.
 
-> Help me prepare a job for a client's hermitd agent. Ask me first which agent folder it is, what the client wants done, and which actions leave the chat (emails, orders, payments). Read "Build a job for a client" in the hermitd docs and the twelve questions in the plugin's `skills/job/SKILL.md`. Then tell me which level each action needs: a yes each time, the call limit, or our own script. List the logins, connections and scripts that are missing and what each one unlocks. Build only what I approve, with invented names and a pretend tool, never a real send. Show me each limit refusing before we connect the real account. The client then asks for the job in chat, reads the twelve answers and approves them there.
+> Help me prepare a job for a client's hermitd agent. Ask me first which agent folder it is, what the client wants done, and which actions leave the chat (emails, orders, payments). Read "Build a job for a client" in the hermitd docs and the twelve questions in the plugin's `skills/job/SKILL.md`. Then tell me which level each action needs: a yes each time, the call limit, or our own script. List the logins, connections and scripts that are missing and what each one unlocks. Build only what I approve, with invented names and a pretend tool, never a real send. Show me each limit refusing before we connect the real account. The client then asks for the job in chat, reads the summary, can ask to see every answer, and approves it there.
 
 ### Who can give one
 
@@ -58,9 +58,9 @@ To let a department lead decide jobs in their own chat, ask the agent or set thi
 
 A job gives no access. Name every connected tool that sends or pays in [`grants`](security.md#connected-tools): until then anyone who may ask for work can have the agent use it, also in a routine.
 
-To add your own questions to every new job, write them in `INSTRUCTIONS.md`, for example "For a new job, also answer: which cost centre pays for it?". They come after the twelve.
+To add your own questions to every new job, write them in `INSTRUCTIONS.md`, for example "For a new job, also answer: which cost centre pays for it?". They come after the twelve, and the summary always shows what the agent answered.
 
-The first real action outside the chat gets its own yes: the agent shows exactly what would go out, to whom and with which files. Only then does it add the routines and watches. A routine that sends something outside is shown the same way before it is added.
+The agent shows the first real action outside the chat before it does it: exactly what would go out, to whom and with which files. It waits for a yes, and only then adds the routines and watches. A routine that sends something outside is shown the same way before it is added. This is what the agent does, not a lock: nothing in code makes that first action wait. When you need a hard limit, `grants` decide who may have the agent use the tool, and the call limit decides how often.
 
 ### Three levels of control
 
@@ -84,7 +84,7 @@ A script that acts for the agent needs these nine things:
 
 ### Example: supplier quotes
 
-Rita runs purchasing and is one of the agent's operators. All names and addresses are invented. Rita asks: "I want you to handle supplier quotes. Pick up the designs from the engineers' folder, see what's needed and who should make it, email the suppliers, follow up, and prepare the money side for me as drafts." The agent looks at the folder and the past quote emails, then shows its answers and marks its guesses:
+Rita runs purchasing and is one of the agent's operators. All names and addresses are invented. Rita asks: "I want you to handle supplier quotes. Pick up the designs from the engineers' folder, see what's needed and who should make it, email the suppliers, follow up, and prepare the money side for me as drafts." The agent looks at the folder and the past quote emails, then sends a short summary with what it does alone, what needs a yes and what is still open. Rita asks to see every answer and gets these, with the guesses marked:
 
 1. **What, for whom, what starts it:** quotes for new designs, a comparison and a draft order, for Rita. It starts with a new design in "Ready for quotes", a supplier's answer in the mailbox, or three working days without one.
 2. **Done, and the end:** a design is done when Rita accepts the comparison. The job ends when Rita stops it.
