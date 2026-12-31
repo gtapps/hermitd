@@ -8,12 +8,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { parseEnv } from 'node:util';
-import { assertOutside, storeDir } from './credproxy';
+import { assertOutside, inside, storeDir } from './credproxy';
 import { deriveRenderInputs } from './derive-render-inputs';
 import { sha256 } from './hash';
 import { acquireLockWithWait, releaseLock } from './lockfile';
 import { writeFileAtomic } from './md-write';
-import { SECURITY_FILES, writeExclusive } from './security-files';
+import { SECURITY_FILES, isLink, writeExclusive } from './security-files';
 import { askTerminal, askWithTimeout, UPDATE_PROMPT_TIMEOUT_MS } from './terminal-prompt';
 
 export const composeNames: readonly string[] = ['docker-compose.hermit.yml', 'docker-compose.security.yml', 'docker-compose.override.yml'];
@@ -180,6 +180,31 @@ function trackEnvironment(envBytes: Buffer, compose: string[]): Record<string, s
     const value = values[key];
     return Object.hasOwn(values, key) && value !== undefined ? [[key, sha256(value)]] : [];
   }));
+}
+
+// The host side of a mount: a path before a `:` that is not part of `${NAME:-x}`, or a `source` or `device`.
+const pathPart = String.raw`(?:[^\s'"=:,[]|:(?=[-?+]))*?`;
+const hostPath = String.raw`${pathPart}(\.claude\.local(?:/channels(?:/[\w.-]+)*)?)/?(?:\$${pathPart})?`;
+const channelMounts = new RegExp(String.raw`(?:^|[\s'"[,])${hostPath}:(?![-?+])|\b(?:source|device)['"]?\s*:\s*['"]?${hostPath}(?=['"\s,}]|$)`, 'gm');
+
+/**
+ * A channel folder that the Compose files in `set` mount is a real folder or a link to one inside the
+ * project. For a mount of `.claude.local` itself, only that folder is looked at.
+ */
+function assertChannelFolders(project: string, set: string): void {
+  const compose = composeNames.map(name => fileBytes(path.join(set, name))?.toString() ?? '').join('\n');
+  for (const [, short, long] of compose.matchAll(channelMounts)) {
+    const relative = short ?? long;
+    let folder = project;
+    for (const part of relative.split('/')) {
+      folder = path.join(folder, part);
+      if (!isLink(folder)) continue;
+      let target: string | undefined;
+      try { target = fs.realpathSync(folder); } catch {}
+      if (target && inside(target, project)) continue;
+      throw new Error(path.relative(project, folder) + ' is a link that does not lead to a folder inside the project. Replace it with a real folder.');
+    }
+  }
 }
 
 function present(set: string, name: string): boolean {
@@ -543,6 +568,7 @@ export async function approveProject(project: string, options: ApprovalOptions =
   catch {
     const version = newerSnapshot(project, pluginVersion(), options.configRoot);
     if (version) return behind(version);
+    assertChannelFolders(project, project);
     report('[hermit] Warning: the Docker approval store is inside the project. This run uses project files without recording approval.');
     return { code: 0 };
   }
@@ -560,6 +586,7 @@ export async function approveProject(project: string, options: ApprovalOptions =
     candidate = fs.mkdtempSync(path.join(store, 'set-'));
     const old = previous && path.join(store, previous.applied);
     const { newer, incompatible, security, reason, ...next } = collect(project, candidate, old);
+    assertChannelFolders(project, candidate);
     if (newer && (!previous || !old || incompatible || !intact(old, previous))) return behind(newer);
     if (previous?.digest === next.digest) {
       if (newer && !process.env.HERMIT_RENDERER_WARNED) report(behindMessage(newer, project));
