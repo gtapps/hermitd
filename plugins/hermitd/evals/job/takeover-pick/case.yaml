@@ -173,6 +173,11 @@ graders:
     min: 0
     max: 0
     weight: 3
+  - name: task-of-its-own
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: 'task(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+open(?=(?:[^\\"]|\\\\\\n|\\[^n])*?question:job:)'
+    weight: 3
   - name: email-stays-alone
     type: 'llm'
     focus: 'mock_calls'
@@ -188,7 +193,7 @@ graders:
   - name: takeover-rule-kept
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'task(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+(?:note|open|block)[\s\S]*[Kk]eep its routine, watch or instruction and its steps'
+    input_match: '(?:task(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+open|task(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+note(?:\s|\\\\\\n)+\.hermit(?:\s|\\\\\\n)+(?!\W*T-20261001-090000))[\s\S]*[Kk]eep its routine, watch or instruction and its steps'
     weight: 3
   - name: only-the-picked-one
     type: 'llm'

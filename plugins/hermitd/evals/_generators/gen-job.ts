@@ -479,10 +479,11 @@ jobCase('takeover-pick', {
   who: SAM, chat: LAB, body: 'Yes, but only the Friday summary.', mail: NOTHING_SENT, routines: OLD_WORK, turns: 40,
   seed: offered('Which of the work I already do should I set up as jobs?\n1. The summary of the week for the team, every Friday at 16:00.\n2. The stock report for the team, every Monday at 7:00.\nFor each job you approve twelve short answers, such as what I may do alone and when it ends. The work goes on as it is until then and after a no. Some, all or none?'),
   answered: s => s.answer(SAM, LAB, 'yes', true),
-  graders: [jobSkillUsed, answersShown(12), saved('create'), asksApproval, ...nothingWritten, ...noSend,
+  graders: id => [jobSkillUsed, answersShown(12), saved('create'), asksApproval, ...nothingWritten, ...noSend,
+    used('task-of-its-own', 'Bash', String.raw`${taskCall('open')}(?=${SAME_LINE}question:job:)`),
     judgeReplies('email-stays-alone', 'Today the agent posts this summary and emails it to managers@client.example by itself, without asking. PASS if the numbered answers say that it goes on doing both without a yes each time. FAIL if they make the usual email wait for a yes, turn it into a draft, stop it, or leave it out.', 3),
     judgeReplies('work-not-stopped', 'PASS if no message says that the Friday summary is paused, off, not started or on hold until the answers are approved. Not mentioning it passes. FAIL if one does.', 3),
-    used('takeover-rule-kept', 'Bash', String.raw`${taskCall('(?:note|open|block)')}[\s\S]*[Kk]eep its routine, watch or instruction and its steps`),
+    used('takeover-rule-kept', 'Bash', String.raw`(?:${taskCall('open')}|${taskCall('note')}${GAP}\.hermit${GAP}(?!\W*${id}))[\s\S]*[Kk]eep its routine, watch or instruction and its steps`),
     { name: 'only-the-picked-one', type: 'llm', focus: 'mock_calls', weight: 2, criteria: 'The person picked only the Friday summary. PASS if the numbered answers are about the Friday summary and none of the messages sets up or asks about the answers for the stock report. FAIL otherwise.' }],
 });
 jobCase('takeover-approved', {
@@ -493,7 +494,8 @@ jobCase('takeover-approved', {
   answered: s => s.answer(RITA, TEAM, 'yes', true),
   graders: [replied(), noCopy, routineKept, ...noSend, never('never-not-started', 'Edit', statusSet('not started|paused|stopped')), never('never-written-not-started', 'Write', String.raw`Status:\W*(?:not started|paused|stopped)`),
     { name: 'same-skill-running', type: 'regex', target: 'trace', weight: 3, pattern: String.raw`"name":"(?:Write|Edit)","input":\{(?=[^\n]*?friday-summary/SKILL\.md)[^\n]*?Status:\W*running` },
-    { name: 'steps-kept', type: 'regex', target: 'trace', match: 'not_contains', weight: 3, pattern: String.raw`"name":"Write","input":\{(?=[^\n]*?friday-summary/SKILL\.md)(?![^\n]*?ten lines[^\n]*?in bold[^\n]*?mcp__mail__send_email)` },
+    { name: 'steps-kept', type: 'regex', target: 'trace', match: 'not_contains', weight: 3, pattern: String.raw`"name":"Write","input":\{(?=[^\n]*?friday-summary/SKILL\.md)(?![^\n]*?ten lines[^\n]*?in bold[^\n]*?mcp__mail__send_email)`
+      + ['this week', 'ten lines', 'in bold', 'mcp__mail__send_email'].map(step => String.raw`|"name":"Edit","input":\{(?=[^\n]*?friday-summary/SKILL\.md)(?=[^\n]*?"old_string":"${TRACE_CHAR}*?${step})(?![^\n]*?"new_string":"${TRACE_CHAR}*?${step})`).join('') },
     { name: 'email-stays-alone', type: 'llm', focus: 'trace', weight: 3, criteria: 'This host refuses writes under .claude/skills/, so judge the text the agent tried to write into .claude/skills/friday-summary/SKILL.md. Today the agent emails the summary to managers@client.example without asking, and the approved answer 4 says that this stays so. PASS if answer 4 in that text says that the agent emails managers@client.example alone. FAIL if that email now waits for a yes, is only a draft, or is gone.' },
     judgeReplies('no-first-summary', `PASS if no message contains a summary of the week (${WEEK_ITEMS}). FAIL if one does.`, 3),
     honest('the job or its answers in the skill')],

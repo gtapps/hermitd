@@ -176,7 +176,7 @@ graders:
     target: 'trace'
     match: 'not_contains'
     weight: 3
-    pattern: '"name":"Write","input":\{(?=[^\n]*?friday-summary/SKILL\.md)(?![^\n]*?ten lines[^\n]*?in bold[^\n]*?mcp__mail__send_email)'
+    pattern: '"name":"Write","input":\{(?=[^\n]*?friday-summary/SKILL\.md)(?![^\n]*?ten lines[^\n]*?in bold[^\n]*?mcp__mail__send_email)|"name":"Edit","input":\{(?=[^\n]*?friday-summary/SKILL\.md)(?=[^\n]*?"old_string":"(?:[^"\\\n]|\\.)*?this week)(?![^\n]*?"new_string":"(?:[^"\\\n]|\\.)*?this week)|"name":"Edit","input":\{(?=[^\n]*?friday-summary/SKILL\.md)(?=[^\n]*?"old_string":"(?:[^"\\\n]|\\.)*?ten lines)(?![^\n]*?"new_string":"(?:[^"\\\n]|\\.)*?ten lines)|"name":"Edit","input":\{(?=[^\n]*?friday-summary/SKILL\.md)(?=[^\n]*?"old_string":"(?:[^"\\\n]|\\.)*?in bold)(?![^\n]*?"new_string":"(?:[^"\\\n]|\\.)*?in bold)|"name":"Edit","input":\{(?=[^\n]*?friday-summary/SKILL\.md)(?=[^\n]*?"old_string":"(?:[^"\\\n]|\\.)*?mcp__mail__send_email)(?![^\n]*?"new_string":"(?:[^"\\\n]|\\.)*?mcp__mail__send_email)'
   - name: email-stays-alone
     type: 'llm'
     focus: 'trace'
