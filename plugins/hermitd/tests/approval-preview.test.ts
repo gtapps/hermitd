@@ -226,6 +226,31 @@ test('a preview shows the lines of a file that replaces a link, and names an emp
   expect(f.messages).toContain(override + ' removed (it was empty)');
 });
 
+test('a preview shows exact link targets, a removed link and spaces that end a line', async () => {
+  const f = fixture();
+  const hook = path.join(f.project, 'docker-build.hermit-local.sh');
+  fs.symlinkSync('local.sh', hook);
+  f.write(override, 'services: {} # \\');
+  await f.terminal();
+  fs.rmSync(hook);
+  fs.symlinkSync('local.sh ', hook);
+  f.write(override, 'services: {} # \\  \t');
+  f.preview();
+  expect(f.messages).toContain('docker-build.hermit-local.sh: link to "local.sh" -> link to "local.sh "');
+  expect(f.messages.join('\n')).toContain('+services: {} # \\\\x20\\x20\\x09\n');
+  fs.rmSync(hook);
+  f.preview();
+  expect(f.messages).toContain('docker-build.hermit-local.sh: link to "local.sh" -> nothing');
+});
+
+test('a name in any script is kept as reported', async () => {
+  const f = fixture();
+  await f.terminal();
+  f.write(override, ports(3131));
+  const by = '山田\u3000太郎 / نرگس\u200cسادات';
+  expect(f.expect(f.preview().fingerprint, by)).toMatchObject({ status: 'approved', last_approval: { by } });
+});
+
 test('agent text cannot forge a preview line or hide characters', async () => {
   const f = fixture();
   await f.terminal();

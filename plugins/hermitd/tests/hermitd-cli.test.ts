@@ -1117,6 +1117,9 @@ test('approve with tool flags answers every refusal as JSON with a next step', a
   for (const args of [[], ['--preview', ...yes], ['--preview', 'extra'], yes.slice(0, 4), ['--preview', '--preview', '--yes'], [...yes, '--by', 'Bruno'], ['--by']]) {
     expect(await refusal(['demo', ...args])).toBe('invalid_arguments');
   }
+  // Help exits 0, which a tool would read as approved.
+  expect((await f.run(['approve', 'demo', '--expect', 'a'.repeat(64), '--by', '-h', '--via', 'bot', '--json'])).exitCode).toBe(1);
+  expect((await f.run(['approve', 'demo', '--preview', '--help'])).stdout).toStartWith('Usage: hermitd approve');
   expect(await refusal(['demo', '--expect', 'short', '--by', 'Ana', '--via', 'bot'])).toBe('invalid_fingerprint');
   expect(await refusal(['demo', '--preview'], f.root, { container: 'docker' })).toBe('host_only');
   expect(await refusal(['demo', ...yes], f.root, { container: 'docker' })).toBe('host_only');

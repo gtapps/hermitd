@@ -357,8 +357,18 @@ function warnCompose(before: string, after: string, report: (message: string) =>
   }
 }
 
-/** File names and link targets are the agent's text, so one cannot add a line to a preview. */
+/** File names are the agent's text, so one cannot add a line to a preview. */
 const oneLine = (text: string): string => /[\r\n]/.test(text) ? JSON.stringify(text) : text;
+
+/** One side of a link change: the exact target, or what is there instead of a link. */
+const linkTarget = (file: string): string => {
+  try { return fs.lstatSync(file).isSymbolicLink() ? 'link to ' + JSON.stringify(fs.readlinkSync(file)) : 'file'; } catch { return 'nothing'; }
+};
+
+const escapeChar = (c: string): string => {
+  const hex = c.codePointAt(0)!.toString(16);
+  return hex.length <= 2 ? '\\x' + hex.padStart(2, '0') : '\\u' + (hex.length > 4 ? `{${hex}}` : hex.padStart(4, '0'));
+};
 
 const isText = (bytes: Buffer | undefined): boolean => !!bytes && !bytes.includes(0) && Buffer.from(bytes.toString('utf8')).equals(bytes);
 
@@ -385,8 +395,8 @@ function showFiles(changed: string[], oldSet: string, set: string, report: (mess
     const oldLink = linkText(before);
     const newLink = linkText(after);
     if (oldLink || newLink) {
-      const text = [oldLink, newLink].map(link => link?.toString().trim() ?? 'file').join(' -> ');
-      report(label + ': ' + (preview ? oneLine(text) : text));
+      report(label + ': ' + (preview ? linkTarget(before) + ' -> ' + linkTarget(after)
+        : [oldLink, newLink].map(link => link?.toString().trim() ?? 'file').join(' -> ')));
       if (!preview || (oldLink && newLink)) continue;
       // The lines of a file that replaces a link, or that a link replaces, are part of the change.
       if (oldLink) oldFile = '/dev/null';
@@ -405,7 +415,11 @@ function showFiles(changed: string[], oldSet: string, set: string, report: (mess
       const patch = Bun.diff.createPatch(oldText.toString('utf8'), newText.toString('utf8'), preview
         ? { oldFileName: oldFile === '/dev/null' ? oldFile : 'approved/' + label, newFileName: newFile === '/dev/null' ? newFile : 'pending/' + label }
         : { oldFileName: oldFile, newFileName: newFile });
-      if (patch) report(patch.trimEnd());
+      // Spaces that end a line can change a script, and a reader cannot see them.
+      if (patch) {
+        report(preview ? patch.replace(/\n$/, '').replace(/^([+-].*?)([ \t]+)$/gm, (_, line, blank) => line + [...blank].map(escapeChar).join(''))
+          : patch.trimEnd());
+      }
       else if (preview && oldFile !== newFile && [oldFile, newFile].includes('/dev/null')) report(label + (newFile === '/dev/null' ? ' removed (it was empty)' : ' added (empty)'));
       // Bytes that are not UTF-8 decode alike, so a change in them leaves the patch empty.
       else if (!oldText.equals(newText)) report('Compare ' + oldFile + ' and ' + newFile);
@@ -704,7 +718,7 @@ const inProject = (project: string, command: string): string => `\`cd ${shellQuo
 
 // Characters that hide or reorder what a reader sees. The diff is text the agent wrote.
 const visiblePreview = (text: string): string =>
-  visible(text).replace(/[\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+  visible(text).replace(/(?! )[\p{Cf}\p{Z}]/gu, escapeChar);
 
 function nextStep(project: string, { status, fingerprint, not_shown }: Omit<Preview, 'next'>, newer?: string): string {
   const terminal = `a person runs ${inProject(project, 'hermitd approve')} in a terminal`;
@@ -788,7 +802,7 @@ export function approveExpected(project: string, yes: ToolYes, options: ReviewOp
   }
   for (const key of ['by', 'via'] as const) {
     const text = yes[key];
-    if (!text.trim() || text.length > 200 || /\n|\t/.test(text) || visiblePreview(text) !== text || (key === 'via' && text.trim().toLowerCase() === 'terminal')) {
+    if (!text.trim() || text.length > 200 || /[\p{Cc}\p{Zl}\p{Zp}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(text) || (key === 'via' && text.trim().toLowerCase() === 'terminal')) {
       throw new ReviewError('invalid_' + key, key === 'by' ? 'Pass the person who said yes after --by: one line, up to 200 characters.'
         : 'Pass the tool that took the yes after --via: one line, up to 200 characters, and not `terminal`.');
     }

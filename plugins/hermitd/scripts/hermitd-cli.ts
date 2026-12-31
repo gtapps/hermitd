@@ -112,6 +112,7 @@ function dockerScript(project: string, args: string[], host: Host, env: Record<s
 // hermitd update skips a shared user-scope core, so it cannot bring this one forward.
 const coreUpdateStep = (host: Host): string => host.scope === 'user' ? `\`${hostRemedy(host)}\` in the project on the host` : '`hermitd update`';
 
+const isYesFlag = (arg: string | undefined): arg is string => arg === '--expect' || arg === '--by' || arg === '--via';
 type ReviewFlags = { preview: boolean; json: boolean; values: Record<string, string | undefined> };
 /** Take the preview and tool flags out of `args`, before a name lookup can match one. None: the terminal review. */
 function reviewFlags(args: string[]): ReviewFlags | undefined {
@@ -122,7 +123,7 @@ function reviewFlags(args: string[]): ReviewFlags | undefined {
     const arg = args[i];
     if (arg === '--preview') flags.preview = true;
     else if (arg === '--json') flags.json = true;
-    else if ((arg === '--expect' || arg === '--by' || arg === '--via') && !Object.hasOwn(flags.values, arg)) {
+    else if (isYesFlag(arg) && !Object.hasOwn(flags.values, arg)) {
       // A flag is never a value, so a forgotten one cannot swallow --json.
       flags.values[arg] = args[i + 1]?.startsWith('--') ? undefined : args[++i];
     }
@@ -729,7 +730,9 @@ export async function main(argv = process.argv.slice(2), cwd = process.cwd(), ro
   // A registered name wins over a subcommand of the same name, as in target(). `mcp` takes no
   // name, and a help flag is always a help flag.
   const asked = verb !== 'mcp' && args.some(isHelp) && !isHelp(args[0]) && isRegistered(args[0], root) ? args.slice(1) : args;
-  if (verb === 'run' || verb === 'agents' ? isHelp(asked[0]) : asked.some(isHelp)) {
+  // The value of an approve flag is not a help request: help exits 0, which would read as approved.
+  const helpFlag = (arg: string, i: number) => isHelp(arg) && !(verb === 'approve' && isYesFlag(asked[i - 1]));
+  if (verb === 'run' || verb === 'agents' ? isHelp(asked[0]) : asked.some(helpFlag)) {
     console.log(help(verb, asked));
     return 0;
   }
