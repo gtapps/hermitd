@@ -220,7 +220,7 @@ The commands never ask a question. With `--json` they print one object: what was
 
 **Not in the file:**
 
-- The Claude sign-in and Claude Code's transcripts.
+- The Claude sign-in and Claude Code's transcripts. When `backup.include` keeps transcripts, their copies in `.hermit/memory-mirror/` are in the file.
 - `hermitd credproxy` secrets and connector pairings, which only the host has.
 - Projects with their own repository, installs and caches, and work files over 100 MB. `left_out` names each one.
 - A memory folder outside the agent's, and what a link leads to outside it. A memory folder that is a link is in the file, with its notes.

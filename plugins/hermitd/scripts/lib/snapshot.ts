@@ -66,7 +66,7 @@ export type LeftOutReason = 'can_be_installed_again' | 'helper_checkout' | 'git_
 export interface LeftOut { path: string; reason: LeftOutReason }
 
 /** Real folders and files in the backup file, also when the agent has a link there: a restore changes what is in them. */
-export const NEVER_LINKS = ['.hermit', '.claude', STATE, '.hermit/memory-mirror', '.hermit/memory-mirror/memory', '.hermit/claude-settings.json', '.claude/settings.local.json'];
+export const NEVER_LINKS = ['.hermit', '.claude', STATE, '.hermit/bin', '.hermit/memory-mirror', '.hermit/memory-mirror/memory', '.hermit/claude-settings.json', '.claude/settings.local.json'];
 
 /** Collects entries under an agent's folder. `file` is for the backup file: it follows NEVER_LINKS and says what it leaves out. */
 function walker(root: string, configDir: string, file: boolean) {
@@ -77,8 +77,11 @@ function walker(root: string, configDir: string, file: boolean) {
   ]);
   if (file) {
     skipFiles.set(path.join(realConfig, TOKEN_FILENAME), 'claude_sign_in');
-    for (const [rel, reason] of Object.entries(claudeFiles(root))) {
-      skipFiles.set(path.join(root, rel), reason === 'claude-state' ? 'claude_sign_in' : 'claude_transcripts');
+    // From the config folder too: a linked `.claude` can lead to one outside the agent's folder.
+    for (const base of [root, path.dirname(realConfig)]) {
+      for (const [rel, reason] of Object.entries(claudeFiles(base))) {
+        skipFiles.set(path.join(base, rel), reason === 'claude-state' ? 'claude_sign_in' : 'claude_transcripts');
+      }
     }
   }
   const entries: Entry[] = [];

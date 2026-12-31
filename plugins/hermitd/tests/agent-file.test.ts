@@ -23,6 +23,7 @@ describe('a round trip', () => {
     for (const name of ['x.lock', '.heartbeat', 'channel-liveness.json', 'backup-status.json', 'backup-schedule.json']) a.write(`.hermit/state/${name}`, '{}');
     a.write('.hermit/state/operator-pause.json', JSON.stringify({ paused: true, reason: 'operator' }));
     a.write('.hermit/bin/hermitd-run', 'old');
+    a.write('.hermit/bin/lab-tool', 'mine', 0o755);
     a.write('.hermit/memory-mirror/memory/MEMORY.md', 'older\n');
     a.write('node_modules/x/index.js', 'x');
     a.write('projects/site/.git/HEAD', 'x');
@@ -53,7 +54,8 @@ describe('a round trip', () => {
     expect(fs.readlinkSync(a.at('elsewhere'))).toBe('/etc/hosts');
     expect(spawnSync('git', ['-C', a.target, 'rev-parse', 'venv'], { encoding: 'utf8' }).stdout.trim()).toBe(head);
     expect(fs.readdirSync(a.at('.hermit/state'))).toEqual(['operator-pause.json']);
-    for (const rel of ['.hermit/bin', '.hermit/memory-mirror', 'node_modules', 'projects/site']) expect(fs.existsSync(a.at(rel))).toBe(false);
+    expect(fs.readdirSync(a.at('.hermit/bin'))).toEqual(['lab-tool']);
+    for (const rel of ['.hermit/memory-mirror', 'node_modules', 'projects/site']) expect(fs.existsSync(a.at(rel))).toBe(false);
     expect(fs.readFileSync(a.at('.hermit/memory/MEMORY.md'), 'utf8')).toBe('a fact\n');
     expect(JSON.parse(fs.readFileSync(a.at('.claude/settings.local.json'), 'utf8')).autoMemoryDirectory).toBe(a.at('.hermit/memory'));
     expect(leftovers(a.base)).toEqual([]);
@@ -108,6 +110,20 @@ describe('what goes in', () => {
     a.restore(made.file);
     expect(fs.readdirSync(a.at('claude-config'))).toEqual(['settings.json']);
     expect(made.left_out).toContainEqual({ path: 'claude-config/.credentials.json', reason: 'claude_sign_in' });
+    expect(fs.existsSync(a.at('.hermit/memory/MEMORY.md'))).toBe(true);
+  });
+
+  test('also when .claude is a link to a Claude config folder elsewhere', () => {
+    const a = agent();
+    a.write('.claude/skills/own/SKILL.md', 'mine');
+    fs.rmSync(a.configDir, { recursive: true });
+    fs.renameSync(path.join(a.root, '.claude'), a.configDir);
+    fs.symlinkSync(a.configDir, path.join(a.root, '.claude'));
+    a.remember();
+    for (const name of ['.credentials.json', '.claude.json', 'history.jsonl']) fs.writeFileSync(path.join(a.configDir, name), '{}');
+    fs.writeFileSync(path.join(path.dirname(a.memory), 'chat.jsonl'), 'words');
+    expect(a.restore(a.create().file).code).toBe(0);
+    expect(fs.readdirSync(a.at('.claude')).sort()).toEqual(['settings.json', 'settings.local.json', 'skills']);
     expect(fs.existsSync(a.at('.hermit/memory/MEMORY.md'))).toBe(true);
   });
 
@@ -183,6 +199,13 @@ describe('memory', () => {
     }
   });
 
+  test('a chosen folder that nothing made yet gets its new path', () => {
+    const a = agent();
+    a.write('.claude/settings.local.json', JSON.stringify({ autoMemoryDirectory: path.join(a.root, 'my-notes') }));
+    expect(a.restore(a.create().file).memory).toBe('no notes yet, in my-notes');
+    expect(settings(a, '.claude/settings.local.json').autoMemoryDirectory).toBe(a.at('my-notes'));
+  });
+
   test('one outside the agent is said on both sides, and its setting is not changed', () => {
     const a = agent();
     const dir = path.join(a.base, 'shared-notes');
@@ -200,7 +223,9 @@ describe('memory', () => {
     a.write('.hermit/memory-mirror/memory/MEMORY.md', 'saved\n');
     a.write('.hermit/memory-mirror/chat.jsonl', 'kept on purpose');
     a.write('.hermit/memory/other.txt', 'the lab\'s');
-    expect(a.restore(a.create().file).memory).toContain('from the copy the nightly save kept');
+    const made = a.create();
+    expect(made.never_in_the_file.join()).toContain('except the copies');
+    expect(a.restore(made.file).memory).toContain('from the copy the nightly save kept');
     expect(fs.readFileSync(a.at('.hermit/memory-restored/MEMORY.md'), 'utf8')).toBe('saved\n');
     expect(fs.readFileSync(a.at('.hermit/memory/other.txt'), 'utf8')).toBe('the lab\'s');
     expect(fs.readdirSync(a.at('.hermit/memory-mirror'))).toEqual(['chat.jsonl']);
@@ -255,12 +280,14 @@ describe('where it may write', () => {
 
   test('what a stopped run left behind goes after a day, and not before', () => {
     const a = agent();
-    const [old, fresh] = ['old', 'fresh'].map(name => path.join(a.out, `.hermitd-backup-${name}`));
-    fs.mkdirSync(old);
-    fs.mkdirSync(fresh);
-    fs.utimesSync(old, 1, 1);
+    const [old, fresh, theirs] = ['old', 'fresh', 'photos'].map(name => path.join(a.out, `.hermitd-backup-${name}`));
+    for (const dir of [old, fresh, theirs]) {
+      fs.mkdirSync(dir);
+      if (dir !== theirs) fs.writeFileSync(path.join(dir, '.hermitd-work-folder'), '');
+      if (dir !== fresh) fs.utimesSync(dir, 1, 1);
+    }
     expect(a.create().code).toBe(0);
-    expect(leftovers(a.out)).toEqual(['.hermitd-backup-fresh']);
+    expect(leftovers(a.out).sort()).toEqual(['.hermitd-backup-fresh', '.hermitd-backup-photos']);
   });
 
   test('the agent itself is refused, and wrong arguments say what to run', () => {

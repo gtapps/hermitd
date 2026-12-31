@@ -25,6 +25,9 @@ import { utcISOStamp } from './lib/time';
 
 const FORMAT = 1;
 const WORK_PREFIX = '.hermitd-backup-';
+// What marks such a folder as ours, whatever its name: nothing else is ever removed.
+const WORK_MARK = '.hermitd-work-folder';
+const SHIPPED_BIN = path.join(import.meta.dir, '../state-templates/bin');
 const DAY_MS = 24 * 60 * 60 * 1000;
 const INSTALLER = 'curl -fsSL https://gtapps.github.io/hermitd/install.sh | bash -s --';
 const LOCAL_SETTINGS = '.claude/settings.local.json';
@@ -59,9 +62,11 @@ function workFolder(parent: string): string {
     const old = path.join(parent, name);
     if (!name.startsWith(WORK_PREFIX)) continue;
     const stat = fs.lstatSync(old, { throwIfNoEntry: false });
-    if (stat?.isDirectory() && stat.uid === process.getuid?.() && Date.now() - stat.mtimeMs > DAY_MS) fs.rmSync(old, { recursive: true, force: true });
+    if (stat?.isDirectory() && fs.existsSync(path.join(old, WORK_MARK)) && stat.uid === process.getuid?.() && Date.now() - stat.mtimeMs > DAY_MS) fs.rmSync(old, { recursive: true, force: true });
   }
-  return fs.mkdtempSync(path.join(parent, WORK_PREFIX));
+  const work = fs.mkdtempSync(path.join(parent, WORK_PREFIX));
+  fs.writeFileSync(path.join(work, WORK_MARK), '');
+  return work;
 }
 
 // One for all files: an agent can have many small ones.
@@ -174,8 +179,12 @@ function manifestIn(dir: string): Manifest {
     throw new Refusal('newer_format', 'The file was made by a newer version of hermitd.', 'Update hermitd here with `claude plugin marketplace update hermitd`, then run the same command again.');
   }
   const mode = (n: unknown) => Number.isInteger(n);
+  const text = (v: unknown) => typeof v === 'string';
+  const memory = m?.memory;
   if (m?.format !== FORMAT || ![m.folders, m.files, m.links, m.left_out, m.maybe_in_use].every(Array.isArray)
-    || ![m.created_at, m.name, m.folder].every(v => typeof v === 'string') || !mode(m.folder_mode) || !m.memory || typeof m.memory !== 'object'
+    || ![m.created_at, m.plugin_version, m.name, m.folder].every(text) || !mode(m.folder_mode) || !mode(m.vanished)
+    || ![m.docker, m.git, memory?.in_place].every(v => typeof v === 'boolean') || !['default', 'agent', 'outside', 'shared'].includes(memory.where)
+    || ![memory.path, memory.dir].every(v => v === null || text(v))
     || ![...m.folders, ...m.files].every(e => mode(e?.mode)) || !m.links.every(e => typeof e?.target === 'string' && e.target && !e.target.includes('\0'))
     || !m.left_out.every(e => typeof e?.path === 'string' && typeof e.reason === 'string') || !m.maybe_in_use.every(e => typeof e === 'string')) {
     throw damaged('its manifest.json is not one of hermitd');
@@ -192,12 +201,13 @@ function manifestIn(dir: string): Manifest {
   for (const { path: rel } of m.folders) folders.add(rel);
   if (![...seen].every(rel => folders.has(path.posix.dirname(rel)))) throw damaged('its manifest.json has a path beneath something that is not a folder');
   if (!folders.has('.hermit') || m.links.some(({ path: rel }) => NEVER_LINKS.includes(rel))) throw damaged('it does not hold an agent, or has a link where a folder must be');
-  if (m.memory.path != null && !folders.has(m.memory.path)) throw damaged('the memory it names is not in it');
+  if (memory.path !== null && !folders.has(memory.path)) throw damaged('the memory it names is not in it');
   return m;
 }
 
-/** The one check, for all three commands: unpacks `file` into the empty folder `dir` and compares everything with the manifest. */
+/** The one check, for all three commands: unpacks `file` into the new folder `dir` and compares everything with the manifest. */
 function unpack(file: string, dir: string): Manifest {
+  fs.mkdirSync(dir, { mode: 0o700 });
   const disk = fs.statfsSync(dir);
   const limit = Math.max(0, disk.bavail * disk.bsize - MIN_FREE_FOR_OWN);
   // By its type letter, before anything is written: a link could lead what follows it out of the folder.
@@ -277,11 +287,13 @@ function contents(m: Manifest, agent: string) {
   if (m.maybe_in_use.length) warnings.push(`Databases copied while they may have been in use: ${short(m.maybe_in_use)}. For a certain copy, stop what uses them and run the command again.`);
   const outside = linksOutside(m);
   if (outside.length) warnings.push(`Links that lead outside the agent's folder. They are kept, but not what they lead to: ${short(outside)}.`);
+  // `backup.include` can keep a copy of them in the agent's folder.
+  const kept = m.files.some(({ path: rel }) => /^\.hermit\/memory-mirror\/[^/]+\.jsonl$/.test(rel));
   return {
     name: m.name, folder: m.folder, created_at: m.created_at, plugin_version: m.plugin_version, docker: m.docker,
     files: m.files.length, memory: memoryText(m.memory, !!m.memory.path && hasMemory(path.join(agent, m.memory.path))),
     left_out: m.left_out,
-    never_in_the_file: ['the Claude sign-in', "Claude Code's own transcripts", '`hermitd credproxy` secrets and connector pairings, which only the host has'],
+    never_in_the_file: ['the Claude sign-in', `Claude Code's own transcripts${kept ? ', except the copies the nightly save keeps in .hermit/memory-mirror/' : ''}`, '`hermitd credproxy` secrets and connector pairings, which only the host has'],
     warnings,
   };
 }
@@ -349,7 +361,6 @@ function create(project: string, output: string | undefined, { cwd, root }: Cont
         said.includes('agent-file not found') ? 'Update the agent first with `hermitd update`, then run the same command again.' : 'Fix what it says, then run the same command again.');
     }
     const check = path.join(work, 'check');
-    fs.mkdirSync(check, { mode: 0o700 });
     const c = contents(unpack(file, check), path.join(check, 'agent'));
     const size = fs.statSync(file).size;
 
@@ -397,7 +408,8 @@ function verify(arg: string, { cwd }: Context): Answer {
   try { fs.accessSync(parent, fs.constants.W_OK); } catch { parent = os.tmpdir(); }
   const work = workFolder(parent);
   try {
-    const c = contents(unpack(file, work), path.join(work, 'agent'));
+    const check = path.join(work, 'check');
+    const c = contents(unpack(file, check), path.join(check, 'agent'));
     return {
       json: { status: 'ok', file, size: fs.statSync(file).size, ...c },
       lines: [`The file is complete: ${file}`, '  This does not say who made it. Restore only a file you trust.', ...contentLines(c)],
@@ -409,7 +421,7 @@ function verify(arg: string, { cwd }: Context): Answer {
 /** Puts the memory in the restored folder and points Claude Code to it. Returns what to say. */
 function placeMemory(agent: string, target: string, m: Manifest): string {
   if (m.memory.where === 'outside') return `not restored: it was in ${plain(String(m.memory.dir))}, outside the agent's folder. Bring that folder back yourself`;
-  const noteFolder = (rel: string | null): rel is string => !!rel && fs.statSync(path.join(agent, rel), { throwIfNoEntry: false })?.isDirectory() === true && hasMemory(path.join(agent, rel));
+  const noteFolder = (rel: string | null): rel is string => rel !== null && fs.statSync(path.join(agent, rel), { throwIfNoEntry: false })?.isDirectory() === true && hasMemory(path.join(agent, rel));
   const archived = m.memory.path;
   const move = (from: string) => {
     let to = '.hermit/memory';
@@ -422,9 +434,11 @@ function placeMemory(agent: string, target: string, m: Manifest): string {
   if (noteFolder(archived)) memory = m.memory.in_place ? archived : move(archived);
   else if (noteFolder(MIRROR)) { memory = move(MIRROR); from = ', from the copy the nightly save kept'; }
   else {
-    // Nothing to remember yet. A folder the lab chose still needs its new path.
-    if (archived === null) return 'this agent has no notes yet';
-    memory = m.memory.in_place ? archived : move(archived);
+    // Nothing to remember yet. A folder the lab chose still needs its new path, also when nothing made it so far.
+    const chosen = m.memory.where === 'agent' && m.memory.dir ? path.posix.relative(m.folder, m.memory.dir) : '';
+    if (archived !== null) memory = m.memory.in_place ? archived : move(archived);
+    else if (chosen && !chosen.startsWith('..')) memory = chosen;
+    else return 'this agent has no notes yet';
   }
   const mirror = path.join(agent, MIRROR);
   if (noteFolder(memory) && !isWithin(mirror, path.join(agent, memory)) && !isWithin(path.join(agent, memory), mirror)) {
@@ -462,8 +476,9 @@ function restore(arg: string, to: string, { cwd }: Context): Answer {
 
   const work = workFolder(parent);
   try {
-    const m = unpack(file, work);
-    const agent = path.join(work, 'agent');
+    const check = path.join(work, 'check');
+    const m = unpack(file, check);
+    const agent = path.join(check, 'agent');
     const c = contents(m, agent);
     for (const entry of m.files) fs.chmodSync(path.join(agent, entry.path), entry.mode & 0o777);
     for (const entry of m.folders) fs.chmodSync(path.join(agent, entry.path), (entry.mode & 0o777) | 0o700);
@@ -472,7 +487,8 @@ function restore(arg: string, to: string, { cwd }: Context): Answer {
 
     const state = path.join(agent, '.hermit/state');
     for (const name of fs.existsSync(state) ? fs.readdirSync(state) : []) if (STALE_STATE.test(name)) fs.rmSync(path.join(state, name), { recursive: true, force: true });
-    for (const rel of ['.hermit/bin', '.hermit/MEMORY-SEED.md']) fs.rmSync(path.join(agent, rel), { recursive: true, force: true });
+    // The installed plugin puts its own commands back. The lab's stay.
+    for (const rel of ['MEMORY-SEED.md', ...fs.readdirSync(SHIPPED_BIN).map(name => `bin/${name}`)]) fs.rmSync(path.join(agent, '.hermit', rel), { recursive: true, force: true });
     c.memory = placeMemory(agent, target, m);
     fs.chmodSync(agent, (m.folder_mode & 0o777) | 0o700);
     const pause = isPaused(path.join(agent, '.hermit'));

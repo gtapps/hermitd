@@ -90,6 +90,7 @@ describe('a file that is not as it was made', () => {
     refused(tamper(a, file, (_, m) => { m.links.push({ path: 'l', target: a.base }, { path: 'l/in', target: 'x' }); }));
     refused(tamper(a, file, (_, m) => { m.memory = { path: '../..', in_place: true, where: 'agent', dir: '/x' }; }));
     refused(tamper(a, file, (_, m) => { m.files = 'x'; }));
+    refused(tamper(a, file, (_, m) => { m.memory = {}; }));
     refused(tamper(a, file, (_, m) => { m.format = 2; }), 'newer_format');
   });
 
