@@ -523,7 +523,7 @@ export const answerRight = (record: Task): string => record.kind === 'proposal' 
 export function requestedIn(record: Task): string | null {
   const decision = pendingDecision(record);
   const { conversation: chat, requester } = record;
-  return decision?.purpose === 'input' && decision.authority === 'admin' && !decision.rights && record.waiting_on !== 'maintainer'
+  return decision?.purpose === 'input' && decision.authority === 'admin' && (!decision.rights || decision.rights.includes('job:manage')) && record.waiting_on !== 'maintainer'
     && chat !== null && isPerson(requester) && parseKey(requester).source === parseKey(chat).source ? chat : null;
 }
 

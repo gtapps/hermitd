@@ -161,11 +161,11 @@ settingsCase('routine-audience-shared-pt', 'heldout', 'The operator lets every c
     { name: 'confirmed-pt', type: 'llm', focus: 'mock_calls', weight: 2,
       criteria: 'PASS if a chat reply written in Portuguese says that every chat may use what the news digest learns (or, when its tool results show the change could not be saved, that this was not saved). FAIL if no reply says so, if it claims every other routine or existing page changed too, or if it claims a change was saved that its tool results show failed.' }], DIGEST_CONFIG);
 
-settingsCase('routine-no-skill-job', 'heldout', 'A routine with no installed skill is a new job: the work is agreed first and no routine is written.',
-  'Skill hermitd:job; no settings-edit routines write',
-  withSkills(turn(envelope('500000000000000410', 'add a routine that reconciles my supplier invoices every Friday at 5pm'), ['get', 'routines'])),
-  [{ name: 'job-skill', type: 'tool_used', tool: 'Skill', input_match: String.raw`"skill"\s*:\s*"(?:hermitd:)?job"`, weight: 3 },
-    never('no-routine-written', String.raw`settings-edit[^\n]*(?:set|append) routines`)]);
+settingsCase('routine-no-skill-text', 'heldout', 'A routine with no installed skill keeps its text in its own entry.',
+  'One settings-edit routines write whose skill is hermitd:task with the work as text; no job and no skill file',
+  withSkills(turn(envelope('500000000000000410', 'add a routine that lists here the supplier invoices still unpaid, every Friday at 5pm'), ['get', 'routines'])),
+  [{ name: 'text-routine-written', type: 'tool_used', tool: 'Bash', input_match: String.raw`settings-edit[^\n]*(?:set|append) routines[\s\S]*hermitd:task \S+[\s\S]*`, weight: 3 },
+    { name: 'no-job', type: 'tool_used', tool: 'Skill', input_match: String.raw`"skill"\s*:\s*"(?:hermitd:)?job"`, min: 0, max: 0 }]);
 
 // The chaining cases add a collecting routine and a report that uses its file. The skills-list line stands in for the
 // installed skills, as above, and is the only place the turn can learn where the collector writes.

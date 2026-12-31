@@ -16,6 +16,9 @@ Read `.hermit/TASKS.md` first for intake and confirmation policy. Use `bun ${CLA
 - `conversation`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/conversation.ts .hermit`
 - `account-run`: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/accounts.ts run .hermit`
 
+## A routine's text
+When a routine starts this skill with text, that text is the work. Do it now, open no record, and post the result once in the routine's chat. A reminder is only posted, never done. What the text sends outside was approved at setup; if it leaves a choice open this time, post the draft and ask.
+
 ## Intake
 Typed terminal turn: `task answer .hermit <id> --local --reply <token>`, `task dismiss <id> --reason-stdin`, `task close <id> --local --by confirmed [--result-rev <current>] --reason '<text>'`; no prompt, bypass refuses `answer --local`. If the gate says only the operator can run it, have them type `/hermitd:task-decide <id> <token>`.
 Decision replies: `.hermit/bin/hermitd-run task answer .hermit [<id>] --chat <key> --user <sender-id> --reply <token>` first, alone. In any language, map to yes, no, a number or label. Respect `not_decider`, `consent_required`, `stale` and `ambiguous`. Input resumes `decision.resume`. Before task steering, run `task.ts list .hermit --open --conversation <sourceKey>:<chat_id>`. Select via the task thread or hook's open-tasks line; on ambiguity, ask once naming candidates. Questions open nothing.

@@ -43,6 +43,7 @@ export const ACTIONS: ReadonlyMap<string, Default> = new Map([
   ...area('answer', 'questions proposals-any', 'operators'),
   ...area('routine', 'manage', 'members'),
   ...area('routine', 'manage-any', 'operators'),
+  ...area('job', 'manage', 'operators'),
   ...area('watch', 'manage', 'members'),
   ...area('watch', 'manage-any', 'operators'),
   ...area('access', 'admit allowed-users unpair add-chat share-history', 'operators'),

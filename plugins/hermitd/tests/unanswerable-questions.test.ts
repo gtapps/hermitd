@@ -69,6 +69,23 @@ describe('a question goes only where someone may answer it', () => {
     expect(onHost()).toEqual([mode]);
   });
 
+  test.serial('a job is decided in the chat it was asked for in when the lab named who decides there', async () => {
+    const lead = { groups: { leads: ['pigeon:lark'] }, chat_grants: { [HOME]: { 'job:manage': ['operators', 'leads'] } } };
+    const job = () => ask('Give me this job?', { rights: ['job:manage'], reaches: [HOME] }, { requester: 'pigeon:robin', conversation: HOME });
+    const sent = async (extra: any) => { configure(['wren'], extra); const id = job(); return { id, to: await send(id) }; };
+    const named = await sent(lead);
+    expect(named.to).toEqual([HOME]);
+    expect(answer(named.id, HOME, 'robin')).toMatchObject({ status: 'refused', open_to: ['operators', 'leads'] });
+    expect(answer(named.id, HOME, 'lark')).toMatchObject({ status: 'match' });
+    expect((await sent({ send: undefined })).to).toEqual([HOME]);
+    expect((await sent({})).to).toEqual([LAB]);
+    // Any other right still follows the lab's own choice of chat.
+    configure(['wren'], { chat_grants: { [HOME]: { 'settings:change': ['operators'] } } });
+    expect(await send(ask('Change it?', { rights: ['settings:change'] }, { requester: 'pigeon:robin', conversation: HOME }))).toEqual([LAB]);
+    // Questions the lab keeps on the host stay there.
+    expect((await sent({ ...lead, send: { operator_question: ['host'] } })).to).toEqual([]);
+  });
+
   test.serial('a channel that is off or lets nobody in is no place for it', async () => {
     for (const pigeon of [{ enabled: false }, { enabled: false, operators: ['wren'] }, { enabled: true, allowed_users: [], operators: ['wren'] }, { enabled: true, allowed_users: [] }]) {
       configure(undefined, { channels: { pigeon }, grants: { 'answer:questions': ['operators', 'members'] } });

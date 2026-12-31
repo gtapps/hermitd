@@ -25,6 +25,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { applyEdit, WRITE_VERBS, TAKES_VALUE } from './settings-edit';
 import { isPlainObject, readConfigOrNull, withDefaults } from './lib/config-read';
 import { byArg } from './lib/settings/registry';
+import { jobChat, LearnedSkills } from './lib/learned-skills';
+import { skillTarget } from './skill-guard';
 import { rightForPath, rightsUnder } from './lib/settings/protected-paths';
 import { runHook } from './lib/hook-input';
 import { cachedChat, cachedParentChat, isThreadChannelType } from './lib/channel-chats';
@@ -1265,6 +1267,43 @@ function roleFileChanges(file: string, origin: () => RoutineOrigin): Change[] {
     instead: `${closedTo('settings:instructions', verdictOf(o, 'settings:instructions')!.who)} A rule for this chat alone goes in feedback_role_<channel>_<chat id>_<name>.md.` }) }];
 }
 
+/** A change to a skill that is a job in any of these texts takes `job:manage`: for the whole agent, unless the job names this chat. */
+function jobChanges(skill: string, texts: string[], origin: () => RoutineOrigin): Change[] {
+  const chats = texts.map(jobChat).filter(chat => chat !== null);
+  if (!chats.length) return [];
+  const o = origin();
+  const here = o.kind === 'channel' && o.proven && chats.every(chat => ownsChat(chat, o.key));
+  const [before, after] = texts;
+  const status = (text: string, to: string) => text.replace(/^Status: .*$/m, () => `Status: ${to}`);
+  const pauses = (by: string, from: string, to: string) => /^Status: running$/m.test(from) && status(from, `paused by ${by}`) === to;
+  // On its own run the agent may only end or pause a job: what it read there never widens one or starts it again.
+  const own = o.kind === 'terminal' ? !o.proven && !o.joined : here && !!o.wake;
+  // Anyone in its chat may pause it, and start again one that they or the agent paused.
+  const me = here && !o.wake && o.sender ? `${o.sender.source}:${o.sender.verified}` : null;
+  const free = own ? before !== after && (status(before, 'stopped') === after || pauses('agent', before, after))
+    : me !== null && (pauses(me, before, after) || pauses(me, after, before) || pauses('agent', after, before));
+  return free ? [] : chats.map(chat => ({ what: `job ${skill}`, chat, rights: ['job:manage'] }));
+}
+
+/** The jobs a write into a skill folder, or `skills archive|restore|rollback`, changes. */
+function writtenJob(payload: Json, origin: () => RoutineOrigin): Change[] {
+  const target = skillTarget(payload, hermitDir());
+  if (!target) return [];
+  const { before, after } = editedText(path.join(path.dirname(hermitDir()), '.claude/skills', target.skill, 'SKILL.md'), target.relative === 'SKILL.md' ? payload.tool_input : {});
+  return jobChanges(target.skill, [before, after], origin);
+}
+function movedJobs(command: string, origin: () => RoutineOrigin): Change[] {
+  return rightsScripts(command).filter(({ name }) => name === 'skills').flatMap(({ args }) => {
+    const at = args.findIndex(arg => /^(?:archive|restore|rollback)$/.test(arg));
+    const skill = args[at + 1];
+    if (at < 0 || !skill) return [];
+    const saved = args[at] === 'rollback' ? new LearnedSkills(hermitDir()).rollbackTarget(skill) : undefined;
+    const folders = [path.join(path.dirname(hermitDir()), '.claude/skills', skill), path.join(hermitDir(), 'state/skill-archive', skill),
+      ...(saved ? [saved] : [])];
+    return jobChanges(skill, folders.map(folder => editedText(path.join(folder, 'SKILL.md'), {}).before), origin);
+  });
+}
+
 /**
  * What this Bash command changes among the agent's protected settings, or null when it changes none.
  *
@@ -1296,7 +1335,7 @@ export function protectedMutation(command: string, cwd: string, origin: () => Ro
     return !o.proven || (!!o.sender && !originMay(o, 'routine:manage')) ? { what: dotted, rights: ['routine:manage|routine:manage-any'] } : null;
   };
   const targets = shellWriteTargets(command);
-  const changes: Change[] = [...channelAccessChanges(command, settingsText), ...channelFileChanges(targets, cwd), ...writtenFiles(command, targets, cwd).map(fileChange),
+  const changes: Change[] = [...channelAccessChanges(command, settingsText), ...movedJobs(command, origin), ...channelFileChanges(targets, cwd), ...writtenFiles(command, targets, cwd).map(fileChange),
     ...nativeSettingsChanges(targets, cwd, command)];
   // A change that reaches only the chat it was asked in takes that chat's own right.
   const ownRight = (chat: string | undefined, right: string): string => {
@@ -1707,7 +1746,7 @@ function main(payload: any): void {
       deny(BYPASS_ACCEPT_DENIAL);
       return;
     }
-    changes.push(...channelFileChanges([fp], cwd, false), ...match ? [fileChange(match)] : [...scriptChanges(fp, cwd, configScripts()), ...roleFileChanges(fp, origin)], ...native);
+    changes.push(...channelFileChanges([fp], cwd, false), ...match ? [fileChange(match)] : [...scriptChanges(fp, cwd, configScripts()), ...roleFileChanges(fp, origin), ...writtenJob(payload, origin)], ...native);
   }
 
   // Almost no call changes anything here, so the transcript is read only for one that does.

@@ -95,7 +95,7 @@ describe('names from before', () => {
     const old = Object.entries(OLD_DEFAULTS).flatMap(([who, names]) => names.split(' ').map(name => [name, who]));
     expect(old.map(([name]) => name).sort()).toEqual([...RENAMED_RIGHTS.keys()].sort());
     for (const [name, who] of old) for (const right of RENAMED_RIGHTS.get(name)!) expect([right, ACTIONS.get(right)]).toEqual([right, (OWN.get(name) === right ? 'members' : who) as any]);
-    expect([...RENAMED_RIGHTS.values()].flat().sort()).toEqual([...rights].filter(right => !['browser:control', 'browser:save-logins'].includes(right)).sort());
+    expect([...RENAMED_RIGHTS.values()].flat().sort()).toEqual([...rights].filter(right => !['browser:control', 'browser:save-logins', 'job:manage'].includes(right)).sort());
   });
 
   test('a list saved under any of them gives the same people the same thing, and nobody anything more', () => {
