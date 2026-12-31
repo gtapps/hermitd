@@ -39,7 +39,7 @@ Use this section to judge a security finding, or to see what hermitd defends bef
 | One chat searches another chat's history | On a chat turn the agent is told to name the asking chat, and the search script then returns only [what that chat may see](access-model.md#participants). A chat where every member has `search:everything`, and chats the lab shares, see more, even when many people are in them. |
 | An approved routine gate, send, chat command, doctor check or watch script, or a mod, is changed | [Script pins](#script-pins) and [mod pins](#mod-pins) keep the new text from running until it is reviewed or approved. A watch is pinned with its command and the script it starts; the settings gate also covers recognized edits to that script. |
 | A pre-approved script is pointed at another project | The scripts named in [script argument trust](#script-argument-trust) refuse a state folder or file outside the current project. |
-| A Docker agent changes what the host runs | The host runs installed plugin code, and changes to tracked Docker inputs wait for a yes in a terminal. The [host trust boundary](docker-security.md#host-trust-boundary) lists the files and setups this does not cover. |
+| A Docker agent changes what the host runs | The host runs installed plugin code, and changes to tracked Docker inputs wait for a yes on the host, in a terminal or passed on by a tool you connect. The [host trust boundary](docker-security.md#host-trust-boundary) lists the files and setups this does not cover. |
 | A steered agent reaches the host kernel, the local network or an API key | On Docker, [container hardening](#container-hardening) is on by default. The [network guard and credential proxy](docker-security.md#what-each-toggle-does) are opt-in, and the proxy hides only the keys the operator maps to a host. |
 
 **What we accept:**
@@ -239,7 +239,7 @@ Docker images carry a deny floor the agent cannot edit from inside the running c
 
 Changing to `bypassPermissions` needs `hermitd restart --build`; against an image that still carries the lock, start logs a warning and launches in auto mode. Protected `docker.security.managed_ceiling` defaults to `true`; set it to `false` and rebuild to omit the whole file. Doctor warns when the expected file or bypass lock is missing.
 
-The agent can write image build inputs. A staged change to tracked inputs requires a terminal `y` before a host rebuild or start applies it. Organization server-managed settings can supersede this drop-in. Check `/status` and `claude doctor` for the active source. See the [host trust boundary](docker-security.md#host-trust-boundary).
+The agent can write image build inputs. A staged change to tracked inputs requires approval on the host before a host rebuild or start applies it. Organization server-managed settings can supersede this drop-in. Check `/status` and `claude doctor` for the active source. See the [host trust boundary](docker-security.md#host-trust-boundary).
 
 ### Tmux installs
 

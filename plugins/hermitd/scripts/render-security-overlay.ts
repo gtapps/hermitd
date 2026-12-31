@@ -17,7 +17,7 @@ import { composeFiles } from './lib/compose-files';
  *     Output: { chosen: {subnet, gateway, netguard_ip} | null,
  *               all_candidates_collide: bool, occupied: [...] }
  *
- *   render <project-root> [--store-project <project>]
+ *   render <project-root> [--store-project <project>] [--read-only]
  *     Renders the five netguard files from <project-root>/.hermit/config.json
  *     (`docker.security`) plus the operator's own dnsmasq lines in
  *     .hermit/docker/dnsmasq.hermit-local.conf: docker-compose.security.yml and
@@ -26,7 +26,8 @@ import { composeFiles } from './lib/compose-files';
  *     is spliced, every file renders in memory first, and each is replaced
  *     atomically, so a link at a generated path is replaced, never followed.
  *     The host lifecycle runs it on the approved copy; --store-project names the real
- *     project, whose credential store the overlay mounts. Output, one of:
+ *     project, whose credential store the overlay mounts; --read-only leaves that store alone.
+ *     Output, one of:
  *       { status: "rendered", written: [...] }
  *       { status: "disabled", removed: [...] }    no security toggle on: the five files are removed
  *       { status: "skipped", reason: "incomplete_config" }   LAN containment on without a subnet
@@ -664,7 +665,7 @@ export type RenderOutcome =
   | { status: 'disabled'; removed: string[] }
   | { status: 'skipped'; reason: 'incomplete_config' };
 
-export function renderSecurity(root: string, storeProject = root): RenderOutcome {
+export function renderSecurity(root: string, storeProject = root, readOnly = false): RenderOutcome {
   const config = readSettledConfig(path.join(root, '.hermit'));
   const plan = securityInput(config.docker?.security);
   if (plan.status === 'skipped') return plan;
@@ -697,7 +698,7 @@ export function renderSecurity(root: string, storeProject = root): RenderOutcome
   const wanted = new Set(files.map(([rel]) => rel));
   for (const rel of SECURITY_FILES) if (!wanted.has(rel)) removeFile(root, rel);
   // Made here so Docker never creates the bind-mount sources as root; the host lifecycle fills them.
-  if (credproxy) {
+  if (credproxy && !readOnly) {
     fs.mkdirSync(path.join(credproxy.store, 'sidecar'), { recursive: true, mode: 0o700 });
     fs.mkdirSync(path.join(credproxy.store, 'agent'), { recursive: true, mode: 0o755 });
   }
@@ -750,7 +751,7 @@ if (import.meta.main) {
     const si = process.argv.indexOf('--store-project');
     const storeProject = si >= 0 && process.argv[si + 1] ? path.resolve(process.argv[si + 1]) : projectRoot;
     try {
-      console.log(JSON.stringify(renderSecurity(projectRoot, storeProject)));
+      console.log(JSON.stringify(renderSecurity(projectRoot, storeProject, process.argv.includes('--read-only'))));
       process.exit(0);
     } catch (e: any) {
       exitError(e instanceof InvalidValue ? `invalid_value:${e.message}` : `render_failed:${e.message}`);
