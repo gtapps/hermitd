@@ -10,6 +10,11 @@
 # /hatch after a short countdown (Ctrl+C falls back to printed instructions);
 # without one (CI, ssh without -t, provisioning) it prints the instructions.
 #
+# With `restore <file> <new folder>` it brings an agent back from a file made by
+# `hermitd backup create`, for a machine that has nothing installed yet:
+#
+#   curl -fsSL https://gtapps.github.io/hermitd/install.sh | bash -s -- restore <file> <new folder>
+#
 # No flags, no prompts by design. Under `curl | bash` the script itself is on
 # stdin, so any `read` from stdin would either hang or eat script text — which
 # is why the launch redirects claude's stdin from /dev/tty instead.
@@ -290,16 +295,68 @@ install_plugin() {
 
 # A folder that already holds an agent, such as a clone on a new machine, never runs
 # the setup that installs `hermitd`. Install it from the marketplace copy just added.
+marketplace_exec() { printf '%s' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/marketplaces/hermitd/plugins/hermitd/scripts/hermitd-exec.sh"; }
+
+HOST_COMMAND=""     # "ok" once the `hermitd` command is installed
 install_host_command() {
-  local exec_sh="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/marketplaces/hermitd/plugins/hermitd/scripts/hermitd-exec.sh"
-  local out=""
+  local exec_sh out=""
+  exec_sh="$(marketplace_exec)"
   if [ -f "$exec_sh" ]; then out="$(bash "$exec_sh" hermitd-cli install)" || true; fi
   # It prints OK alone, or one JSON object that says why it did nothing.
   if [ "$out" = "OK" ]; then
+    HOST_COMMAND=ok
     ok "hermitd" "$HOME/.local/bin/hermitd"
   else
     warn "hermitd" "command not installed: ${out:-the marketplace copy was not found}"
   fi
+}
+
+# ---------------------------------------------------------------- restore ----
+
+# The file is restored before the plugin is installed: the restore wants a new or
+# empty folder, and installing at project scope writes in it. Any failure stops here.
+restore_agent() {
+  [ "$#" = 2 ] || die "Usage: bash -s -- restore <file> <new folder>"
+  local file="$1" folder="$2" tool exec_sh next
+  [ -f "$file" ] || die "There is no file $file. Pass one that 'hermitd backup create' made."
+  # Run, not looked up: macOS has a git that only asks to install the real one.
+  for tool in git tar gzip; do
+    "$tool" --version >/dev/null 2>&1 || die "$tool is missing. Install it (on macOS: xcode-select --install), then run this again."
+  done
+
+  detect_platform
+  ok "platform" "$PLATFORM"
+  load_floors
+  ensure_claude
+  ensure_unzip
+  ensure_bun
+  ensure_tmux
+
+  work "marketplace" "adding $MARKETPLACE..."
+  claude plugin marketplace add "$MARKETPLACE" >/dev/null \
+    || die "The marketplace could not be added (Claude Code's output above). It needs network access to github.com. Then run this again."
+  # One that was here before can be too old to know the command.
+  claude plugin marketplace update hermitd >/dev/null 2>&1 || warn "marketplace" "could not be refreshed, using the copy here"
+  exec_sh="$(marketplace_exec)"
+  [ -f "$exec_sh" ] || die "The marketplace copy was not found at $exec_sh."
+
+  work "restore" "checking and unpacking $file..."
+  next="$(HERMITD_INSTALLER=1 bash "$exec_sh" hermitd-cli restore "$file" --target "$folder")" \
+    || die "Nothing was restored. The reason and the next step are above."
+  cd "$folder"
+  # In a subshell, so that its own exit does not skip what to do now.
+  ( install_plugin ) || die "The agent is in $(pwd), but the plugin is not. Fix the reason above, then run there: claude plugin install $PLUGIN --marketplace $MARKETPLACE --scope project && bash '$exec_sh' hermitd-cli install"
+  install_host_command
+  [ "$HOST_COMMAND" = ok ] || die "The agent is in $(pwd), but the hermitd command is not installed. Fix the reason above, then run there: bash '$exec_sh' hermitd-cli install"
+  if [ -f docker-compose.hermit.yml ] && ! command -v docker >/dev/null 2>&1; then
+    warn "docker" "this agent runs in Docker, which is not installed here. Install it before the start: https://docs.docker.com/engine/install/"
+  fi
+
+  printf '\n'
+  rule
+  path_notes
+  printf '%s\n\n' "$next"
+  rule
 }
 
 # ------------------------------------------------------------ closing block ----
@@ -386,6 +443,11 @@ hatch_countdown() {
 
 main() {
   printf '\n  \033[1mhermitd\033[0m\n\n'
+  if [ "${1:-}" = restore ]; then
+    shift
+    restore_agent "$@"
+    return
+  fi
 
   detect_platform
   ok "platform" "$PLATFORM"

@@ -32,7 +32,7 @@ Answer just the question in plain words, in the language of the person who asked
 | `channel-plugins.md`, `access-model.md`, `review-channel.md`, `community-discord.md` | Chat channels, who may do what, who may talk and approve, community servers |
 | `security.md`, `docker-security.md` | Permissions, when a chat approval is enough, trust model, container hardening |
 | `artifacts.md`, `artifact-naming.md`, `artifacts-republish.md` | Published pages and the dashboard |
-| `backup.md` | Backups and restore |
+| `backup.md` | Backups, restore, moving to another machine, undoing a change |
 | `voice-notes.md`, `connector.md`, `remote-endpoint.md`, `external-control-surface.md`, `opentelemetry.md` | Voice, the connector, remote and external control, telemetry |
 | `agent-evals.md` | Testing your own skills with `claude plugin eval` before shipping them |
 | `build-your-agent.md` | Customize `INSTRUCTIONS.md`, add agents or skills, build a reusable plugin |

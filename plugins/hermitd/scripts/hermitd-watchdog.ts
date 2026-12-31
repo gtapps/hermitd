@@ -36,7 +36,7 @@ import { passesExecutionBoundary, type BoundaryReason } from './lib/tasks';
 import { evolveTurnRunning, readExecution } from './lib/turn-state';
 import { contextPolicyHash } from './lib/context-policy';
 import { utcISOStamp as utcStamp, currentHHMM, currentHHMMOrUTC, friendlyBoundary, parseDuration as parseDurationMs } from './lib/time';
-import { writeRuntimeJson, readRuntimeJson, refuseProjectionRoot, STATE_DIR } from './lib/runtime';
+import { writeRuntimeJson, readRuntimeJson, sessionConfigDir, refuseProjectionRoot, STATE_DIR } from './lib/runtime';
 import { tmuxSessionAlive, getSessionName as deriveSessionName } from './lib/tmux';
 import { enqueue, failedLeg, readOutcome, upgradePending, type EnqueueResult, type QueueOutcome, type QueueRequest } from './lib/harness-mod';
 import { appendEvent as appendUpgradeEvent, current as currentUpgrade, isTerminal as upgradeTerminal } from './lib/upgrade-attempt';
@@ -1119,9 +1119,8 @@ function reauthRelayActive(): boolean {
  * is unaffected.
  */
 function adoptSessionConfigDir(runtime: Json): void {
-  if (typeof runtime.config_dir === 'string' && runtime.config_dir) {
-    process.env.CLAUDE_CONFIG_DIR = runtime.config_dir;
-  }
+  const configDir = sessionConfigDir(runtime);
+  if (configDir) process.env.CLAUDE_CONFIG_DIR = configDir;
 }
 
 /**

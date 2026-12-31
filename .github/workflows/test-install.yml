@@ -19,11 +19,13 @@ on:
     branches: [main]
     paths:
       - 'scripts/install.sh'
+      - 'plugins/hermitd/scripts/agent-file.ts'
       - 'scripts/uninstall.sh'
       - '.github/workflows/test-install.yml'
   pull_request:
     paths:
       - 'scripts/install.sh'
+      - 'plugins/hermitd/scripts/agent-file.ts'
       - 'scripts/uninstall.sh'
       - '.github/workflows/test-install.yml'
   workflow_dispatch:
@@ -174,3 +176,56 @@ jobs:
             | tee "$RUNNER_TEMP/uninstall-out2.txt"
           test -f ".hermit/config.json"
           ! grep -q 'nothing to uninstall here' "$RUNNER_TEMP/uninstall-out2.txt"
+
+  # A lost machine: one backup file, and nothing installed yet.
+  restore:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 } # a shallow checkout cannot be pushed to the marketplace copy below
+
+      # With its own Bun, off PATH, so that the installer still finds none.
+      - name: Make a backup file of a scratch agent
+        run: |
+          set -euo pipefail
+          curl -fsSL https://bun.sh/install | BUN_INSTALL="$RUNNER_TEMP/bun" SHELL=/bin/sh bash >/dev/null
+          mkdir -p "$RUNNER_TEMP/old/.hermit/state" "$RUNNER_TEMP/old/.claude" "$RUNNER_TEMP/files"
+          cd "$RUNNER_TEMP/old"
+          echo '{}' > .hermit/config.json
+          echo '{}' > .claude/settings.json
+          echo 'X=1' > .env
+          mkdir -p .hermit/memory-mirror/memory
+          echo 'a fact' > .hermit/memory-mirror/memory/MEMORY.md
+          CLAUDE_CONFIG_DIR="$RUNNER_TEMP/old-cfg" "$RUNNER_TEMP/bun/bin/bun" \
+            "$GITHUB_WORKSPACE/plugins/hermitd/scripts/hermitd-cli.ts" backup create --output "$RUNNER_TEMP/files/agent.tar.gz"
+
+      # The marketplace comes from this checkout, so a change is tested before it is on main.
+      - name: Serve this checkout as the marketplace
+        run: |
+          set -euo pipefail
+          git init -q --bare -b main "$RUNNER_TEMP/market.git"
+          git -C "$GITHUB_WORKSPACE" push -q "$RUNNER_TEMP/market.git" HEAD:refs/heads/main
+          for url in https://github.com/gtapps/hermitd.git git@github.com:gtapps/hermitd.git; do
+            git config --global --add "url.file://$RUNNER_TEMP/market.git.insteadOf" "$url"
+          done
+
+      - name: Restore it with the installer
+        env:
+          CLAUDE_CONFIG_DIR: ${{ runner.temp }}/cfg
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/scripts/install.sh" restore "$RUNNER_TEMP/files/agent.tar.gz" "$RUNNER_TEMP/new" 2>&1 | tee "$RUNNER_TEMP/out.txt"
+          cd "$RUNNER_TEMP/new"
+          grep -q 'X=1' .env
+          grep -q 'a fact' .hermit/memory/MEMORY.md
+          grep -q "$RUNNER_TEMP/new/.hermit/memory" .claude/settings.local.json
+          grep -q 'hermitd@hermitd' .claude/settings.json
+          test -x .hermit/bin/hermitd-start
+          test -x "$HOME/.local/bin/hermitd"
+          grep -q 'Nothing was started' "$RUNNER_TEMP/out.txt"
+          grep -q 'hermitd doctor --full' "$RUNNER_TEMP/out.txt"

@@ -97,6 +97,12 @@ function openDb(hermitDir: string, opts?: { readonly?: boolean; busyTimeoutMs?: 
   return db;
 }
 
+/** Writes a whole copy of the log to the new file `dest`, also while the agent writes to it. Throws when it cannot. */
+export function copyLog(hermitDir: string, dest: string): void {
+  const db = openDb(hermitDir, { busyTimeoutMs: CLI_BUSY_TIMEOUT_MS });
+  try { db.run('VACUUM INTO ?', [dest]); } finally { db.close(); }
+}
+
 /**
  * Per-channel log_chats overrides the default-on knowledge.channel_log_enabled gate.
  * Shared by channel-hook.ts (outbound) and the channel-reply-reminder stage (inbound)
