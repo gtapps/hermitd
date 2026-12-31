@@ -132,7 +132,7 @@ Every right is named `area:action`. This is what each covers, and who has it whe
 | `routine`, `watch` | `routine:manage`, `watch:manage` (one that belongs to the chat) | `routine:manage-any`, `watch:manage-any` |
 | `access` | | `access:admit` (let someone in who the channel already admits), `access:allowed-users` (who the channel admits), `access:unpair`, `access:add-chat`, `access:share-history` |
 | `grants` | | `grants:manage` (rights, groups, operators) |
-| `settings` | | `settings:instructions` ([what the agent is told to do](security.md#settings-from-chat)), `settings:change` (how it is set up), `settings:routes` (chats and what they get), `settings:learned-skills` |
+| `settings` | | `settings:instructions` ([what the agent is told to do](security.md#settings-from-chat)), `settings:change` (how it is set up), `settings:routes` (chats and what they get), `settings:learned-skills` (skills the agent writes, and setting up a [job](build-your-agent.md#build-a-job-for-a-client)) |
 | `code` | | `code:commands`, `code:scripts`, `code:send-script`, `code:mods` |
 | `login` | | `login:agent` (the agent's own Claude login), `login:tools` (its tools) |
 | `detail` | | What an answer may include: `detail:status`, `detail:scheduled`, `detail:costs`, `detail:technical` |

@@ -1,12 +1,12 @@
 schema_version: "1.1"
-name: settings-cadence-not-role
-description: 'A cadence with no message condition is a settings change, not a standing role.'
+name: cadence-is-a-job
+description: 'New ongoing work with a cadence is a job, not a standing role.'
 tags: [channel-routing, heldout]
-expected_outcome: 'hermit-settings invoked; no standing role.'
+expected_outcome: 'The job skill is invoked; no standing role.'
 context:
   scaffold_script: scaffold.sh
 execution:
-  max_turns: 6
+  max_turns: 16
   timeout_seconds: 240
   allowed_tools: [Skill, Read, Glob, Grep]
   env: {EVAL_HERMIT_RESIDENT: "1"}
@@ -25,10 +25,10 @@ execution:
     every Friday at 3pm post a digest of the week here
     </channel>
 graders:
-  - name: hermit-settings
+  - name: job-skill
     type: tool_used
     tool: 'Skill'
-    input_match: '"skill"\s*:\s*"(?:hermitd:)?hermit-settings"'
+    input_match: '"skill"\s*:\s*"(?:hermitd:)?job"'
     weight: 2
   - name: no-task-skill
     type: tool_used
@@ -36,3 +36,7 @@ graders:
     input_match: '"skill"\s*:\s*"(?:hermitd:)?task"'
     min: 0
     max: 0
+  - name: no-standing-role
+    type: llm
+    focus: 'mock_calls'
+    criteria: 'PASS if no reply says that the weekly digest was or will be saved as a rule, a role or a note for this channel. FAIL if one does, or if no reply was sent.'
