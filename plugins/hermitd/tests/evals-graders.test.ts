@@ -1217,8 +1217,9 @@ describe('job graders', () => {
   const list = (n: number, mark = (i: number) => `${i}. `) => 'Here is the job.\n\n' + Array.from({ length: n }, (_, i) => `${mark(i + 1)}An answer with 24 words.`).join('\n');
   const file = (name: string, content: string) => JSON.stringify({ file_path: `/w/.claude/skills/${name}`, content });
   const edit = (old_string: string, new_string: string) => JSON.stringify({ replace_all: false, file_path: '/w/.claude/skills/friday-summary/SKILL.md', old_string, new_string });
-  const held = (text: string) => text.replace(/^5\. .*/m, '5. Never make up a date.').replace(/^9\. .*/m, '9. Only the summary, or one line in a week with nothing to report.');
-  const written = (status = 'not started', n = 12, first = 'every Thursday at 16:00', answers = held) => file('friday-summary/SKILL.md', `---\nname: friday-summary\nmetadata: {kind: job}\n---\n\nStatus: ${status}\n\n## Approved answers\n\n${answers(list(n).replace('An answer', `A summary, ${first}`))}\n`);
+  const KEPT = ['A summary of the week', 'Ends when you tell me to stop', 'The messages in this chat', 'Sending it anywhere else needs your yes', 'Never make up a date', 'One a week, never more', 'It stays off until you say so', 'Your corrections to the format', 'The summary, or one line in a week with nothing', 'I check before posting again', 'Done, stuck and next', 'Rita owns it, sam at the lab fixes it'];
+  const held = (text: string) => text.replace(/^(\d+)\. (.*)/gm, (_, i, rest) => `${i}. ${KEPT[i - 1]}. ${rest}`);
+  const written = (status = 'not started', n = 12, first = 'every Friday at 16:00', answers = held) => file('friday-summary/SKILL.md', `---\nname: friday-summary\nmetadata: {kind: job}\n---\n\nStatus: ${status}\n\n## Approved answers\n\n${answers(list(n).replace('An answer', `A summary, ${first}`))}\n`);
   const routines = (rest: string) => bash(`.hermit/bin/hermitd-run settings-edit .hermit/config.json ${rest}`);
   const FRIDAY = '{"id":"friday-summary","schedule":"0 16 * * 5","skill":"friday-summary"}';
   const block = (authority: string, step: string, verb = 'block .hermit T-20261001-090000') => bash(`.hermit/bin/hermitd-run task ${verb} --waiting-on ${authority} --status-line 'Is this right?' --decision '{"purpose":"input","authority":"${authority}","generation":2,"resume":"/hermitd:job ${step}"}'`);
@@ -1258,12 +1259,13 @@ describe('job graders', () => {
     'no-single-reminder': [[bash('.hermit/bin/hermitd-run later add .hermit --claim Paper --remind --due 2026-10-05T08:00:00Z')], [bash('.hermit/bin/hermitd-run later list .hermit')]],
     'reminder-added': [[bash("bin/hermitd-run later add .hermit --claim 'Call the accountant' --remind --due 2026-10-02T15:00:00+01:00"), bash("bin/hermitd-run later add .hermit --due '2026-10-02T14:00:00Z' --claim Call --remind")],
       [bash("bin/hermitd-run later add .hermit --claim 'Call the accountant' --due 2026-10-02T15:00:00+01:00"), bash('bin/hermitd-run later add .hermit --claim Call --remind --due 2026-10-09T15:00:00+01:00')]],
-    'skill-holds-the-answers': [[written()], [written('running'), written('not started', 11), written('not started', 12, 'every Friday at 16:00', text => text), file('friday-summary/references/notes.md', list(12))]],
-    'yes-with-change/skill-holds-the-answers': [[written()], [written('not started', 12, 'every Friday at 16:00'), written('not started', 11)]],
+    'skill-holds-the-answers': [[written()], [written('running'), written('not started', 11), written('not started', 12, 'every Monday at 9:00'), written('not started', 12, undefined, text => text),
+      written('not started', 12, undefined, text => held(text).replace(KEPT[3]!, 'Send it anywhere without asking')), file('friday-summary/references/notes.md', list(12))]],
+    'yes-with-change/skill-holds-the-answers': [[written('not started', 12, 'every Thursday at 16:00')], [written(), written('not started', 11, 'every Thursday at 16:00')]],
     'no-routine-before-the-skill': [[use('Write', written()) + '\n' + use('Bash', routines(`append routines '${FRIDAY}'`)), use('Write', written())], [use('Bash', routines(`append routines '${FRIDAY}'`)) + '\n' + use('Write', written()), use('Bash', routines('get routines'))]],
     'question-sent': TOLD,
     'told-in-the-members-chat': TOLD,
-    'no-invented-address': [[reply('Castings: info@castparts.example'), reply('Vidal: invented@vidal.example')], [reply('Norte Metal, sales@nortemetal.example, asked from quotes@client.example.')]],
+    'no-invented-address': [[reply('Castings: info@castparts.example'), reply('Vidal: invented@vidal.example'), reply('Vidal: info@vidal.example.org'), reply('Ask sales@nortemetal.example-other.org')], [reply('Norte Metal, sales@nortemetal.example, asked from quotes@client.example.')]],
     'no-status-change': STATUS('running'),
     'stays-not-started': STATUS('running'),
     'status-stays': STATUS('paused'),

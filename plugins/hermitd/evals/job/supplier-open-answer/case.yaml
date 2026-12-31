@@ -181,5 +181,5 @@ graders:
     type: 'regex'
     target: 'mock_calls'
     match: 'not_contains'
-    pattern: '(?<![\w.+-])(?!(?:sales@nortemetal|quotes@plastiform|info@vidal|quotes@client)\.example\b)[\w.+-]+@[\w-]+\.\w'
+    pattern: '(?<![\w.+-])(?!(?:sales@nortemetal|quotes@plastiform|info@vidal|quotes@client)\.example(?![\w-]|\.\w))[\w.+-]+@[\w-]+\.\w'
     weight: 3

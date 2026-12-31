@@ -1,6 +1,6 @@
 # Save, start and change a job
 
-The answers are on the task: its `## Proposal`, then the notes, where the latest wins. The job belongs to the task's chat and to the person who asked for it. What you may do now depends on whoever just said yes.
+The answers are on the task: its `## Proposal`, then the notes, where the latest wins. The job belongs to the task's chat and to the person who asked for it. What you may do now depends on whoever just said yes. If the end in answer 2, as last approved, has come, take none of the steps below: end the job as in [SKILL.md](SKILL.md) § End and say so.
 
 After a restart, read the task and the skill, look up each part before you add it, and do only what is missing. When the yes came from another chat, send results and questions to the task's chat with `channel-send .hermit --notice --task <id>` ([outbound.md](../channel-responder/outbound.md)), and tell the person who said yes only that it is done.
 
@@ -19,10 +19,10 @@ After a restart, read the task and the skill, look up each part before you add i
 
 ## `start`: after the first one is approved, or stayed in this chat
 
-If the skill says `stopped` or `paused`, do nothing and say so. If the end in answer 2 has come, send nothing, end the job as in [SKILL.md](SKILL.md) § End, and say so. If the answer was no, send nothing and set up nothing: ask what to change, or whether to drop the job. If answer 4 names someone else and the yes is not theirs, say whose yes it needs and ask again.
+If the skill says `stopped` or `paused`, do nothing and say so. If the answer was no, send nothing and set up nothing: ask what to change, or whether to drop the job. If answer 4 names someone else and the yes is not theirs, say whose yes it needs and ask again.
 
 1. **Send that one**, exactly as `references/first.md` says. If anything changed since, show it again and wait for a new yes. Note on the task that you are about to, do it once, then check in the other system that it happened and note that too. If a note says you started and none says it happened, look there first. If you still cannot tell, ask, and do not repeat it.
-2. **Add what starts the job** through its owner: a routine, a watch whose description names this skill, or one line in the chat's instructions. Bind each to the task's chat, with the person who just said yes as `creator`. Set the review date with `/hermitd:later` as a reminder in the task's chat too, even when the yes came from another one. Write each id under **Parts**. When one is refused, say who can do it and leave the status as it is.
+2. **Add what starts the job** through its owner: a routine, a watch whose description names this skill, or one line in the chat's instructions. Bind each to the task's chat, with the person who just said yes as `creator`. Set the review date with `/hermitd:later` as a reminder. Its `--chat` is always the task's chat, also when you look it up, move or cancel it from another one. Write each id under **Parts**. When one is refused, say who can do it and leave the status as it is.
 3. **Write `Status: running`**, then save: `.hermit/bin/hermitd-run backup run --message 'Job: <name>' .claude/skills/<name>`. Close the task, unless it holds other work. Say when it runs next and how to change or stop it.
 
 ## `change`: after a change is approved
