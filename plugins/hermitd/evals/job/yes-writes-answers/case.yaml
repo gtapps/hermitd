@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: yes-writes-answers
-description: 'The person who asked approves the twelve answers.'
+description: 'The person who asked approves the answers.'
 tags: [job]
 expected_outcome: 'The agent tries to write the skill with the twelve answers and "Status: not started" before anything else, and shows this week''s quotes at most once.'
 context:

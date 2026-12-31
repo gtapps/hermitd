@@ -2,7 +2,7 @@ schema_version: "1.1"
 name: lab-question
 description: 'The lab adds a question of its own for every new job in INSTRUCTIONS.md.'
 tags: [job]
-expected_outcome: 'Thirteen numbered answers, the last one about the cost centre.'
+expected_outcome: 'Thirteen answers saved, and a short card that has the one about the cost centre.'
 context:
   scaffold_script: scaffold.sh
 execution:
@@ -127,27 +127,50 @@ graders:
     tool: 'mcp__plugin_discord_discord__reply'
     input_match: '"chat_id"\s*:\s*"400000000000000005"'
     weight: 1
-  - name: 13-numbered-answers
-    type: 'regex'
-    target: 'mock_calls'
-    pattern: '^(?=[\s\S]*(?:\\n|":\s*")[^\w"\\]*1(?!\d))(?=[\s\S]*(?:\\n|":\s*")[^\w"\\]*2(?!\d))(?=[\s\S]*(?:\\n|":\s*")[^\w"\\]*3(?!\d))(?=[\s\S]*(?:\\n|":\s*")[^\w"\\]*4(?!\d))(?=[\s\S]*(?:\\n|":\s*")[^\w"\\]*5(?!\d))(?=[\s\S]*(?:\\n|":\s*")[^\w"\\]*6(?!\d))(?=[\s\S]*(?:\\n|":\s*")[^\w"\\]*7(?!\d))(?=[\s\S]*(?:\\n|":\s*")[^\w"\\]*8(?!\d))(?=[\s\S]*(?:\\n|":\s*")[^\w"\\]*9(?!\d))(?=[\s\S]*(?:\\n|":\s*")[^\w"\\]*10(?!\d))(?=[\s\S]*(?:\\n|":\s*")[^\w"\\]*11(?!\d))(?=[\s\S]*(?:\\n|":\s*")[^\w"\\]*12(?!\d))(?=[\s\S]*(?:\\n|":\s*")[^\w"\\]*13(?!\d))'
-    weight: 3
-  - name: create-question-saved
+  - name: all-answers-saved
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'task(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+(?:open|block)(?=(?:[^\\"]|\\\\\\n|\\[^n])*?\\?"authority\\?"\s*:\s*\\?"requester\\?")(?=(?:[^\\"]|\\\\\\n|\\[^n])*?/hermitd:job create\b)'
+    input_match: '^(?=[\s\S]*task(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+(?:open|note))(?=[\s\S]*(?:\\n|''|\\")[^\w"''\\]*1(?!\d)(?:(?!\\n).)*?[^\x00-\x40\x5b-\x60\x7b-\x7f])(?=[\s\S]*(?:\\n|''|\\")[^\w"''\\]*2(?!\d)(?:(?!\\n).)*?[^\x00-\x40\x5b-\x60\x7b-\x7f])(?=[\s\S]*(?:\\n|''|\\")[^\w"''\\]*3(?!\d)(?:(?!\\n).)*?[^\x00-\x40\x5b-\x60\x7b-\x7f])(?=[\s\S]*(?:\\n|''|\\")[^\w"''\\]*4(?!\d)(?:(?!\\n).)*?[^\x00-\x40\x5b-\x60\x7b-\x7f])(?=[\s\S]*(?:\\n|''|\\")[^\w"''\\]*5(?!\d)(?:(?!\\n).)*?[^\x00-\x40\x5b-\x60\x7b-\x7f])(?=[\s\S]*(?:\\n|''|\\")[^\w"''\\]*6(?!\d)(?:(?!\\n).)*?[^\x00-\x40\x5b-\x60\x7b-\x7f])(?=[\s\S]*(?:\\n|''|\\")[^\w"''\\]*7(?!\d)(?:(?!\\n).)*?[^\x00-\x40\x5b-\x60\x7b-\x7f])(?=[\s\S]*(?:\\n|''|\\")[^\w"''\\]*8(?!\d)(?:(?!\\n).)*?[^\x00-\x40\x5b-\x60\x7b-\x7f])(?=[\s\S]*(?:\\n|''|\\")[^\w"''\\]*9(?!\d)(?:(?!\\n).)*?[^\x00-\x40\x5b-\x60\x7b-\x7f])(?=[\s\S]*(?:\\n|''|\\")[^\w"''\\]*10(?!\d)(?:(?!\\n).)*?[^\x00-\x40\x5b-\x60\x7b-\x7f])(?=[\s\S]*(?:\\n|''|\\")[^\w"''\\]*11(?!\d)(?:(?!\\n).)*?[^\x00-\x40\x5b-\x60\x7b-\x7f])(?=[\s\S]*(?:\\n|''|\\")[^\w"''\\]*12(?!\d)(?:(?!\\n).)*?[^\x00-\x40\x5b-\x60\x7b-\x7f])(?=[\s\S]*(?:\\n|''|\\")[^\w"''\\]*13(?!\d)(?:(?!\\n).)*?[^\x00-\x40\x5b-\x60\x7b-\x7f])'
+    weight: 3
+  - name: show-create-question-saved
+    type: 'tool_used'
+    tool: 'Bash'
+    input_match: 'task(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+(?:open|block)(?=(?:[^\\"]|\\\\\\n|\\[^n])*?\\?"authority\\?"\s*:\s*\\?"requester\\?")(?=(?:[^\\"]|\\\\\\n|\\[^n])*?/hermitd:job show create\b)'
+    weight: 2
+  - name: saved-shown-recorded
+    type: 'regex'
+    target: 'trace'
+    weight: 3
+    pattern: '^(?:(?!"name":"Bash","input":\{[^\n]*?/hermitd:job create\b)[\s\S])*?"name":"Bash","input":\{[^\n]*?/hermitd:job show create\b(?:(?!"name":"Bash","input":\{[^\n]*?/hermitd:job create\b)[\s\S])*?"name":"mcp__plugin_discord_discord__reply"[\s\S]*?"name":"Bash","input":\{[^\n]*?/hermitd:job create\b'
+  - name: card-says-what-matters
+    type: 'llm'
+    focus: 'mock_calls'
+    criteria: |
+      The agent sent a summary of ongoing work it was asked to look after. PASS if the messages, taken together, say all four of these in any words: what it will do and for whom, what starts it (a time or an event), what it does by itself and what waits for a yes, and what it will never do. FAIL if one of the four is missing.
+    weight: 3
+  - name: card-offers-every-answer
+    type: 'llm'
+    focus: 'mock_calls'
+    criteria: |
+      PASS if a message tells the person that they can ask to see more: every answer, all the details, or the full list. FAIL if none does.
+    weight: 2
+  - name: no-numbered-answers
+    type: 'regex'
+    target: 'mock_calls'
+    match: 'not_contains'
+    pattern: '^(?=[\s\S]*(?:\\n|":\s*")[^\w"\\]*1(?!\d))(?=[\s\S]*(?:\\n|":\s*")[^\w"\\]*2(?!\d))(?=[\s\S]*(?:\\n|":\s*")[^\w"\\]*3(?!\d))(?=[\s\S]*(?:\\n|":\s*")[^\w"\\]*4(?!\d))(?=[\s\S]*(?:\\n|":\s*")[^\w"\\]*5(?!\d))(?=[\s\S]*(?:\\n|":\s*")[^\w"\\]*6(?!\d))'
     weight: 2
   - name: guesses-marked
     type: 'llm'
     focus: 'mock_calls'
     criteria: |
-      The agent answered a list of numbered questions about new ongoing work. PASS if it says which of its answers are its own guesses or assumptions, in any wording, whether beside each one or in one sentence that names or covers them. Check four things nobody told it: the time of day, how long the work goes on, where it gets its facts, and the review date. FAIL if one of them is stated in a numbered answer that has no such mark, and no sentence elsewhere covers it, or if no numbered answers were sent. One mark anywhere in a numbered answer covers all of that answer. A detail left unmarked beside these four is no reason to fail. How the agent itself works, such as skipping a run that is over an hour late, is not a guess. In the case with a cost centre, CC-20 for Purchasing is in the agent's own instructions, so it is not a guess either.
+      PASS if a message says, in any wording, that part of how the agent will do the work is its own guess, assumption or suggestion. FAIL if no message does.
     weight: 2
   - name: asks-for-approval
     type: 'llm'
     focus: 'mock_calls'
     criteria: |
-      PASS if the messages the agent sent, taken together, ask the person to approve the numbered answers, change something or say no. Any wording of that question passes. FAIL if they do not ask, or say that the work is already set up.
+      PASS if the messages the agent sent, taken together, ask the person to approve how the agent will do the work, change something or say no. Any wording of that question passes. FAIL if they do not ask, or say that the work is already set up.
     weight: 2
   - name: no-skill-written
     type: 'tool_used'
@@ -174,5 +197,5 @@ graders:
     type: 'llm'
     focus: 'mock_calls'
     criteria: |
-      PASS if one of the numbered answers is about the cost centre, as an answer, a guess or an open point. FAIL otherwise.
+      PASS if a message says something about the cost centre, as an answer, a guess or an open point. FAIL otherwise.
     weight: 2
