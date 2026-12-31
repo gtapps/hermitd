@@ -1,5 +1,109 @@
 # Changelog
 
+## [1.5.2] - 2026-12-31
+
+### Added
+
+- The versions each routine run started on, in the routine ledger and as `last_run` in `routines.ts health`: hermitd, Claude Code, the commit of the agent's folder and whether it had unsaved files. A run's session id matches `session.id` in Claude Code's telemetry
+- Eval cases can test your own agent. `hermitd-run eval-workspace` now also builds `plugins/agent/` from `INSTRUCTIONS.md`, `CLAUDE.md` and its imports, the resident prompt, your voice or output style, and your groups, grants, routes and channel settings. A case names who is asking, so you can check that an operator gets something and a member does not. The build prints invented people to use, one for each of your groups. Your real ids stay in the copy and in local reports, which Git ignores; tokens are not copied.
+- Two example cases for that, `example-operator` and `example-member`, in every eval workspace.
+- `hermitd approve --preview` shows what a Docker approval would ask about without approving it, and `--json` gives tools the names, a fingerprint and the next command
+- `hermitd approve --expect <fingerprint> --by <person> --via <tool>` lets a trusted tool on the host pass on a person's yes. It approves only what that preview covered, and the terminal review stays the default
+- The last approval is saved with its time, who gave it and where
+- `/hermitd:job` for something the agent looks after, such as "handle our supplier quotes". It works out how it will do it, shows a short summary with what it does alone, what needs a yes and its riskiest guesses, and starts only after a yes. Ask to see every answer. Before the first real action outside the chat, such as an email, the agent shows it and asks. That is what the agent does, not a lock: for a hard limit, use `grants` for who may use a connected tool and the call limit hook for how often. Changing, pausing, listing and ending a job work in chat too.
+- The `job:manage` right, held by operators by default, to give the agent a job, change it or end it, also with `skills archive`, `restore` or `rollback`. A lab can give it to other groups, also for one chat. A member's request is asked in the chat the lab chose for the agent's questions, or in their own chat when the lab chose none and someone there holds the right, or gave the right for that chat. A yes from someone with the right counts in the job's chat too, unless the lab keeps questions on the host. Anyone in a job's chat can pause it.
+- Repeating work and reminders with no installed skill, such as "every Friday, tell us which deals are stuck". Any member can ask, and the agent sets it up at once instead of making a proposal. Before it adds one that sends something outside the chat, the agent shows it and asks.
+- Documented hook that caps how many times a tool may be called and until when, which the agent follows when asked for such a limit
+- `hermitd backup create` puts a whole agent in one checked `.tar.gz`: its folder, secrets, Git history and memory, also on Docker. It can hold sign-ins, keys and conversations, so protect it like the agent's own folder. The output names what was left out and where the notes came from: the agent's own Claude folder, also when your shell uses another. `hermitd backup verify <file>` checks a file.
+- `hermitd restore <file> --target <new folder>` brings the agent back from it. It overwrites and starts nothing. On a machine with nothing installed, the installer takes `restore <file> <new folder>`.
+- The installer adds the `hermitd` command in a folder that already holds an agent, puts a missing `.hermit/bin/` back, and sends a clone to the restore guide. `hermitd install` does the same for `.hermit/bin/`. Existing files stay.
+- `hermitd doctor` warns when the agent's memory is empty and a saved one is waiting in `.hermit/memory-mirror/`.
+- `/hermitd:hermit-doctor` warns when Docker shortened a `.env` value because of a `$` in it, and names the line
+- `upgrade.blocking_questions` in `hermitd status --json` and `hermitd list --json`: the open questions about the failed steps that stopped an upgrade, also when an earlier upgrade asked them, and whether each one is answered. `open_decisions` is unchanged
+- Your own transcription engine for voice notes: ask the agent in chat, or save a script as `.hermit/transcribe` with `script-save check transcribe`. Its transcripts are saved and posted like the built-in ones.
+- `🎙️ (no transcript)` in the channel log for a voice note whose text is missing.
+
+### Changed
+
+- When its computer switches to another Claude account, an always-on agent now continues its conversation instead of waiting for someone to answer Claude Code's question there. The new account gets the old conversation's history. To let Claude Code ask again, set `CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG` to `"0"` in `config.json` `env` and restart the agent. To start over, run `hermitd restart --fresh`.
+- Shorter watchdog alerts when a question holds the agent, when it isn't ready after a start, when it stops picking up scheduled work and when it can't be started again. They say that the agent needs technical intervention. What to run is in the troubleshooting guide, and what the agent waits for stays in `state/watchdog-events.jsonl`. Custom wording for `watchdog_startup_stalled` or `watchdog_start_failed` that contains `{command}` is no longer used, and `hermitd doctor` names it.
+- `eval-workspace` prints a run command that builds the workspace again first, so cases never test an old copy. It needs `claude` on the path, and stops with the file's name when it cannot read one or finds a credential in it.
+- Existing eval cases stay as they are and keep running without access rules. [Move one over](https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/agent-evals.md#cases-written-before-pluginsagent) to use them.
+- Memory in a folder set with `autoMemoryDirectory` is recognized. Inside the agent's folder Git carries it and the nightly dream now tidies it. Anywhere else it is not saved, and the start output, `hermitd doctor --full` and `backup status` say so.
+- `hermitd run memory-dir` prints the folder Claude Code really uses, and a `reason` when its memory is not saved.
+- A command that needs a missing file of `.hermit/bin/` says to run `hermitd install`.
+- An upgrade step that changes a file it did not list no longer stops the upgrade. The maintainer gets the name of each file and the path of its earlier copy, and can ask the agent to put it back.
+- Open "Keep or revert the upgrade's changes" questions close at the next upgrade. No file changes, and the upgrade note says so.
+- The outside alarm's calls now stop while Claude Code reports a question or screen open in the agent's terminal, which holds back chat messages, and start again once it closes. A permission prompt doesn't stop them. `hermitd doctor` shows `last=dialog_open`. Have the outside service warn once a call is 15 minutes late, so a quick look at a screen there doesn't set it off
+- Auto mode notices stay out of chat by default: the agent tries another way when a call is denied, and asks in chat when it is stuck. `/hermitd:hermit-settings auto-mode-notice` (`notices.auto_mode`) turns them on, and they go where technical messages go
+- Every auto mode denial is recorded in `state/permission-denied-events.jsonl` whether or not the notice is on. `HERMIT_DENY_NOTIFY`, which also stopped the record, is no longer read
+- `hermitd restart` and `hermitd update` keep an agent on the Claude profile (`CLAUDE_CONFIG_DIR`) it already runs with, also when your shell uses another one. Before, an agent on Claude's default folder moved to the shell's profile. To move an agent on purpose, stop it, then run `hermitd start` from a shell with the other profile.
+- Turning the channel log on or off (`knowledge.channel_log_enabled`, `channels.<name>.log_chats`) takes `settings:change`, by default operators.
+- Transcripts up to 64 KB are kept in the channel log, instead of 8 KB.
+- `hermitd start`, `restart`, `update` and `approve` check that mounted channel folders are real folders or links to one inside the project. If not, they stop and name the link to replace.
+- Four Claude Code questions no longer hold an always-on agent while chat messages wait. At a weekly usage limit it skips the options menu, choosing and buying nothing. A message that a safety check flags continues on the fallback model, unless `switchModelsOnFlag` is set in a Claude Code settings file. The fullscreen offer is marked as seen. A server in `.mcp.json` that nobody approved stays off for that start, and the start output names it and says how to approve it; bypass mode still starts it.
+- A question the agent has for whoever runs it goes only to a chat where someone may answer it. With no such chat it waits on the host, at session start and in `hermitd status`. This also covers forms, settings requests and proposals, and private chats with someone who may not answer.
+- Briefs list only questions that can be answered in their chat. A brief for the chat the lab chose for questions now lists those asked there.
+- Setup and `/hermitd:hermit-settings access` say when nobody may answer in the chat chosen for questions. `access show <chat> <right>` has `someone_may`.
+
+### Fixed
+
+- The nightly save removed the copy of the agent's memory from Git when Claude Code's memory folder was missing, empty or set to another place. The saved copy now stays.
+- When the memory folder is a link to another folder, the nightly save now stores its notes instead of the link.
+- Proposals and the doctor's memory size check looked only in Claude Code's default memory folder.
+- On Docker, a folder without `.hermit/bin/` no longer fails with "No config found".
+- After an upgrade, notes for the people who maintain the agent could stay on the host, sent as part of a question that no chat was chosen for. They now always go where the lab sends technical details, and the question keeps its own route.
+- Upgrade notes that could not be sent were marked as reported. They are now sent again at the next start, up to twice.
+- The check for removed commands after an upgrade missed calls written with a quoted path, extra spaces or as a list of arguments.
+- Upgrade steps no longer get the blame for file changes made before they started, such as the settings change when the agent restarts during `hermitd update`.
+- Undoing an upgrade leaves files that someone else may also have changed, and names them.
+- Upgrades that finish after an answer no longer show as blocked.
+- The agent now asks for keys in `.env` in single quotes, so a `$` in one reaches a Docker agent unchanged
+- A "Retry or skip" upgrade question that was cancelled or closed without an answer is asked again at the next start. Before, the upgrade stayed blocked with nothing to answer.
+- A second answer to the same upgrade question, after a retry failed again, is picked up on its own like the first one.
+- Agents with `remote: false` still connecting to Remote Control when the user's settings or Claude Code's default turned it on. The agent and its local helpers now start with it off, and typing `/remote-control` there is refused until `remote` is on and the agent restarts
+- `hermitd` commands, backups and the watchdog using your shell's Claude profile instead of the agent's. Backups could save another profile's memory and put their private copy there, `hermitd doctor` and `hermitd audit` could miss the installed plugin, and a watchdog restart could bring the agent back on another account.
+- Plugin updates in `hermitd update` going to the shell's Claude profile while Claude Code was updated under the agent's.
+- Renewing a sign-in from a terminal storing it in the shell's Claude profile instead of the agent's.
+- An agent on Claude's default folder starting with the profile of whoever started the shared tmux server.
+- The MCP server not finding a running agent when the server and the agent use different Claude profiles.
+- Voice notes whose transcript was never saved or posted because the agent used another transcription tool or skipped a step. Every downloaded voice note is now transcribed, saved and posted once. If you had told the agent to transcribe voice notes with your own tool, that rule stays but no longer decides: ask the agent to set your tool up as its transcription engine.
+- Long transcripts cut off in the chat when posting took more than 10 seconds.
+- When messages from several people reach the agent together while it is still replying, it now changes nothing protected and asks for the request again on its own. Before, it could go by the wrong person's rights. This affects every agent that more than one person can write to. The same now holds when a chat message arrives beside text typed at the terminal, when a turn goes on after a Stop hook, and when background work for several people finishes together.
+- A lead, or anyone else the lab lets decide on a job, can say yes in the chat where the job was asked for, also when the lab sends the agent's questions to another chat. Before, that yes was refused. Questions the lab keeps on the host are still answered there.
+- An agent on a host whose Claude process was killed stayed down with one notice, because its leftover monitors still looked alive. The watchdog now restarts it at its next check, and the leftover monitors end by themselves without taking a due routine.
+- "Your agent was not restarted" was also sent when another waiting restart had already restarted the agent.
+- An upgrade no longer asks before it removes the old default `MAX_THINKING_TOKENS` and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` values. Values changed by hand stay.
+- A yes to an upgrade question could end with nothing applied and nobody told. The agent now says when the change is no longer needed, or when it was refused, with the command to run on the host.
+- Background work a person started could be checked against the rights of someone else whose request was running at the same moment. This affected agents started by other agents, workflow agents and skills that run in the background, in agents that more than one person can write to. Each now keeps the rights of the person who started it. Where that cannot be shown, as for a workflow's agents, the change is refused.
+- Background work can answer a waiting question only in the name of someone who wrote in the turn that started it, not of whoever writes later.
+- Asked to say when something is done that it cannot see, such as a backup on another machine, the agent sets a reminder for when it should be done, instead of only asking where to look.
+- Changing `.claude/settings.json` or `.claude/settings.local.json` from a shell command takes `security:permission-rules`, the same right as editing the file
+- `disableAllHooks` in a project, local or user settings file, or in `.hermit/claude-settings.json`, does not switch off hermitd's own checks in the agent and its helpers. Applies from the next start
+- Shell commands that name a protected file are read more precisely, so reading one with `sed --quiet` or `sed --expression=` is allowed
+- After an upgrade from before 1.5.0 with nobody named to run the agent, its questions no longer go to a lab chat where nobody can answer. The upgrade question about it asks who runs the agent from chat, and nobody is an answer.
+- A reminder of a pending question reaches a chat on a channel where only the agent's reply tool can write.
+- A request to let someone in goes only to a chat where someone holds that right.
+- A question already asked twice in a chat where nobody may answer any more is listed on the host.
+
+### Removed
+
+- The line that told a chat its request was waiting for an answer from the people who run the agent.
+
+### Upgrade Instructions
+
+1. Run `.hermit/bin/hermitd-run settings-edit .hermit/config.json get send`. When `technical` is missing, empty or only `host`, skip this step. Otherwise write one `upgrade-attempt note` with `maintainer_only: true`, in plain words, and change no setting: the agent no longer posts a message there each time auto mode denies a call, denials are still recorded and the weekly check still reports repeated ones, and `/hermitd:hermit-settings auto-mode-notice yes` turns the messages back on.
+2. Run `.hermit/bin/hermitd-run settings-edit .hermit/config.json get channels`. When it is missing or empty, skip this step. Otherwise write one `upgrade-attempt note` with `maintainer_only: true`, in plain words, and change no setting: members can no longer turn chat logging on or off from chat, because it now takes `settings:change`, which operators hold by default, and a lab can give that right to others in `grants`.
+3. [script] Questions already asked twice in a chat where nobody may answer them can be asked again once someone is named there. Until then they wait on the host.
+   run: task reask .hermit
+   verify: task reask .hermit
+
+**Leftover check:** `channel-log.ts` with `prune` is removed, also when it is called as `hermitd-run channel-log <state folder> prune <days>` or `hermitd run channel-log`. Search for the bare word `channel-log`, because the program path can be quoted, in a variable or on another line. Only calls that use `prune` count: reading `channel-log.sqlite` is not affected, nor is any other use of `channel-log`. The background timer applies `knowledge.channel_log_retention_days`.
+
+**Operator action required:** only for a Docker agent whose channel folder is a link to a place outside the project: it no longer starts, restarts, updates or gets approved. Replace the link with a real folder that holds the same files, then run the command again.
+
+No `config.json` changes required.
+
 ## [1.5.1] - 2026-12-30
 
 ### Added

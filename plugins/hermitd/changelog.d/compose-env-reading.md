@@ -1,2 +1,0 @@
-### Changed
-- `hermitd start`, `restart`, `update` and `approve` check that mounted channel folders are real folders or links to one inside the project. If not, they stop and name the link to replace. **Operator action required:** a Docker agent whose channel folder is a link to a place outside the project no longer starts, restarts, updates or gets approved. Replace the link with a real folder that holds the same files, then run the command again.
