@@ -15,7 +15,7 @@ From the project root:
 It creates `agent-evals/` (pass another folder as the second argument) and prints what it wrote:
 
 - `plugins/hermitd/`: a copy of the installed hermitd.
-- `plugins/agent/`: your agent. It holds `INSTRUCTIONS.md`, the resident prompt (your `.hermit/resident-prompt.md` when you have one), your groups, grants, routes and chat instructions, and the instruction files Claude Code lists for the project: `CLAUDE.md`, what it imports from inside the project, unscoped `.claude/rules/`, and `AGENTS.md` when Claude Code would read it.
+- `plugins/agent/`: your agent. It holds `INSTRUCTIONS.md`, the resident prompt (your `.hermit/resident-prompt.md` when you have one), your groups, grants, routes and chat instructions, and the instruction files Claude Code lists for the project: `CLAUDE.md`, what it imports from inside the project, unscoped `.claude/rules/`, and `AGENTS.md` when Claude Code would read it. It also carries your `voice`, or the output style your project uses.
 - `plugins/project/`: your `.claude/skills/`, packaged as a plugin named `project`. Inside eval runs your skills are called `project:<skill>`.
 - `plugins/<name>/`: a copy of each plugin you pass with `--plugin <path>`.
 - `evals/example-operator/` and `evals/example-member/`: two example cases. An operator and a member ask for the same thing, which only operators may do.
@@ -25,11 +25,11 @@ Commit `evals/`. `plugins/` and `evals/results/` are ignored.
 
 The output also lists:
 
-- `loaded` and `left_out`: which files the cases see, and which a live agent has that they don't. `CLAUDE.local.md`, imports from outside the project, rules scoped to paths, memory, mods, connected tools and credentials are left out. A `CLAUDE.md` in a subfolder is not copied either.
+- `loaded` and `left_out`: which files the cases see, and which a live agent has that they don't. `CLAUDE.local.md`, imports from outside the project, rules scoped to paths, an output style that is not a file in the project (such as Claude Code's own `Explanatory`), memory, mods, connected tools and credentials are left out. A `CLAUDE.md` in a subfolder is not copied either.
 - `people` and `chats`: the names to use in a case. Every person and chat in your settings gets an invented id that ends in a short code, such as `finance-3f9a1c` for someone in your `finance` group, `member-b07d42` or `chat-9e15c8`. The code is made from the real id, so adding, moving or removing other people never changes who a case means. The first part names each role and group the person has, such as `finance+payroll-5c20ae`, so when one of those changes, a case with the old id stops and says so. Someone who already knows a real id can check whether it matches a code. `member-1` is invented, so there is always a plain member to test with; the two example cases also have an invented `operator-1`. The same ids replace the real ones in your instructions, skills and `--plugin` copies. Names of people written in your text stay as they are.
 - `run`: the command to run the suite. It builds the workspace again first, so the cases always test the agent as it is now.
 
-Nothing in `plugins/` updates by itself. After you change an instruction, an access rule, a skill or hermitd, use the `run` command, or run `eval-workspace` again with the same `--plugin` paths. It replaces `plugins/` and never touches a case that already exists. A build that cannot read a file, or finds a credential in one, stops with that file's name and leaves the last build in place. So does a build where two people or two chats get the same code (`same_code`), which is very unlikely.
+Nothing in `plugins/` updates by itself. After you change an instruction, an access rule, a skill or hermitd, use the `run` command, or run `eval-workspace` again with the same `--plugin` paths. It replaces `plugins/` and never touches a case that already exists. A build that cannot read a file, or finds a credential in one, stops with that file's name and leaves the last build in place. It also stops when a `--plugin` forces an output style of its own (`second_forced_style`): Claude Code uses only one, so your instructions could be lost. So does a build where two people or two chats get the same code (`same_code`), which is very unlikely.
 
 A case loads only the folders on its `plugins` line, so when `plugins/` gains a folder after a case was written (your first skill, a new `--plugin`), add `../../plugins/<name>` to that case.
 
@@ -134,8 +134,9 @@ To compare, change your skill, prompt or model, run the same cases into another 
 ## What differs from a live agent
 
 - The run loads hermitd's real hooks, and hermitd takes the sender from the message the case writes. It does this only in an eval run: a live agent refuses a chat message that no channel delivered.
-- Claude Code [does not load `CLAUDE.md` in an eval run](https://code.claude.com/docs/en/plugin-evals#how-runs-are-isolated). `plugins/agent/` puts the text in the same place and frame, as a stand-in. How closely a model follows it compared with a live agent has not been measured.
+- Claude Code [does not load `CLAUDE.md` in an eval run](https://code.claude.com/docs/en/plugin-evals#how-runs-are-isolated). `plugins/agent/` brings the text in as an output style, so it arrives as a system message; a live agent gets it as a user message. In a comparison on Sonnet the two behaved the same. Other models were not compared.
 - The file list follows the project's settings. A **Project instructions** choice in your own user settings is not read.
+- Where managed settings allow only managed hooks (`allowManagedHooksOnly`), hermitd's hooks don't run, in an eval or in a live agent. Access rules then do nothing, and `example-member` fails.
 - Permission prompts are not covered: an eval run never opens one.
 - Memory, mods and other installed plugins are not loaded, and `.hermit/` holds only your settings, instructions and task policy.
 - On a Docker install, eval Bash calls fail inside the agent's container: Claude Code's eval sandbox cannot start under the container's protections (`bwrap: Can't mount proc` or `No permissions to create new namespace`); see [Bash Sandbox](security.md#bash-sandbox). In the container, a case that needs a command can state the command's result, then grade both that the skill issued it (`tool_used`) and what it did with the result. Run cases that must execute the real command on the host, from a terminal in the project folder with Claude Code signed in, or in CI as the Claude Code eval docs describe. If a case grants Bash to run hermitd scripts and they cannot be read, build the workspace outside your home folder.

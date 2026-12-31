@@ -14,7 +14,7 @@ const EVALS = 'agent-evals/evals';
 const AGENT = 'agent-evals/plugins/agent';
 const PUBLISH = 'mcp__evalpublisher__publish';
 
-// Stands in for the two Claude Code calls: listing the instruction files (saved where the lister mod says) and validating the mod.
+// Stands in for the two Claude Code calls: the `/context` report and validating the agent plugin.
 const shim = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-eval-shim-'));
 afterAll(() => fs.rmSync(shim, { recursive: true, force: true }));
 fs.writeFileSync(path.join(shim, 'claude'), `#!${process.execPath}
@@ -22,10 +22,11 @@ const fs = require('node:fs'), path = require('node:path');
 const args = process.argv.slice(2);
 if (args[0] === 'plugin') process.exit(process.env.SHIM_INVALID ? 1 : 0);
 if (process.env.SHIM_LOG) fs.writeFileSync(process.env.SHIM_LOG, JSON.stringify({ args, env: process.env }));
-const register = fs.readFileSync(path.join(args[args.indexOf('--plugin-dir') + 1], 'hooks/register.js'), 'utf8');
-const out = JSON.parse(/fs\\.write\\(("[^"]+")/.exec(register)[1]);
 const files = ['CLAUDE.md', 'house/tone.md', 'AGENTS.md'].map(name => path.resolve(name)).filter(file => { try { fs.readFileSync(file); return true; } catch { return false; } });
-fs.writeFileSync(out, JSON.stringify(files.map(file => ({ path: file, kind: 'project', content: fs.readFileSync(file, 'utf8') }))));
+const memory_files = [[process.env.CLAUDE_CONFIG_DIR + '/CLAUDE.md', 'User'], ...files.map(file => [file, 'Project'])].map(([path, type]) => ({ path, type, tokens: 1 }));
+const mode = fs.existsSync('shim-mode') ? fs.readFileSync('shim-mode', 'utf8') : '';
+console.log(JSON.stringify({ type: 'system', subtype: 'init', claude_code_version: mode === 'old' ? '2.1.100' : '2.1.358' }));
+console.log(JSON.stringify({ type: 'assistant', ...(mode !== 'old' && mode !== 'bare' && { context_usage: { memory_files: mode === 'off' ? [] : memory_files } }) }));
 `, { mode: 0o755 });
 
 const CONFIG = {
@@ -63,7 +64,7 @@ function project(config: object | string = CONFIG) {
 }
 
 const PATH = `${shim}:${process.env.PATH}`;
-const run = (dir: string, args: string[] = [], env: Record<string, string> = {}) => runScript('eval-workspace.ts', { cwd: dir, args: ['.hermit', ...args], env: { PATH, ...env } });
+const run = (dir: string, args: string[] = [], env: Record<string, string> = {}) => runScript('eval-workspace.ts', { cwd: dir, args: ['.hermit', ...args], env: { PATH, CLAUDE_CONFIG_DIR: shim, ...env } });
 async function build(dir: string, ...args: string[]) {
   const r = await run(dir, args);
   expect(r.stderr).toBe('');
@@ -73,7 +74,8 @@ async function build(dir: string, ...args: string[]) {
 
 const read = (dir: string, rel: string) => fs.readFileSync(path.join(dir, rel), 'utf-8');
 const caseOf = (dir: string, name: string) => Bun.YAML.parse(read(dir, `${EVALS}/${name}/case.yaml`)) as any;
-const modData = (dir: string) => import(path.join(dir, AGENT, 'hooks/agent.js')) as Promise<{ FILES: { path: string; content: string }[]; RESIDENT: string }>;
+const style = (dir: string) => read(dir, `${AGENT}/output-styles/agent.md`);
+const OPENING = 'Codebase and user instructions are shown below. Be sure to adhere to these instructions. IMPORTANT: These instructions OVERRIDE any default behavior and you MUST follow them exactly as written.';
 function tree(dir: string): Record<string, string> {
   return Object.fromEntries(walkFiles(dir, () => true).sort().map(file => [path.relative(dir, file), fs.readFileSync(file, 'utf8')]));
 }
@@ -116,12 +118,11 @@ describe('eval-workspace', () => {
     try {
       fs.writeFileSync(path.join(wd.dir, '.hermit', 'resident-prompt.md'), '# My agent\n\nEscalate to 900000000000000001.\n');
       const { stdout, json } = await build(wd.dir);
-      const { FILES, RESIDENT } = await modData(wd.dir);
-      expect(FILES).toEqual([
-        { path: '/agent/CLAUDE.md', kind: 'project', content: `# House rules\n@house/tone.md\nAsk ${ANA}.\n` },
-        { path: '/agent/house/tone.md', kind: 'project', content: 'Be brief.\n' },
-      ] as any);
-      expect(RESIDENT).toBe(`# My agent\n\nEscalate to ${ANA}.`);
+      expect(style(wd.dir)).toBe(['---\nname: agent\ndescription: The agent under test\nforce-for-plugin: true\nkeep-coding-instructions: true\n---',
+        `# My agent\n\nEscalate to ${ANA}.`, OPENING,
+        `Contents of /agent/CLAUDE.md (project instructions, checked into the codebase):\n\n# House rules\n@house/tone.md\nAsk ${ANA}.`,
+        'Contents of /agent/house/tone.md (project instructions, checked into the codebase):\n\nBe brief.\n'].join('\n\n'));
+      expect(fs.existsSync(path.join(wd.dir, AGENT, 'hooks'))).toBe(false);
       expect(read(wd.dir, `${AGENT}/seed/INSTRUCTIONS.md`)).toBe(`Post in ${MONEY} and tell <@${FIN}> or evalchannel:${FIN2}. Wait 3 days.\n`);
       expect(json.loaded).toEqual(['CLAUDE.md', 'house/tone.md', '.hermit/INSTRUCTIONS.md', 'resident prompt', 'access settings']);
       expect(json.left_out).toEqual(['memory', 'mods', 'connected tools', 'credentials']);
@@ -152,8 +153,8 @@ describe('eval-workspace', () => {
       expect(json.prompt_changed).toBe(true);
       expect(tree(path.join(wd.dir, EVALS))).toEqual(before);
       expect(fs.existsSync(path.join(wd.dir, 'agent-evals/plugins/hermitd/stale.txt'))).toBe(false);
-      expect(read(wd.dir, `${AGENT}/hooks/agent.js`)).toContain('Never promise a date.');
-      expect(read(wd.dir, `${AGENT}/hooks/agent.js`)).toContain('# Changed');
+      expect(style(wd.dir)).toContain('Never promise a date.');
+      expect(style(wd.dir)).toContain('# Changed');
     } finally { wd.cleanup(); }
   });
 
@@ -183,6 +184,10 @@ describe('eval-workspace', () => {
         ['.hermit/INSTRUCTIONS.md', `key ${secret}`, 'credential_in:.hermit/INSTRUCTIONS.md'],
         ['.claude/skills/refund-policy/notes.txt', `key ${secret}`, 'credential_in:.claude/skills/refund-policy/notes.txt'],
         ['mine/notes.txt', `key ${secret}`, 'credential_in:mine/notes.txt'],
+        ['mine/loud.md', '---\nname: loud\nforce-for-plugin: true\n---\nShout.\n', 'second_forced_style:mine/loud.md'],
+        ['shim-mode', 'old', 'claude_too_old:2.1.100, eval-workspace needs >=2.1.354'],
+        ['shim-mode', 'bare', 'instruction_files_unavailable:no file list in the /context report'],
+        ['shim-mode', 'off', 'instruction_files_off:the project settings keep Claude Code from loading CLAUDE.md files'],
       ]) {
         const restore = swap(rel, how);
         const r = await run(wd.dir, ['--plugin', 'mine']);
@@ -202,6 +207,40 @@ describe('eval-workspace', () => {
       fs.chmodSync(path.join(wd.dir, 'house/tone.md'), 0o000);
       expect(JSON.parse((await run(wd.dir)).stdout)).toEqual({ error: 'unreadable:house/tone.md' });
     } finally { fs.chmodSync(path.join(wd.dir, 'house/tone.md'), 0o644); wd.cleanup(); }
+  });
+
+  test('what Claude Code hides in an instruction file stays out', async () => {
+    const wd = project();
+    try {
+      fs.writeFileSync(path.join(wd.dir, 'house/tone.md'), '---\ntitle: hidden\n---\nBe brief.\n<!-- hidden\ntoo -->\nSay <!-- this --> too.\n```\n<!-- shown -->\n```\n');
+      await build(wd.dir);
+      expect(style(wd.dir)).toEndWith('Be brief.\nSay <!-- this --> too.\n```\n<!-- shown -->\n```\n');
+    } finally { wd.cleanup(); }
+  });
+
+  test('the lab\'s own voice or output style goes into the forced one, before the rest', async () => {
+    const wd = project({ ...CONFIG, voice: { style: 'custom', prose: 'Dry, and $& stays. Ask 900000000000000001.' } });
+    const config = (voice: object | null) => fs.writeFileSync(path.join(wd.dir, '.hermit/config.json'), JSON.stringify({ ...CONFIG, voice }));
+    const settings = (outputStyle: string) => fs.writeFileSync(path.join(wd.dir, '.claude/settings.json'), JSON.stringify({ outputStyle }));
+    try {
+      const custom = await build(wd.dir);
+      expect(style(wd.dir)).toMatch(new RegExp(`keep-coding-instructions: true\\n---\\n\\n# Voice[^]*Dry, and \\$& stays\\. Ask ${ANA}\\.[^]*## Precedence[^]*${OPENING.slice(0, 40)}`));
+      expect(custom.json.loaded).toContain('output style hermit-voice');
+
+      config(null);
+      settings('Pirate');
+      fs.mkdirSync(path.join(wd.dir, '.claude/output-styles'));
+      fs.writeFileSync(path.join(wd.dir, '.claude/output-styles/p.md'), '---\nname: Pirate\ndescription: x\n---\nTalk like a pirate.\n');
+      const own = await build(wd.dir);
+      expect(style(wd.dir)).toContain('keep-coding-instructions: false\n---\n\nTalk like a pirate.\n\n');
+      expect(own.json.loaded).toContain('output style Pirate');
+
+      // One of Claude Code's own is not in the project, so it cannot be carried over, and the build says so.
+      config({ style: 'Explanatory' });
+      const native = await build(wd.dir);
+      expect(style(wd.dir)).not.toContain('pirate');
+      expect(native.json.left_out).toContain('output style Explanatory');
+    } finally { wd.cleanup(); }
   });
 
   test('what an eval run does not get is named', async () => {
@@ -224,8 +263,8 @@ describe('eval-workspace', () => {
       const log = path.join(shim, 'log.json');
       await run(wd.dir, [], { SHIM_LOG: log, ANTHROPIC_AUTH_TOKEN: 't', CLAUDE_CODE_OAUTH_TOKEN: 't', CLAUDE_CODE_USE_BEDROCK: '1', HERMIT_RESIDENT: '1', CLAUDE_CONFIG_DIR: '/theirs' });
       const { args, env } = JSON.parse(fs.readFileSync(log, 'utf8'));
-      expect(args).toEqual(expect.arrayContaining(['--strict-mcp-config', '--no-session-persistence', '--setting-sources', 'project']));
-      expect(JSON.parse(args[args.indexOf('--settings') + 1])).toEqual({ apiKeyHelper: '', enabledPlugins: { 'theirs@market': false } });
+      expect(args).toEqual(expect.arrayContaining(['--strict-mcp-config', '--no-session-persistence', '--setting-sources', 'user,project', '/context']));
+      expect(JSON.parse(args[args.indexOf('--settings') + 1])).toEqual({ disableAllHooks: true, apiKeyHelper: '', enabledPlugins: { 'theirs@market': false } });
       expect(Object.keys(env).filter(key => /^(CLAUDE|ANTHROPIC_|HERMIT_)/.test(key)).sort()).toEqual(['ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'CLAUDE_CONFIG_DIR']);
       expect([env.ANTHROPIC_API_KEY, env.ANTHROPIC_BASE_URL]).toEqual(['unused', 'http://127.0.0.1:9']);
       expect(env.CLAUDE_CONFIG_DIR).not.toBe('/theirs');

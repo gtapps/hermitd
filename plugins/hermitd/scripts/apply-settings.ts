@@ -71,7 +71,7 @@ import path from 'node:path';
 import { auditConfigChange } from './lib/config-audit';
 import { readSettledConfig } from './lib/config-read';
 import { channelStateDirKey } from './lib/channel-config';
-import { VOICE_FILE_REL, outputStyleFor } from './lib/voice';
+import { VOICE_FILE_REL, outputStyleFor, renderVoice } from './lib/voice';
 import { writeFileAtomic } from './lib/md-write';
 import { SEALED_SETTINGS_OPS, TERMINAL_ONLY_SETTINGS_OPS } from './lib/settings/automode-entries';
 import { readSeedPatterns, setupSeeded } from './lib/settings/seed-patterns';
@@ -532,18 +532,9 @@ switch (op) {
       // render an empty voice.
       const prose = typeof voice.prose === 'string' ? voice.prose.trim() : '';
       if (prose === '') exitError('voice_prose_empty');
-      const template = fs.readFileSync(
-        path.join(PLUGIN_ROOT, 'state-templates', 'hermit-voice.md.template'),
-        'utf8',
-      );
-      // Verbatim: the operator's own words are the whole point of `custom`, and a
-      // paraphrase here is the bug this replaced. Only the placeholder moves.
-      // The replacement is a function, not a string: a string replacement expands
-      // `$&`, `` $` ``, `$'` and `$1` inside the prose, so a voice mentioning `$&`
-      // would render with the placeholder pasted back into it.
       const voiceFile = path.join(projectRoot, VOICE_FILE_REL);
       fs.mkdirSync(path.dirname(voiceFile), { recursive: true });
-      writeFileAtomic(voiceFile, template.replace('{{VOICE_PROSE}}', () => prose));
+      writeFileAtomic(voiceFile, renderVoice(prose));
     }
     printJson({ status: 'applied', style });
     break;

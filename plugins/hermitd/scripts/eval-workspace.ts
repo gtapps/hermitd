@@ -27,7 +27,7 @@ import { spawnSync } from 'node:child_process';
 import { emitJson, exitError, failJson, isHelp, printUsage, readJson } from './lib/cli';
 import { pinStateDirOrExit } from './lib/cc-compat';
 import { readConfigOrNull } from './lib/config-read';
-import { agentMod, EVAL_CHANNEL, exampleConfig, idMap, instructionFiles, readInput, seedConfig, writeMod } from './lib/eval-agent';
+import { agentStyle, EVAL_CHANNEL, exampleConfig, forcesStyle, idMap, instructionFiles, labStyle, readInput, seedConfig } from './lib/eval-agent';
 import { indent, yq } from './lib/eval-fixture';
 import { buildResidentPrompt } from './lib/resident-prompt';
 import { scanCredentials } from './lib/sanitize';
@@ -103,14 +103,16 @@ function build(): object {
   const instructions = readInput(projectRoot, rel('INSTRUCTIONS.md'));
   readInput(projectRoot, rel('resident-prompt.md'));
   const residentPrompt = buildResidentPrompt(projectRoot).trim();
-  const { files, leftOut } = instructionFiles(projectRoot);
+  const manifest = readJson(path.join(PLUGIN_ROOT, '.claude-plugin', 'plugin.json'));
+  const { files, leftOut } = instructionFiles(projectRoot, manifest.engines['claude-code']);
+  const style = labStyle(projectRoot, config);
+  if (style?.text === null) leftOut.push(`output style ${style.name}`);
 
   const ids = idMap(config);
-  const version = readJson(path.join(PLUGIN_ROOT, '.claude-plugin', 'plugin.json')).version;
-  const seed = seedConfig(config, ids, version);
+  const seed = seedConfig(config, ids, manifest.version);
   const shown = files.map(file => ({ name: path.relative(projectRoot, file.path), file }));
   for (const [name, text] of [[rel('config.json'), JSON.stringify(seed.config)], [rel('INSTRUCTIONS.md'), instructions ?? ''],
-    [rel('resident-prompt.md'), residentPrompt], ...shown.map(({ name, file }) => [name, file.content])]) {
+    [rel('resident-prompt.md'), residentPrompt], [`output style ${style?.name}`, style?.text ?? ''], ...shown.map(({ name, file }) => [name, file.content])]) {
     if (scanCredentials(text)) throw new Error(`credential_in:${name}`);
   }
 
@@ -134,14 +136,18 @@ function build(): object {
 
   const json = (value: object) => JSON.stringify(value, null, 2) + '\n';
   const agent = addPlugin('agent', null);
-  writeMod(agent, 'agent', "The project's instructions, resident prompt and access settings, for eval runs", {
-    ...agentMod(shown.map(({ name, file }) => ({ path: path.posix.join('/agent', name), kind: file.kind, content: ids.text(file.content) })), ids.text(residentPrompt)),
+  for (const [file, content] of Object.entries<string>({
+    '.claude-plugin/plugin.json': json({ name: 'agent', version: '0.0.0', description: "The project's instructions, resident prompt and access settings, for eval runs" }),
+    'output-styles/agent.md': ids.text(agentStyle(style?.text ?? null, residentPrompt, shown.map(({ name, file }) => ({ ...file, path: path.posix.join('/agent', name) })))),
     'seed/config.json': json(seed.config),
     ...(instructions !== null && { 'seed/INSTRUCTIONS.md': ids.text(instructions) }),
     'seed/TASKS.md': fs.readFileSync(path.join(PLUGIN_ROOT, 'state-templates/TASKS.md.template'), 'utf8'),
     'example/config.json': json(exampleConfig(seed.config, PUBLISH_TOOL)),
-  });
-  // A mod that does not load is silent in the score, so check it here.
+  })) {
+    fs.mkdirSync(path.dirname(path.join(agent, file)), { recursive: true });
+    fs.writeFileSync(path.join(agent, file), content);
+  }
+  // A plugin that does not load is silent in the score, so check it here.
   const check = spawnSync('claude', ['plugin', 'validate', agent], { encoding: 'utf8', timeout: 30_000 });
   if (check.status !== 0) throw new Error('agent_plugin_invalid');
 
@@ -165,7 +171,13 @@ function build(): object {
     // A plugin folder that holds the workspace would be copied into itself.
     else if (workspace === src || workspace.startsWith(src + path.sep)) skipped.push({ path: arg, reason: 'contains_workspace' });
     else if (plugins.some(p => p.name === name)) skipped.push({ path: arg, reason: 'name_taken' });
-    else mapFiles(addPlugin(name, src), arg, ids.text);
+    else {
+      const dst = addPlugin(name, src);
+      mapFiles(dst, arg, ids.text);
+      // Claude Code takes the first forced style it loads, so a second one could drop the agent's instructions unseen.
+      const forced = fs.readdirSync(dst, { recursive: true, encoding: 'utf8' }).find(file => file.endsWith('.md') && fs.statSync(path.join(dst, file)).isFile() && forcesStyle(fs.readFileSync(path.join(dst, file), 'utf8')));
+      if (forced) throw new Error(`second_forced_style:${path.join(arg, forced)}`);
+    }
   }
 
   fs.rmSync(pluginsDir, { recursive: true, force: true });
@@ -257,7 +269,7 @@ cp "$here/../../plugins/agent/example/config.json" .hermit/config.json
     workspace,
     plugins,
     ...(skipped.length && { skipped }),
-    loaded: [...shown.map(({ name }) => name), ...(instructions !== null ? [rel('INSTRUCTIONS.md')] : []), 'resident prompt', 'access settings'],
+    loaded: [...shown.map(({ name }) => name), ...(instructions !== null ? [rel('INSTRUCTIONS.md')] : []), 'resident prompt', ...(style?.text ? [`output style ${style.name}`] : []), 'access settings'],
     left_out: [...leftOut, 'memory', 'mods', 'connected tools', 'credentials'],
     people: seed.people,
     chats: seed.chats,

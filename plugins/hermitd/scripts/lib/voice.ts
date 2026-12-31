@@ -40,6 +40,13 @@ export const VOICE_FILE_REL = path.join(
   `${HERMIT_OUTPUT_STYLE}.md`,
 );
 
+/**
+ * The style file for a custom voice. The operator's words go in verbatim: a paraphrase here is the bug
+ * this replaced. The replacement is a function because a string one expands `$&`, `` $` ``, `$'` and `$1`.
+ */
+export const renderVoice = (prose: string): string => fs.readFileSync(path.resolve(import.meta.dir, '../../state-templates/hermit-voice.md.template'), 'utf8')
+  .replace('{{VOICE_PROSE}}', () => prose);
+
 /** Does this project carry the hermit's voice file? */
 export function voiceFileExists(projectRoot = '.'): boolean {
   return fs.existsSync(path.join(projectRoot, VOICE_FILE_REL));

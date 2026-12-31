@@ -12,8 +12,9 @@ import { ACCESS_KEYS, ACCESS_MARK, admitted, isNamedWork } from './access';
 import { getEnabledChannels, isDict, iterChannelConfigs } from './channel-config';
 import { readJson } from './cli';
 import { parseKey } from './conversation-key';
+import { readFrontmatter } from './frontmatter';
 import { escapeRegExp } from './md-write';
-import { writeModFolder } from './mod-bundle';
+import { outputStyleFor, renderVoice, resolvePersistedStyle } from './voice';
 
 type Json = any;
 
@@ -163,55 +164,44 @@ export function exampleConfig(seed: Json, tool: string): Json {
 
 // --- Instruction files ---------------------------------------------------------------------------
 
-type InstructionFile = { path: string; kind: string; content: string };
+type InstructionFile = { path: string; type: string; content: string };
 
-// Answers the project's own hooks so none runs, saves the list and drops the prompt before any model call.
-// Claude Code reads the event names from the source, so each `on` is written out.
-const LISTER = (out: string) => `export const register = on => {
-  on('classic.SessionStart', () => ({}));
-  on('classic.SessionEnd', () => ({}));
-  on('classic.UserPromptSubmit', () => ({}));
-  on('classic.InstructionsLoaded', () => ({}));
-  on('prompt.context', async ($, e, next) => {
-    const result = await next(e);
-    await $.fs.write(${JSON.stringify(out)}, JSON.stringify(result.instructionFiles ?? []));
-    return result;
-  });
-  on('prompt.submit', () => ({ drop: 'listed' }));
-};
-`;
+/** A file's frontmatter, at its very start. */
+const HEAD = /^---\r?\n([\s\S]*?)(?<=\n)---[ \t]*(?:\r?\n|$)/;
+const body = (text: string) => text.replace(HEAD, '').trim();
 
-/** A plugin folder whose only content is a mod. */
-export function writeMod(dir: string, name: string, description: string, files: Record<string, string>): void {
-  writeModFolder(dir, Object.entries({
-    '.claude-plugin/plugin.json': JSON.stringify({ name, version: '0.0.0', description }, null, 2) + '\n',
-    'hooks/hooks.json': '{ "modules": ["./register.js"] }\n',
-    ...files,
-  }).map(([path, content]) => ({ path, content })));
-}
+/** What Claude Code itself leaves out of an instruction file: frontmatter, and comments that stand on their own outside a code fence. */
+const rendered = (text: string) => body(text)
+  .replace(/^ {0,3}(```|~~~)[\s\S]*?^ {0,3}\1.*$|^ {0,3}<!--[\s\S]*?-->[ \t]*\r?\n?/gm, (all, fence) => fence ? all : '').trim();
 
 /**
- * The instruction files Claude Code loads for `projectRoot`, as it lists them itself. An empty config folder, a dead
- * address and an unused key keep it from the account, installed plugins and any model; the flags keep out the project's
- * MCP servers and key helper.
+ * The paths of the instruction files Claude Code loads for `projectRoot`, from its own `/context` report. That command
+ * needs no model; an empty config folder, a dead address and an unused key keep it from the account and any network,
+ * and the flags keep out the project's hooks, plugins, MCP servers and key helper. `minimum` is a version range.
+ *
+ * The report leaves files out without a word, so one of ours goes in: when it is missing, the list cannot be trusted.
  */
-function nativeInstructionFiles(projectRoot: string): InstructionFile[] {
+function nativeInstructionFiles(projectRoot: string, minimum: string): { path: string; type: string }[] {
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-eval-list-')));
   try {
-    const out = path.join(tmp, 'files.json');
-    writeMod(path.join(tmp, 'lister'), 'lister', 'Lists instruction files', { 'hooks/register.js': LISTER(out) });
-    fs.mkdirSync(path.join(tmp, 'config'));
+    const marker = path.join(tmp, 'CLAUDE.md');
+    fs.writeFileSync(marker, 'marker\n');
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(?:CLAUDE|ANTHROPIC_|HERMIT_|EVAL_)/.test(key)));
     const project = readJson(path.join(projectRoot, '.claude/settings.json'));
     const enabledPlugins = Object.fromEntries(Object.keys(project?.enabledPlugins ?? {}).map(id => [id, false]));
-    const run = spawnSync('claude', ['-p', 'list', '--setting-sources', 'project', '--strict-mcp-config', '--no-session-persistence',
-      '--settings', JSON.stringify({ apiKeyHelper: '', enabledPlugins }), '--plugin-dir', path.join(tmp, 'lister')], {
+    const run = spawnSync('claude', ['-p', '/context', '--output-format', 'stream-json', '--verbose', '--setting-sources', 'user,project', '--strict-mcp-config',
+      '--no-session-persistence', '--settings', JSON.stringify({ disableAllHooks: true, apiKeyHelper: '', enabledPlugins })], {
       cwd: projectRoot, encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...env, CLAUDE_CONFIG_DIR: path.join(tmp, 'config'), ANTHROPIC_API_KEY: 'unused', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' },
+      env: { ...env, CLAUDE_CONFIG_DIR: tmp, ANTHROPIC_API_KEY: 'unused', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9' },
     });
     if (run.error && (run.error as NodeJS.ErrnoException).code === 'ENOENT') throw new Error('claude_not_found');
-    if (!fs.existsSync(out)) throw new Error(`instruction_files_unavailable:${(run.stderr || String(run.error ?? run.status)).trim().split('\n')[0]}`);
-    return JSON.parse(fs.readFileSync(out, 'utf8'));
+    const events: Json[] = (run.stdout ?? '').split('\n').flatMap(line => { try { return [JSON.parse(line)]; } catch { return []; } });
+    const version = events.find(event => event?.claude_code_version)?.claude_code_version;
+    if (version && !Bun.semver.satisfies(version, minimum)) throw new Error(`claude_too_old:${version}, eval-workspace needs ${minimum}`);
+    const files: Json = events.find(event => event?.context_usage)?.context_usage.memory_files;
+    if (!Array.isArray(files)) throw new Error(`instruction_files_unavailable:${(run.stderr || String(run.error ?? 'no file list in the /context report')).trim().split('\n')[0]}`);
+    if (!files.some(file => file.path === marker)) throw new Error('instruction_files_off:the project settings keep Claude Code from loading CLAUDE.md files');
+    return files.filter(file => file.path !== marker);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -228,7 +218,7 @@ export function readInput(projectRoot: string, rel: string): string | null {
 }
 
 /** The project's instruction files, and the ones a live agent may also read that an eval run does not get. */
-export function instructionFiles(projectRoot: string): { files: InstructionFile[]; leftOut: string[] } {
+export function instructionFiles(projectRoot: string, minimum: string): { files: InstructionFile[]; leftOut: string[] } {
   const rel = (file: string) => path.relative(projectRoot, file);
   // Claude Code leaves out what it cannot read without a word, so look first.
   const rulesDir = path.join(projectRoot, '.claude/rules');
@@ -236,7 +226,7 @@ export function instructionFiles(projectRoot: string): { files: InstructionFile[
   const main = ['CLAUDE.md', '.claude/CLAUDE.md'].filter(name => readInput(projectRoot, name) !== null);
   for (const name of [...rules, ...(main.length ? [] : ['AGENTS.md'])]) readInput(projectRoot, name);
 
-  const files = nativeInstructionFiles(projectRoot);
+  const files = nativeInstructionFiles(projectRoot, minimum).map(file => ({ ...file, content: rendered(readInput(projectRoot, rel(file.path)) ?? '') }));
   const listed = new Set(files.map(file => fs.realpathSync(file.path)));
   const leftOut = rules.filter(name => !listed.has(fs.realpathSync(path.join(projectRoot, name))));
   if (exists(path.join(projectRoot, 'CLAUDE.local.md'))) leftOut.push('CLAUDE.local.md');
@@ -253,17 +243,31 @@ export function instructionFiles(projectRoot: string): { files: InstructionFile[
   return { files, leftOut: [...new Set(leftOut)] };
 }
 
-/** The mod that gives an eval run the instruction files in Claude Code's own frame and the resident prompt at the end of the system prompt. */
-export const agentMod = (files: InstructionFile[], resident: string): Record<string, string> => ({
-  'hooks/agent.js': `export const FILES = ${JSON.stringify(files, null, 2)};\nexport const RESIDENT = ${JSON.stringify(resident)};\n`,
-  'hooks/register.js': `import { FILES, RESIDENT } from './agent.js';
+// --- Output style ----------------------------------------------------------------------------------
 
-export const register = on => {
-  on('prompt.context', (_$, e, next) => next({ ...e, instructionFiles: [...(e.instructionFiles ?? []), ...FILES] }));
-  on('prompt.compose', async (_$, e, next) => {
-    const result = await next(e);
-    return { ...result, sections: [...result.sections, { id: 'resident', text: RESIDENT, scope: 'session' }] };
-  });
-};
-`,
-});
+/** The output style a live agent speaks in: hermitd's `voice`, else the one the settings pick. `text` is null for one that is not in the project, such as Claude Code's own. */
+export function labStyle(projectRoot: string, config: Json): { name: string; text: string | null } | null {
+  const name = outputStyleFor(config.voice) ?? resolvePersistedStyle(projectRoot).value;
+  if (name === null || name.toLowerCase() === 'default') return null;
+  if (config.voice?.style === 'custom') return { name, text: renderVoice(String(config.voice.prose ?? '').trim()) };
+  const dir = path.join(projectRoot, '.claude/output-styles');
+  const file = fs.existsSync(dir) ? fs.readdirSync(dir).filter(entry => entry.endsWith('.md'))
+    .find(entry => (readFrontmatter(path.join(dir, entry))?.name ?? path.basename(entry, '.md')) === name) : undefined;
+  return { name, text: file ? readInput(projectRoot, path.join('.claude/output-styles', file)) : null };
+}
+
+const flag = (text: string, key: string) => new RegExp(`^${key}:\\s*["']?true`, 'mi').test(HEAD.exec(text)?.[1] ?? '');
+export const forcesStyle = (text: string): boolean => flag(text, 'force-for-plugin');
+
+/**
+ * The output style that carries the lab's own style, the resident prompt and the instruction files into an eval run.
+ * Claude Code's guard skips a plugin's prompt hooks on a computer with managed settings, without a word; a style still
+ * arrives. A forced style replaces the project's own, so that one goes in first. The opening sentence is Claude Code's.
+ */
+export const agentStyle = (style: string | null, resident: string, files: InstructionFile[]): string => [
+  `---\nname: agent\ndescription: The agent under test\nforce-for-plugin: true\nkeep-coding-instructions: ${style === null || flag(style, 'keep-coding-instructions')}\n---`,
+  ...(style === null ? [] : [body(style)]),
+  resident,
+  ...(files.length ? ['Codebase and user instructions are shown below. Be sure to adhere to these instructions. IMPORTANT: These instructions OVERRIDE any default behavior and you MUST follow them exactly as written.'] : []),
+  ...files.map(file => `Contents of ${file.path}${file.type === 'Project' ? ' (project instructions, checked into the codebase)' : ''}:\n\n${file.content}`),
+].join('\n\n') + '\n';
