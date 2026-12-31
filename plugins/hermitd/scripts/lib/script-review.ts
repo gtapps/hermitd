@@ -63,6 +63,8 @@ export function reviewPrompt(key: string, kind: PinKind, tag: string, approved: 
     ? 'a check script the agent runs unattended before a scheduled routine'
     : kind === 'command'
       ? 'a chat command script the agent runs when a chat member asks, with the member\'s text as its one argument'
+      : key === '.hermit/transcribe'
+        ? 'the script the agent runs to turn a voice note into text, with the audio file as its argument'
       : kind === 'check'
         ? 'a health check script the agent runs unattended during its doctor run'
         : 'the script the agent runs to send every outgoing chat message, with the message on stdin';

@@ -255,6 +255,7 @@ function spawnGate(
  * spawnGate's async twin, for callers that run several scripts side by side (doctor
  * checks). Same contract: stdout to a file read only up to a bounded prefix, its own
  * process group killed after exit or timeout. `tag` keeps concurrent runs' files apart.
+ * `keepOut` receives the whole output and stays, for a caller that needs more than the first line.
  */
 export async function spawnScript(
   cmd: string[],
@@ -263,8 +264,9 @@ export async function spawnScript(
   timeoutMs: number,
   scratchDir: string,
   tag: string,
+  keepOut?: string,
 ): Promise<ScriptRun> {
-  const outPath = path.join(scratchDir, `.script-${process.pid}-${tag}-${Date.now()}.out`);
+  const outPath = keepOut ?? path.join(scratchDir, `.script-${process.pid}-${tag}-${Date.now()}.out`);
   let fd: number | null = null;
   let pid: number | undefined;
   try {
@@ -288,7 +290,7 @@ export async function spawnScript(
     // The group outlives the script when it left a background child behind.
     if (pid !== undefined) { try { process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ } }
     if (fd !== null) { try { fs.closeSync(fd); } catch { /* already closed */ } }
-    try { fs.unlinkSync(outPath); } catch { /* best effort */ }
+    if (!keepOut) try { fs.unlinkSync(outPath); } catch { /* best effort */ }
   }
 }
 

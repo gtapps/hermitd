@@ -2,7 +2,7 @@ import { Database } from 'bun:sqlite';
 import { afterAll, describe, expect, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { conversationHistory, dbExists, enrichInbound, logMessage, prune, rows, searchLog } from '../scripts/lib/channel-log';
+import { conversationHistory, dbExists, enrichInbound, inboundRow, logMessage, NO_TRANSCRIPT, prune, rows, savedTranscript, searchLog } from '../scripts/lib/channel-log';
 import { historyFor, markUnfinished } from '../scripts/lib/channel-recovery';
 import { freshDirFactory } from './helpers/workdir';
 
@@ -16,7 +16,7 @@ test('inbound enrichment preserves sender and body, is searchable and idempotent
   logMessage(dir, { ...target, direction: 'out', text: 'outbound unchanged' });
   const input = { ...target, transcript: 'Buy kumquats tomorrow' };
   expect(enrichInbound(dir, input)).toEqual({ ok: true });
-  expect(enrichInbound(dir, input)).toEqual({ ok: true });
+  expect(enrichInbound(dir, input)).toEqual({ ok: true, known: true });
   const found = searchLog(dir, ['kumquats']);
   expect(found).toHaveLength(1);
   expect(found[0]).toMatchObject({ ...target, sender: 'Alice', text: '(attachment)\n🎙️ Buy kumquats tomorrow', direction: 'in' });
@@ -25,13 +25,39 @@ test('inbound enrichment preserves sender and body, is searchable and idempotent
   expect(searchLog(dir, ['attachment'])).toHaveLength(1);
 });
 
-test('enrichment keeps the stored text cap', () => {
+test('a transcript is kept up to 64 KB, found by its last words, and read as history up to 8 KB', () => {
   const dir = freshDir();
-  const input = { source: 'custom', chat_id: 'chat', message_id: 'voice', transcript: 'x'.repeat(10_000) };
-  logMessage(dir, { ...input, direction: 'in', text: '(attachment)' });
-  expect(enrichInbound(dir, input)).toEqual({ ok: true });
-  expect(enrichInbound(dir, input)).toEqual({ ok: true });
-  expect(rows(dir).rows[0].text).toHaveLength(8 * 1024);
+  const target = { source: 'custom', chat_id: 'chat', message_id: 'voice' };
+  const long = `${'word '.repeat(12_000)}kumquats`;
+  logMessage(dir, { ...target, direction: 'in', text: `(attachment)${NO_TRANSCRIPT}` });
+  expect(enrichInbound(dir, { ...target, transcript: long })).toEqual({ ok: true });
+  expect(savedTranscript(inboundRow(dir, target))).toBe(long);
+  expect(searchLog(dir, ['kumquats'])).toHaveLength(1);
+  expect(searchLog(dir, ['transcript'])).toEqual([]);
+  expect(conversationHistory(dir, 'custom', 'chat', { limit: 5 })[0].text).toHaveLength(8 * 1024);
+  expect(enrichInbound(dir, { ...target, message_id: 'voice', transcript: 'x'.repeat(70_000) })).toEqual({ ok: true });
+  expect(rows(dir).rows[0].text.length).toBe(`(attachment)\n🎙️ "${long}"\n🎙️ `.length + 64 * 1024);
+});
+
+test('a message delivered again keeps what was saved for it, also when one of its notes failed', () => {
+  const dir = freshDir();
+  const target = { source: 'custom', chat_id: 'chat', message_id: 'voice' };
+  const row = { ...target, direction: 'in' as const, text: `(attachment)${NO_TRANSCRIPT.repeat(2)}` };
+  logMessage(dir, row);
+  expect(enrichInbound(dir, { ...target, transcript: 'first' })).toEqual({ ok: true });
+  logMessage(dir, row);
+  expect(enrichInbound(dir, { ...target, transcript: 'first' })).toEqual({ ok: true, known: true });
+});
+
+test('a row without a marker never answers for a second file, and equal text is saved once', () => {
+  const dir = freshDir();
+  const target = { source: 'custom', chat_id: 'chat', message_id: 'voice' };
+  logMessage(dir, { ...target, direction: 'in', thread: 'T1', text: '(attachment)' });
+  expect(enrichInbound(dir, { ...target, transcript: 'yes please' })).toEqual({ ok: true, thread: 'T1' });
+  expect(savedTranscript(inboundRow(dir, target))).toBeNull();
+  expect(enrichInbound(dir, { ...target, transcript: 'yes' })).toEqual({ ok: true, thread: 'T1' });
+  expect(enrichInbound(dir, { ...target, transcript: 'yes please' })).toEqual({ ok: true, known: true, thread: 'T1' });
+  expect(rows(dir).rows[0].text).toBe('(attachment)\n🎙️ yes please\n🎙️ yes');
 });
 
 test('enrichment with logging off or no row is a no-op and never creates a database', () => {

@@ -15,7 +15,8 @@ import { setupWorkdir, type Workdir } from './helpers/workdir';
 import { pinFixtureScript } from './helpers/script-pins';
 import { commitPin, configuredScripts, readPins, hashText, pinState, sameScript, storedText } from '../scripts/lib/script-pins';
 import { reviewSendScripts } from '../scripts/lib/send-script-review';
-import { reviewEnv } from '../scripts/lib/script-review';
+import { reviewEnv, reviewPrompt } from '../scripts/lib/script-review';
+import { readiness } from '../scripts/lib/transcription';
 import { decideSettingsGate } from '../scripts/settings-gate';
 import { upgraded } from './helpers/access';
 
@@ -485,3 +486,31 @@ describe('plugin send scripts', () => {
     expect(fs.existsSync(hermit(dir, 'state', 'script-pins'))).toBe(false);
   }));
 });
+
+test('the lab\'s transcription engine is saved, held after another change, approved and removed', withDir(async dir => {
+  const run = async (args: string[], stdin?: string) => {
+    const r = await runScript('script-save.ts', { args, stdin, env: { AGENT_DIR: hermit(dir) } });
+    return JSON.parse(r.stdout || r.stderr);
+  };
+  const ready = () => readiness({ projectRoot: dir, which: () => null });
+  const engine = hermit(dir, 'transcribe');
+  expect(ready().reason).not.toContain('.hermit/transcribe');
+  expect(await run(['check', 'transcribe', '--script-stdin'], '#!/bin/sh\necho hi\n')).toEqual({ status: 'saved', path: '.hermit/transcribe' });
+  expect(fs.statSync(engine).mode & 0o777).toBe(0o755);
+  expect(configuredScripts({}, hermit(dir)).get('.hermit/transcribe')).toBe('check');
+  expect(ready()).toEqual({ status: 'ready', reason: "The lab's own engine, .hermit/transcribe" });
+
+  fs.writeFileSync(engine, '#!/bin/sh\necho other\n');
+  expect(ready()).toMatchObject({ status: 'unavailable', reason: expect.stringContaining('script-save approve .hermit/transcribe') });
+  expect(reviewPrompt('.hermit/transcribe', 'check', 'T', null)).toContain('turn a voice note into text');
+  expect(await run(['approve', '.hermit/transcribe'])).toEqual({ status: 'approved', path: '.hermit/transcribe' });
+  expect(ready().status).toBe('ready');
+  fs.rmSync(engine);
+  expect(configuredScripts({}, hermit(dir)).has('.hermit/transcribe')).toBe(false);
+  expect(ready().reason).not.toContain('.hermit/transcribe');
+
+  // A lab's own doctor check with this id keeps its script.
+  fs.writeFileSync(hermit(dir, 'config.json'), JSON.stringify({ doctor: { checks: [{ id: 'transcribe', script: 'tools/t.sh' }] } }));
+  expect(await run(['check', 'transcribe', '--script-stdin'], '#!/bin/sh\necho OK\n')).toEqual({ status: 'saved', path: 'tools/t.sh' });
+  expect(fs.existsSync(engine)).toBe(false);
+}));

@@ -5,7 +5,8 @@
 //   script-save send <channel> --script-stdin         write and pin a channel's send_script
 //   script-save command <name> [--chat <key>] --script-stdin
 //                                                      write and pin a script chat command, adding its entry
-//   script-save check <id> --script-stdin              write and pin a doctor check's script
+//   script-save check <id> --script-stdin              write and pin a doctor check's script, or with the id
+//                                                      `transcribe` the lab's transcription engine
 //   script-save review-commit <path> --script-stdin   pin a reviewed file (the headless review only)
 //   script-save restore <path>                        undo the last change, one step
 //   script-save approve <path>                        pin the file as it is, unreviewed
@@ -101,7 +102,7 @@ const USAGE = [
   "script-save gate <routine-id> --script-stdin   a routine's precheck script",
   "script-save send <channel> --script-stdin   a channel's send script",
   'script-save command <name> [--chat <key>] --script-stdin   a script chat command',
-  'script-save check <id> --script-stdin   a doctor check script',
+  'script-save check <id> --script-stdin   a doctor check script, or with the id transcribe the transcription engine',
   'script-save review-commit <path> --script-stdin   used by the automatic review',
   'script-save restore <path>   undo the last change',
   'script-save approve <path>   accept the file as it is',
@@ -138,6 +139,7 @@ async function main(argv: string[]) {
     case 'command': return saveCommand(argv, arg, config);
     case 'check': {
       const entry = doctorChecks(config).find((c: Json) => c?.id === arg);
+      if (!entry && arg === 'transcribe') return save(argv, path.resolve(dir, 'transcribe'), 'check');
       if (!entry) return exitError('unknown_check');
       return save(argv, entry.script, 'check');
     }

@@ -2,9 +2,9 @@
 
 Before sending sensitive audio, check who can read the chat and whether [hosted fallback](#hosted-fallback) is configured. Turning off the chat echo leaves transcription, possible uploads and channel logging in place.
 
-Voice-note transcription is enabled by default. The agent downloads audio attachments with the channel's tool and transcribes them when an engine is available. On success, it echoes `🎙️ "…"` in the same chat by default and replies to the content as the sender's message. The transcript is added to the original inbound log row, preserving the sender and making the spoken words searchable when channel logging is enabled. Echoes do not ping everyone, here or roles; user mentions remain enabled.
+Voice-note transcription is enabled by default, for every audio attachment. The agent downloads the audio with the channel's tool, and a hook on that download transcribes it, saves the text and echoes `🎙️ "…"` in the same chat, whatever engine is used and whatever the agent remembers about voice notes. The agent then replies to the content as the sender's message. The transcript goes on the original inbound log row, up to 64 KB, preserving the sender and making the spoken words searchable when channel logging is enabled. Until then the row says `🎙️ (no transcript)`: it stays when nothing was heard, transcription failed or the agent never downloaded the audio. A note that already has its transcript is not transcribed or posted again. With channel logging off there is nothing to check, so downloading the same note twice can post it twice. Echoes do not ping everyone, here or roles; user mentions remain enabled.
 
-Use `/hermitd:hermit-settings transcription` to turn transcription off. Disabled transcription downloads no engine or models and uploads no audio; the agent acknowledges the note without exposing a file path. Use `/hermitd:hermit-settings transcription-echo` to turn the echo off independently. Both changes apply to the next voice note; Docker package changes take effect after the next `hermitd update`.
+Use `/hermitd:hermit-settings transcription` to turn transcription off. Disabled transcription downloads no engine or models and uploads no audio; the agent acknowledges the note without exposing a file path. Use `/hermitd:hermit-settings transcription-echo` to turn the echo off independently. To keep transcripts out of the channel log, turn [channel logging](config-reference.md) off for that channel (`channels.<name>.log_chats`). Each of the three takes `settings:change`. Both changes apply to the next voice note; Docker package changes take effect after the next `hermitd update`.
 
 ## Local transcription
 
@@ -32,6 +32,24 @@ While transcription is enabled, the netguard allowlist includes `huggingface.co`
 
 ## Other engines
 
-A separately managed hosted transcription service can be integrated through an operator-authored workflow. It must handle credentials and audio disclosure explicitly; the built-in fallback supports only Groq and OpenAI.
+To use another engine or service, ask the agent in chat ("use our own speech server for voice notes"), or save one script yourself as `.hermit/transcribe`. Its transcripts are saved and echoed like the built-in ones.
 
-For GPU hosts, the Python `openai-whisper` package is an alternative runtime. Install it in a virtual environment alongside ffmpeg and manage its models and GPU dependencies yourself. Use its `whisper` command in an operator-authored workflow.
+The script gets the audio file's path as its only argument and prints the text:
+
+```bash
+.hermit/bin/hermitd-run script-save check transcribe --script-stdin <<'EOF'
+#!/bin/sh
+. ./.env
+curl -sf -H "Authorization: Bearer $SPEECH_KEY" -F "file=@$1" "$SPEECH_URL" | jq -r .text
+EOF
+```
+
+- If you have a doctor check with the id `transcribe`, rename it before you save, or the save replaces its script.
+- Printing nothing means nothing was heard. A non-zero exit means it failed.
+- It runs in the project folder with only `PATH`, `HOME`, `LANG`, `HERMIT_DIR`, `CLAUDE_CONFIG_DIR` and `HERMIT_PLUGIN_ROOT` set, so read keys from a file. It is stopped after about eight minutes.
+- While the file exists it is the only engine. When it fails, the agent says it could not transcribe the note. It never falls back to the built-in engine or to a hosted one.
+- In Docker with the [network guard](docker-security.md) on, add the service's host to its allowlist.
+- Saving it takes `code:scripts`. A change made any other way does not run until someone with that right accepts it: `script-save approve .hermit/transcribe`, or `script-save restore .hermit/transcribe` to undo it. `/hermitd:hermit-doctor` shows which engine is in use and whether it is waiting.
+- To go back to the built-in engine, delete `.hermit/transcribe`.
+
+On a GPU host, the script can call the `whisper` command of the Python `openai-whisper` package, installed in a virtual environment with ffmpeg.

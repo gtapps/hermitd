@@ -30,6 +30,9 @@ import { clip, clipMiddle } from './sanitize';
 type Json = any;
 
 const MAX_TEXT_LEN = 8 * 1024;
+const MAX_TRANSCRIPT_LEN = 64 * 1024;
+/** Holds a voice note's place in its row until its transcript is saved, one per audio file. */
+export const NO_TRANSCRIPT = '\n🎙️ (no transcript)';
 const DEFAULT_CANDIDATE_LIMIT = 200;
 
 /** `sender` of an outgoing row a script sent, which the model may never have seen. The model's own rows have none. */
@@ -197,8 +200,8 @@ function repairTimes(db: Database): void {
 }
 
 // Shared by every write path so stored text keeps one redaction and size cap.
-function cleanText(text: string, cut = clip): string {
-  return cut(text.replace(/(?:https?:\/\/)?(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/\S*)?[?&](?:code|state)=\S*/gi, '[sign-in callback omitted]'), MAX_TEXT_LEN);
+function cleanText(text: string, cut = clip, max = MAX_TEXT_LEN): string {
+  return cut(text.replace(/(?:https?:\/\/)?(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/\S*)?[?&](?:code|state)=\S*/gi, '[sign-in callback omitted]'), max);
 }
 
 /**
@@ -245,26 +248,52 @@ function logMessage(hermitDir: string, input: LogInput): { ok: boolean; error?: 
   }
 }
 
+type InboundRow = Pick<ChannelRow, 'id' | 'text' | 'sender_id' | 'thread'>;
+type MessageRef = { source: string; chat_id: string; message_id: string };
+
+/** A message delivered twice has two rows: the first counts, as it has what was saved before. */
+const findInbound = (db: Database, ref: MessageRef) =>
+  db.query("SELECT * FROM messages WHERE direction = 'in' AND source = ? AND chat_id = ? AND message_id = ? ORDER BY id LIMIT 1")
+    .get(ref.source, ref.chat_id, ref.message_id) as InboundRow | null;
+
+/** One received message as the log has it, null when it is not there or the log is off. */
+export function inboundRow(hermitDir: string, ref: MessageRef): InboundRow | null {
+  try {
+    if (!isLoggingEnabled(readSettledConfig(hermitDir), ref.source) || !dbExists(hermitDir)) return null;
+    const db = openDb(hermitDir, { readonly: true, busyTimeoutMs: CLI_BUSY_TIMEOUT_MS });
+    try { return findInbound(db, ref); } finally { db.close(); }
+  } catch { return null; }
+}
+
+/**
+ * The saved transcript of a message with one voice note. Null while one is missing, and where the row does not say
+ * which file a text belongs to: several notes, or a message that arrived with no marker (its text has no quotes).
+ */
+export function savedTranscript(row: InboundRow | null): string | null {
+  const text = row && !row.text.includes(NO_TRANSCRIPT) ? /\n🎙️ "([\s\S]*)"$/.exec(row.text)?.[1] : null;
+  return text && !text.includes('"\n🎙️ "') ? text : null;
+}
+
+/** Saves a transcript on its message's row. `known`: the row already had this text. */
 export function enrichInbound(
   hermitDir: string,
-  input: { source: string; chat_id: string; message_id: string; transcript: string },
-): { ok: boolean } {
+  input: MessageRef & { transcript: string },
+): { ok: boolean; known?: true; thread?: string } {
   try {
     if (!isLoggingEnabled(readSettledConfig(hermitDir), input.source) || !dbExists(hermitDir)) return { ok: false };
     const db = openDb(hermitDir, { busyTimeoutMs: CLI_BUSY_TIMEOUT_MS });
     try {
       return db.transaction(() => {
-        const row = db.query("SELECT id, text FROM messages WHERE direction = 'in' AND source = ? AND chat_id = ? AND message_id = ? ORDER BY id DESC LIMIT 1")
-          .get(input.source, input.chat_id, input.message_id) as { id: number; text: string } | null;
+        const row = findInbound(db, input);
         if (!row) return { ok: false };
-        const suffix = cleanText(`\n🎙️ ${input.transcript}`);
-        if (row.text.endsWith(suffix)) return { ok: true };
-        const text = clip(row.text + suffix, MAX_TEXT_LEN);
-        if (text === row.text) return { ok: true };
+        const thread = row.thread ?? undefined;
+        const words = cleanText(input.transcript, clip, MAX_TRANSCRIPT_LEN);
+        if ([`\n🎙️ ${words}\n`, `\n🎙️ "${words}"\n`].some(line => `${row.text}\n`.includes(line))) return { ok: true, known: true as const, thread };
+        const text = row.text.includes(NO_TRANSCRIPT) ? row.text.replace(NO_TRANSCRIPT, () => `\n🎙️ "${words}"`) : `${row.text}\n🎙️ ${words}`;
         db.query("INSERT INTO messages_fts(messages_fts, rowid, text) VALUES ('delete', ?, ?)").run(row.id, row.text);
         db.query('UPDATE messages SET text = ? WHERE id = ?').run(text, row.id);
         db.query('INSERT INTO messages_fts(rowid, text) VALUES (?, ?)').run(row.id, text);
-        return { ok: true };
+        return { ok: true, thread };
       }).immediate();
     } finally { db.close(); }
   } catch { return { ok: false }; }
@@ -534,6 +563,7 @@ function conversationHistory(
       for (const row of rows) {
         if (row.thread_unknown) row.thread_unknown = true;
         else delete row.thread_unknown;
+        row.text = clip(row.text, MAX_TEXT_LEN);
       }
       return rows.reverse();
     } finally { db.close(); }
