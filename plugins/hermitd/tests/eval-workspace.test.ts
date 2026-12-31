@@ -27,6 +27,7 @@ const memory_files = [[process.env.CLAUDE_CONFIG_DIR + '/CLAUDE.md', 'User'], ..
 const mode = fs.existsSync('shim-mode') ? fs.readFileSync('shim-mode', 'utf8') : '';
 console.log(JSON.stringify({ type: 'system', subtype: 'init', claude_code_version: mode === 'old' ? '2.1.100' : '2.1.358' }));
 console.log(JSON.stringify({ type: 'assistant', ...(mode !== 'old' && mode !== 'bare' && { context_usage: { memory_files: mode === 'off' ? [] : memory_files } }) }));
+if (mode === 'fail') process.exitCode = 3;
 `, { mode: 0o755 });
 
 const CONFIG = {
@@ -162,7 +163,10 @@ describe('eval-workspace', () => {
     const wd = project();
     try {
       fs.mkdirSync(path.join(wd.dir, 'mine/.claude-plugin'), { recursive: true });
-      fs.writeFileSync(path.join(wd.dir, 'mine/.claude-plugin/plugin.json'), '{"name":"mine"}');
+      fs.writeFileSync(path.join(wd.dir, 'mine/.claude-plugin/plugin.json'), '{"name":"mine","outputStyles":"./styles/"}');
+      for (const folder of ['output-styles', 'styles']) fs.mkdirSync(path.join(wd.dir, 'mine', folder));
+      // Only a style file can force a style.
+      fs.writeFileSync(path.join(wd.dir, 'mine/README.md'), '---\nforce-for-plugin: true\n---\nAbout.\n');
       await build(wd.dir, '--plugin', 'mine');
       const before = tree(path.join(wd.dir, 'agent-evals'));
       const secret = `sk-ant-${'x'.repeat(24)}`;
@@ -184,7 +188,9 @@ describe('eval-workspace', () => {
         ['.hermit/INSTRUCTIONS.md', `key ${secret}`, 'credential_in:.hermit/INSTRUCTIONS.md'],
         ['.claude/skills/refund-policy/notes.txt', `key ${secret}`, 'credential_in:.claude/skills/refund-policy/notes.txt'],
         ['mine/notes.txt', `key ${secret}`, 'credential_in:mine/notes.txt'],
-        ['mine/loud.md', '---\nname: loud\nforce-for-plugin: true\n---\nShout.\n', 'second_forced_style:mine/loud.md'],
+        ['mine/output-styles/loud.md', '---\nname: loud\nforce-for-plugin: true\n---\nShout.\n', 'second_forced_style:mine/output-styles/loud.md'],
+        ['mine/styles/loud.md', '---\r\n"force-for-plugin": true\r\n---\r\nShout.\r\n', 'second_forced_style:mine/styles/loud.md'],
+        ['shim-mode', 'fail', 'instruction_files_unavailable:claude exited with 3'],
         ['shim-mode', 'old', 'claude_too_old:2.1.100, eval-workspace needs >=2.1.354'],
         ['shim-mode', 'bare', 'instruction_files_unavailable:no file list in the /context report'],
         ['shim-mode', 'off', 'instruction_files_off:the project settings keep Claude Code from loading CLAUDE.md files'],
@@ -215,6 +221,9 @@ describe('eval-workspace', () => {
       fs.writeFileSync(path.join(wd.dir, 'house/tone.md'), '---\ntitle: hidden\n---\nBe brief.\n<!-- hidden\ntoo -->\nSay <!-- this --> too.\n```\n<!-- shown -->\n```\n');
       await build(wd.dir);
       expect(style(wd.dir)).toEndWith('Be brief.\nSay <!-- this --> too.\n```\n<!-- shown -->\n```\n');
+      fs.writeFileSync(path.join(wd.dir, 'house/tone.md'), 'A\r\n~~~~md\r\n~~~\r\n<!-- shown -->\r\n~~~\r\n~~~~\r\n<!-- hidden -->\r\n- B\r\n  <!-- kept -->\r\n');
+      await build(wd.dir);
+      expect(style(wd.dir)).toEndWith('A\r\n~~~~md\r\n~~~\r\n<!-- shown -->\r\n~~~\r\n~~~~\r\n- B\r\n  <!-- kept -->\n');
     } finally { wd.cleanup(); }
   });
 
@@ -234,6 +243,14 @@ describe('eval-workspace', () => {
       const own = await build(wd.dir);
       expect(style(wd.dir)).toContain('keep-coding-instructions: false\n---\n\nTalk like a pirate.\n\n');
       expect(own.json.loaded).toContain('output style Pirate');
+
+      const named = 'Ops-900000000000000001';
+      settings(named);
+      fs.writeFileSync(path.join(wd.dir, '.claude/output-styles/p.md'), `---\nname: ${named}\n---\nPlain.\n`);
+      expect((await build(wd.dir)).json.loaded).toContain(`output style Ops-${ANA}`);
+      fs.mkdirSync(path.join(wd.dir, '.claude/output-styles/broken.md'));
+      expect(JSON.parse((await run(wd.dir)).stdout)).toEqual({ error: 'unreadable:.claude/output-styles/broken.md' });
+      fs.rmdirSync(path.join(wd.dir, '.claude/output-styles/broken.md'));
 
       // One of Claude Code's own is not in the project, so it cannot be carried over, and the build says so.
       config({ style: 'Explanatory' });

@@ -166,7 +166,7 @@ function build(): object {
 
   for (const arg of pluginArgs) {
     const src = path.resolve(projectRoot, arg);
-    const name = readJson(path.join(src, '.claude-plugin', 'plugin.json'))?.name;
+    const { name, outputStyles = [] } = readJson(path.join(src, '.claude-plugin', 'plugin.json')) ?? {};
     if (typeof name !== 'string' || !/^[a-z0-9][a-z0-9._-]*$/i.test(name)) skipped.push({ path: arg, reason: 'not_a_plugin' });
     // A plugin folder that holds the workspace would be copied into itself.
     else if (workspace === src || workspace.startsWith(src + path.sep)) skipped.push({ path: arg, reason: 'contains_workspace' });
@@ -175,7 +175,9 @@ function build(): object {
       const dst = addPlugin(name, src);
       mapFiles(dst, arg, ids.text);
       // Claude Code takes the first forced style it loads, so a second one could drop the agent's instructions unseen.
-      const forced = fs.readdirSync(dst, { recursive: true, encoding: 'utf8' }).find(file => file.endsWith('.md') && fs.statSync(path.join(dst, file)).isFile() && forcesStyle(fs.readFileSync(path.join(dst, file), 'utf8')));
+      const styles = ['output-styles', outputStyles].flat().map(at => path.normalize(`${at}/`));
+      const forced = fs.readdirSync(dst, { recursive: true, encoding: 'utf8' }).find(file => file.endsWith('.md') && styles.some(at => `${file}/`.startsWith(at) || at === './')
+        && fs.statSync(path.join(dst, file)).isFile() && forcesStyle(fs.readFileSync(path.join(dst, file), 'utf8')));
       if (forced) throw new Error(`second_forced_style:${path.join(arg, forced)}`);
     }
   }
@@ -269,8 +271,8 @@ cp "$here/../../plugins/agent/example/config.json" .hermit/config.json
     workspace,
     plugins,
     ...(skipped.length && { skipped }),
-    loaded: [...shown.map(({ name }) => name), ...(instructions !== null ? [rel('INSTRUCTIONS.md')] : []), 'resident prompt', ...(style?.text ? [`output style ${style.name}`] : []), 'access settings'],
-    left_out: [...leftOut, 'memory', 'mods', 'connected tools', 'credentials'],
+    loaded: [...shown.map(({ name }) => name), ...(instructions !== null ? [rel('INSTRUCTIONS.md')] : []), 'resident prompt', ...(style?.text ? [`output style ${style.name}`] : []), 'access settings'].map(ids.text),
+    left_out: [...leftOut, 'memory', 'mods', 'connected tools', 'credentials'].map(ids.text),
     people: seed.people,
     chats: seed.chats,
     wrote,

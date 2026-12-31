@@ -12,7 +12,7 @@ import { ACCESS_KEYS, ACCESS_MARK, admitted, isNamedWork } from './access';
 import { getEnabledChannels, isDict, iterChannelConfigs } from './channel-config';
 import { readJson } from './cli';
 import { parseKey } from './conversation-key';
-import { readFrontmatter } from './frontmatter';
+import { parseFrontmatter } from './frontmatter';
 import { escapeRegExp } from './md-write';
 import { outputStyleFor, renderVoice, resolvePersistedStyle } from './voice';
 
@@ -170,9 +170,12 @@ type InstructionFile = { path: string; type: string; content: string };
 const HEAD = /^---\r?\n([\s\S]*?)(?<=\n)---[ \t]*(?:\r?\n|$)/;
 const body = (text: string) => text.replace(HEAD, '').trim();
 
-/** What Claude Code itself leaves out of an instruction file: frontmatter, and comments that stand on their own outside a code fence. */
+/** A code fence: closed by at least as many of the same mark, or open to the end. */
+const FENCE = '^ {0,3}(`{3,}(?!`)|~{3,}(?!~))[^\\n]*\\n[\\s\\S]*?(?:^ {0,3}\\1[`~]*[ \\t]*\\r?$|(?![\\s\\S]))';
+
+/** What Claude Code itself leaves out of an instruction file: frontmatter, and comments that start a line outside a code fence (one indented under a list item stays). */
 const rendered = (text: string) => body(text)
-  .replace(/^ {0,3}(```|~~~)[\s\S]*?^ {0,3}\1.*$|^ {0,3}<!--[\s\S]*?-->[ \t]*\r?\n?/gm, (all, fence) => fence ? all : '').trim();
+  .replace(new RegExp(`${FENCE}|^<!--[\\s\\S]*?-->[ \\t]*\\r?\\n?`, 'gm'), (all, fence) => fence ? all : '').trim();
 
 /**
  * The paths of the instruction files Claude Code loads for `projectRoot`, from its own `/context` report. That command
@@ -199,7 +202,7 @@ function nativeInstructionFiles(projectRoot: string, minimum: string): { path: s
     const version = events.find(event => event?.claude_code_version)?.claude_code_version;
     if (version && !Bun.semver.satisfies(version, minimum)) throw new Error(`claude_too_old:${version}, eval-workspace needs ${minimum}`);
     const files: Json = events.find(event => event?.context_usage)?.context_usage.memory_files;
-    if (!Array.isArray(files)) throw new Error(`instruction_files_unavailable:${(run.stderr || String(run.error ?? 'no file list in the /context report')).trim().split('\n')[0]}`);
+    if (run.status !== 0 || !Array.isArray(files)) throw new Error(`instruction_files_unavailable:${(run.stderr || String(run.error ?? (run.status ? `claude exited with ${run.status}` : 'no file list in the /context report'))).trim().split('\n')[0]}`);
     if (!files.some(file => file.path === marker)) throw new Error('instruction_files_off:the project settings keep Claude Code from loading CLAUDE.md files');
     return files.filter(file => file.path !== marker);
   } finally {
@@ -231,7 +234,7 @@ export function instructionFiles(projectRoot: string, minimum: string): { files:
   const leftOut = rules.filter(name => !listed.has(fs.realpathSync(path.join(projectRoot, name))));
   if (exists(path.join(projectRoot, 'CLAUDE.local.md'))) leftOut.push('CLAUDE.local.md');
   for (const file of files) {
-    const prose = file.content.replace(/^(```|~~~)[\s\S]*?^\1/gm, '').replace(/`[^`\n]*`/g, '');
+    const prose = file.content.replace(new RegExp(FENCE, 'gm'), '').replace(/`[^`\n]*`/g, '');
     for (const [, name] of prose.matchAll(/(?:^|\s)@((?:\\ |[^\s])+)/g)) {
       const target = path.resolve(path.dirname(file.path), name.replaceAll('\\ ', ' ').replace(/^~(?=\/)/, os.homedir()));
       if (!exists(target) || listed.has(fs.realpathSync(target))) continue;
@@ -252,11 +255,12 @@ export function labStyle(projectRoot: string, config: Json): { name: string; tex
   if (config.voice?.style === 'custom') return { name, text: renderVoice(String(config.voice.prose ?? '').trim()) };
   const dir = path.join(projectRoot, '.claude/output-styles');
   const file = fs.existsSync(dir) ? fs.readdirSync(dir).filter(entry => entry.endsWith('.md'))
-    .find(entry => (readFrontmatter(path.join(dir, entry))?.name ?? path.basename(entry, '.md')) === name) : undefined;
-  return { name, text: file ? readInput(projectRoot, path.join('.claude/output-styles', file)) : null };
+    .map(entry => ({ entry, text: readInput(projectRoot, path.join('.claude/output-styles', entry)) ?? '' }))
+    .find(({ entry, text }) => (parseFrontmatter(text)?.name ?? path.basename(entry, '.md')) === name) : undefined;
+  return { name, text: file?.text ?? null };
 }
 
-const flag = (text: string, key: string) => new RegExp(`^${key}:\\s*["']?true`, 'mi').test(HEAD.exec(text)?.[1] ?? '');
+const flag = (text: string, key: string) => new RegExp(`^["']?${key}["']?\\s*:\\s*["']?true`, 'mi').test(HEAD.exec(text)?.[1] ?? '');
 export const forcesStyle = (text: string): boolean => flag(text, 'force-for-plugin');
 
 /**
