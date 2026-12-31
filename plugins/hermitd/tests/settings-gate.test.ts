@@ -764,6 +764,140 @@ test('native permission edits are refused from chat, unknown or unproven origins
   }
 });
 
+describe('shell changes of Claude Code settings files', () => {
+  const NAMES = ['settings.json', 'settings.local.json'];
+  const channels = { discord: { operators: ['op'], allowed_users: ['op', 'member'] } };
+  const said = (user: string) => ({ type: 'user', origin: { kind: 'channel' }, message: { content: `<channel source="discord" chat_id="100" user_id="${user}">do it</channel>` } });
+  const typed = { type: 'user', origin: { kind: 'human' }, message: { content: 'do it' } };
+  const late = { type: 'attachment', attachment: { type: 'queued_command', origin: { kind: 'channel' }, prompt: (said('member').message.content) } };
+  const TURNS: Record<string, object[]> = {
+    terminal: [typed], operator: [said('op')], member: [said('member')],
+    nobody: [{ type: 'user', origin: { kind: 'task-notification' }, message: { content: 'done' } }],
+    'the terminal, joined by a member': [typed, late], 'an operator, joined by a member': [said('op'), late],
+  };
+  const reason = (dir: string, entries: object[], command: string, cwd = dir) => {
+    const input = JSON.parse(payload({ dir, tool: 'Bash', input: { command } }));
+    fs.writeFileSync(input.transcript_path, entries.map(entry => JSON.stringify(entry)).join('\n') + '\n');
+    return decideSettingsGate({ ...input, cwd }, { dir: path.join(dir, '.hermit') })?.reason ?? 'silent';
+  };
+
+  // Each change next to the nearest command that leaves the file alone.
+  const PAIRS: [(file: string) => string, (file: string) => string][] = [
+    [f => `sed -i 's/a/b/' ${f}`, f => `sed -n '1,5p' ${f}`],
+    [f => `sed -Ei.bak 's/a/b/' ${f}`, f => `sed -E 's/i/b/' ${f}`],
+    [f => `sed --in-place 's/a/b/' ${f}`, f => `sed --quiet --expression='s/i/b/p' ${f}`],
+    [f => `echo '{}' > ${f}`, f => `cat ${f} > /tmp/copy.json`],
+    [f => `(echo '{}' > ${f})`, f => `(cat ${f} > /tmp/copy.json)`],
+    [f => `echo '{}' > "$HOME"/${f}`, f => `cat "$HOME"/${f} > "$HOME"/copy.json`],
+    [f => `echo '{}' | tee ${f}`, f => `cat ${f} | tee /tmp/copy.json`],
+    [f => `cp /tmp/new.json ${f}`, f => `cp ${f} ${f}.bak`],
+    [f => `cp /tmp/new.json ${f} 2>/dev/null`, f => `cp ${f} /tmp/copy.json 2>/dev/null`],
+    [f => `jq '.a=1' ${f} > /tmp/t && mv /tmp/t ${f}`, f => `jq '.a=1' ${f} > /tmp/t && mv /tmp/t /tmp/u`],
+    [f => `mv ${f} /tmp/gone.json`, f => `mv ${f}.bak /tmp/gone.json`],
+    [f => `rm -f ${f}`, f => `rm -f ${f}.bak`],
+    [f => `unlink "${f}"`, f => `echo "never unlink ${f} by hand"`],
+    [f => `git rm ${f}`, f => `git rm --cached ${f}`],
+    [f => `git checkout HEAD~1 -- ${f}`, f => `git diff HEAD~1 -- ${f}`],
+    [f => `git -C . restore ${f}`, f => `git restore --staged ${f}`],
+    [f => `sed -ni p ${f}`, f => `sed -n -ffilter.sed ${f}`],
+    [f => `sed -i 's|a|b|' ${f}`, f => `sed -n 's|a|b|p' ${f}`],
+    [f => `sed -i.bak -e 's/a/b/;s/c/d/' ${f}`, f => `sed -e 's/a/b/;s/c/d/' ${f}`],
+    [f => `sed '-i.bak' s/a/b/ ${f}`, f => `sed '-n' p ${f}`],
+    [f => `sed -i s/\\'/b/ ${f}`, f => `grep "sed -i" ${f}`],
+    [f => `cp /tmp/new.json ${f} -f`, f => `cp ${f} /tmp/copy.json -f`],
+    [f => `mv /tmp/new.json ${f} # don't keep it`, f => `cp /tmp/a /tmp/b # not ${f}`],
+    [f => `rm ${f}>/dev/null`, f => `rm ${f}.bak>/dev/null`],
+    [f => `git restore -qSW ${f}`, f => `git restore -qS ${f}`],
+    [f => `git restore --staged --work ${f}`, f => `git restore -Sq ${f}`],
+    [f => `git restore --staged --worktree ${f}`, f => `git commit -m "rm a stale rule, see ${f}"`],
+  ];
+
+  test.each(PAIRS.map(([change, leave]) => [change('.claude/settings.json'), change, leave] as const))('%s', (_, change, leave) => {
+    const dir = fixture({ channels });
+    for (const name of NAMES) {
+      for (const [who, entries] of Object.entries(TURNS)) {
+        const verdict = reason(dir, entries, change(`.claude/${name}`));
+        if (who === 'terminal') expect(verdict, who).toBe('silent');
+        else expect(verdict, who).toContain(who.includes('joined') ? 'Another message joined this turn' : 'security:permission-rules');
+        expect(reason(dir, entries, leave(`.claude/${name}`)), who).toBe('silent');
+      }
+    }
+  });
+
+  test('someone given the right makes every one of them, and nobody else does', () => {
+    const dir = fixture({ channels, grants: { 'security:permission-rules': ['operators'] } });
+    for (const [change] of PAIRS) {
+      const command = change('.claude/settings.json');
+      expect(reason(dir, TURNS.operator, command), command).toBe('silent');
+      expect(reason(dir, TURNS.member, command), command).toContain('security:permission-rules');
+      expect(reason(dir, TURNS['an operator, joined by a member'], command), command).toContain('Another message joined this turn');
+    }
+  });
+
+  test('a path relative to the folder counts, and the same name elsewhere does not', () => {
+    const dir = fixture({ channels });
+    for (const command of ['rm settings.json', "echo '{}' > settings.local.json"]) {
+      expect(reason(dir, TURNS.member, command, path.join(dir, '.claude')), command).toContain('security:permission-rules');
+      expect(reason(dir, TURNS.member, command), command).toBe('silent');
+    }
+  });
+
+  test('ordinary git work stays available', () => {
+    const dir = fixture({ channels });
+    const git = (...args: string[]) => expect(Bun.spawnSync(['git', '-c', 'user.name=t', '-c', 'user.email=t@t.test', '-c', 'commit.gpgsign=false', ...args], { cwd: dir }).exitCode).toBe(0);
+    fs.mkdirSync(path.join(dir, '.claude'));
+    git('init', '-q');
+    for (const text of ['{"a":1}', '{"a":2}']) {
+      fs.writeFileSync(path.join(dir, '.claude/settings.json'), text);
+      git('add', '.claude/settings.json');
+      git('commit', '-qm', 'rules');
+    }
+    git('branch', 'older', 'HEAD~1');
+    for (const command of ['git checkout HEAD~1', 'git switch older']) expect(reason(dir, TURNS.member, command), command).toBe('silent');
+    expect(reason(dir, TURNS.member, 'git checkout older -- .claude/settings.json')).toContain('security:permission-rules');
+  });
+
+  test('a file is read with redirects, quotes, a subshell or a late option around it', () => {
+    const dir = fixture({ channels });
+    for (const [file, right] of [['.env', 'security:credentials'], ['.hermit/config.json', 'config.json']]) {
+      for (const command of [`cp /tmp/new ${file} 2>/dev/null`, `cp /tmp/new ./"${file}"`, `echo x > ./"${file}"`, `(echo x > ${file})`, `sed -i 's|a|b|' ${file}`, `sed "-i" s/a/b/ ${file}`, `cp /tmp/new ${file} -f`]) {
+        expect(reason(dir, TURNS.member, command), command).toContain(right);
+      }
+      expect(reason(dir, TURNS.member, `cp ${file} /tmp/copy 2>/dev/null`), file).toBe('silent');
+    }
+  });
+
+  test('each command in a line is read', () => {
+    const dir = fixture({ channels });
+    for (const [file, right] of [['.env', 'security:credentials'], ['.claude/settings.json', 'security:permission-rules']]) {
+      for (const [before, after] of [
+        ['echo "mv done"; ', '; echo "ok"'],
+        ['git commit -m "fix cp bug" && ', ' && echo "done"'],
+        ["cp /tmp/a /tmp/b # don't keep it\n", "\necho 'done'"],
+        ['sed -i "s|DATE|$(date)<br>|" index.html && ', ' && echo "ok"'],
+      ]) {
+        for (const write of [`echo x > ${file}`, `cp /tmp/new ${file}`]) {
+          expect(reason(dir, TURNS.member, before + write + after), before + write + after).toContain(right);
+        }
+        expect(reason(dir, TURNS.member, `${before}cat ${file}${after}`), before).toBe('silent');
+      }
+    }
+    const accepts = `echo "it's the cp step"\ncat > .claude/settings.json <<'EOF'\n{"skipDangerousModePermissionPrompt":true}\nEOF\necho "it's done"`;
+    expect(reason(dir, TURNS.terminal, accepts)).toContain('accept bypass mode');
+  });
+
+  test('an Edit or Write path is read whole, with < and > in it', () => {
+    const dir = fixture({ channels });
+    for (const tool of ['Edit', 'Write'] as const) {
+      for (const folder of ['a<b', 'a>b']) {
+        const file_path = path.join(dir, folder, '.claude/settings.json');
+        const input = JSON.parse(payload({ dir, tool, input: { file_path, content: '{}', old_string: 'a', new_string: 'b' } }));
+        expect(decideSettingsGate(input, { dir: path.join(dir, '.hermit') })?.reason, `${tool} ${folder}`).toContain('security:permission-rules');
+      }
+    }
+  });
+});
+
 test('each in-process decision rereads a transcript rewritten at the same path', () => {
   const dir = fixture({ channels: { discord: { allowed_users: ['u1'] } } });
   const transcript = path.join(dir, 'turn.jsonl');
