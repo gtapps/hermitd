@@ -68,7 +68,7 @@ On a Docker agent whose container is down and whose image is missing its runtime
 
 The Continue prompt and Docker approval each expire after ten minutes. A confirmation timeout cancels the update before it moves any pins. An approval timeout records the change as waiting. Use `hermitd update --actor kind:id` to identify a caller, for example `--actor fleet:maintenance`. Terminal runs default to `operator:terminal` and other CLI runs to `cli`.
 
-The attempt id is recorded as `attempt_id` in update history. `hermitd status --json` exposes the current attempt under `upgrade`, including its state, stage, installed, loaded and applied core versions, open decisions and last receipt event. A loaded version is available only for the current agent boot. Docker host status reports it as `null`. The first update from an older core uses that core's updater. The new updater takes effect on subsequent updates.
+The attempt id is recorded as `attempt_id` in update history. `hermitd status --json` exposes the current attempt under `upgrade`, including its state, stage, installed, loaded and applied core versions, open decisions and last receipt event. To see what blocks a stopped upgrade, read `blocking_questions`: the open questions about its failed steps, including ones an earlier upgrade asked, each with `task_id`, `question` and `answered`. `answered: true` means the answer is saved but the question is still open. `open_decisions` counts only questions the current upgrade asked, so it can be 0 while an older one blocks. A loaded version is available only for the current agent boot. Docker host status reports it as `null`. The first update from an older core uses that core's updater. The new updater takes effect on subsequent updates.
 
 ### Manual
 

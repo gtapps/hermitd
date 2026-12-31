@@ -199,7 +199,8 @@ function stepBlock(opts: FinalizeOptions, id: string): FinalizeResult['errors'][
   if (failed.length) {
     for (const step of failed) {
       const rows = ledger.filter(row => row.step_id === step.id);
-      if (stepDeferral(dir, rows)) continue;
+      const asked = stepDeferral(dir, rows);
+      if (asked && readTasks(dir).some(task => task.id === asked.task_id && task.status === 'open')) continue;
       const previous = readReceipt(dir, id).findLast(e => e.step_id === step.id &&
         e.event === 'deferred' && e.decision_kind === 'failure');
       const options = ['Retry', 'Skip'];

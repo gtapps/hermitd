@@ -80,6 +80,35 @@ function recordDeferral(dir: string, id: string, data: Record<string, unknown>, 
   return appendEvent(dir, id, 'deferred', data);
 }
 
+/**
+ * `event <id> reported`: marks the notes reported, so the next start does not send them. With `maintainer` it first sends that
+ * text where the lab sends technical detail, and marks them only once it landed there. Notes meant for the maintainer are never
+ * marked without that text, whatever another message said. The exception is a chat only the caller's reply tool reaches: the
+ * answer names it (`status: "relay"`), and a second call without the text confirms.
+ */
+function report(dir: string, id: string, { maintainer, ...data }: Record<string, unknown>) {
+  return withLock(dir, 'report', async () => {
+    const events = readReceipt(dir, id);
+    const last = (...names: ReceiptEvent['event'][]) => events.findLastIndex(row => names.includes(row.event));
+    const reported = last('reported');
+    const held = events.filter((row, at) => at > reported && row.event === 'note' && (row.maintainer_only === true || row.host_command === true));
+    if (maintainer === undefined) {
+      if (held.length && last('relayed') < Math.max(events.lastIndexOf(held.at(-1)!), last('report_started'))) throw new Error('missing_field:maintainer');
+      return appendEvent(dir, id, 'reported', data);
+    }
+    if (typeof maintainer !== 'string' || !maintainer.trim()) throw new Error('missing_field:maintainer');
+    if (reported > last('note', 'finalized', 'blocked', 'no_work')) return { status: 'skip', reason: 'already_reported' };
+    const child = Bun.spawn([process.execPath, path.join(import.meta.dir, 'channel-send.ts'), dir, '--notice'], {
+      stdin: Buffer.from(JSON.stringify({ maintainer, ...(held.some(note => note.maintainer_only === true) && { sensitive: true }) })), stdout: 'pipe', stderr: 'inherit',
+    });
+    const sent = JSON.parse(await new Response(child.stdout).text());
+    // `relay` beside another status means a chat missed the text, which no confirmation can make good.
+    if (sent.status === 'relay') appendEvent(dir, id, 'relayed');
+    if (sent.status === 'delivered') appendEvent(dir, id, 'reported', data);
+    return { ...sent, reported: sent.status === 'delivered' };
+  }, { attemptId: id, refreshMs: 30_000 });
+}
+
 async function main(): Promise<void> {
   const [verb, ...args] = process.argv.slice(2);
   const dir = hermitDir();
@@ -122,7 +151,8 @@ async function main(): Promise<void> {
   }
   if (verb === 'event') {
     const [name, ...payload] = rest;
-    if (!EVENTS.includes(name as ReceiptEvent['event'])) exitError('unknown_event');
+    if (!EVENTS.includes(name as ReceiptEvent['event']) || name === 'relayed') exitError('unknown_event');
+    if (name === 'reported') emitJson(await report(dir, id, await fields(payload)));
     if (name === 'deferred') emitJson(recordDeferral(dir, id, await fields(payload), true));
     emitJson(appendEvent(dir, id, name as ReceiptEvent['event'], await fields(payload)));
   }

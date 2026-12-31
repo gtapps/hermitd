@@ -84,6 +84,27 @@ Skills therefore use the braced `${CLAUDE_PLUGIN_ROOT}` form in their command te
 
 Claude Code can ask a question before a session begins, for example to approve an `ANTHROPIC_API_KEY` it has not seen (it remembers that answer). Nobody can answer it from chat. When the session has not begun ten minutes after a start, the agent's watchdog sends one alert and leaves the agent alone for up to a day. Run `hermitd attach` in a terminal and answer what is on screen, then detach with `Ctrl+B, D`. If there is no question on screen, run `hermitd restart`.
 
+## Agent Stopped at a Question on Its Computer
+
+Claude Code can open a question that only its own terminal can answer, and chat messages wait until someone does. The agent's watchdog sends one alert, but Claude Code does not tell it which question is open. Run `hermitd attach` in a terminal on that computer, answer what is on screen, then detach with `Ctrl+B, D`.
+
+No chat gets the alert unless [`send.technical`](config-reference.md#access-and-delivery) names one. The watchdog always records `stall-question-detected` in `.hermit/state/watchdog-events.jsonl`. Choose a chat whose people can reach the computer.
+
+## Agent Stopped Picking Up Scheduled Work
+
+The session is running, but queued work has waited for 30 minutes. The watchdog sends one alert and records `session-wedged`. Something on screen is usually holding the agent. Run `hermitd attach` in a terminal on that computer, answer or close what is there, then detach with `Ctrl+B, D`. If nothing is on screen, run `hermitd restart`.
+
+## Agent Could Not Be Started Again
+
+The watchdog restarted the agent, but the session never began. It sends one alert and keeps trying. To see why, run `hermitd start` in a terminal on that computer and fix what it reports.
+
+## Agent Continues After an Account Change
+
+When the computer is signed in to a different Claude account than the one the conversation started with, the agent continues the conversation by default. The new account then gets the old conversation's history. A sign-in through the agent's own `reauth` flow that switches accounts is different: the agent restarts with a new conversation.
+
+- **Start over:** run `hermitd restart --fresh` for a new conversation on the new account.
+- **Be asked first:** set [`CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG`](config-reference.md#env-environment-variables) to `"0"` and restart the agent before the account changes. Claude Code then asks on that computer, unless someone chose there not to be asked again, and chat messages wait until someone answers.
+
 ## Agent Runs in Auto Mode Instead of Bypass Mode
 
 On a host, `permission_mode: "bypassPermissions"` takes effect once a person has accepted it for that agent. Until then an unattended start, such as one by the watchdog, uses auto mode and sends one notice. Run `hermitd restart` in a terminal on the host and answer `y`. The answer is saved, so later restarts keep bypass mode, and it also covers Claude Code's own warning. See [Bypass mode on a host](security.md#bypass-mode-on-a-host).

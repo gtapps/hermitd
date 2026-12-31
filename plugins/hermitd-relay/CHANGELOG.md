@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.0.12] - 2026-12-30
+
+### Fixed
+
+- T3 Code refusing `/clear`, access-mode and workspace changes in an idle chat because of background work that was not running. The ACP adapter now stays connected with an empty update every minute, for up to four hours after the last activity. T3's `/clear` starts a new conversation there. Send `!clear` to clear the agent's context
+- An answer in progress being lost when someone wrote again in T3 Code. It now arrives as its own message with a quote of the message it answers. Stop still cancels it, along with every earlier message it replaced
+- The first of two quick messages being lost right after T3 Code reconnected. The agent now gets both
+
+### Upgrade Instructions
+
+**Operator action required:** update and restart the relay and ACP adapter together.
+
+No `config.json` changes required.
+
 ## [0.0.11] - 2026-12-30
 
 ### Added

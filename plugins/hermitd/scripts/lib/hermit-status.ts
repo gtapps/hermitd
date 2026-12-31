@@ -11,14 +11,15 @@ import { DockerUnavailable } from './docker-folder';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { currentWork, readTasks } from './tasks';
+import { currentWork, decodeDecision, readTasks, type Task } from './tasks';
 import { readExecution } from './turn-state';
 import { findResident, residentInOtherPidNamespace } from './session-registry';
 import { isPlainObject, readConfigOrNull } from './config-read';
 import { isDockerProject } from './host-registry';
 import { deploymentState } from './approval';
 import { isContainer } from './container';
-import { current, isTerminal, latestStopEvent, loadedUpgradeVersion, readReceipt, stalled } from './upgrade-attempt';
+import { current, isTerminal, latestStopEvent, loadedUpgradeVersion, readReceipt, stalled, type Attempt, type ReceiptEvent } from './upgrade-attempt';
+import { recordedAnswer } from './upgrade-ledger';
 
 export type Transport = 'up' | 'down' | 'unknown';
 export function inspect(command: string, args: string[], cwd: string) {
@@ -98,6 +99,17 @@ function loginState(dir: string, docker: boolean) {
     : ['.hermit/bin/hermitd-run setup-token-mint terminal', '.hermit/bin/hermitd-watchdog restart reauth'] };
 }
 
+/** The open questions about the failed steps that stopped this upgrade. An earlier attempt may have asked them. */
+function blockingQuestions(attempt: Attempt, events: ReceiptEvent[], records: Task[]) {
+  const stop = attempt.state === 'blocked' ? events.findLast(event => event.event === 'blocked') : undefined;
+  const errors: any[] = Array.isArray(stop?.errors) ? stop.errors : [];
+  const steps = errors.flatMap(error => error?.code === 'steps_failed' && typeof error.message === 'string' ? error.message.split(', ') : []);
+  return records.filter(task => task.status === 'open' && task.decision && task.dedupe_key?.startsWith('upgrade:') &&
+    steps.some(step => task.dedupe_key!.endsWith(`:${step}:failure`))).map(task => ({
+    task_id: task.id, question: task.title, answered: recordedAnswer(task, decodeDecision(task.decision!).generation) !== null,
+  }));
+}
+
 export function projectStatus(project: string, docker = isDockerProject(project), json = false) {
   const dir = path.join(project, '.hermit');
   const config = readConfigOrNull(dir);
@@ -139,6 +151,7 @@ export function projectStatus(project: string, docker = isDockerProject(project)
       applied,
       open_decisions: events.filter(event => event.event === 'deferred' &&
         typeof event.task_id === 'string' && openTasks.has(event.task_id)).length,
+      blocking_questions: blockingQuestions(attempt, events, records),
       runner_end: attempt.runner_end,
       last_event: events.at(-1)?.event ?? null,
       started_at: attempt.created_at,

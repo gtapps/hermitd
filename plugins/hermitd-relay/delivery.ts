@@ -44,13 +44,25 @@ function store(f: Feeder): Database {
   return d;
 }
 
-export function closeOrigin(config: RelayConfig, f: Feeder, chat: string, origin: string, ended: boolean) {
+export function closeOrigin(config: RelayConfig, f: Feeder, chat: string, origin: string, outcome: string, quote?: string) {
   const key = scope(f, chat);
   const current = contacts.get(key);
   const closing = current?.origin === origin ? current : undefined;
   if (closing) contacts.delete(key);
-  store(f).run("UPDATE replies SET state = ? WHERE scope = ? AND origin = ? AND state = 'open'",
-    [ended ? 'ended' : 'cancelled', key, origin]);
+  const state = outcome === 'ended' || outcome === 'replaced' ? outcome : 'cancelled';
+  // A stop also ends a prompt that a newer message had replaced.
+  const d = store(f);
+  d.transaction(() => {
+    const changed = d.run(`UPDATE replies SET state = ?, body = ? WHERE scope = ? AND origin = ?
+      AND (state = 'open' OR (state = 'replaced' AND ? = 'cancelled'))`,
+    [state, state === 'replaced' ? quote ?? null : null, key, origin, state]).changes;
+    if (!changed || state !== 'cancelled') return;
+    // Withdraw here, not through conversationMessage: a stop counts even if the sender may no longer write.
+    const saved = d.query<{ digest: string | null }, [string, string]>('SELECT digest FROM replies WHERE scope = ? AND origin = ?').get(key, origin);
+    const users = d.query<{ user: string }, [string]>('SELECT user FROM conversations WHERE scope = ?').all(key);
+    for (const part of saved?.digest?.split(' ') ?? [])
+      for (const { user } of users) withdrawMessage(d, key, messageKey(key, user, `${origin}:${part}`));
+  })();
   // An offer can be refused just before the contact closes. Recheck saved
   // items once on that transition, without delaying the closure receipt.
   if (closing?.user)
@@ -119,15 +131,15 @@ export async function contact(config: RelayConfig, f: Feeder, chat: string, orig
 
 // A receipt ends delivery. Only a known open origin can request closure.
 // For untracked messages, send normally without a lifecycle flag.
-export async function deferredReply(f: Feeder, a: { chat_id: string; reply_to?: string; final?: boolean; text: string; files?: string[]; thread_id?: string }) {
+export async function deferredReply(config: RelayConfig, f: Feeder, a: { chat_id: string; reply_to?: string; final?: boolean; text: string; files?: string[]; thread_id?: string }) {
   if (!a.reply_to || (!stores.has(f) && !fs.existsSync(file(f)))) return;
   const key = scope(f, a.chat_id);
   const invalidFinal = a.final && (a.thread_id != null || a.files?.length);
   const foreground = invalidFinal ? 'send failed: invalid_final' : a.final ? { final: true } : undefined;
   if (contacts.get(key)?.origin === a.reply_to) return foreground;
   const d = store(f);
-  const row = d.query<{ state: string; digest: string | null }, [string, string]>(
-    'SELECT state, digest FROM replies WHERE scope = ? AND origin = ?').get(key, a.reply_to);
+  const row = d.query<{ state: string; digest: string | null; body: string | null }, [string, string]>(
+    'SELECT state, digest, body FROM replies WHERE scope = ? AND origin = ?').get(key, a.reply_to);
   if (!row) {
     if (d.query('SELECT 1 FROM replies WHERE origin = ?').get(a.reply_to)) return 'send failed: wrong_destination';
     return;
@@ -135,6 +147,18 @@ export async function deferredReply(f: Feeder, a: { chat_id: string; reply_to?: 
   // After restart the feeder still checks the exact target before streaming.
   if (row.state === 'open') return foreground;
   if (row.state === 'cancelled') return 'send failed: cancelled';
+  if (row.state === 'replaced') {
+    if (a.files?.length || a.thread_id || !validText(a.text)) return 'send failed: invalid_late_reply';
+    const part = hash(a.text);
+    // Remember each answer, so a stop can withdraw one that is still waiting.
+    if (!d.run("UPDATE replies SET digest = coalesce(digest || ' ', '') || ? WHERE scope = ? AND origin = ? AND state = 'replaced'", [part, key, a.reply_to]).changes)
+      return 'send failed: cancelled';
+    const quoted = `> ${row.body}\n\n${a.text}`;
+    // The quote never pushes an answer over the size limit.
+    const text = row.body && validText(quoted) ? quoted : a.text;
+    const sent = await conversationMessage(config, { chat_id: a.chat_id, delivery_id: `${a.reply_to}:${part}`, text }, false);
+    return 'reason' in sent ? `send failed: ${sent.reason}` : sent.via ? `${sent.status} (via: ${sent.via})` : sent.status;
+  }
   if (a.final) return invalidFinal ? 'send failed: invalid_final' : 'send failed: inactive_final';
   if (a.files?.length || a.thread_id || !validText(a.text)) {
     return 'send failed: invalid_late_reply';
@@ -150,6 +174,17 @@ export async function deferredReply(f: Feeder, a: { chat_id: string; reply_to?: 
   // A prompt that arrived during a contactless offer skipped this result while it was claimed.
   const current = contacts.get(key)?.origin;
   return state === 'pending' && !first && current ? offer(f, a.chat_id, key, current, item) : state;
+}
+
+// The feeder refused a reply to a prompt this relay still holds open. Wait for its closure, which
+// can take as long as the ACP adapter needs to tell a follow-up from a stop (REPLACE_MS).
+export async function closedReply(config: RelayConfig, f: Feeder, a: Parameters<typeof deferredReply>[2]) {
+  if (!stores.has(f) || !store(f).query('SELECT 1 FROM replies WHERE scope = ? AND origin = ?').get(scope(f, a.chat_id), a.reply_to ?? '')) return;
+  for (let i = 0; i < 30; i++) {
+    await Bun.sleep(100);
+    const receipt = await deferredReply(config, f, a);
+    if (typeof receipt === 'string') return receipt;
+  }
 }
 
 const refused = (reason: string) => ({ status: 'refused', reason });
@@ -169,6 +204,15 @@ function destination(config: RelayConfig, chat: string): Destination | undefined
   return matches.length === 1 ? matches[0] : undefined;
 }
 
+const messageKey = (key: string, user: string, delivery_id: string) => hash(JSON.stringify([key, user, delivery_id]));
+
+function withdrawMessage(d: Database, key: string, id: string) {
+  d.run(`INSERT INTO outbox(scope, delivery_id, state, withdrawn) VALUES (?, ?, 'withdrawn', 1)
+    ON CONFLICT(scope, delivery_id) DO UPDATE SET withdrawn = 1,
+    body = CASE WHEN state = 'pending' THEN NULL ELSE body END,
+    state = CASE WHEN state = 'pending' THEN 'withdrawn' ELSE state END`, [key, id]);
+}
+
 export async function conversationMessage(config: RelayConfig, a: { chat_id: string; delivery_id: string; text?: string }, withdraw: boolean) {
   const { chat_id: chat, delivery_id, text } = a;
   if (!validText(chat) || !validText(delivery_id) || (!withdraw && !validText(text))) return refused('invalid_message');
@@ -177,13 +221,10 @@ export async function conversationMessage(config: RelayConfig, a: { chat_id: str
   const { f, key, user } = target;
   if (!f.allowedUsers.has(user)) return refused('sender_disallowed');
   const d = store(f);
-  const id = hash(JSON.stringify([key, user, delivery_id]));
+  const id = messageKey(key, user, delivery_id);
   let digest: string | undefined;
   if (withdraw) {
-    d.run(`INSERT INTO outbox(scope, delivery_id, state, withdrawn) VALUES (?, ?, 'withdrawn', 1)
-      ON CONFLICT(scope, delivery_id) DO UPDATE SET withdrawn = 1,
-      body = CASE WHEN state = 'pending' THEN NULL ELSE body END,
-      state = CASE WHEN state = 'pending' THEN 'withdrawn' ELSE state END`, [key, id]);
+    withdrawMessage(d, key, id);
   } else if (validText(text)) {
     digest = hash(text);
     const saved = d.run("INSERT OR IGNORE INTO outbox(scope, delivery_id, digest, body, state) VALUES (?, ?, ?, ?, 'pending')",

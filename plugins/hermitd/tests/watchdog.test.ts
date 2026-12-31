@@ -20,7 +20,7 @@ import { routineCommand } from '../scripts/lib/routines/arm';
 import { freshDirFactory } from './helpers/workdir';
 import { transcriptDirFor } from '../scripts/lib/cc-compat';
 import {
-  awaitUpgrade, awaitQuietRestart, droppedRestartNotifies, evolveTurnEnded, composeRestartDroppedMessage, inActiveHours, composeRestartMessage, composeWedgeMessage, composeStallQuestionMessage, composeStallPermissionMessage, composeSessionWedgedMessage, composePauseMessage, classifyQueueTail, classifyApiFailureTail, classifyStopFailureStamp, composeCompactSteeringMessage,
+  awaitUpgrade, awaitQuietRestart, droppedRestartNotifies, evolveTurnEnded, composeRestartDroppedMessage, inActiveHours, composeRestartMessage, composeWedgeMessage, composeStallQuestionMessage, composeStartupStalledMessage, composeStartFailedMessage, composeStallPermissionMessage, composeSessionWedgedMessage, composePauseMessage, classifyQueueTail, classifyApiFailureTail, classifyStopFailureStamp, composeCompactSteeringMessage,
   rearmDamperOpen, passesLifecycleGuards, setHygieneEval, stampHygieneEval,
   maybeContextCompact, readHarnessOutcomes, MONITOR_REARM_DAMPER_SECS, type World,
 } from '../scripts/hermitd-watchdog';
@@ -1210,7 +1210,7 @@ describe('launch whose session has not begun', () => {
   test('past the grace → one alert across ticks, and recovery stays held', withHermit(async (h) => {
     launched(h, 700);
     const r = await ticks(h, 4);
-    expect(r.sent).toEqual([expect.stringContaining('run hermitd attach in a terminal')]);
+    expect(r.sent).toEqual([expect.stringContaining('It may need technical intervention.')]);
     expect(r.events.match(/startup-stalled/g)).toHaveLength(1);
     expect(r.events).not.toContain('restart');
     expect(r.queue).toBe('');
@@ -1402,10 +1402,10 @@ describe('stall-question, relayed permission prompt', () => {
     expect(texts[0]).toContain('asked for permission to continue');
   });
 
-  test('other dialog + paired user → unchanged notice with suffix', async () => {
+  test('other dialog + paired user → the general notice, without the raw reason', async () => {
     const texts = await run('question', ['1']);
-    expect(texts[0]).toContain("can't ask over chat");
-    expect(texts[0]).toContain('question');
+    expect(texts[0]).toContain('waiting for technical intervention');
+    expect(texts[0]).not.toContain('question');
   });
 });
 
@@ -2496,7 +2496,7 @@ function writeRegistryEntry(h: Hermit, patch: Record<string, unknown> = {}): str
   return configDir;
 }
 
-test('registry waiting stall notice names what the session waits for', withHermit(async (h) => {
+test('an open dialog asks for technical intervention, and only the event names the raw reason', withHermit(async (h) => {
   writeConfig(h);
   configureChannel(h);
   writeFakeTmux(h, 0, 'Authentication timeout');
@@ -2508,8 +2508,60 @@ test('registry waiting stall notice names what the session waits for', withHermi
     expect(r.exitCode).toBe(0);
     expect(fs.readFileSync(eventsFile(h), 'utf-8')).toContain('pending dialog, session alive: dialog open');
     expect(stub.requests).toHaveLength(1);
-    expect(stub.requests[0].body.text).toContain('dialog open');
+    expect(stub.requests[0].body.text).toContain('waiting for technical intervention');
+    expect(stub.requests[0].body.text).not.toContain('dialog open');
     expect(stub.requests[0].body.text).not.toContain('Authentication timeout');
+  } finally { stub.stop(); }
+}));
+
+test('an open dialog alerts once per launch', withHermit(async (h) => {
+  writeConfig(h);
+  configureChannel(h);
+  writeFakeTmux(h, 0);
+  writeFakePgrep(h, 1);
+  waitOnDialog(h, 'dialog open');
+  const stub = startHttpStub();
+  try {
+    const env = { HERMIT_TELEGRAM_API_URL: stub.url };
+    expect((await watchdog(h, 'run', { env })).exitCode).toBe(0);
+    expect((await watchdog(h, 'run', { env })).exitCode).toBe(0);
+    expect(stub.requests).toHaveLength(1);
+    patchRuntime(h, { launched_at: new Date().toISOString() });
+    expect((await watchdog(h, 'run', { env })).exitCode).toBe(0);
+    expect(stub.requests).toHaveLength(2);
+  } finally { stub.stop(); }
+}));
+
+test('a dialog in another session sends nothing', withHermit(async (h) => {
+  writeConfig(h);
+  configureChannel(h);
+  writeFakeTmux(h, 0);
+  writeFakePgrep(h, 1);
+  waitOnDialog(h, 'dialog open');
+  patchRuntime(h, { session_pid: process.ppid });
+  const stub = startHttpStub();
+  try {
+    const r = await watchdog(h, 'run', { env: { HERMIT_TELEGRAM_API_URL: stub.url } });
+    expect(r.exitCode).toBe(0);
+    expect(stub.requests).toEqual([]);
+  } finally { stub.stop(); }
+}));
+
+test('a refused turn with no dialog open is not reported as one', withHermit(async (h) => {
+  writeConfig(h);
+  configureChannel(h);
+  writeFakeTmux(h, 0);
+  writeFakePgrep(h, 1);
+  const configDir = writeRegistryEntry(h);
+  patchRuntime(h, { config_dir: configDir, session_pid: process.pid });
+  fs.writeFileSync(state(h, 'stop-failure.json'), JSON.stringify({
+    error: 'invalid_request', session_id: readJson(state(h, 'runtime.json')).cc_session_id, at: new Date().toISOString(),
+  }) + '\n');
+  const stub = startHttpStub();
+  try {
+    const r = await watchdog(h, 'run', { env: { HERMIT_TELEGRAM_API_URL: stub.url } });
+    expect(r.exitCode).toBe(0);
+    expect(stub.requests).toEqual([]);
   } finally { stub.stop(); }
 }));
 
@@ -5214,11 +5266,23 @@ describe('watchdog message localization', () => {
 
   test('composeStallQuestionMessage en / pt-PT', () => {
     expect(composeStallQuestionMessage('UTC', EN_MESSAGES)).toMatch(
-      /^Your agent is waiting on a question it can't ask over chat — open the terminal or Claude app to answer \(\d{2}:\d{2}\)\.$/);
-    expect(composeStallQuestionMessage('UTC', EN_MESSAGES, 'dialog open'))
-      .toBe(`${composeStallQuestionMessage('UTC', EN_MESSAGES)}\n\ndialog open`);
+      /^Your agent is waiting for technical intervention and can't reply in chat right now \(\d{2}:\d{2}\)\.$/);
     expect(composeStallQuestionMessage('UTC', PT)).toMatch(
-      /^O seu agente está à espera de uma pergunta que não pode fazer pelo chat — abra o terminal ou a app Claude para responder \(\d{2}:\d{2}\)\.$/);
+      /^O seu agente está à espera de intervenção técnica e não pode responder no chat neste momento \(\d{2}:\d{2}\)\.$/);
+  });
+
+  test('composeStartupStalledMessage en / pt-PT', () => {
+    expect(composeStartupStalledMessage('UTC', EN_MESSAGES)).toMatch(
+      /^Your agent has started but isn't ready yet \(\d{2}:\d{2}\)\. It may need technical intervention\.$/);
+    expect(composeStartupStalledMessage('UTC', PT)).toMatch(
+      /^O seu agente arrancou mas ainda não está pronto \(\d{2}:\d{2}\)\. Pode precisar de intervenção técnica\.$/);
+  });
+
+  test('composeStartFailedMessage en / pt-PT', () => {
+    expect(composeStartFailedMessage('UTC', EN_MESSAGES)).toMatch(
+      /^Your agent could not be started again and needs technical intervention \(\d{2}:\d{2}\)\. It keeps trying, and you won't get another message until it starts\.$/);
+    expect(composeStartFailedMessage('UTC', PT)).toMatch(
+      /^Não foi possível voltar a iniciar o seu agente, que precisa de intervenção técnica \(\d{2}:\d{2}\)\. Continua a tentar, e não receberá outra mensagem até ele arrancar\.$/);
   });
 
   test('composeStallPermissionMessage en / pt-PT', () => {
@@ -5230,9 +5294,9 @@ describe('watchdog message localization', () => {
 
   test('composeSessionWedgedMessage en / pt-PT', () => {
     expect(composeSessionWedgedMessage('UTC', EN_MESSAGES)).toMatch(
-      /^Your agent has stopped picking up its scheduled work — something on screen is holding it\. Open the terminal or Claude app and clear whatever is waiting there \(\d{2}:\d{2}\)\.$/);
+      /^Your agent has stopped picking up its scheduled work and needs technical intervention \(\d{2}:\d{2}\)\.$/);
     expect(composeSessionWedgedMessage('UTC', PT)).toMatch(
-      /^O seu agente deixou de executar o trabalho agendado — algo no ecrã está a bloqueá-lo\. Abra o terminal ou a app Claude e resolva o que está à espera \(\d{2}:\d{2}\)\.$/);
+      /^O seu agente deixou de executar o trabalho agendado e precisa de intervenção técnica \(\d{2}:\d{2}\)\.$/);
   });
 
   test('composePauseMessage indefinite form is deterministic and localized', () => {

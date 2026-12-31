@@ -75,7 +75,7 @@ describe('en catalog byte-identity', () => {
     expect(m.t('watchdog_paused_until_resume', { label: 'X' })).toBe('Your agent is paused (X) until you resume it.');
     expect(m.t('watchdog_paused_until_date', { label: 'X', boundary: 'B' })).toBe('Your agent is paused (X) until B.');
     expect(m.t('watchdog_stall_question', { time: '08:30' })).toBe(
-      "Your agent is waiting on a question it can't ask over chat — open the terminal or Claude app to answer (08:30).",
+      "Your agent is waiting for technical intervention and can't reply in chat right now (08:30).",
     );
     expect(m.t('watchdog_stall_permission', { time: '08:30' })).toBe(
       'The agent asked for permission to continue and is waiting for an answer (08:30). It will pick up where it left off once someone approves.',

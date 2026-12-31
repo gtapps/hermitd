@@ -296,3 +296,105 @@ test.each([
   expect(notes[0].text).not.toContain(secret);
   if (reason === 'config_has_credential') expect(report + JSON.stringify(readLedger(dir))).not.toContain(secret);
 })());
+
+/** An upgrade stopped on a failed script step, which appends to `runs` each time it runs and fails until `fixed` exists. */
+async function failedUpgrade(cwd: string) {
+  const { dir, id, root, list } = fixture(cwd);
+  const runs = path.join(cwd, 'runs');
+  const fixed = path.join(cwd, 'fixed');
+  fs.writeFileSync(path.join(root, 'scripts/state-tmp-sweep.ts'), `import fs from 'node:fs';
+    if (!process.argv.includes('--check')) fs.appendFileSync(${JSON.stringify(runs)}, 'x');
+    if (!fs.existsSync(${JSON.stringify(fixed)})) { console.log('{"error":"boom"}'); process.exit(1); }
+    console.log('OK');`);
+  const upgrade = (attempt = id) => upgradeRun(dir, attempt, 'full', root, list);
+  const later = () => mint(dir, { source: 'evolve' }).attempt_id;
+  const open = () => readTasks(dir).filter(task => task.status === 'open');
+  expect(await upgrade()).toMatchObject({ state: 'blocked' });
+  expect(open()).toHaveLength(1);
+  return {
+    dir, id, root, list, upgrade, later, open, step: 'hermitd@1.0.1#1',
+    runs: () => fs.readFileSync(runs, 'utf8').length,
+    repair: () => fs.writeFileSync(fixed, ''),
+    decide: (token: string) => mutateTask(dir, 'decide', open()[0].id, { token }, ''),
+  };
+}
+
+test('a retry or skip question closed without an answer is asked again, once', withDir(async cwd => {
+  for (const [index, [end, same, answer]] of ([
+    ['cancel', true, 'Retry'], ['cancel', false, 'Skip'], ['close', true, 'Skip'], ['close', false, 'Retry'],
+  ] as const).entries()) {
+    const at = path.join(cwd, String(index));
+    fs.mkdirSync(path.join(at, '.hermit/state'), { recursive: true });
+    const agent = await failedUpgrade(at);
+    const [first] = agent.open();
+    agent.decide(end);
+    expect(agent.open()).toEqual([]);
+    let attempt = agent.id;
+    for (let i = 0; i < 3; i++) {
+      if (!same) attempt = agent.later();
+      expect(await agent.upgrade(attempt)).toMatchObject({ state: 'blocked' });
+      expect(agent.open()).toMatchObject([{ title: first.title, waiting_on: 'admin' }]);
+    }
+    expect(agent.open()[0].id).not.toBe(first.id);
+    expect(agent.runs()).toBe(1);
+
+    agent.decide(answer === 'Retry' ? '1' : '2');
+    if (answer === 'Retry') {
+      agent.repair();
+      expect(resumeStep(agent.dir, attempt, agent.step)).toMatchObject({ answer: 'Retry' });
+      const [step] = pendingStepWork(agent.dir, buildPlan({ hermitDir: agent.dir, pluginRoot: agent.root, pluginListJsonPath: agent.list }), agent.root);
+      expect(await runScriptStep(agent.dir, attempt, step, agent.root)).toEqual({ status: 'done' });
+    } else expect(resumeStep(agent.dir, attempt, agent.step)).toMatchObject({ status: 'skipped' });
+    expect(await agent.upgrade(attempt)).toMatchObject({ state: 'finalized' });
+    expect(agent.open()).toEqual([]);
+    expect(agent.runs()).toBe(answer === 'Retry' ? 2 : 1);
+  }
+}), 30_000);
+
+test('an answered question that is still open is not asked again', withDir(async cwd => {
+  const agent = await failedUpgrade(cwd);
+  const [task] = agent.open();
+  agent.decide('1');
+  for (const attempt of [agent.id, agent.later()]) expect(await agent.upgrade(attempt)).toMatchObject({ state: 'blocked' });
+  expect(readTasks(agent.dir)).toMatchObject([{ id: task.id, status: 'open', waiting_on: null }]);
+  expect(resumeStep(agent.dir, agent.later(), agent.step)).toMatchObject({ task_id: task.id, answer: 'Retry' });
+}));
+
+test('a cancelled question keeps one successor and never reruns its step over many upgrades', withDir(async cwd => {
+  const agent = await failedUpgrade(cwd);
+  agent.decide('cancel');
+  let asked: string | undefined;
+  // Past the 20 attempts that are kept.
+  for (let i = 0; i < 23; i++) {
+    expect(await agent.upgrade(agent.later())).toMatchObject({ state: 'blocked' });
+    expect(agent.open()).toHaveLength(1);
+    expect(agent.open()[0].id).toBe(asked ??= agent.open()[0].id);
+  }
+  expect(agent.runs()).toBe(1);
+  agent.decide('2');
+  const last = agent.later();
+  expect(resumeStep(agent.dir, last, agent.step)).toMatchObject({ status: 'skipped' });
+  expect(await agent.upgrade(last)).toMatchObject({ state: 'finalized' });
+  expect(agent.open()).toEqual([]);
+}), 60_000);
+
+test('every question about a failed step closes with it, also after a cancel, a failed retry and many upgrades', withDir(async cwd => {
+  const agent = await failedUpgrade(cwd);
+  agent.decide('cancel');
+  await agent.upgrade(agent.later());
+  const [retried] = agent.open();
+  agent.decide('1');
+  const attempt = agent.later();
+  expect(resumeStep(agent.dir, attempt, agent.step)).toMatchObject({ task_id: retried.id, answer: 'Retry' });
+  const [step] = pendingStepWork(agent.dir, buildPlan({ hermitDir: agent.dir, pluginRoot: agent.root, pluginListJsonPath: agent.list }), agent.root);
+  expect(await runScriptStep(agent.dir, attempt, step, agent.root)).toMatchObject({ status: 'failed' });
+  await agent.upgrade(attempt);
+  const waiting = agent.open().filter(task => task.waiting_on);
+  expect(waiting).toHaveLength(1);
+  let last = attempt;
+  for (let i = 0; i < 22; i++) last = agent.later();
+  mutateTask(agent.dir, 'decide', waiting[0].id, { token: '2' }, '');
+  expect(resumeStep(agent.dir, last, agent.step)).toMatchObject({ status: 'skipped' });
+  expect(await agent.upgrade(last)).toMatchObject({ state: 'finalized' });
+  expect(agent.open()).toEqual([]);
+}), 30_000);

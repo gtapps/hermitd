@@ -188,7 +188,8 @@ export function stepDeferral(dir: string, rows: LedgerRow[]): ReceiptEvent | und
     return candidates.filter(e => e.step_id === row.step_id && e.event === 'deferred' &&
       e.decision_kind === 'failure' && (same || askedAfter(e, step, rows, row)));
   });
-  if (failures.length === 1) return failures[0];
+  // A question closed without an answer is asked again, and only the latest one counts.
+  return failures.sort((a, b) => a.ts.localeCompare(b.ts)).at(-1);
 }
 
 function interruptedSteps(receipts: ReceiptEvent[][], latest: Map<string, LedgerRow>): Set<string> {
