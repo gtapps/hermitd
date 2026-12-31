@@ -880,6 +880,7 @@ describe('buildClaudeCommand channel resolution', () => {
     await runBuildClaudeCommand(config, CLAUDE_FETCH_FAILS);
     expect(JSON.parse(fs.readFileSync('.hermit/state/helper-settings.json', 'utf8'))).toEqual({
       enabledPlugins: { 'discord@claude-plugins-official': false, 'custom-plugin@custom-market': false },
+      disableAllHooks: false,
       permissions: { denyInsteadOfPrompting: true },
     });
     // A session opened from the app keeps its prompts: the person who opened it answers them.
@@ -934,13 +935,13 @@ describe('buildClaudeCommand channel resolution', () => {
       if (own) fs.writeFileSync('.hermit/claude-settings.json', JSON.stringify(own));
       await runBuildClaudeCommand({}, CLAUDE_FETCH_FAILS);
       expect(JSON.parse(fs.readFileSync('.hermit/state/helper-settings.json', 'utf8')))
-        .toEqual({ enabledPlugins: {}, ...(waits ? {} : { permissions: { denyInsteadOfPrompting: true } }) });
+        .toEqual({ enabledPlugins: {}, disableAllHooks: false, ...(waits ? {} : { permissions: { denyInsteadOfPrompting: true } }) });
     }
   });
 
   test('limits the lab saved reach helpers, and nothing that would loosen one does', async () => {
     const own = '.hermit/claude-settings.json';
-    const base = { enabledPlugins: { 'discord@claude-plugins-official': false }, permissions: { denyInsteadOfPrompting: true } };
+    const base = { enabledPlugins: { 'discord@claude-plugins-official': false }, disableAllHooks: false, permissions: { denyInsteadOfPrompting: true } };
     const config = { channels: { discord: { enabled: true, state_dir: stateDirWithEnv('discord') } } };
     const boot = async () => {
       await runBuildClaudeCommand(config, CLAUDE_FETCH_FAILS);
@@ -965,7 +966,10 @@ describe('buildClaudeCommand channel resolution', () => {
 
     // The lab's choice to let helpers wait and its limits are independent.
     fs.writeFileSync(own, JSON.stringify({ permissions: { denyInsteadOfPrompting: false, allow: ['Bash(x)'] }, autoMode: { hard_deny: ['B'] } }));
-    expect(await boot()).toEqual({ enabledPlugins: base.enabledPlugins, autoMode: { hard_deny: ['$defaults', 'B'] } });
+    expect(await boot()).toEqual({ enabledPlugins: base.enabledPlugins, disableAllHooks: false, autoMode: { hard_deny: ['$defaults', 'B'] } });
+
+    fs.writeFileSync(own, JSON.stringify({ disableAllHooks: true }));
+    expect(await boot()).toEqual(base);
 
     // Invalid, unreadable (a folder in its place) or removed: the file helpers get without saved limits.
     fs.writeFileSync(own, '{"autoMode":');
@@ -1866,6 +1870,14 @@ describe('renderLaunchOverlay', () => {
     fs.writeFileSync('.hermit/claude-settings.json', JSON.stringify({ disableRemoteControl: false }));
     renderLaunchOverlay({ remote: false });
     expect(readOverlay().disableRemoteControl).toBe(true);
+  });
+
+  test('keeps hooks on, whatever the lab file says', () => {
+    for (const own of [undefined, { disableAllHooks: true }]) {
+      if (own) fs.writeFileSync('.hermit/claude-settings.json', JSON.stringify(own));
+      renderLaunchOverlay({});
+      expect(readOverlay().disableAllHooks).toBe(false);
+    }
   });
 
   test('always carries the settings soft_deny guard, with $defaults intact', () => {
