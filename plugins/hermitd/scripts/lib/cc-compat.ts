@@ -544,8 +544,12 @@ function isSkillInjection(entry: Json): boolean {
  * @returns {boolean}
  */
 function isTurnBoundary(entry: Json): boolean {
-  return entry.type === 'user' && entry.isCompactSummary !== true && !isToolResult(entry) && !isSkillInjection(entry);
+  return entry.type === 'user' && entry.isCompactSummary !== true && !isToolResult(entry) && !isSkillInjection(entry) && !isStopFeedback(entry);
 }
+
+/** What a Stop hook tells the model, so it goes on with the same turn for the same person. CC writes it unstamped (seen on 2.1.358). */
+const isStopFeedback = (entry: Json): boolean =>
+  entry.isMeta === true && entry.origin === undefined && entryText(entry).startsWith('Stop hook feedback:');
 
 /**
  * The delivered prompt that opened this turn: walk back from `billedIndex` to the

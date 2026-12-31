@@ -195,7 +195,7 @@ function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: numbe
     const request = turnPromptText(lines, tool.index);
     // Work handed back from a call that is gone reads as unlinked.
     const armed = request.boundaryFound ? originAt(lines, request, config, hops, last) ?? (last ? UNLINKED : null) : last ? LOST : null;
-    return armed && handedBack(armed.kind === 'channel' ? { ...armed, watched: true } : armed, prompt.joined);
+    return armed && handedBack(armed.kind === 'channel' ? { ...armed, watched: true } : armed, prompt.joined || prompt.earlier.length > 0);
   }
   const owners = wakeOwners(prompt.text, opener);
   // An event is from one of the plugin's own monitors only when the wider read finds no call that armed it either.
@@ -209,7 +209,7 @@ function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: numbe
   const earlier = turnPromptText(lines, at);
   if (!earlier.boundaryFound) return last ? LOST : null;
   const origin = originAt(lines, earlier, config, hops - 1, last);
-  return origin && handedBack(origin, prompt.joined);
+  return origin && handedBack(origin, prompt.joined || prompt.earlier.length > 0);
 }
 
 /** Tools whose call waits for the subagent it starts. */

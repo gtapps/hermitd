@@ -244,7 +244,10 @@ export type GateDecision = { decision: 'deny'; reason: string };
 let call: { pluginRoot?: string; decision: GateDecision | null; refusal?: string; background?: boolean } = { decision: null };
 
 /** `originMay` for a change that needs one person shown to have asked: a turn another message or wake joined does not. */
-const holds = (o: RoutineOrigin, action: string): boolean => o.kind === 'terminal' || (o.kind !== 'unknown' && o.proven && originMay(o, action));
+const holds = (o: RoutineOrigin, action: string): boolean => o.kind === 'terminal' ? !besideChat(o) : o.kind === 'channel' && o.proven && originMay(o, action);
+
+/** Did a chat message reach the agent in the same turn as text typed at the terminal? Either may be the request, so the terminal's rights do not count. */
+const besideChat = (o: RoutineOrigin): boolean => o.kind === 'terminal' && o.joined === 'message';
 
 /** The verdict when the lab's own rule, not the default, closes `action` to this sender. */
 const labCloses = (o: RoutineOrigin, action: string): Verdict | null => {
@@ -1221,6 +1224,7 @@ function readRefusal(command: string, origin: () => RoutineOrigin): string | nul
     if (!rights) continue;
     const o = origin();
     if (o.kind === 'unknown' && o.lost) return SENDER_LOST;
+    if (besideChat(o)) return NOT_ALONE;
     if (o.kind !== 'channel' || !o.sender || o.wake || rights.some(right => holds(o, right))) continue;
     // Anyone may ask who holds one right in their own chat, and whether they do themselves. The answer names groups only.
     if (name === 'access' && verb === 'show' && o.proven && (args.length === 4 || args.length === 5) && ownsChat(target, o.key)
@@ -1257,7 +1261,7 @@ function roleFileChanges(file: string, origin: () => RoutineOrigin): Change[] {
   const base = path.basename(file);
   if (!/^feedback_role_.*\.md$/.test(base)) return [];
   const o = origin();
-  if (o.kind === 'unknown' && o.lost) return [{ what: base, rights: ['settings:instructions'] }];
+  if ((o.kind === 'unknown' && o.lost) || besideChat(o)) return [{ what: base, rights: ['settings:instructions'] }];
   if (o.kind !== 'channel' || !o.sender || o.wake) return [];
   const { source, chatId, parent } = o.sender;
   const own = [o.key, `${source}:${chatId}`, ...('key' in parent ? [parent.key] : [])]
@@ -1325,7 +1329,7 @@ export function protectedMutation(command: string, cwd: string, origin: () => Ro
     const o = origin();
     const any = { what: dotted, rights: ['routine:manage-any'] };
     if (o.kind === 'unknown') return any;
-    if (o.kind !== 'channel') return null;
+    if (o.kind !== 'channel') return besideChat(o) ? any : null;
     const problem = creatorProblem(o, 'routines', dotted, value);
     if (problem) call.refusal ??= problem;
     if (holds(o, 'routine:manage-any')) return null;
@@ -1390,7 +1394,7 @@ export function protectedMutation(command: string, cwd: string, origin: () => Ro
     const commandRight = (name: string): string | null => {
       const o = origin();
       if (o.kind === 'unknown') return 'code:commands';
-      if (o.kind === 'terminal') return null;
+      if (o.kind === 'terminal') return besideChat(o) ? 'code:commands' : null;
       if (holds(o, 'code:commands')) {
         // A new command opened to another chat is a change of who may use it.
         const target = stripQuotes(saveArgs?.[1] ?? '');

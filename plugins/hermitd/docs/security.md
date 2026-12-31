@@ -180,7 +180,7 @@ Some commands reach other machines or lose work that is hard to bring back. herm
 
 - **Someone who may asks for it:** it runs, with no second question. Auto mode still reviews the command, and any rule the lab wrote still applies.
 - **Anyone else asks:** it is refused at once and the agent says who can ask for it.
-- **At the terminal, in the Claude app, or in a session opened by hand:** nothing is checked, unless the turn came from chat. That person has the host already.
+- **At the terminal, in the Claude app, or in a session opened by hand:** nothing is checked, unless a chat message opened or joined the turn. That person has the host already.
 
 A lab adds its own the same way: `"grants": { "Bash(terraform *)": ["operators", "platform"] }`. A command the lab lists only for one chat stays with operators everywhere else. A command that matches two rules needs both. The one force push rule also covers `-f` and a `--force` written later in the command. The two for tools also cover taking one away, turning a plugin on or off, and adding or removing a marketplace. The rule is matched on the command's text, inside `$(...)`, after `sudo` and across `&&` too. A command hidden in a script, in `bash -c` or in heredoc text is not matched and stays with auto mode.
 

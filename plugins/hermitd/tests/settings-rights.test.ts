@@ -435,6 +435,7 @@ describe('someone without the right opens the turn and another person asks in it
 describe('messages that waited during a reply open one turn together', () => {
   const RESEND = 'Another message joined this turn';
   const SET = edit('set agent_name Rex');
+  const VPN = { grants: { 'Bash(vpn *)': ['operators'] } };
   const REPLIED = { type: 'assistant', message: { model: 'claude', content: [{ type: 'text', text: 'ok' }] } };
   const NO_REPLY = { type: 'assistant', message: { model: '<synthetic>', content: [{ type: 'text', text: 'No response requested.' }] } };
   const local = (kind?: string) => [user('<local-command-caveat>Caveat</local-command-caveat>', kind, { isMeta: true }), user('<command-name>/clear</command-name>', kind)];
@@ -455,6 +456,33 @@ describe('messages that waited during a reply open one turn together', () => {
     // The terminal lends nobody its rights.
     expect(setIn([TYPED, from('member')])).toContain('This sender may not do this');
     expect(setIn([TYPED, from('op')])).toBeNull();
+    const run = '.hermit/bin/hermitd-run';
+    const save = (what: string) => `${run} script-save ${what} --script-stdin <<'X'\necho\nX`;
+    const calls: Call[] = [`${run} cost-report .hermit`, edit('show'), `${run} search .hermit x --chat=discord:7`, edit('set routines.0.enabled false'), edit('unset routines'),
+      save('send tools/send.sh'), save('check tools/check.sh'), save('command deploy'), { tool: 'Write', file: 'memory/feedback_role_greet.md' }];
+    const config = { routines: [{ id: 'free', schedule: '0 9 * * *', skill: 'x', enabled: true }] };
+    for (const call of calls) {
+      expect(decide(call, [REPLIED, TYPED], { config }), JSON.stringify(call)).toBeNull();
+      for (const turn of [[from('member'), TYPED], [TYPED, REPLIED, joining('member')]]) expect(decide(call, turn, { config }), JSON.stringify(call)).toBeTruthy();
+    }
+  });
+
+  test('a turn that goes on after a Stop hook spoke keeps its sender', () => {
+    const stop = user('Stop hook feedback:\nReply first.', undefined, { isMeta: true });
+    for (const call of [SET, edit('set model opus'), '.hermit/bin/hermitd-run cost-report .hermit']) {
+      expect(decide(call, [from('op'), REPLIED, stop, REPLIED])).toBeNull();
+      expect(decide(call, [from('member'), REPLIED, stop, REPLIED])).toContain('This sender may not do this');
+      expect(decide(call, [from('op'), REPLIED, stop, REPLIED, joining('member')])).toContain(RESEND);
+    }
+  });
+
+  test('results of work two people started, back together, run on nobody\'s rights', () => {
+    const start = (id: string) => [{ type: 'assistant', message: { model: 'claude', content: [{ type: 'tool_use', id: `t${id}`, name: 'Agent', input: {} }] } },
+      { type: 'user', toolUseResult: { isAsync: true, status: 'async_launched', agentId: `a${id}` }, message: { content: [{ type: 'tool_result', tool_use_id: `t${id}`, content: 'ok' }] } }];
+    const done = (id: string) => user(`<task-notification>\n<task-id>a${id}</task-id>\n<tool-use-id>t${id}</tool-use-id>\n<status>completed</status>\n</task-notification>`, 'task-notification');
+    const work = [from('member'), ...start('1'), REPLIED, from('op'), ...start('2'), REPLIED];
+    expect(decide('vpn up', [...work, done('2')], { config: VPN })).toBeNull();
+    for (const back of [['1', '2'], ['2', '1']]) expect(decide('vpn up', [...work, ...back.map(done)], { config: VPN })).toBeTruthy();
   });
 
   test('one person alone, whatever else is written before their message', () => {
