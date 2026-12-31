@@ -362,7 +362,7 @@ Reasoning cost follows `effort` (session, delegation, per routine and heartbeat)
 
 ## Moving to a new host
 
-See [How do I move my agent to another machine?](faq.md#how-do-i-move-my-agent-to-another-machine) for the base steps, then handle these Docker-specific additions:
+See [How do I move my agent to another machine?](faq.md#how-do-i-move-my-agent-to-another-machine) for the base steps. A [backup file](backup.md#one-file-with-everything) also brings the memory out of the volume, and its restore prints the Docker steps. From a clone, handle these Docker-specific additions:
 
 1. **Stop the container before leaving the source:** `hermitd stop`
 2. **Auth credentials are in the named volume** (`claude-config`) — they do not migrate with the project. Re-authenticate on the destination with `hermitd-docker login` after the container is up

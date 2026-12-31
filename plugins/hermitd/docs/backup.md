@@ -87,7 +87,7 @@ Each night before anything is committed, and before each upgrade, the agent's wh
 
 Only your user can open it. Copies older than 7 days are removed, and the newest is always kept. While a file cannot be read, no older copy is removed, and `/hermit-doctor` says which file it is. In Docker the folder is on the `claude-config` volume, so it survives a rebuild. A file that did not change is shared between copies, so a week costs little more than one copy. When less than 2 GB would stay free on the disk, only the agent's known files are copied, state included, and `/hermit-doctor` says so. Below 256 MB no copy is made. `hermitd run backup status` prints the newest copy's path as `newest_copy`.
 
-It is on the same machine, so it does not help when the disk is lost. To cover that, point your own backup tool at the `hermit-backups` folder. It holds secrets, so the tool must encrypt it. A tool that does not keep hard links stores each day in full.
+It is on the same machine, so it does not help when the disk is lost. To cover that, keep [a backup file](#one-file-with-everything) elsewhere, or point your own backup tool at the `hermit-backups` folder. It holds secrets, so the tool must encrypt it. A tool that does not keep hard links stores each day in full.
 
 A copy can hold a file caught half-written, because the agent keeps running. The next night's copy has it whole.
 
@@ -189,9 +189,72 @@ Run `hermitd doctor` for the `backup` check, or `hermitd run backup status` for 
 - **`skipped` from `backup adopt`**: `backup.folder` is not `agent`, or the folder is inside a larger repository. See [whose folder it is](#whose-folder-it-is).
 - **`waiting` from `backup adopt`**: the setup did not finish. `detail` says why. Fix it and run the same command again. During an upgrade, the upgrade goes on and its report says this.
 
+## One file with everything
+
+`hermitd backup create` puts a whole agent in one `.tar.gz`: its folder, state, secrets, Git history and memory. Use it to move an agent, or keep one elsewhere for the day the machine is lost. Nothing makes or sends this file by itself.
+
+The file is as secret as the agent. Keep it private, and restore only one you trust: its hooks and scripts run once the agent starts.
+
+To have a coding assistant do it, open one on the machine and send:
+
+```text
+Move or restore my hermitd agent with one backup file, following https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/backup.md#one-file-with-everything. First ask me whether to make the file or bring an agent back from one, and which agent, file and new folder. Add --json to the hermitd commands, run the check after each step, and stop when one fails: `next` in the answer says what to do. Hand me the steps marked "a person". Never open the file to show me what is in it, and never print a secret. Finish with hermitd doctor.
+```
+
+The commands never ask a question. With `--json` they print one object: what was done, `left_out`, `warnings` and the steps in `next`. On a failure they exit with 1, change nothing, and `error`, `detail` and `next` say what to do. They run on the host, and the agent itself is refused.
+
+### Make the file
+
+1. **To move the agent for good, pause it first**, in its folder: `.hermit/bin/hermitd-pause on`. The pause is in the file, so the new copy starts paused. Skip this for a copy to keep.
+2. **Make it.** A Docker agent must be running. The folder must be in no agent and no Git repository.
+
+   ```bash
+   hermitd backup create <name> --output <folder> --json
+   ```
+
+   Check: `"status":"created"`. The file was unpacked and compared before it got its name. Read `memory`, `left_out` and `warnings`.
+3. **To move, stop the old agent (a person):** `hermitd stop <name>`.
+4. **Copy the file to a private place on the other machine (a person decides where)**, for example with `scp`.
+
+   Check, where hermitd is installed: `hermitd backup verify <file> --json` prints `"status":"ok"`. A restore does the same check.
+
+**Not in the file:**
+
+- The Claude sign-in and Claude Code's transcripts.
+- `hermitd credproxy` secrets and connector pairings, which only the host has.
+- Projects with their own repository, installs and caches, and work files over 100 MB. `left_out` names each one.
+- A memory folder outside the agent's, and what a link leads to outside it. A memory folder that is a link is in the file, with its notes.
+
+### Bring it back
+
+1. **Stop the old agent (a person).** Two copies answer the same chats and do the same work twice.
+2. **Restore it**, into a new or empty folder. Nothing is overwritten and nothing is started.
+
+   On a machine with nothing installed. This also installs hermitd, and needs `git`, `tar` and `gzip`:
+
+   ```bash
+   curl -fsSL https://gtapps.github.io/hermitd/install.sh | bash -s -- restore <file> <new folder>
+   ```
+
+   On a machine that has hermitd:
+
+   ```bash
+   hermitd restore <file> --target <new folder> --json
+   cd <new folder> && claude plugin install hermitd --marketplace gtapps/hermitd --scope project && hermitd install
+   ```
+
+   Check: `ls .hermit/bin/hermitd-start` in the new folder finds the file, and the restore said the memory is `restored`.
+3. **Do the steps it printed, in order:** the other plugins, what only the old host had, the sign-in (a person), the start.
+
+   Check: `hermitd status` says it is running.
+4. **Check the whole:** `hermitd doctor --full`, and ask the agent about something it should remember. End a pause with `.hermit/bin/hermitd-pause off`.
+5. **Confirm the rest (a person).** Approvals, access, reminders and open tasks are as they were on the date of the file.
+
+The restored memory is in the agent's folder, in `.hermit/memory/`, so a Docker volume no longer holds it. A folder the lab chose inside the agent's stays where it was. See [Memory in another folder](#memory-in-another-folder).
+
 ## Restore
 
-To bring an agent back on another machine, open Claude Code, Codex or another coding assistant there and send:
+With [a backup file](#one-file-with-everything), follow that section. Without one, but with the agent's private repository, open Claude Code, Codex or another coding assistant on the new machine and send:
 
 ```text
 Bring my hermitd agent back on this machine from its private Git repository by following https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/backup.md#on-a-new-machine-from-the-remote. First ask me which repository, which new folder, whether it runs on the host or in Docker, whether I have a private copy, and whether the old agent is stopped. Do the steps in order, run the check after each one, and stop when a check fails. Do not start the agent before the memory check passes. Hand me the steps marked "a person", and never print a secret. Finish with hermitd doctor and tell me what is still missing.

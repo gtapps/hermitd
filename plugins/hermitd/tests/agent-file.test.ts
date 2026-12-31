@@ -1,0 +1,276 @@
+// `hermitd backup create`, `hermitd backup verify` and `hermitd restore` (scripts/agent-file.ts).
+// These run on macOS in CI too, whose `tar` is another program.
+
+import { Database } from 'bun:sqlite';
+import { afterAll, describe, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { memoryDirFor } from '../scripts/lib/cc-compat';
+import { SECRET, agent, cleanup, run, type Agent } from './helpers/agent-file';
+
+afterAll(cleanup);
+
+const leftovers = (dir: string) => fs.readdirSync(dir).filter(name => name.startsWith('.hermitd-backup-'));
+
+describe('a round trip', () => {
+  test('brings back files, modes, secrets, links, Git and memory, and leaves the old machine behind', () => {
+    const a = agent();
+    a.remember();
+    a.write('labs own/notes é.txt', 'mine');
+    a.write('tools/run.sh', '#!/bin/sh\n', 0o755);
+    a.write('.hermit/state/runtime.json', JSON.stringify({ config_dir: a.configDir }));
+    for (const name of ['x.lock', '.heartbeat', 'channel-liveness.json', 'backup-status.json', 'backup-schedule.json']) a.write(`.hermit/state/${name}`, '{}');
+    a.write('.hermit/state/operator-pause.json', JSON.stringify({ paused: true, reason: 'operator' }));
+    a.write('.hermit/bin/hermitd-run', 'old');
+    a.write('.hermit/memory-mirror/memory/MEMORY.md', 'older\n');
+    a.write('node_modules/x/index.js', 'x');
+    a.write('projects/site/.git/HEAD', 'x');
+    fs.symlinkSync('notes é.txt', path.join(a.root, 'labs own/link'));
+    fs.symlinkSync('/etc/hosts', path.join(a.root, 'elsewhere'));
+    a.git('init', '-q', '-b', 'venv');
+    a.git('add', '.hermit/config.json');
+    a.git('commit', '-qm', 'one');
+    const head = a.git('rev-parse', 'HEAD');
+
+    // Another folder in the caller's shell: the agent's own session decides where its memory is.
+    const made = a.json(['backup', 'create', '--output', a.out], a.root, { CLAUDE_CONFIG_DIR: path.join(a.base, 'other') });
+    expect(made).toMatchObject({ code: 0, status: 'created', checked: true, memory: 'in the file' });
+    expect(fs.statSync(made.file).mode & 0o777).toBe(0o600);
+    expect(made.left_out).toContainEqual({ path: 'node_modules', reason: 'can_be_installed_again' });
+    expect(made.left_out).toContainEqual({ path: 'projects/site', reason: 'own_repository' });
+    expect(made.warnings.join()).toContain('elsewhere');
+    expect(leftovers(a.out)).toEqual([]);
+
+    expect(a.json(['backup', 'verify', made.file], a.base)).toMatchObject({ code: 0, status: 'ok' });
+    const back = a.restore(made.file);
+    expect(back).toMatchObject({ code: 0, status: 'restored', target: a.target, started: false, paused: true, memory: 'restored, in .hermit/memory' });
+    expect(JSON.stringify(back.next)).toContain('chat@shop');
+    expect(fs.readFileSync(a.at('.env'), 'utf8')).toBe(SECRET);
+    expect(fs.statSync(a.at('.env')).mode & 0o777).toBe(0o600);
+    expect(fs.statSync(a.at('tools/run.sh')).mode & 0o777).toBe(0o755);
+    expect(fs.readFileSync(a.at('labs own/link'), 'utf8')).toBe('mine');
+    expect(fs.readlinkSync(a.at('elsewhere'))).toBe('/etc/hosts');
+    expect(spawnSync('git', ['-C', a.target, 'rev-parse', 'venv'], { encoding: 'utf8' }).stdout.trim()).toBe(head);
+    expect(fs.readdirSync(a.at('.hermit/state'))).toEqual(['operator-pause.json']);
+    for (const rel of ['.hermit/bin', '.hermit/memory-mirror', 'node_modules', 'projects/site']) expect(fs.existsSync(a.at(rel))).toBe(false);
+    expect(fs.readFileSync(a.at('.hermit/memory/MEMORY.md'), 'utf8')).toBe('a fact\n');
+    expect(JSON.parse(fs.readFileSync(a.at('.claude/settings.local.json'), 'utf8')).autoMemoryDirectory).toBe(a.at('.hermit/memory'));
+    expect(leftovers(a.base)).toEqual([]);
+  });
+
+  test('the channel log is whole while it is being written, and another database is named', () => {
+    const a = agent();
+    a.write('.hermit/state/keep', '');
+    a.write('.hermit/state/runtime.json', '{}');
+    const open = (rel: string) => {
+      const db = new Database(path.join(a.root, rel));
+      db.run('PRAGMA journal_mode = WAL');
+      db.run('CREATE TABLE t (n)');
+      db.run('INSERT INTO t VALUES (1), (2)');
+      return db;
+    };
+    const dbs = [open('.hermit/state/channel-log.sqlite'), open('shop.db')];
+    const made = a.create();
+    dbs.forEach(db => db.close());
+    expect(made.warnings.join()).toContain('shop.db');
+    expect(made.warnings.join()).not.toContain('channel-log');
+    a.restore(made.file);
+    const db = new Database(a.at('.hermit/state/channel-log.sqlite'), { readonly: true });
+    expect(db.query('SELECT count(*) AS n FROM t').get()).toEqual({ n: 2 });
+    db.close();
+  });
+
+  test('works in text too: says what is left out and what comes next, and asks nothing', () => {
+    const a = agent();
+    const made = run(['backup', 'create'], a.root, a.env);
+    expect(made.status).toBe(1);
+    expect(made.stderr).toContain('--output ~');
+    const ok = run(['backup', 'create', '--output', path.join(a.out, 'mine.tar.gz')], a.root, a.env);
+    expect(ok.status).toBe(0);
+    expect(ok.stdout).toContain('the Claude sign-in');
+    expect(ok.stdout).toContain('hermitd restore mine.tar.gz --target <new folder>');
+    const back = run(['restore', 'out/mine.tar.gz', '--target', 'new'], a.base, a.env);
+    expect(back.stdout).toContain(`Restored to ${a.target}. Nothing was started.`);
+    expect(back.stdout).toContain('hermitd install');
+  });
+});
+
+describe('what goes in', () => {
+  test('a Claude config folder inside the agent keeps its sign-in and transcripts out, not the memory', () => {
+    const a = agent();
+    const configDir = path.join(a.root, 'claude-config');
+    const memory = memoryDirFor(a.root, configDir);
+    a.remember(memory);
+    for (const name of ['.credentials.json', '.claude.json', '.hermit-setup-token', 'settings.json']) fs.writeFileSync(path.join(configDir, name), '{}');
+    fs.writeFileSync(path.join(path.dirname(memory), 'chat.jsonl'), 'words');
+    const made = a.json(['backup', 'create', '--output', a.out], a.root, { CLAUDE_CONFIG_DIR: configDir });
+    a.restore(made.file);
+    expect(fs.readdirSync(a.at('claude-config'))).toEqual(['settings.json']);
+    expect(made.left_out).toContainEqual({ path: 'claude-config/.credentials.json', reason: 'claude_sign_in' });
+    expect(fs.existsSync(a.at('.hermit/memory/MEMORY.md'))).toBe(true);
+  });
+
+  test('Git that lives or borrows elsewhere is left out and said', () => {
+    for (const make of [
+      (a: Agent) => a.write('.git', 'gitdir: /nowhere\n'),
+      (a: Agent) => { a.git('init', '-q'); a.write('.git/objects/info/alternates', '/nowhere\n'); },
+    ]) {
+      const a = agent();
+      make(a);
+      const made = a.create();
+      expect(made.code).toBe(0);
+      expect(made.warnings.join()).toContain('Git history is not in the file');
+      a.restore(made.file);
+      expect(fs.existsSync(a.at('.git'))).toBe(false);
+    }
+  });
+
+  test('a large work file is left out and named, a large file of the agent and of Git is not', () => {
+    const a = agent();
+    a.git('init', '-q');
+    for (const rel of ['big.bin', '.hermit/big.bin', '.git/objects/pack/tmp-big']) {
+      a.write(rel, '');
+      fs.truncateSync(path.join(a.root, rel), 101 * 1024 ** 2);
+    }
+    const made = a.create();
+    expect(made.left_out).toEqual([{ path: 'big.bin', reason: 'over_100_mb' }]);
+    a.restore(made.file);
+    for (const rel of ['.hermit/big.bin', '.git/objects/pack/tmp-big']) expect(fs.statSync(a.at(rel)).size).toBe(101 * 1024 ** 2);
+  });
+
+  test.skipIf(process.getuid?.() === 0)('a file that cannot be read is an error that names it, never a smaller file', () => {
+    const a = agent();
+    a.write('closed.txt', 'x', 0o000);
+    const made = a.create();
+    expect(made).toMatchObject({ code: 1, error: 'unreadable' });
+    expect(made.detail).toContain('closed.txt');
+    expect(made.next).toBeTruthy();
+    expect(fs.readdirSync(a.out)).toEqual([]);
+  });
+});
+
+describe('memory', () => {
+  const settings = (a: Agent, rel: string) => JSON.parse(fs.readFileSync(a.at(rel), 'utf8'));
+
+  test('a memory folder that is a link is in the file with its notes', () => {
+    for (const chosen of [false, true]) {
+      const a = agent();
+      const real = path.join(a.base, 'notes');
+      a.remember(real);
+      const link = chosen ? path.join(a.root, 'my-notes') : a.memory;
+      fs.mkdirSync(path.dirname(link), { recursive: true });
+      fs.symlinkSync(real, link);
+      if (chosen) a.write('.claude/settings.local.json', JSON.stringify({ autoMemoryDirectory: link }));
+      const made = a.create();
+      expect(made.memory).toBe('in the file');
+      expect(a.restore(made.file).code).toBe(0);
+      expect(fs.readFileSync(a.at('.hermit/memory/MEMORY.md'), 'utf8')).toBe('a fact\n');
+      expect(settings(a, '.claude/settings.local.json').autoMemoryDirectory).toBe(a.at('.hermit/memory'));
+    }
+  });
+
+  test('a folder the lab chose in the agent stays there, in each settings file, and other settings stay', () => {
+    for (const rel of ['.claude/settings.json', '.claude/settings.local.json', '.hermit/claude-settings.json']) {
+      const a = agent();
+      const dir = path.join(a.root, 'claude-memory');
+      a.remember(dir);
+      a.write(rel, JSON.stringify({ autoMemoryDirectory: dir, model: 'x' }));
+      expect(a.restore(a.create().file).memory).toBe('restored, in claude-memory');
+      expect(settings(a, '.claude/settings.local.json').autoMemoryDirectory).toBe(a.at('claude-memory'));
+      expect(settings(a, rel).model).toBe('x');
+      if (rel.startsWith('.hermit')) expect(settings(a, rel)).toEqual({ model: 'x' });
+    }
+  });
+
+  test('one outside the agent is said on both sides, and its setting is not changed', () => {
+    const a = agent();
+    const dir = path.join(a.base, 'shared-notes');
+    a.remember(dir);
+    a.write('.claude/settings.local.json', JSON.stringify({ autoMemoryDirectory: dir }));
+    const made = a.create();
+    expect(made.memory).toContain(dir);
+    expect(a.restore(made.file).memory).toContain('not restored');
+    expect(settings(a, '.claude/settings.local.json')).toEqual({ autoMemoryDirectory: dir });
+  });
+
+  test('empty memory falls back to the saved copy, and a taken folder is not written over', () => {
+    const a = agent();
+    fs.mkdirSync(a.memory, { recursive: true });
+    a.write('.hermit/memory-mirror/memory/MEMORY.md', 'saved\n');
+    a.write('.hermit/memory-mirror/chat.jsonl', 'kept on purpose');
+    a.write('.hermit/memory/other.txt', 'the lab\'s');
+    expect(a.restore(a.create().file).memory).toContain('from the copy the nightly save kept');
+    expect(fs.readFileSync(a.at('.hermit/memory-restored/MEMORY.md'), 'utf8')).toBe('saved\n');
+    expect(fs.readFileSync(a.at('.hermit/memory/other.txt'), 'utf8')).toBe('the lab\'s');
+    expect(fs.readdirSync(a.at('.hermit/memory-mirror'))).toEqual(['chat.jsonl']);
+  });
+
+  test('settings that are not valid JSON stop the copy, not only the restore', () => {
+    const a = agent();
+    a.write('.claude/settings.local.json', '{ nope');
+    expect(a.create()).toMatchObject({ code: 1, error: 'invalid_settings' });
+  });
+
+  test('linked folders and settings of the agent come back as real ones', () => {
+    const a = agent();
+    a.write('.claude/x.md', 'x');
+    fs.renameSync(path.join(a.root, '.claude'), path.join(a.base, 'dot-claude'));
+    fs.symlinkSync(path.join(a.base, 'dot-claude'), path.join(a.root, '.claude'));
+    fs.writeFileSync(path.join(a.base, 'local.json'), '{"model":"x"}');
+    fs.symlinkSync(path.join(a.base, 'local.json'), path.join(a.root, '.claude/settings.local.json'));
+    a.remember();
+    expect(a.restore(a.create().file).code).toBe(0);
+    expect(fs.lstatSync(a.at('.claude')).isDirectory()).toBe(true);
+    expect(settings(a, '.claude/settings.local.json').model).toBe('x');
+    expect(fs.readFileSync(path.join(a.base, 'local.json'), 'utf8')).toBe('{"model":"x"}');
+  });
+});
+
+describe('where it may write', () => {
+  test('never over a file, in Git or in an agent, and a second run makes a second file', () => {
+    const a = agent();
+    const one = a.create();
+    const two = a.create();
+    expect(two.file).not.toBe(one.file);
+    expect(a.json(['backup', 'create', '--output', one.file])).toMatchObject({ code: 1, error: 'exists' });
+    expect(a.json(['backup', 'create', '--output', path.join(a.root, '.hermit')])).toMatchObject({ code: 1, error: 'unsafe_output' });
+    fs.mkdirSync(path.join(a.base, 'repo/.git'), { recursive: true });
+    fs.mkdirSync(path.join(a.base, 'repo/in'));
+    expect(a.json(['backup', 'create', '--output', path.join(a.base, 'repo/in')])).toMatchObject({ code: 1, error: 'unsafe_output' });
+    expect(a.json(['backup', 'create', '--output', path.join(a.base, 'none/x.tar.gz')])).toMatchObject({ code: 1, error: 'no_folder' });
+
+    expect(a.restore(one.file, path.join(a.base, 'repo/new'))).toMatchObject({ code: 1, error: 'unsafe_target' });
+    expect(a.restore(one.file, path.join(a.root, 'new'))).toMatchObject({ code: 1, error: 'unsafe_target' });
+    expect(a.restore(one.file, path.join(a.configDir, 'new'))).toMatchObject({ code: 1, error: 'unsafe_target' });
+    fs.writeFileSync(path.join(a.out, 'mine.txt'), 'mine');
+    expect(a.restore(one.file, a.out)).toMatchObject({ code: 1, error: 'target_not_empty' });
+    expect(fs.readFileSync(path.join(a.out, 'mine.txt'), 'utf8')).toBe('mine');
+    expect(a.restore(one.file, path.join(a.base, 'none/new')).next).toContain('mkdir -p');
+    fs.mkdirSync(a.target);
+    expect(a.restore(one.file).code).toBe(0);
+  });
+
+  test('what a stopped run left behind goes after a day, and not before', () => {
+    const a = agent();
+    const [old, fresh] = ['old', 'fresh'].map(name => path.join(a.out, `.hermitd-backup-${name}`));
+    fs.mkdirSync(old);
+    fs.mkdirSync(fresh);
+    fs.utimesSync(old, 1, 1);
+    expect(a.create().code).toBe(0);
+    expect(leftovers(a.out)).toEqual(['.hermitd-backup-fresh']);
+  });
+
+  test('the agent itself is refused, and wrong arguments say what to run', () => {
+    const a = agent();
+    for (const args of [['backup', 'create'], ['backup', 'verify', 'x'], ['restore', 'x', '--target', 'y']]) {
+      expect(a.json(args, a.root, { HERMIT_RESIDENT: '1' })).toMatchObject({ code: 1, error: 'person_only' });
+    }
+    for (const args of [['backup'], ['backup', 'run'], ['backup', 'verify'], ['restore', 'x'], ['restore', 'x', '--target'], ['backup', 'create', '--force']]) {
+      const r = a.json(args);
+      expect(r).toMatchObject({ code: 1, error: 'usage' });
+      expect(r.next).toContain('--help');
+    }
+    expect(a.json(['backup', 'create', 'nobody'])).toMatchObject({ code: 1, error: 'no_agent' });
+  });
+});

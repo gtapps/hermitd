@@ -42,3 +42,38 @@ test('a skipped or impossible install is reported and does not stop the installe
   expect(await finish(skip)).toMatchObject({ exitCode: 0, stdout: expect.stringContaining(`command not installed: ${skip}`) });
   expect(await finish(null)).toMatchObject({ exitCode: 0, stdout: expect.stringContaining('marketplace copy was not found') });
 });
+
+/** Runs `restore` with stand-ins for the tools it installs. `host` is what each command of the marketplace copy does. */
+async function restore(args: (home: string) => string[], host = 'if [ "$2" = install ]; then echo OK; else mkdir "$5"; echo "Next: start it"; fi', plugin = 'exit 0') {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-install-'))); roots.push(home);
+  const scripts = path.join(home, 'config/plugins/marketplaces/hermitd/plugins/hermitd/scripts');
+  fs.mkdirSync(scripts, { recursive: true });
+  fs.writeFileSync(path.join(home, 'agent.tar.gz'), '');
+  fs.writeFileSync(path.join(scripts, 'hermitd-exec.sh'), `echo "\${HERMITD_INSTALLER:-} $PWD: $*" >> "$HOME/asked"\n${host}\n`);
+  const stubs = 'load_floors() { :; }; ensure_claude() { :; }; ensure_unzip() { :; }; ensure_bun() { :; }; ensure_tmux() { :; }';
+  const child = Bun.spawn(['bash', '-c', `. "$1"; ${stubs}; claude() { if [ "$2" = install ]; then ${plugin}; fi; }; shift; main restore "$@"`, '-', installer, ...args(home)], {
+    cwd: home, env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: path.join(home, 'config') }, stdout: 'pipe', stderr: 'pipe',
+  });
+  const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+  const log = path.join(home, 'asked');
+  return { home, stdout, stderr, exitCode, asked: fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n') : [] };
+}
+
+test('restore brings the agent back first, then installs in its folder, and ends with the next steps', async () => {
+  const r = await restore(() => ['agent.tar.gz', 'new one']);
+  expect(r).toMatchObject({ exitCode: 0, asked: [`1 ${r.home}: hermitd-cli restore agent.tar.gz --target new one`, ` ${r.home}/new one: hermitd-cli install`] });
+  expect(r.stdout.trimEnd()).toContain('Next: start it');
+  expect(r.stdout).not.toContain('hermitd-update');
+});
+test('restore stops at the first step that fails, and says what to do', async () => {
+  for (const args of [[], ['agent.tar.gz'], ['none.tar.gz', 'new']]) expect(await restore(() => args)).toMatchObject({ exitCode: 1, asked: [] });
+  const refused = await restore(() => ['agent.tar.gz', 'new'], 'echo "it is damaged" >&2; exit 1');
+  expect(refused).toMatchObject({ exitCode: 1, asked: [expect.stringContaining('restore')] });
+  expect(refused.stderr).toContain('it is damaged');
+  const noPlugin = await restore(() => ['agent.tar.gz', 'new'], undefined, 'echo offline; return 1');
+  expect(noPlugin).toMatchObject({ exitCode: 1, asked: [expect.stringContaining('restore')] });
+  expect(noPlugin.stderr).toContain('claude plugin install hermitd');
+  const noCommand = await restore(() => ['agent.tar.gz', 'new'], 'if [ "$2" = install ]; then echo no; else mkdir "$5"; fi');
+  expect(noCommand.exitCode).toBe(1);
+  expect(noCommand.stderr).toContain('hermitd-cli install');
+});
