@@ -237,10 +237,26 @@ test('a preview shows exact link targets, a removed link and spaces that end a l
   f.write(override, 'services: {} # \\  \t');
   f.preview();
   expect(f.messages).toContain('docker-build.hermit-local.sh: link to "local.sh" -> link to "local.sh "');
-  expect(f.messages.join('\n')).toContain('+services: {} # \\\\x20\\x20\\x09\n');
+  expect(f.messages.join('\n')).toContain('+services: {} # \\\\\\x20\\x20\\x09\n');
   fs.rmSync(hook);
   f.preview();
   expect(f.messages).toContain('docker-build.hermit-local.sh: link to "local.sh" -> nothing');
+});
+
+test('a typed escape never looks like the character a preview escapes', async () => {
+  const f = fixture();
+  await f.terminal();
+  const shown = (line: string) => {
+    f.write('docker-build.hermit-local.sh', line + '\n');
+    f.preview();
+    return f.messages.join('\n').split('\n').find(text => text.startsWith('+echo'));
+  };
+  for (const [typed, real] of [['\\x20', ' '], ['\\x09', '\t'], ['\\x1b', '\x1b'], ['\\u200b', '\u200b'], ['\\\\x20', '\\ '], ['\\\\u202e', '\\\u202e']]) {
+    expect(shown('echo a' + typed)).not.toBe(shown('echo a' + real));
+  }
+  expect(shown('echo a ')).toBe('+echo a\\x20');
+  expect(shown('echo a\\x20')).toBe('+echo a\\\\x20');
+  expect(shown('echo "a\\n" \\')).toBe('+echo "a\\n" \\');
 });
 
 test('a name in any script is kept as reported', async () => {
@@ -308,6 +324,7 @@ test.each([
   ['short', 'Ana', 'bot', 'invalid_fingerprint'], ['A'.repeat(64), 'Ana', 'bot', 'invalid_fingerprint'],
   ['a'.repeat(64), ' ', 'bot', 'invalid_by'], ['a'.repeat(64), 'Ana\nBruno', 'bot', 'invalid_by'], ['a'.repeat(64), 'x'.repeat(201), 'bot', 'invalid_by'],
   ['a'.repeat(64), 'Ana\u202e', 'bot', 'invalid_by'], ['a'.repeat(64), 'Ana', 'Terminal', 'invalid_via'],
+  ['a'.repeat(64), '\u200b\u200d', 'bot', 'invalid_by'], ['a'.repeat(64), '\u3164 \ufe0f', 'bot', 'invalid_by'], ['a'.repeat(64), 'Ana', '\u200b', 'invalid_via'],
 ])('the yes %p by %p via %p is refused', (fingerprint, by, via, error) => {
   expect(token(() => fixture().expect(fingerprint, by, via))).toBe(error);
 });

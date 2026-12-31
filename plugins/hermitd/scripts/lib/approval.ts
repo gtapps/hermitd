@@ -415,11 +415,7 @@ function showFiles(changed: string[], oldSet: string, set: string, report: (mess
       const patch = Bun.diff.createPatch(oldText.toString('utf8'), newText.toString('utf8'), preview
         ? { oldFileName: oldFile === '/dev/null' ? oldFile : 'approved/' + label, newFileName: newFile === '/dev/null' ? newFile : 'pending/' + label }
         : { oldFileName: oldFile, newFileName: newFile });
-      // Spaces that end a line can change a script, and a reader cannot see them.
-      if (patch) {
-        report(preview ? patch.replace(/\n$/, '').replace(/^([+-].*?)([ \t]+)$/gm, (_, line, blank) => line + [...blank].map(escapeChar).join(''))
-          : patch.trimEnd());
-      }
+      if (patch) report(preview ? patch.replace(/\n$/, '') : patch.trimEnd());
       else if (preview && oldFile !== newFile && [oldFile, newFile].includes('/dev/null')) report(label + (newFile === '/dev/null' ? ' removed (it was empty)' : ' added (empty)'));
       // Bytes that are not UTF-8 decode alike, so a change in them leaves the patch empty.
       else if (!oldText.equals(newText)) report('Compare ' + oldFile + ' and ' + newFile);
@@ -716,9 +712,11 @@ export class ReviewError extends Error {
 const shellQuote = (text: string): string => /^[\w./-]+$/.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`;
 const inProject = (project: string, command: string): string => `\`cd ${shellQuote(project)} && ${command}\``;
 
-// Characters that hide or reorder what a reader sees. The diff is text the agent wrote.
+// Escape what hides or reorders text, and the spaces that end a changed line: they can change a script.
+// The diff is text the agent wrote, so backslashes before an escape, or before a typed x or u, are doubled.
+const hiddenText = /(?<!\\)(?:(\\*)([\x00-\x08\x0b-\x1f\x7f-\x9f]|(?! )[\p{Cf}\p{Z}]|(?<![ \t])[ \t]+(?=\n|$)(?<=(?:^|\n)[+-][^\n]*))|\\+(?=[xu]))/gu;
 const visiblePreview = (text: string): string =>
-  visible(text).replace(/(?! )[\p{Cf}\p{Z}]/gu, escapeChar);
+  text.replace(hiddenText, (run, slashes, char) => char === undefined ? run + run : slashes + slashes + [...char].map(escapeChar).join(''));
 
 function nextStep(project: string, { status, fingerprint, not_shown }: Omit<Preview, 'next'>, newer?: string): string {
   const terminal = `a person runs ${inProject(project, 'hermitd approve')} in a terminal`;
@@ -802,7 +800,7 @@ export function approveExpected(project: string, yes: ToolYes, options: ReviewOp
   }
   for (const key of ['by', 'via'] as const) {
     const text = yes[key];
-    if (!text.trim() || text.length > 200 || /[\p{Cc}\p{Zl}\p{Zp}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(text) || (key === 'via' && text.trim().toLowerCase() === 'terminal')) {
+    if (!/[^\p{Z}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u.test(text) || text.length > 200 || /[\p{Cc}\p{Zl}\p{Zp}\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(text) || (key === 'via' && text.trim().toLowerCase() === 'terminal')) {
       throw new ReviewError('invalid_' + key, key === 'by' ? 'Pass the person who said yes after --by: one line, up to 200 characters.'
         : 'Pass the tool that took the yes after --via: one line, up to 200 characters, and not `terminal`.');
     }
