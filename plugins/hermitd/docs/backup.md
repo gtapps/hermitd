@@ -251,7 +251,7 @@ What the host keeps elsewhere has to be set up again, such as `hermitd credproxy
 4. **Check the whole:** `hermitd doctor --full`, and ask the agent about something it should remember. End a pause with `.hermit/bin/hermitd-pause off`.
 5. **Confirm the rest (a person).** Approvals, access, reminders and open tasks are as they were on the date of the file.
 
-The restored memory is in the agent's folder, in `.hermit/memory/`, and so are the first notes of an agent that had none, so a Docker volume no longer holds it. A folder the lab chose inside the agent's stays where it was. Notes kept in a folder outside the agent's are not in the file: copy them to `.hermit/memory/` before the start. On the same machine, to keep using that outside folder, set `autoMemoryDirectory` in `.claude/settings.local.json` to it again by hand. See [Memory in another folder](#memory-in-another-folder).
+The restored memory is in the agent's folder, in `.hermit/memory/`, and so are the first notes of an agent that had none, so a Docker volume no longer holds it. A folder the lab chose inside the agent's stays where it was. Notes kept in a folder outside the agent's are not in the file: before the start, copy them to the folder that `memory` names in the restore's answer. On the same machine, to keep using that outside folder, set `autoMemoryDirectory` in `.claude/settings.local.json` to it again by hand. See [Memory in another folder](#memory-in-another-folder).
 
 ## Restore
 
