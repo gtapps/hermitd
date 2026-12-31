@@ -655,6 +655,8 @@ function writeHelperSettings(config: Json): void {
     .filter(name => plainName(name) && process.env[name]).map(name => [name, process.env[name]]));
   const helper = {
     enabledPlugins,
+    // As in the launch overlay: hermitd's own checks stay on.
+    disableAllHooks: false,
     ...(Object.keys(env).length ? { env } : {}),
     ...(waits ? {} : { permissions: { denyInsteadOfPrompting: true } }),
     ...(Object.keys(autoMode).length ? { autoMode } : {}),
@@ -1192,7 +1194,8 @@ function renderLaunchOverlay(config: Json): string | null {
   // An operator's own value in user settings wins: writing the key here would
   // silently override the hold or refuse they set for every session on the machine.
   // A project- or local-scope refuse still opts out, since that direction tightens.
-  const overlay: Json = { autoMode, env: resolveHermitEnv(config), hooks: overlayHooks(PLUGIN_ROOT) };
+  // `disableAllHooks` is set here so hermitd's own checks stay on, whatever another settings file says.
+  const overlay: Json = { autoMode, disableAllHooks: false, env: resolveHermitEnv(config), hooks: overlayHooks(PLUGIN_ROOT) };
   const style = outputStyleFor(config.voice);
   if (style !== null) overlay.outputStyle = style;
   if (!userScopeSetsInbound()) overlay.crossSessionInbound = 'accept';

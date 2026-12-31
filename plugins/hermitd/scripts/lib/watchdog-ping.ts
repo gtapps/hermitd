@@ -7,7 +7,7 @@ import { readSettledConfig } from './config-read';
 import { writeFileAtomic } from './md-write';
 
 const resultFile = (root: string) => path.join(root, 'state/watchdog-ping.json');
-const results = ['ok', 'http_error', 'timeout', 'network_error', 'spawn_failed', 'missing', 'invalid'];
+const results = ['ok', 'http_error', 'timeout', 'network_error', 'spawn_failed', 'missing', 'invalid', 'dialog_open'];
 
 function address(root: string, name: string): URL | 'missing' | 'invalid' {
   if (!ENV_VAR_RE.test(name)) return 'invalid';
@@ -39,6 +39,11 @@ export function pingStatus(root: string): string {
     if (saved.name === name && results.includes(saved.result)) last = saved.result;
   } catch { /* No result yet. */ }
   return [target instanceof URL ? 'configured' : target, ...(!enabled ? ['restart_disabled'] : []), 'last=' + last].join(' ');
+}
+
+/** Records why this tick made no call, for doctor. */
+export function holdPing(root: string, name: string): void {
+  save(root, name, 'dialog_open');
 }
 
 export function launchPing(root: string, name: string): void {

@@ -840,6 +840,10 @@ const CONFIG_FILE_WRITE = new RegExp(
 );
 const PROTECTED_NAME = new RegExp([PROTECTED_FILE_ALT, ...OWN_FILES.map(FILE_NAME)].join('|'), 'g');
 
+/** Do these git options leave the file itself alone? */
+const indexOnly = (args: string[]): boolean => args.some(arg => /^(?:-[qpmW]*S|--staged$|--cached$)/.test(arg))
+  && !args.some(arg => /^(?:-[qpmS]*W|--w)/.test(arg));
+
 /** Protected files an older version of which these git commands bring back without naming them: a folder, a glob or a whole commit. */
 function gitRestoredFiles(command: string, cwd: string): string[] {
   if (!/\bgit\b[\s\S]*\b(?:checkout|switch|restore|revert)\b/.test(command)) return [];
@@ -880,8 +884,7 @@ function gitRestoredFiles(command: string, cwd: string): string[] {
     if (verb === 'revert') for (const name of names) queries.push([name.includes('..') ? 'log' : 'show', '--format=', '--name-only', '--no-renames', '-m', '-z', name, ...within]);
     if (verb === 'switch') queries.push(changedSince(names[0]));
     if (verb === 'checkout') queries.push(...listed, ...(args.includes('--') ? [] : [changedSince(names[0])]));
-    const unstagesOnly = args.some(arg => /^(?:-S|--staged)$/.test(arg)) && !args.some(arg => /^(?:-W|--worktree)$/.test(arg));
-    if (verb === 'restore' && !unstagesOnly) queries.push(...listed);
+    if (verb === 'restore' && !indexOnly(args)) queries.push(...listed);
     for (const rel of queries.flatMap(query => git(dir, query).stdout.split('\0')).map(rel => rel.trim())) {
       const name = rel.startsWith(`${folder}/`) && targetsConfigFile(`.hermit/${rel.slice(folder.length + 1)}`);
       if (name) found.push(name);
@@ -994,23 +997,32 @@ function settingsScriptText(command: string, taskBlanked = ''): string {
 function shellWriteTargets(command: string): string[] {
   if (!/>|\b(?:cp|mv|tee|sed)\s/.test(command)) return [];
   const targets: string[] = [];
-  const text = literalShellText(command, false);
-  const writes = />(?:\||&(?![\d-]))?\s*("[^"]*"|'[^']*'|[^\s;&|<>]+)|\b(cp|mv|tee|sed)\s+([^|;&<>\n]*)/g;
-  for (const match of text.matchAll(writes)) {
+  // `mv a b 2>/dev/null`: the 2 is no file.
+  const text = literalShellText(command, false).replace(/(\s)\d+(?=>)/g, '$1');
+  const writes = />(?:\||&(?![\d-]))?\s*((?:"[^"]*"|'[^']*'|[^\s;&|<>"'])+)|\b(cp|mv|tee|sed)\s+((?:"(?:[^"\\]|\\[\s\S])*"|'[^']*'|\\[\s\S]|[^|;&<>\n"'\\])*)/g;
+  for (let match: RegExpExecArray | null; (match = writes.exec(text));) {
+    // Continue from the first separator in what was read, also one inside quotes.
+    const read = match[1] ?? match[3];
+    writes.lastIndex += read.search(/[|;&<>\n]|$/) - read.length;
     if (match[1]) {
-      targets.push(stripQuotes(match[1]));
+      targets.push(match[1]);
       continue;
     }
-    const words = (match[3].match(SHELL_WORDS) ?? []).map(stripQuotes);
+    const raw = match[3].match(SHELL_WORDS) ?? [];
+    const comment = raw.findIndex(word => word.startsWith('#'));
+    const words = raw.slice(0, comment < 0 ? undefined : comment).map(word => word.replace(/["']/g, ''));
+    const files = words.filter(word => !word.startsWith('-'));
     if (match[2] === 'cp' || match[2] === 'mv') {
-      if (words.length >= 2) targets.push(words[words.length - 1]);
+      if (words.length >= 2) targets.push(...files.slice(-1));
     } else if (match[2] === 'tee') {
-      targets.push(...words.filter(word => !word.startsWith('-')));
-    } else if (words.some(word => /^-.*i/.test(word))) {
-      targets.push(...words.filter(word => !word.startsWith('-')));
+      targets.push(...files);
+    } else if (words.some(word => /^(?:-[abnErsuz]*i|--i)/.test(word))) {
+      // Only options without a value can stand before the `i`: in `-ffilter.sed` it is part of a name.
+      targets.push(...files);
     }
   }
-  return targets;
+  // Without quotes, and without the end of a subshell the path closes.
+  return [...new Set(targets.map(target => target.replace(/["']/g, '').replace(/[)`}]+$/, '')))];
 }
 
 /** A token the shell would still expand: the hook cannot know what it names. */
@@ -1030,12 +1042,24 @@ const ACCEPTANCE_FILE = /(?:^|\/)(?:\.claude\/settings(?:\.local)?|\.hermit\/cla
  *  This refuses, whoever asked, so it goes by the exact files written, not by CONFIG_FILE_WRITE's looser match. */
 function shellAcceptsBypass(command: string): boolean {
   if (!command.replace(/['"\\]/g, '').includes(BYPASS_KEY)) return false;
-  // `mv a b 2>/dev/null`: the 2 is no file.
-  const plain = command.replace(/\s\d+(?=>)/g, '');
   // Also with `"$DIR"/file` joined, and with quoted or heredoc text opened when a shell may run it (`bash -c "..."`).
-  const forms = [plain, plain.replace(/(["'])([^\s"'\\]*)\1/g, '$2')];
-  if (RUNS_SHELL_TEXT.test(plain)) forms.push(plain.replace(/['"\\]|<</g, ''));
-  return forms.flatMap(shellWriteTargets).some(target => ACCEPTANCE_FILE.test(target.replace(/[)`}]+$/, '')));
+  const forms = [command, command.replace(/(["'])([^\s"'\\]*)\1/g, '$2')];
+  if (RUNS_SHELL_TEXT.test(command)) forms.push(command.replace(/['"\\]|<</g, ''));
+  return forms.flatMap(shellWriteTargets).some(target => ACCEPTANCE_FILE.test(target));
+}
+
+/** A write of Claude Code's own settings files. In a shell command also one that deletes, moves away or restores a file by name. */
+function nativeSettingsChanges(targets: string[], cwd: string, command = ''): Change[] {
+  const named = (word: string) => NATIVE_SETTINGS_FILE.test(path.resolve(cwd, word.replace(/["']/g, '').replace(/\\/g, '/')));
+  const takenAway = () => {
+    if (!/settings(?:\.local)?\.json/i.test(command)) return false;
+    const { commandsIn } = require('./lib/bash-rules') as typeof import('./lib/bash-rules');
+    return commandsIn(command).some(line => {
+      const [program = '', ...words] = line.match(SHELL_WORDS) ?? [];
+      return (/^(?:rm|unlink|mv)$/.test(program) || (program === 'git' && /^(?:checkout|restore|rm|mv)$/.test(words[0]) && !indexOnly(words))) && words.some(word => named(word.replace(/[<>].*$/, '')));
+    });
+  };
+  return targets.some(named) || takenAway() ? [{ what: 'permission rules', rights: ['security:permission-rules'] }] : [];
 }
 
 /** A file's text before and after an Edit or Write. */
@@ -1276,7 +1300,8 @@ export function protectedMutation(command: string, cwd: string, origin: () => Ro
     return !o.proven || (!!o.sender && !originMay(o, 'routine:manage')) ? { what: dotted, rights: ['routine:manage|routine:manage-any'] } : null;
   };
   const targets = shellWriteTargets(command);
-  const changes: Change[] = [...channelAccessChanges(command, settingsText), ...channelFileChanges(targets, cwd), ...writtenFiles(command, targets, cwd).map(fileChange)];
+  const changes: Change[] = [...channelAccessChanges(command, settingsText), ...channelFileChanges(targets, cwd), ...writtenFiles(command, targets, cwd).map(fileChange),
+    ...nativeSettingsChanges(targets, cwd, command)];
   // A change that reaches only the chat it was asked in takes that chat's own right.
   const ownRight = (chat: string | undefined, right: string): string => {
     const own = OWN_CHAT_RIGHTS.get(right);
@@ -1681,13 +1706,12 @@ function main(payload: any): void {
       return;
     }
     const match = targetsConfigFile(fp);
-    const nativePermissions = NATIVE_SETTINGS_FILE.test(fp.replace(/\\/g, '/'));
-    if ((match === 'claude-settings.json' || nativePermissions) && editAcceptsBypass(path.resolve(cwd, fp), input)) {
+    const native = nativeSettingsChanges([fp], cwd);
+    if ((match === 'claude-settings.json' || native.length) && editAcceptsBypass(path.resolve(cwd, fp), input)) {
       deny(BYPASS_ACCEPT_DENIAL);
       return;
     }
-    changes.push(...channelFileChanges([fp], cwd, false), ...match ? [fileChange(match)] : [...scriptChanges(fp, cwd, configScripts()), ...roleFileChanges(fp, origin)]);
-    if (nativePermissions) changes.push({ what: 'permission rules', rights: ['security:permission-rules'] });
+    changes.push(...channelFileChanges([fp], cwd, false), ...match ? [fileChange(match)] : [...scriptChanges(fp, cwd, configScripts()), ...roleFileChanges(fp, origin)], ...native);
   }
 
   // Almost no call changes anything here, so the transcript is read only for one that does.
