@@ -545,6 +545,19 @@ const routes = {
     releaseHeld(sessionId);
     return { ok: true };
   },
+  "POST /plan": async (url, b) => {
+    const sid = String(b.chat_id ?? "").slice(4);
+    if (!sid || b.chat_id !== `acp:${sid}` || !Array.isArray(b.items)
+        || !b.items.every(i => typeof i?.text === "string" && i.text.trim() && ["pending", "in_progress", "completed"].includes(i.status)))
+      return { ok: false, error: "invalid_plan" };
+    const entries = b.items.map(i => ({ content: i.text, priority: "medium", status: i.status }));
+    if (v2 && !sessions.has(sid)) return { ok: false, error: "inactive_session" };
+    // v2 allows background updates while idle, without a state change. v1 shows them only in a prompt.
+    if (!v2 && !turns.has(sid) && !wakes.has(sid)) return { ok: false, error: "no_open_turn" };
+    // One ID for the whole session, so the client replaces the list instead of adding another.
+    const plan = v2 ? { sessionUpdate: "plan_update", plan: { type: "items", planId: "tasks", entries } } : { sessionUpdate: "plan", entries };
+    return new Promise((resolve, reject) => update(sid, plan, error => error ? reject(error) : resolve({ ok: true })));
+  },
   "POST /permission": (url, body, res) => requestPermission(body, res),
   "POST /publish": (url, b) => {
     if (typeof b.chat_id !== "string" || !b.chat_id.startsWith("acp:") || !b.chat_id.slice(4) ||

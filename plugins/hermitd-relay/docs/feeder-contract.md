@@ -50,6 +50,12 @@ A notice may carry `wake` with a one-use token. Only the matching wake turn in t
 
 `{ "chat_id", "message_id", "text" }` and `{ "chat_id", "message_id", "emoji" }`. Answer `{ "ok": true }`, or `{ "ok": false, "error": "..." }` when the front end has no such action.
 
+### `POST /plan` (optional)
+
+`{ "chat_id": "chat:A", "items": [{ "text": "Fix the login page", "status": "in_progress" }] }` shows the chat's current task list. `status` is `pending`, `in_progress` or `completed`. Each call carries the whole list and replaces the previous one, and an empty list clears it. It never answers or ends a prompt.
+
+Answer `{ "ok": true }` once written, or `{ "ok": false, "error": "..." }`. A front end without a task list can leave the route out: the relay reads `404` as `not_supported`.
+
 ### `GET /attachment?id=<id>` (required when events carry attachments)
 
 The file bytes for an attachment id from an event, or `404`. Serve only ids you issued.
