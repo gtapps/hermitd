@@ -88,6 +88,8 @@ Claude Code can ask a question before a session begins, for example to approve a
 
 Claude Code can open a question that only its own terminal can answer, and chat messages wait until someone does. The agent's watchdog sends one alert, but Claude Code does not tell it which question is open. Run `hermitd attach` in a terminal on that computer, answer what is on screen, then detach with `Ctrl+B, D`.
 
+The agent avoids three of these questions. At a usage limit it skips Claude Code's menu and works again after the reset. When a safety check flags a message, it continues on the fallback model; to be asked instead, set [`switchModelsOnFlag`](https://code.claude.com/docs/en/settings-reference#switchmodelsonflag) to `false` in any Claude Code settings file and restart it. It also marks Claude Code's fullscreen offer as seen.
+
 No chat gets the alert unless [`send.technical`](config-reference.md#access-and-delivery) names one. The watchdog always records `stall-question-detected` in `.hermit/state/watchdog-events.jsonl`. Choose a chat whose people can reach the computer.
 
 ## Agent Stopped Picking Up Scheduled Work

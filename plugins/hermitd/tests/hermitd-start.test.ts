@@ -38,6 +38,7 @@ import {
   renderLaunchOverlay,
   seedWorkspaceTrust,
   seedChromeOnboarding,
+  seedFullscreenOffer,
   clearChannelFailureCache,
   applyAlwaysOnDoctorSchedule,
   clearShutdownStampsOnBoot,
@@ -1705,6 +1706,19 @@ describe('seedChromeOnboarding', () => {
   });
 });
 
+describe('seedFullscreenOffer', () => {
+  test('counts the offer as made, keeps the rest and does not rewrite a settled file', () => {
+    const file = claudeStateFile();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ fullscreenUpsellSeenCount: 1, numStartups: 4 }));
+    seedFullscreenOffer();
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ fullscreenUpsellSeenCount: 3, numStartups: 4 });
+    const before = fs.statSync(file).ino;
+    seedFullscreenOffer();
+    expect(fs.statSync(file).ino).toBe(before);
+  });
+});
+
 describe('clearChannelFailureCache', () => {
   const cacheFile = () => path.join(process.env.CLAUDE_CONFIG_DIR!, 'mcp-needs-auth-cache.json');
   const writeCache = (cache: object) => {
@@ -1773,6 +1787,68 @@ describe('renderLaunchOverlay', () => {
     expect(JSON.stringify(hooks)).not.toContain('${CLAUDE_PLUGIN_ROOT}');
     renderLaunchOverlay({});
     expect(readOverlay().hooks).toEqual(hooks);
+  });
+
+  describe('questions at an unattended start', () => {
+    const UNATTENDED = { bypass: false };
+    const settings = (file: string, body: object) => {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(body));
+    };
+    function withPendingServer(run: () => void) {
+      const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'hermit-claude-')), before = process.env.PATH;
+      fs.writeFileSync(path.join(bin, 'claude'), "#!/bin/bash\necho '  Status: ⏸ Pending approval'\n", { mode: 0o755 });
+      settings('.mcp.json', { mcpServers: { crm: { command: 'run' } } });
+      process.env.PATH = `${bin}:${before}`;
+      try { run(); } finally { process.env.PATH = before; fs.rmSync(bin, { recursive: true }); }
+    }
+
+    test('a flagged message switches models without asking, only when nobody is there', () => {
+      renderLaunchOverlay({}, UNATTENDED);
+      expect(readOverlay().switchModelsOnFlag).toBe(true);
+      renderLaunchOverlay({});
+      expect(readOverlay()).not.toContainKey('switchModelsOnFlag');
+    });
+
+    test("the lab's own switchModelsOnFlag wins from every settings file", () => {
+      for (const file of ['.claude/settings.json', '.claude/settings.local.json', path.join(process.env.CLAUDE_CONFIG_DIR!, 'settings.json')]) {
+        settings(file, { switchModelsOnFlag: false });
+        renderLaunchOverlay({}, UNATTENDED);
+        expect(readOverlay()).not.toContainKey('switchModelsOnFlag');
+        fs.rmSync(file);
+      }
+      settings('.hermit/claude-settings.json', { switchModelsOnFlag: false });
+      renderLaunchOverlay({}, UNATTENDED);
+      expect(readOverlay().switchModelsOnFlag).toBe(false);
+    });
+
+    test("the lab's settings are read from the config folder that config.env names", () => withPendingServer(() => {
+      const dir = path.join(tmpdir, 'lab-config');
+      settings(path.join(dir, 'settings.json'), { switchModelsOnFlag: false, enabledMcpjsonServers: ['crm'] });
+      const before = process.env.CLAUDE_CONFIG_DIR;
+      delete process.env.CLAUDE_CONFIG_DIR;
+      try { renderLaunchOverlay({ env: { CLAUDE_CONFIG_DIR: dir } }, UNATTENDED); } finally { process.env.CLAUDE_CONFIG_DIR = before; }
+      expect(readOverlay()).not.toContainKey('switchModelsOnFlag');
+      expect(readOverlay()).not.toContainKey('disabledMcpjsonServers');
+    }));
+
+    test("an unapproved server is off for the launch, named with how to approve it, next to the lab's own list", () => withPendingServer(() => {
+      settings('.hermit/claude-settings.json', { disabledMcpjsonServers: ['old'] });
+      const { out } = captureLog(() => renderLaunchOverlay({}, UNATTENDED));
+      expect(readOverlay().disabledMcpjsonServers).toEqual(['old', 'crm']);
+      expect(out).toContain('nobody approved them: crm.');
+      expect(out).toContain('enabledMcpjsonServers');
+      settings('.claude/settings.local.json', { enabledMcpjsonServers: ['crm'] });
+      renderLaunchOverlay({}, UNATTENDED);
+      expect(readOverlay().disabledMcpjsonServers).toEqual(['old']);
+    }));
+
+    test('a person at the terminal is still asked, and bypass mode still starts the server', () => withPendingServer(() => {
+      for (const mode of [undefined, { bypass: true }]) {
+        renderLaunchOverlay({}, mode);
+        expect(readOverlay()).not.toContainKey('disabledMcpjsonServers');
+      }
+    }));
   });
 
   test('remote off turns Remote Control off, and turning it back on drops the key', () => {

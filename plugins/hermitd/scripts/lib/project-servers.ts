@@ -4,6 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { isPlainObject } from './config-read';
 import { writeFileAtomic } from './md-write';
 
@@ -78,6 +79,44 @@ export function allowProjectServers(root: string, configDir: string): Json {
   } catch {
     return { status: 'waiting', reason: 'settings_unreadable' };
   }
+}
+
+/** Whether one of the lab's settings files sets `key`. An unreadable file counts as yes: it may. */
+export function labSets(root: string, configDir: string, key: string): boolean {
+  try { return scopes(root, configDir).all.some(settings => key in settings); } catch { return true; }
+}
+
+/**
+ * The `.mcp.json` servers Claude Code would ask about at start. The settings files settle most of them. Claude Code
+ * itself confirms the rest, because it also reads approvals these files do not show, such as an organization's.
+ * Only its clear "pending" counts: a wrong answer here would turn off a server someone approved. `env` is the
+ * agent's, and all the checks together get `budgetMs`, so a start never waits long; the rest are `unchecked`.
+ */
+export function unapprovedServers(root: string, configDir: string, env: NodeJS.ProcessEnv = process.env, budgetMs = 15_000): { off: string[]; unchecked: string[] } {
+  const off: string[] = [], unchecked: string[] = [];
+  try {
+    const { all } = scopes(root, configDir);
+    if (inEffect(all) === true) return { off, unchecked };
+    const settled = new Set([...named(all, APPROVED), ...named(all, REFUSED)]);
+    const names = new Set<string>();
+    // Claude Code reads the file in every folder above too.
+    for (let dir = root; ; dir = path.dirname(dir)) {
+      try { for (const name of Object.keys(servers(dir))) names.add(name); } catch { /* Claude Code skips a broken one as well */ }
+      if (dir === path.dirname(dir)) break;
+    }
+    const own = path.join(root, '.hermit', 'claude-settings.json');
+    const settings = fs.existsSync(own) ? ['--settings', own] : [];
+    const deadline = Date.now() + budgetMs;
+    for (const name of names) {
+      if (settled.has(name)) continue;
+      const timeout = deadline - Date.now();
+      const status = timeout <= 0 ? undefined : /Status:.*/.exec(
+        spawnSync('claude', [...settings, 'mcp', 'get', '--', name], { cwd: root, env, encoding: 'utf8', timeout, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'ignore'] }).stdout ?? '')?.[0];
+      if (!status) unchecked.push(name);
+      else if (status.includes('Pending approval')) off.push(name);
+    }
+  } catch { /* A broken settings file: Claude Code reports it itself. */ }
+  return { off, unchecked };
 }
 
 /** Where `claude mcp add` saves a server for this agent: `project` only where one saved there also starts. */
