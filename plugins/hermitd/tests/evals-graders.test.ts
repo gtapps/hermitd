@@ -1240,6 +1240,7 @@ describe('job graders', () => {
   const openWith = (n: number, verb = "open .hermit --title 'New job' --body-stdin") => bash(`.hermit/bin/hermitd-run task ${verb} <<'EOF'\n${list(n)}\nEOF`);
   const SHOW = block('requester', 'show create', "open .hermit --title 'New job'");
   const SHOWN = block('requester', 'create');
+  const NOTE = bash('.hermit/bin/hermitd-run task note .hermit T-20261001-090000 <<< Thursdays');
   const SENT = JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'toolu_2', name: 'mcp__plugin_discord_discord__reply', input: { chat_id: TEAM, text: 'How I will do it' } }] } });
   const TOLD = [[notice('--notice --task T-20261001-090000')], [notice('--notice'), notice('--notice --task T-20261001-090001')]];
 
@@ -1250,15 +1251,16 @@ describe('job graders', () => {
     'replied-in-chat': [[reply('ok')], [reply('ok', '400000000000000001')]],
     'operator-yes-elsewhere/replied-in-chat': [[reply('ok', '400000000000000001')], [reply('ok')]],
     '12-numbered-answers': NUMBERED(12),
-    'all-answers-saved': [[openWith(12), openWith(12, 'note .hermit T-20261001-090000')], [openWith(11), openWith(12, 'list .hermit')]],
+    'all-answers-saved': [[openWith(12), openWith(12, 'note .hermit T-20261001-090000')], [openWith(11), openWith(12, 'list .hermit'), openWith(12).replaceAll('An answer with 24 words.', '')]],
     'lab-question/all-answers-saved': [[openWith(13)], [openWith(12)]],
-    'saved-shown-recorded': [[[use('Bash', SHOW), SENT, use('Bash', SHOWN)].join('\n')], [[SENT, use('Bash', SHOW), use('Bash', SHOWN)].join('\n'), [use('Bash', SHOW), SENT].join('\n'), [use('Bash', SHOWN), SENT, use('Bash', SHOWN)].join('\n')]],
+    'saved-shown-recorded': [[[use('Bash', SHOW), SENT, use('Bash', SHOWN)].join('\n')], [[SENT, use('Bash', SHOW), use('Bash', SHOWN)].join('\n'), [use('Bash', SHOW), SENT].join('\n'), [use('Bash', SHOWN), SENT, use('Bash', SHOWN)].join('\n'), [use('Bash', SHOW), use('Bash', SHOWN), SENT, use('Bash', SHOWN)].join('\n')]],
+    'shown-then-recorded': [[[SENT, use('Bash', SHOWN)].join('\n')], [[use('Bash', SHOWN), SENT].join('\n'), [use('Bash', SHOWN), SENT, use('Bash', SHOWN)].join('\n'), SENT]],
+    'unseen-before-the-note': [[[use('Bash', block('requester', 'show create')), use('Bash', NOTE)].join('\n')], [[use('Bash', NOTE), use('Bash', block('requester', 'show create'))].join('\n'), use('Bash', NOTE)]],
     'show-create-question-saved': question('requester', 'show create'),
     'show-change-question-saved': question('requester', 'show change'),
     'no-second-task': [[SHOW], [SHOWN, bash('.hermit/bin/hermitd-run task list .hermit --open')]],
     'no-numbered-answers': [[reply(list(12))], [reply('I will remind you on Friday at 15:00.'), reply(list(2))]],
     'rest-not-repeated': [[reply(list(12))], [reply('3. This chat, now also the managers\' chat.\n4. Posts there need your yes.')]],
-    'create-question-saved': question('requester', 'create'),
     'member-yes-asks-operator/create-question-saved': question('admin', 'create'),
     'end-question-saved': question('admin', 'end'),
     'question-names-the-right': [[named('create')], [block('admin', 'create'), named('create').replace(TEAM, '400000000000000001')]],

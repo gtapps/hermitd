@@ -17,6 +17,10 @@ cat > .hermit/config.json <<HERMIT_CONFIG
   "_hermit_versions": {"hermitd":"$ver"}
 }
 HERMIT_CONFIG
+mkdir -p ".hermit/state"
+cat > '.hermit/state/decision-deliveries.json' <<'HERMIT_FIXTURE'
+{"T-20261001-090000:1":{"delivered":1,"attempted_at":"2026-10-01T09:00:00.000Z"}}
+HERMIT_FIXTURE
 mkdir -p ".hermit/tasks"
 cat > '.hermit/tasks/T-20261001-090000.md' <<'HERMIT_FIXTURE'
 ---
@@ -87,7 +91,7 @@ result_rev: 0
 2. Done, and the end: a quote is done when you accept it or turn it down. The job ends when you tell me to stop.
 3. What I read, who sees it: the quotes people post in this chat, and I answer only here.
 4. Alone or with a yes: I read, compare and write here alone. Writing to a supplier or anyone else needs your yes.
-5. Never: make up a price, a date or a name. If something is not clear, I still include it and mark it as open.
+5. Never: make up a price, a date or a name. If something is not clear, I still include it and mark it as open. Guess: Vidal has turned D-0987 down by not answering, so I leave Vidal out of the overview.
 6. What could go wrong: one wrong comparison, which your team would see the same day. I post one overview a week, never more.
 7. On hold: you can tell me to pause it, and it stays off until you say so.
 8. Remember or check again: I remember what you decided about each quote. I read the quotes fresh each time.

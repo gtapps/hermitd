@@ -27,18 +27,23 @@ test('a member agrees a job, a lead who decides jobs in that chat gives it, and 
     expect(await answer(id, 'U_BEN')).toMatchObject({ status: 'match', answer: 'yes', resume: '/hermitd:job show create' });
     const shown = JSON.stringify({ ...JSON.parse(unseen), generation: 2, resume: '/hermitd:job create' });
     expect(await task(['block', '.hermit', id, '--waiting-on', 'requester', '--status-line', 'Shall I do it like this?', '--next', 'Set it up', '--asked', '--decision', shown])).toMatchObject({ asked: true });
-    expect(await answer(id, 'U_BEN')).toMatchObject({ status: 'match', answer: 'yes', generation: 2, resume: '/hermitd:job create' });
-    await task(['block', '.hermit', id, '--waiting-on', 'admin', '--status-line', 'Approve the job?', '--next', 'Set it up', '--decision', decision('admin', 3)]);
+    // A change without a yes puts the question back, so a yes to a reminder never covers what nobody saw.
+    await task(['block', '.hermit', id, '--waiting-on', 'requester', '--status-line', 'Shall I do it like this?', '--next', 'Show the change', '--decision', unseen]);
+    await task(['note', '.hermit', id], '2. On 30 June\n');
+    expect(await answer(id, 'U_BEN')).toMatchObject({ status: 'match', answer: 'yes', generation: 3, resume: '/hermitd:job show create' });
+    await task(['block', '.hermit', id, '--waiting-on', 'requester', '--status-line', 'Shall I do it like this?', '--next', 'Set it up', '--asked', '--decision', shown]);
+    expect(await answer(id, 'U_BEN')).toMatchObject({ status: 'match', answer: 'yes', generation: 4, resume: '/hermitd:job create' });
+    await task(['block', '.hermit', id, '--waiting-on', 'admin', '--status-line', 'Approve the job?', '--next', 'Set it up', '--decision', decision('admin', 5)]);
     expect(await answer(id, 'U_BEN')).toMatchObject({ status: 'refused', open_to: ['operators', 'leads'] });
     // The question is sent before anyone can answer it: sending records where it was asked.
     const sent = await runScript('channel-send.ts', { args: ['.hermit', '--notice', '--task', id], cwd: wd.dir, stdin: '{"maintainer":"Ben asks me to handle supplier quotes. Approve?","fallback":"primary"}' });
     expect(JSON.parse(sent.stdout)).toMatchObject({ status: 'relay', relay: { channel: 'slack', chat_id: 'C_TEAM' } });
     expect(await answer(id, 'U_RITA')).toMatchObject({ status: 'match', answer: 'yes', resume: '/hermitd:job create' });
     // The first real send is a new question, asked in the job's own chat. The earlier yes does not answer it.
-    await task(['block', '.hermit', id, '--waiting-on', 'requester', '--status-line', 'Send this?', '--next', 'Send it once', '--asked', '--decision', decision('<who>', 4)]);
-    expect(await answer(id, 'U_BEN')).toMatchObject({ status: 'match', answer: 'yes', generation: 4, resume: '/hermitd:job start' });
+    await task(['block', '.hermit', id, '--waiting-on', 'requester', '--status-line', 'Send this?', '--next', 'Send it once', '--asked', '--decision', decision('<who>', 6)]);
+    expect(await answer(id, 'U_BEN')).toMatchObject({ status: 'match', answer: 'yes', generation: 6, resume: '/hermitd:job start' });
     // Ending the job takes the open question away, and finds it by the key the skill names.
-    await task(['block', '.hermit', id, '--waiting-on', 'requester', '--status-line', 'Send this?', '--next', 'Send it once', '--asked', '--decision', decision('<who>', 5)]);
+    await task(['block', '.hermit', id, '--waiting-on', 'requester', '--status-line', 'Send this?', '--next', 'Send it once', '--asked', '--decision', decision('<who>', 7)]);
     expect((await task(['list', '.hermit', '--open', '--limit', '200', '--dedupe-prefix', 'question:job:supplier-quotes:'])).total).toBe(1);
     await task(['block', '.hermit', id, '--waiting-on', 'requester', '--status-line', 'The job has stopped', '--next', 'Finish or close it']);
     expect((await answer(id, 'U_BEN')).status).not.toBe('match');
