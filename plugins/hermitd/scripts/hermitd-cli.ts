@@ -118,6 +118,73 @@ function dockerScript(project: string, args: string[], host: Host, env: Record<s
     { ...env, HERMIT_HOST_REMEDY: hostRemedy(host) }, false, stdout);
 }
 
+// hermitd update skips a shared user-scope core, so it cannot bring this one forward.
+const coreUpdateStep = (host: Host): string => host.scope === 'user' ? `\`${hostRemedy(host)}\` in the project on the host` : '`hermitd update`';
+
+const isYesFlag = (arg: string | undefined): arg is string => arg === '--expect' || arg === '--by' || arg === '--via';
+type ReviewFlags = { preview: boolean; json: boolean; values: Record<string, string | undefined> };
+/** Take the preview and tool flags out of `args`, before a name lookup can match one. None: the terminal review. */
+function reviewFlags(args: string[]): ReviewFlags | undefined {
+  const flags: ReviewFlags = { preview: false, json: false, values: {} };
+  const rest: string[] = [];
+  let found = false;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--preview') flags.preview = true;
+    else if (arg === '--json') flags.json = true;
+    else if (isYesFlag(arg) && !Object.hasOwn(flags.values, arg)) {
+      // A flag is never a value, so a forgotten one cannot swallow --json.
+      flags.values[arg] = args[i + 1]?.startsWith('--') ? undefined : args[++i];
+    }
+    else { rest.push(arg); continue; }
+    found = true;
+  }
+  if (!found) return;
+  args.splice(0, args.length, ...rest);
+  return flags;
+}
+
+/** `hermitd approve --preview` and `--expect`. With --json, every answer is one JSON object, and no caught message reaches it. */
+function reviewProject(args: string[], { preview, json, values }: ReviewFlags, cwd: string, root: string): number {
+  const fail = (error: string, next: string, cause?: unknown): number => {
+    if (!json) throw cause ?? new Error(next);
+    printJson({ error, next });
+    return 1;
+  };
+  const { '--expect': expect, '--by': by, '--via': via } = values;
+  const approving = Object.keys(values).length > 0;
+  let project: string;
+  try { project = target(args, 'approve', cwd, root); }
+  catch (error) { return fail('agent_not_found', "Run `hermitd list --json` and pass one agent's name, or run this in the agent's folder.", error); }
+  if (args.length || preview === approving || (approving && (expect === undefined || by === undefined || via === undefined))) {
+    return fail('invalid_arguments', usage('approve'));
+  }
+  if (!isDockerProject(project, root)) return fail('not_docker', 'This agent does not run in Docker, so there is nothing to approve.');
+  warnProjectContainsHostConfig(project, root);
+  let host: Host;
+  try { host = hostInstall(project); }
+  catch (error) { return fail('core_not_found', 'Run `claude plugin list --json` in the project on the host and check that hermitd is installed there.', error); }
+  const script = path.join(host.installPath, 'scripts/approve.ts');
+  const tooOld = () => fail('core_too_old', `This agent's installed core predates hermitd approve --preview. Run ${coreUpdateStep(host)} first.`);
+  if (!fs.existsSync(script)) return tooOld();
+  const result = spawnSync(process.execPath, [script, 'review', project, ...(json ? ['--json'] : []), ...(approving ? ['--expect', expect!, '--by', by!, '--via', via!] : [])], {
+    cwd: '/', env: { ...process.env, BUN_OPTIONS: bunIsolation, HERMIT_HOST_REMEDY: hostRemedy(host) },
+    stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
+  });
+  // How a core without `review` answers it.
+  if (result.stderr?.trim() === '[hermit] usage') return tooOld();
+  if (!json) {
+    process.stdout.write(result.stdout ?? '');
+    process.stderr.write(result.stderr ?? '');
+    if (result.error) throw result.error;
+    return result.status ?? 1;
+  }
+  let answer: object;
+  try { answer = JSON.parse(result.stdout); } catch { return fail('review_failed', 'Run the same command without --json to read the error.'); }
+  printJson(answer);
+  return result.status ?? 1;
+}
+
 function dockerInstalledRows(project: string, ccOnly: boolean): PluginRow[] {
   // Read the running container by its Docker labels. Loading a pending Compose
   // file just to show the plan would read inputs before terminal approval.
@@ -674,7 +741,9 @@ export async function main(argv = process.argv.slice(2), cwd = process.cwd(), ro
   // A registered name wins over a subcommand of the same name, as in target(). `mcp` takes no
   // name, and a help flag is always a help flag.
   const asked = verb !== 'mcp' && args.some(isHelp) && !isHelp(args[0]) && isRegistered(args[0], root) ? args.slice(1) : args;
-  if (verb === 'run' || verb === 'agents' ? isHelp(asked[0]) : asked.some(isHelp)) {
+  // The value of an approve flag is not a help request: help exits 0, which would read as approved.
+  const helpFlag = (arg: string, i: number) => isHelp(arg) && !(verb === 'approve' && isYesFlag(asked[i - 1]));
+  if (verb === 'run' || verb === 'agents' ? isHelp(asked[0]) : asked.some(helpFlag)) {
     console.log(help(verb, asked));
     return 0;
   }
@@ -719,7 +788,9 @@ export async function main(argv = process.argv.slice(2), cwd = process.cwd(), ro
     return execute(process.execPath, [path.join(root, 'scripts/mcp-server.ts'), ...rest], '/', env);
   }
   if (verb === 'approve') {
-    if (isContainer()) { printJson({ error: 'host_only' }); return 1; }
+    const flags = reviewFlags(args);
+    if (isContainer()) { printJson({ error: 'host_only', ...(flags ? { next: 'Run this on the host, outside the container.' } : {}) }); return 1; }
+    if (flags) return reviewProject(args, flags, cwd, root);
     const project = target(args, verb, cwd, root);
     if (args.length) throw new Error(usage('approve'));
     if (!isDockerProject(project, root)) throw new Error('hermitd approve requires a Docker project');
@@ -727,9 +798,7 @@ export async function main(argv = process.argv.slice(2), cwd = process.cwd(), ro
     const host = hostInstall(project);
     const approve = path.join(host.installPath, 'scripts/approve.ts');
     if (!fs.existsSync(approve)) {
-      // hermitd update skips a shared user-scope core, so it cannot bring this one forward.
-      const step = host.scope === 'user' ? `\`${hostRemedy(host)}\` in the project on the host` : '`hermitd update`';
-      throw new Error(`This agent's installed core predates hermitd approve. Run ${step} first.`);
+      throw new Error(`This agent's installed core predates hermitd approve. Run ${coreUpdateStep(host)} first.`);
     }
     return execute(process.execPath, [approve, project], '/', { BUN_OPTIONS: bunIsolation, HERMIT_HOST_REMEDY: hostRemedy(host), HERMIT_APPROVE_SUMMARY: '1' });
   }
