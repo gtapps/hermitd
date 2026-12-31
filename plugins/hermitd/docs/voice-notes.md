@@ -44,6 +44,7 @@ curl -sf -H "Authorization: Bearer $SPEECH_KEY" -F "file=@$1" "$SPEECH_URL" | jq
 EOF
 ```
 
+- The result must name `.hermit/transcribe`. A doctor check of your own with the id `transcribe` takes that name first: rename it before you save.
 - Printing nothing means nothing was heard. A non-zero exit means it failed.
 - It runs in the project folder with only `PATH`, `HOME`, `LANG`, `HERMIT_DIR`, `CLAUDE_CONFIG_DIR` and `HERMIT_PLUGIN_ROOT` set, so read keys from a file. It is stopped after about eight minutes.
 - While the file exists it is the only engine. When it fails, the agent says it could not transcribe the note. It never falls back to the built-in engine or to a hosted one.

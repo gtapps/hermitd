@@ -16,6 +16,8 @@ The script gets the audio file's path as its only argument and prints the text. 
    EOF
    ```
 
+   The result names the file it saved. When that is not `.hermit/transcribe`, the lab has its own doctor check called `transcribe` and its script was replaced: put it back with `script-save restore <that path>`, and ask whether to rename that check first.
+
    If the save is refused, do what the refusal says. Never write the file another way: a change made outside this command waits for approval and voice notes stay without text.
 3. If an audio file is at hand, run `.hermit/transcribe '<audio file>'` and check that it prints the words.
 4. Tell them, in plain words, which engine is used from the next voice note on, and that the text is still saved and posted.

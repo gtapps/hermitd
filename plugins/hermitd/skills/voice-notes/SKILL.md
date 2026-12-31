@@ -15,6 +15,8 @@ Handle the audio as the sender's message, and reply through the same channel's r
    .hermit/bin/hermitd-run transcribe --file '<downloaded audio>' --channel '<channel key>' --chat '<chat id>' --message-id '<message id>'
    ```
 
+   For a message in a thread whose tag carries the thread's id, add `--thread '<thread id>'`.
+
    Read its one JSON result:
 
    - `ok`: act on `transcript` as that sender's message. Quote it first only if `echo` is `failed` or `unsupported`.

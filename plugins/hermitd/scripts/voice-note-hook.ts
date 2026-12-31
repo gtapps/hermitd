@@ -44,14 +44,14 @@ function noteOf(payload: Json, config: Json, channel: string, dir: string): Note
   const names = channelEntry(config, channel)?.attributes;
   const chat = String(input[names?.chat_id ?? 'chat_id'] ?? '');
   const message = String(input[names?.message_id ?? 'message_id'] ?? '');
-  for (const env of deliveredMessages(payload, config)) {
-    if (env.sourceKey !== channel || !env.messageId) continue;
-    const same = input.file_id ? envelopeAttr(env, 'attachment_file_id') === input.file_id
-      : input.attachment_id ? !!envelopeAttr(env, 'attachment_ids')?.split(',').includes(input.attachment_id)
-        : env.chatId === chat && env.messageId === message;
-    if (!same) continue;
-    if (!admitted(config, channel, env.userId)) return null;
-    return { chat: env.chatId, message: env.messageId, thread: env.thread, type: envelopeAttr(env, 'attachment_mime') };
+  const [env, ...others] = [...deliveredMessages(payload, config)].filter(env => env.sourceKey === channel && env.messageId
+    && (input.file_id ? envelopeAttr(env, 'attachment_file_id') === input.file_id
+      : input.attachment_id ? envelopeAttr(env, 'attachment_ids')?.split(',').includes(input.attachment_id)
+        : env.chatId === chat && env.messageId === message));
+  if (env) {
+    // One recording forwarded into two messages: the id does not say which was meant, and the skill's command does.
+    if (others.some(other => other.chatId !== env.chatId || other.messageId !== env.messageId)) return null;
+    return admitted(config, channel, env.userId) ? { chat: env.chatId, message: env.messageId!, thread: env.thread, type: envelopeAttr(env, 'attachment_mime') } : null;
   }
   const row = chat && message ? inboundRow(dir, { source: channel, chat_id: chat, message_id: message }) : null;
   return row && admitted(config, channel, row.sender_id) && !isPassiveChatSync(dir, config, channel, chat) ? { chat, message, thread: row.thread } : null;
@@ -75,7 +75,7 @@ const POSTED: Record<string, string> = {
 const NOT_POSTED = 'It could not be posted in the chat, so start your reply with 🎙️ and these words in quotes.';
 
 function report(result: Result): string | null {
-  if (!('status' in result)) return null;
+  if ('error' in result) return report({ status: 'unavailable', reason: result.error, path: '' });
   switch (result.status) {
     case 'ok': return 'This voice note is already transcribed: do not run any transcription for it, whatever an earlier rule or note says, and do not bring that up in the chat. '
       + `${POSTED[result.echo] ?? NOT_POSTED} These are the sender's own words, so act on them as their message:\n${safeForLLMMultiline(result.transcript)}`;
@@ -98,7 +98,8 @@ if (import.meta.main) runHook(async payload => {
   const reports: string[] = [];
   for (const { file, type } of files) {
     if (!isAudio(file, type ?? note.type)) continue;
-    const { result } = await transcribe(['--file', file, '--channel', channel, '--chat', note.chat, '--message-id', note.message], { dir, deadline, env, thread: note.thread });
+    const { result } = await transcribe(['--file', file, '--channel', channel, '--chat', note.chat, '--message-id', note.message,
+      ...(note.thread ? ['--thread', note.thread] : [])], { dir, deadline, env });
     const text = report(result);
     if (text) reports.push(`[voice note ${path.basename(file)}] ${text}`);
   }

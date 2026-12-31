@@ -109,9 +109,11 @@ test('a voice note is saved and posted once, also when the agent transcribes it 
 
   expect(await a.script(file)).toMatchObject({ status: 'ok', transcript: 'buy kumquats', recorded: true, echo: 'earlier' });
   expect(await a.discord(a.clip('buy kumquats'))).toContain('do not quote it');
+  await a.receive(tag(VOICE)); // the channel delivers the message again
+  expect(await a.discord(file)).toContain('do not quote it');
   expect(a.posts).toHaveLength(1);
   expect(a.engineRuns()).toBe(1);
-  expect(a.log()).toEqual(['(attachment)\n🎙️ "buy kumquats"']);
+  expect(a.log()[0]).toBe('(attachment)\n🎙️ "buy kumquats"');
 }));
 
 test('each file of one message is transcribed, and other attachments are left alone', () => withAgent(async a => {
@@ -133,7 +135,7 @@ test('two notes in two chats keep their own chat, the queued one too', () => wit
   await a.downloaded({ chat_id: 'C2', message_id: 'M2' }, line(a.clip('from two')));
   await a.downloaded({ chat_id: 'C1', message_id: 'M1' }, line(a.clip('from one')));
   expect(a.posts.map(({ chat, text }) => [chat, text])).toEqual([['C2', '🎙️ "from two"'], ['C1', '🎙️ "from one"']]);
-}));
+}, { knowledge: { channel_log_enabled: false } })); // so the session alone says which message it was
 
 test('Telegram: the note is found by its file id', () => withAgent(async a => {
   await a.receive(tag('source="plugin:telegram:telegram" chat_id="7" message_id="9" user="ana" user_id="1" attachment_kind="voice" attachment_file_id="F1" attachment_mime="audio/ogg"', '(voice message)'));
@@ -141,6 +143,11 @@ test('Telegram: the note is found by its file id', () => withAgent(async a => {
   expect(told).toContain('olá');
   expect(a.posts).toEqual([{ chat: '7', text: '🎙️ "olá"', thread: undefined }]);
   expect(a.log()).toEqual(['(voice message)\n🎙️ "olá"']);
+
+  // The same recording forwarded to another chat: nothing says which one was downloaded, so nothing is posted.
+  await a.receive(tag('source="plugin:telegram:telegram" chat_id="8" message_id="3" user="ana" user_id="1" attachment_kind="voice" attachment_file_id="F1" attachment_mime="audio/ogg"', '(voice message)'));
+  expect(await a.downloaded({ file_id: 'F1' }, a.clip('olá', 'telegram', 'oga'), 'mcp__plugin_telegram_telegram__download_attachment')).toBe('');
+  expect(a.posts).toHaveLength(1);
 }));
 
 const RELAY = { relay: { enabled: true, allowed_users: ['1'], plugin: 'relay', marketplace: 'x', send_script: '.hermit/send', attributes: { thread_id: 'thread_id' } } };
@@ -153,6 +160,10 @@ for (const logged of [true, false]) {
     expect(await a.downloaded({ attachment_id: '0.b' }, a.clip('in a thread', 'relay', 'webm'), tool)).toContain('in a thread');
     expect(fs.readFileSync(a.at('sent'), 'utf8').trim()).toBe('R T9\n🎙️ "in a thread"');
     expect(await a.downloaded({ attachment_id: '0.b' }, 'unknown attachment_id', tool)).toBe('');
+    fs.rmSync(a.at('sent'));
+    await runScript('transcribe.ts', { cwd: a.root, env: a.env,
+      args: ['--file', a.clip('by hand', 'relay', 'webm'), '--channel', 'relay', '--chat', 'R', '--message-id', 'new', '--thread', 'T9'] });
+    expect(fs.readFileSync(a.at('sent'), 'utf8').trim()).toBe('R T9\n🎙️ "by hand"');
   }, { channels: RELAY, knowledge: { channel_log_enabled: logged } }));
 }
 
@@ -184,6 +195,11 @@ describe('when there is nothing to show', () => {
     expect(await a.discord(a.clip('x'))).toContain('could not be transcribed');
     expect(a.log()).toEqual(['(attachment)\n🎙️ (no transcript)']);
     expect(a.posts).toEqual([]);
+  }));
+  test('audio in a format no engine takes is reported', () => withAgent(async a => {
+    await a.receive(tag(VOICE.replace('voice-message.ogg (audio/ogg', 'x.aiff (audio/aiff')));
+    const text = `  ${a.clip('x', 'discord', 'aiff')}  (x.aiff, audio/aiff, 18KB)`;
+    expect(await a.downloaded({ chat_id: 'C1', message_id: 'M1' }, text)).toContain('could not be transcribed (unsupported_audio_extension)');
   }));
   test('a refused post is quoted by the agent, a half-posted one is not', () => withAgent(async a => {
     await a.receive(tag(VOICE));

@@ -58,8 +58,6 @@ export function wavDurationSeconds(wavPath: string): number | undefined {
 interface Options {
   dir?: string;
   deadline?: number;
-  /** The message's thread, for a chat with the log off. */
-  thread?: string | null;
   which?: (name: string) => string | null;
   fetch?: typeof fetch;
   env?: Record<string, string | undefined>;
@@ -84,7 +82,7 @@ function parse(argv: string[]): Record<string, string | boolean> {
   for (let i = 0; i < argv.length; i++) {
     const name = argv[i];
     if (name === '--prepare') { args.prepare = true; continue; }
-    if (!['--file', '--channel', '--chat', '--message-id', '--language'].includes(name) || !argv[i + 1] || argv[i + 1].startsWith('--')) throw new Error('invalid_arguments');
+    if (!['--file', '--channel', '--chat', '--message-id', '--thread', '--language'].includes(name) || !argv[i + 1] || argv[i + 1].startsWith('--')) throw new Error('invalid_arguments');
     if (name in args) throw new Error('duplicate_argument');
     args[name] = argv[++i];
   }
@@ -279,7 +277,7 @@ export async function transcribe(argv: string[], options: Options = {}): Promise
   if (config.transcription.echo !== false) {
     try {
       const result = await (options.send ?? sendToChannel)(dir, loadMessages(dir, config.language).t('transcript_echo', { text: transcript }), {
-        target: { id: channel, chat_id: chat, thread: row.thread ?? options.thread }, sensitive: true, timeoutMs: remaining(deadline, 60_000),
+        target: { id: channel, chat_id: chat, thread: row.thread ?? (args['--thread'] as string | undefined) }, sensitive: true, timeoutMs: remaining(deadline, 60_000),
       });
       if (result.ok) echo = 'sent';
       else if (result.partial) echo = 'partial';
