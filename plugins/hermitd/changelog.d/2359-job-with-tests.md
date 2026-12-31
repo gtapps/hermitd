@@ -6,4 +6,4 @@
 ### Changed
 
 - New weekly work asked for in chat, with no installed skill for it, is agreed first and then set up, instead of becoming a proposal.
-- A member's new job, and any change to it except its time, waits for someone who may let the agent write skills, operators by default. With nobody named to run the agent, that question waits on the computer it runs on, and only the agent's reply says so.
+- A member's new job, and any change to it except its time, waits for a yes from whoever runs the agent, operators by default. With nobody named to run the agent, that question waits on the computer it runs on, and only the agent's reply says so.

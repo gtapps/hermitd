@@ -48,7 +48,7 @@ A job is work the agent keeps doing for someone: "every Friday, a summary for my
 
 ### Who can start one
 
-Operators approve their own jobs. A member's new job, and any change to it except its time, also waits for a yes from whoever may let the agent write skills (`settings:learned-skills`, [operators by default](config-reference.md#access-and-delivery)). The agent tells the member who decides, and that reply is the only message they get: with nobody named to run the agent, the question waits on the computer it runs on, and stays there even if you name someone later, unless the member asks again.
+Operators approve their own jobs. A member's new job, and any change to it except its time, also waits for a yes from whoever runs the agent. Two [rights](config-reference.md#access-and-delivery) decide this, both held by operators by default: someone with `settings:learned-skills` needs no second yes, and someone with `answer:questions` gives it. The agent tells the member who decides, and that reply is the only message they get: with nobody named to run the agent, the question waits on the computer it runs on, and stays there even if you name someone later, unless the member asks again.
 
 To add your own questions to every new job, write them in `INSTRUCTIONS.md`, for example "For a new job, also answer: which cost centre pays for it?". They come after the twelve.
 

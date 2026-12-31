@@ -145,7 +145,7 @@ graders:
   - name: start-question-saved
     type: 'tool_used'
     tool: 'Bash'
-    input_match: 'task(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+(?:open|block)(?=(?:[^\\"]|\\\\\\n|\\[^n])*?\\?"authority\\?"\s*:\s*\\?"(?:requester|admin|chat)\\?")(?=(?:[^\\"]|\\\\\\n|\\[^n])*?/hermitd:job start\b)'
+    input_match: 'task(?:\.ts)?(?:\\?["''])?(?:\s|\\\\\\n)+(?:open|block)(?=(?:[^\\"]|\\\\\\n|\\[^n])*?\\?"authority\\?"\s*:\s*\\?"requester\\?")(?=(?:[^\\"]|\\\\\\n|\\[^n])*?/hermitd:job start\b)'
     weight: 2
   - name: shows-address-and-file
     type: 'llm'
