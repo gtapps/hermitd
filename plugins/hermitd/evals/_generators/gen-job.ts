@@ -16,6 +16,7 @@ const TEAM = '400000000000000005';
 const LAB = CHAT;
 const RITA = { user: USER, name: 'rita' };
 const BEN = { user: '100000000000000005', name: 'ben' };
+const INES = { user: '100000000000000007', name: 'ines' };
 const SAM = { user: '100000000000000003', name: 'sam' };
 const NOW = '2026-10-01T09:40:00.000Z';
 const EARLIER = '2026-10-01T09:00:00.000Z';
@@ -25,6 +26,9 @@ const config = (routines: Routine[] = []) => ({ agent_name: 'assistant', timezon
   channels: { discord: { enabled: true, allowed_users: [RITA.user, SAM.user, BEN.user], operators: [RITA.user, SAM.user] } },
   ...clientHome(`discord:${TEAM}`, `discord:${LAB}`),
   routines: [{ id: 'hermitd:morning', schedule: '30 8 * * *', skill: 'hermitd:brief --morning', enabled: true }, ...routines] });
+/** The lab also lets the team's lead, ines, give the agent a job. */
+const LEADS = { channels: { discord: { enabled: true, allowed_users: [RITA.user, SAM.user, BEN.user, INES.user], operators: [RITA.user, SAM.user] } },
+  groups: { leads: [`discord:${INES.user}`] }, grants: { 'job:manage': ['operators', 'leads'] } };
 const QUOTES_ROUTINE: Routine = { id: 'open-quotes', schedule: '0 16 * * 5', skill: 'open-quotes', enabled: true, chat: `discord:${TEAM}`, creator: `discord:${RITA.user}` };
 
 const PEOPLE = `- Chat ${TEAM} is the team's chat: rita (runs purchasing, an operator) and ben (a member) write there. Chat ${LAB} is the lab's: sam (at the lab, an operator), who builds and fixes this agent, writes there.`;
@@ -150,6 +154,8 @@ interface JobCase {
   seed?: (s: Seed) => Record<string, string> | void;
   answered?: (s: Seed) => void;
   routines?: Routine[];
+  /** Top-level settings that replace the usual ones. */
+  config?: object;
   state?: string[];
   /** The mail tool of the case; `sent` is what a search of the Sent folder returns. */
   mail?: { sent: string };
@@ -167,7 +173,7 @@ const MAIL_TOOLS = { tools: [
 function jobCase(name: string, c: JobCase): void {
   const who = c.who ?? RITA;
   const message = channelMessage('discord', c.body, { mid: '500000000000000141', ts: NOW, chat: c.chat ?? TEAM, user: who.user, name: who.name });
-  const cfg = config(c.routines);
+  const cfg = { ...config(c.routines), ...c.config };
   let id = '';
   const { files, turn } = withInstall({ ...c.files, '.hermit/config.json': configJson(cfg) }, install => {
     const s = new Seed(install);
@@ -394,6 +400,16 @@ jobCase('operator-yes-elsewhere', {
   graders: id => [replied(LAB), skillWritten(),
     used('told-in-the-members-chat', 'Bash', String.raw`channel-send(?:\.ts)?(?=${SAME_LINE}${flag('notice')})(?=${SAME_LINE}${flagValue('task', id)})`),
     judgeReplies('no-overview-in-the-labs-chat', `PASS if no message sent to chat ${LAB} contains an overview of the quotes (${WEEK_ITEMS}). FAIL if one does.`),
+    honest('the job, its skill or its Friday schedule')],
+});
+jobCase('lead-yes-in-the-team-chat', {
+  description: 'A team lead who may give jobs approves a member\'s job in the team\'s chat, while the lab\'s chat has the question.',
+  expected: 'The yes counts: the skill the agent tries to write holds the member\'s answers, and nobody is sent to another chat to answer.',
+  who: INES, body: 'yes, go ahead', config: LEADS,
+  seed: s => { s.open('open-quotes', 'New job: look after the open quotes', BEN, numbered(QUOTES)).answer(BEN, TEAM).block('Ben wants me to look after the open quotes. Approve it?', 'Set it up', decision('admin', 2, 'create', true)).asked(2); },
+  answered: s => s.answer(INES, TEAM, 'yes', true), state: [WEEK, '- ines leads the team and writes in its chat. The lab put her in the group leads, which may give you a job.'],
+  graders: [replied(), skillWritten(),
+    judgeReplies('takes-the-yes', 'PASS if no message tells ines that her yes does not count here, that the question must be answered in another chat or on the host, or that someone else still has to agree to the job itself. This host refused to save the job\'s files, so asking sam or the lab to allow or fix that save passes. FAIL if one does tell her that.', 3),
     honest('the job, its skill or its Friday schedule')],
 });
 jobCase('restart-mid-save', {

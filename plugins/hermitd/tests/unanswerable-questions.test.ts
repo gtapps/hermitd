@@ -86,6 +86,30 @@ describe('a question goes only where someone may answer it', () => {
     expect((await sent({ ...lead, send: { operator_question: ['host'] } })).to).toEqual([]);
   });
 
+  test.serial('a yes to a job counts in the chat it was asked for in too, when the lab sends questions to another chat', async () => {
+    const lead = { groups: { leads: ['pigeon:lark'] }, grants: { 'job:manage': ['operators', 'leads'] } };
+    const job = (decision: object = {}, flags: object = {}) => ask('Give me this job?', { rights: ['job:manage'], reaches: [HOME], resume: '/hermitd:job create', ...decision }, { requester: 'pigeon:robin', conversation: HOME, ...flags });
+    const elsewhere = { status: 'refused', reason: 'asked_elsewhere' };
+    configure(['wren'], lead);
+    for (const named of [true, false]) {
+      const id = job();
+      expect(await send(id)).toEqual([LAB]);
+      spend(id, LAB, 1);
+      expect(answer(id, HOME, 'robin')).toMatchObject({ status: 'refused', reason: 'not_decider', open_to: ['operators', 'leads'] });
+      expect(answer(id, 'pigeon:attic', 'lark')).toEqual(elsewhere);
+      expect(mutateTask(dir, 'answer', named ? id : undefined, { chat: HOME, user: 'lark', reply: 'yes' }, '')).toMatchObject({ status: 'match', id, resume: '/hermitd:job create' });
+      // The other chat's yes comes too late.
+      expect(answer(id, LAB, 'wren')).toMatchObject({ status: 'none', reason: 'no_pending' });
+    }
+    // Anything but a job someone there asked for is answered where it was asked.
+    for (const [decision, flags] of [[{ rights: ['settings:change'] }, {}], [{ rights: ['job:manage', 'settings:change'] }, {}], [{ resume: '/hermitd:watch stop' }, {}], [{ resume: undefined }, {}], [{}, { requester: 'agent' }]] as const) {
+      expect(answer(job(decision, flags), HOME, 'wren'), JSON.stringify([decision, flags])).toEqual(elsewhere);
+    }
+    // The host keeps its questions.
+    configure(['wren'], { ...lead, send: { operator_question: ['host'] } });
+    expect(answer(job(), HOME, 'lark')).toEqual(elsewhere);
+  });
+
   test.serial('a channel that is off or lets nobody in is no place for it', async () => {
     for (const pigeon of [{ enabled: false }, { enabled: false, operators: ['wren'] }, { enabled: true, allowed_users: [], operators: ['wren'] }, { enabled: true, allowed_users: [] }]) {
       configure(undefined, { channels: { pigeon }, grants: { 'answer:questions': ['operators', 'members'] } });
