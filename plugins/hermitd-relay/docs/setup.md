@@ -140,6 +140,15 @@ T3 Code can launch the ACP adapter to talk to a resident. That connection carrie
 - Sign in separately for each resident. Confirm the intended access and project before launching work. Keep tokens out of feeder configuration. A Claude channel permission reply cannot approve a T3 worker action.
 - Test delivery in the original conversation after acknowledging a request. Once the ACP turn closes, a worker completion does not reopen it. Follow [delivery and recovery](#acp-delivery-and-recovery). An alternate destination is a separate chat. Keep an unconfirmed result pending and never report a successful delivery based on worker completion alone.
 
+### Live task list
+
+The agent can keep a task list in an ACP chat with its `update_plan` tool: what waits for you, what runs and what is done. ACP clients decide whether and where to show it.
+
+- In T3 Code on web and desktop, right-click the thread details card at the top right and turn on **Agent tasks**. The list then stays beside the chat.
+- On ACP v2 with the default `--late-results=auto`, the list also changes between messages. On ACP v1, or with `hold` or `out-route`, it changes only while the agent answers you.
+- T3 Code counts each change between messages as a finished turn: it marks the chat **Done** and shows items in progress as pending.
+- The list is only as current as the agent keeps it. OpenClaw chats have no task list.
+
 ### Native ACP permissions
 
 **Enabling this delegates Claude Code permission decisions to the ACP client’s policy.** A client can answer without a click. Leave this off unless you trust every conversation on that feeder with resident tool previews and decisions, including requests originating elsewhere.

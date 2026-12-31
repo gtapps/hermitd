@@ -517,6 +517,45 @@ describe('ACP adapter', () => {
     }));
   });
 
+  const items = [{ text: 'Waits for you: merge it?', status: 'pending' }, { text: 'Search', status: 'in_progress' }];
+  const entries = [{ content: 'Waits for you: merge it?', priority: 'medium', status: 'pending' }, { content: 'Search', priority: 'medium', status: 'in_progress' }];
+  const planUpdate = (e: object[]) => ({ sessionUpdate: 'plan_update', plan: { type: 'items', planId: 'tasks', entries: e } });
+  const prompt = [{ type: 'text', text: 'hi' }];
+  const sendPlan = async (a: Awaited<ReturnType<typeof adapter>>, list: unknown = items, chat_id = `acp:${a.sid}`) =>
+    (await a.api('POST', '/plan', { chat_id, items: list })).json();
+
+  test('v2 replaces one task list, during and between prompts', async () => {
+    const a = await adapter([], 2);
+    const updates = () => a.lines.filter(m => m.method === 'session/update').map(m => m.params.update);
+    expect(await sendPlan(a)).toEqual({ ok: true });
+    await a.next(m => m.params?.update.state === 'idle');
+    expect(updates()).toEqual([{ sessionUpdate: 'state_update', state: 'running' }, planUpdate(entries), { sessionUpdate: 'state_update', state: 'idle', stopReason: 'end_turn' }]);
+    a.write({ jsonrpc: '2.0', id: 2, method: 'session/prompt', params: { sessionId: a.sid, prompt } });
+    await a.next(m => m.id === 2);
+    expect(await sendPlan(a, [])).toEqual({ ok: true });
+    await a.next(m => m.params?.update.plan?.entries.length === 0);
+    // The open prompt stays open.
+    expect(updates().at(-1)).toEqual(planUpdate([]));
+    expect(await (await a.api('GET', '/status')).json()).toMatchObject({ open_turns: 1 });
+    expect(await sendPlan(a, items, 'acp:gone')).toEqual({ ok: false, error: 'inactive_session' });
+    for (const bad of [null, [{ text: ' ', status: 'pending' }], [{ text: 'x', status: 'done' }]])
+      expect(await sendPlan(a, bad)).toEqual({ ok: false, error: 'invalid_plan' });
+    await a.close();
+  });
+
+  test('a task list waits for an open prompt on v1 and with hold', async () => {
+    for (const [version, args] of [[1, []], [2, ['--late-results=hold']]] as const) {
+      const a = await adapter([...args], version);
+      expect(await sendPlan(a)).toEqual({ ok: false, error: 'no_open_turn' });
+      a.write({ jsonrpc: '2.0', id: 2, method: 'session/prompt', params: { sessionId: a.sid, prompt } });
+      await (await a.api('GET', '/events?wait=2')).json();
+      expect(await sendPlan(a)).toEqual({ ok: true });
+      const sent = (await a.next(m => m.params?.update?.sessionUpdate?.startsWith('plan'))).params.update;
+      expect(sent).toEqual(version === 1 ? { sessionUpdate: 'plan', entries } : planUpdate(entries));
+      await a.close();
+    }
+  });
+
   test.serial('v2 respects explicit hold and out-route choices', async () => {
     for (const mode of ['hold', 'out-route']) {
       const a = await adapter([`--late-results=${mode}`, '--out-route=matrix:bound', `--bridge-url=http://127.0.0.1:${bridge.port}`], 2);

@@ -545,6 +545,22 @@ const routes = {
     releaseHeld(sessionId);
     return { ok: true };
   },
+  "POST /plan": async (url, b) => {
+    const sid = String(b.chat_id ?? "").slice(4);
+    if (!sid || b.chat_id !== `acp:${sid}` || !Array.isArray(b.items)
+        || !b.items.every(i => typeof i?.text === "string" && i.text.trim() && ["pending", "in_progress", "completed"].includes(i.status)))
+      return { ok: false, error: "invalid_plan" };
+    const entries = b.items.map(i => ({ content: i.text, priority: "medium", status: i.status }));
+    if (v2 && !sessions.has(sid)) return { ok: false, error: "inactive_session" };
+    const idle = !turns.has(sid) && !wakes.has(sid);
+    // Like a late result, an update between prompts needs v2 and the default --late-results=auto.
+    if (idle && !(v2 && LATE_RESULTS === "auto")) return { ok: false, error: "no_open_turn" };
+    if (idle) running(sid);
+    // One ID for the whole session, so the client replaces the list instead of adding another.
+    update(sid, v2 ? { sessionUpdate: "plan_update", plan: { type: "items", planId: "tasks", entries } } : { sessionUpdate: "plan", entries });
+    if (idle) update(sid, { sessionUpdate: "state_update", state: "idle", stopReason: "end_turn" });
+    return { ok: true };
+  },
   "POST /permission": (url, body, res) => requestPermission(body, res),
   "POST /publish": (url, b) => {
     if (typeof b.chat_id !== "string" || !b.chat_id.startsWith("acp:") || !b.chat_id.slice(4) ||

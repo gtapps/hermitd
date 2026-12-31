@@ -39,7 +39,7 @@ interface FakeFeeder {
   status: { body: object; polls: number };
 }
 
-function fakeFeeder(permissionAnswer?: object, late?: () => Response | Promise<Response>, sendAnswer?: object): FakeFeeder {
+function fakeFeeder(permissionAnswer?: object, late?: () => Response | Promise<Response>, sendAnswer?: object, plan = false): FakeFeeder {
   const pending: object[] = [];
   const calls: FakeFeeder['calls'] = [];
   const status = { body: { ok: true, kind: 'fake' } as object, polls: 0 };
@@ -61,7 +61,7 @@ function fakeFeeder(permissionAnswer?: object, late?: () => Response | Promise<R
       if (route === 'POST /permission') return Response.json(permissionAnswer ?? {});
       if (((route === 'POST /send' && body.late) || route === 'POST /publish') && late) return late();
       if (route === 'POST /send') return Response.json(sendAnswer ?? { ok: true, message_id: 'm-1' });
-      if (route === 'POST /edit' || route === 'POST /react') return Response.json({ ok: true });
+      if (route === 'POST /edit' || route === 'POST /react' || route === 'POST /plan' && plan) return Response.json({ ok: true });
       if (route === 'GET /attachment') return new Response('PNGDATA');
       return new Response(null, { status: 404 });
     },
@@ -277,6 +277,18 @@ describe('relay channel', () => {
     expect(b.calls.map((x) => x.route)).toEqual(['POST /send']);
     expect(a.calls.map((x) => x.route)).toEqual(['POST /edit', 'POST /react']);
     expect(await c.call('reply', { chat_id: 'irc:#x', text: 'nowhere' })).toBe('no feeder for chat_id irc:#x');
+  });
+
+  test('update_plan passes the list on and names a feeder without one', async () => {
+    const shows = fakeFeeder(undefined, undefined, undefined, true);
+    const cannot = fakeFeeder();
+    const { state, project } = setup([{ url: shows.url, prefixes: ['acp:'] }, { url: cannot.url, prefixes: ['matrix:'] }]);
+    const c = channel({ RELAY_STATE_DIR: state, CLAUDE_PROJECT_DIR: project });
+    await c.init();
+    const items = [{ text: 'Search', status: 'in_progress' }];
+    expect(await c.call('update_plan', { chat_id: 'acp:s1', items })).toBe('updated');
+    expect(shows.calls).toMatchObject([{ route: 'POST /plan', body: { chat_id: 'acp:s1', items } }]);
+    expect(await c.call('update_plan', { chat_id: 'matrix:room:x', items })).toBe('update_plan failed: not_supported. Do not call it again for this chat.');
   });
 
   test('a direct feeder receives a targeted acknowledgment without lifecycle flags', async () => {
