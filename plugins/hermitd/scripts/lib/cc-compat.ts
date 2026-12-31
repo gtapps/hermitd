@@ -24,6 +24,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { defaultConfigDir } from './setup-token';
 import { exitError, readJson } from './cli';
+import { isFramed } from './trigger-source';
 
 type Json = any;
 type TriState = { state: string; count: number; entries: Json[] };
@@ -543,8 +544,12 @@ function isSkillInjection(entry: Json): boolean {
  * @returns {boolean}
  */
 function isTurnBoundary(entry: Json): boolean {
-  return entry.type === 'user' && entry.isCompactSummary !== true && !isToolResult(entry) && !isSkillInjection(entry);
+  return entry.type === 'user' && entry.isCompactSummary !== true && !isToolResult(entry) && !isSkillInjection(entry) && !isStopFeedback(entry);
 }
+
+/** What a Stop hook tells the model, so it goes on with the same turn for the same person. CC writes it unstamped (seen on 2.1.358). */
+const isStopFeedback = (entry: Json): boolean =>
+  entry.isMeta === true && entry.origin === undefined && entryText(entry).startsWith('Stop hook feedback:');
 
 /**
  * The delivered prompt that opened this turn: walk back from `billedIndex` to the
@@ -569,11 +574,16 @@ function isTurnBoundary(entry: Json): boolean {
  * A compaction summary names the prompt of the turn it interrupted (`turnPromptId`, CC
  * 2.1.332 to 2.1.358; a typed /compact names none). Only that prompt opened the turn: with
  * another one in its place, or no name, the opener is not found, so no one's rights are borrowed.
+ *
+ * Messages that waited while a reply was written open one turn together: CC writes each as its
+ * own user entry with nothing from the model between them (probed on 2.1.358). `earlier` holds
+ * the ones before the newest, oldest first, except what a person typed and the traces of local
+ * commands. They set `joined` when one of the group is a person's message; wakes alone do not.
+ * `cut` says the read began inside such a group, so someone before it may be missing.
  * @param {string[]} lines
  * @param {number} billedIndex
- * @returns {{ text: string, boundaryFound: boolean, index: number, typed: boolean, joined: boolean }}
  */
-function turnPromptText(lines: string[], billedIndex: number): { text: string; boundaryFound: boolean; index: number; typed: boolean; joined: boolean } {
+function turnPromptText(lines: string[], billedIndex: number): TurnPrompt {
   let joined = false;
   let interrupted: string | undefined;
   for (let j = billedIndex - 1; j >= 0; j--) {
@@ -585,12 +595,52 @@ function turnPromptText(lines: string[], billedIndex: number): { text: string; b
       }
       if (isTurnBoundary(prev)) {
         if (interrupted && prev.promptId !== interrupted) break;
-        return { text: entryText(prev), boundaryFound: true, index: j, typed: prev.origin?.kind === 'human' && prev.sessionKind !== 'bg', joined };
+        const { earlier, typedBefore, cut } = openedWith(lines, j);
+        const text = entryText(prev);
+        if (fromPerson(text, prev) ? earlier.length > 0 : typedBefore || earlier.some(late => fromPerson(late.text, late))) joined = true;
+        return { text, boundaryFound: true, index: j, typed: prev.origin?.kind === 'human' && prev.sessionKind !== 'bg', joined: joined || cut, earlier, cut };
       }
       if (prev.attachment?.type === 'queued_command' && prev.attachment.origin?.kind !== 'human') joined = true;
     } catch {}
   }
-  return { text: '', boundaryFound: false, index: -1, typed: false, joined };
+  return { text: '', boundaryFound: false, index: -1, typed: false, joined, earlier: [], cut: false };
+}
+
+type Opener = { text: string; origin?: Json; sessionKind?: string };
+type TurnPrompt = { text: string; boundaryFound: boolean; index: number; typed: boolean; joined: boolean; earlier: Opener[]; cut: boolean };
+
+/** A message someone wrote in a chat or typed, by CC's stamp, or without one by its text. */
+const fromPerson = (text: string, opener: { origin?: Json }): boolean => {
+  const kind = opener.origin?.kind;
+  return kind ? kind === 'human' || kind === 'channel' : /^\s*<channel[\s>]/.test(text) || !isFramed(text, opener);
+};
+
+/** What CC writes for a command it runs itself, such as /model: no request to the model. */
+const isLocalCommand = (text: string, kind?: string): boolean => kind !== 'channel' && kind !== 'peer' && /^<(?:local-command-|command-name>)/.test(text);
+
+/** The first line of a read that does not reach the start of the file. */
+const CUT = '{"type":"hermit-cut"}';
+
+/** What opened a turn together with the entry at `index`: back to the last thing the model wrote or a tool returned. */
+function openedWith(lines: string[], index: number): { earlier: Opener[]; typedBefore: boolean; cut: boolean } {
+  const earlier: Opener[] = [];
+  let typedBefore = false;
+  for (let j = index - 1; j >= 0; j--) {
+    if (lines[j] === CUT) return { earlier, typedBefore, cut: true };
+    let entry: Json;
+    try { entry = JSON.parse(lines[j]); } catch { continue; }
+    // CC writes a reply of its own after an error or a restart, so the message before it is still unanswered.
+    if ((entry.type === 'assistant' && entry.message?.model !== '<synthetic>') || isToolResult(entry)) break;
+    const queued = entry.attachment?.type === 'queued_command' ? entry.attachment : null;
+    if (!queued && !isTurnBoundary(entry)) continue;
+    const { origin } = queued ?? entry;
+    const text = queued ? (typeof queued.prompt === 'string' ? queued.prompt : '') : entryText(entry);
+    if (isLocalCommand(text, origin?.kind)) continue;
+    if (origin?.kind === 'human') typedBefore = true;
+    // Without a stamp only a known frame is a request: the rest is text typed in an SDK app or a note of CC's own.
+    else if (origin || isFramed(text, entry)) earlier.unshift({ text, origin, sessionKind: entry.sessionKind });
+  }
+  return { earlier, typedBefore, cut: false };
 }
 
 // Shared with cost-tracker's turn billing so the two reads cannot drift apart. 8 MB covers the
@@ -600,21 +650,23 @@ const TURN_TAIL_CAP = 8 * 1024 * 1024;
 
 /**
  * The current turn's lines and opening prompt. A long turn can push its opening prompt
- * past a fixed tail, so a missed boundary reads once more at the cap (one wide read,
- * not a doubling ladder, keeps a hook inside its timeout); the boundary rules stay
- * turnPromptText's.
+ * past a fixed tail, so a missed boundary, or messages that opened it together cut by the
+ * tail, reads once more at the cap (one wide read, not a doubling ladder, keeps a hook
+ * inside its timeout); the boundary rules stay turnPromptText's.
  * @param {string} tPath
  * @returns {{ lines: string[], prompt: ReturnType<typeof turnPromptText> }}
  */
-function readTurn(tPath: string): { lines: string[]; prompt: ReturnType<typeof turnPromptText> } {
-  const { lines, readFrom } = readTailLines(tPath, TURN_TAIL_BYTES);
-  const prompt = turnPromptText(lines, lines.length);
-  return !prompt.boundaryFound && readFrom > 0 ? readWideTurn(tPath) : { lines, prompt };
+function readTurn(tPath: string): { lines: string[]; prompt: TurnPrompt } {
+  const turn = readTurnTail(tPath, TURN_TAIL_BYTES);
+  return turn.lines[0] === CUT && (!turn.prompt.boundaryFound || turn.prompt.cut) ? readWideTurn(tPath) : turn;
 }
 
 /** The current turn read at the cap: readTurn's one wide read, for a caller that needs an older line. */
-function readWideTurn(tPath: string): { lines: string[]; prompt: ReturnType<typeof turnPromptText> } {
-  const { lines } = readTailLines(tPath, TURN_TAIL_CAP);
+const readWideTurn = (tPath: string): { lines: string[]; prompt: TurnPrompt } => readTurnTail(tPath, TURN_TAIL_CAP);
+
+function readTurnTail(tPath: string, bytes: number): { lines: string[]; prompt: TurnPrompt } {
+  const { lines, readFrom } = readTailLines(tPath, bytes);
+  if (readFrom > 0) lines.unshift(CUT);
   return { lines, prompt: turnPromptText(lines, lines.length) };
 }
 

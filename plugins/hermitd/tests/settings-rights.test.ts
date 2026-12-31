@@ -432,6 +432,94 @@ describe('someone without the right opens the turn and another person asks in it
   });
 });
 
+describe('messages that waited during a reply open one turn together', () => {
+  const RESEND = 'Another message joined this turn';
+  const SET = edit('set agent_name Rex');
+  const VPN = { grants: { 'Bash(vpn *)': ['operators'] } };
+  const REPLIED = { type: 'assistant', message: { model: 'claude', content: [{ type: 'text', text: 'ok' }] } };
+  const NO_REPLY = { type: 'assistant', message: { model: '<synthetic>', content: [{ type: 'text', text: 'No response requested.' }] } };
+  const local = (kind?: string) => [user('<local-command-caveat>Caveat</local-command-caveat>', kind, { isMeta: true }), user('<command-name>/clear</command-name>', kind)];
+  /** Entries that are neither a reply nor a message, over `bytes` of them. */
+  const filler = (bytes: number) => Array.from({ length: Math.ceil(bytes / 65536) }, () => ({ type: 'progress', data: 'x'.repeat(65536) }));
+  const setIn = (turn: object[]) => decide(SET, turn);
+
+  test('two people: whoever wrote last, nothing changes and it is asked for again', () => {
+    for (const mode of MODES) for (const turn of [[from('member'), from('op')], [from('op'), from('member')], [from('op'), from('member'), from('op')], [from('op', '7'), from('op')]]) {
+      expect(decide(SET, turn, { mode })).toContain(RESEND);
+    }
+    expect(setIn([from('member'), REPLIED, from('op')])).toBeNull();
+    expect(setIn([from('op'), REPLIED, from('member')])).toContain('This sender may not do this');
+  });
+
+  test('a person and someone at the terminal', () => {
+    expect(setIn([from('member'), TYPED])).toContain(RESEND);
+    // The terminal lends nobody its rights.
+    expect(setIn([TYPED, from('member')])).toContain('This sender may not do this');
+    expect(setIn([TYPED, from('op')])).toBeNull();
+    const run = '.hermit/bin/hermitd-run';
+    const save = (what: string) => `${run} script-save ${what} --script-stdin <<'X'\necho\nX`;
+    const calls: Call[] = [`${run} cost-report .hermit`, edit('show'), `${run} search .hermit x --chat=discord:7`, edit('set routines.0.enabled false'), edit('unset routines'),
+      save('send tools/send.sh'), save('check tools/check.sh'), save('command deploy'), { tool: 'Write', file: 'memory/feedback_role_greet.md' }];
+    const config = { routines: [{ id: 'free', schedule: '0 9 * * *', skill: 'x', enabled: true }] };
+    for (const call of calls) {
+      expect(decide(call, [REPLIED, TYPED], { config }), JSON.stringify(call)).toBeNull();
+      for (const turn of [[from('member'), TYPED], [TYPED, REPLIED, joining('member')]]) expect(decide(call, turn, { config }), JSON.stringify(call)).toBeTruthy();
+    }
+  });
+
+  test('a turn that goes on after a Stop hook spoke keeps its sender', () => {
+    const stop = user('Stop hook feedback:\nReply first.', undefined, { isMeta: true });
+    for (const call of [SET, edit('set model opus'), '.hermit/bin/hermitd-run cost-report .hermit']) {
+      expect(decide(call, [from('op'), REPLIED, stop, REPLIED])).toBeNull();
+      expect(decide(call, [from('member'), REPLIED, stop, REPLIED])).toContain('This sender may not do this');
+      expect(decide(call, [from('op'), REPLIED, stop, REPLIED, joining('member')])).toContain(RESEND);
+    }
+  });
+
+  test('results of work two people started, back together, run on nobody\'s rights', () => {
+    const start = (id: string) => [{ type: 'assistant', message: { model: 'claude', content: [{ type: 'tool_use', id: `t${id}`, name: 'Agent', input: {} }] } },
+      { type: 'user', toolUseResult: { isAsync: true, status: 'async_launched', agentId: `a${id}` }, message: { content: [{ type: 'tool_result', tool_use_id: `t${id}`, content: 'ok' }] } }];
+    const done = (id: string) => user(`<task-notification>\n<task-id>a${id}</task-id>\n<tool-use-id>t${id}</tool-use-id>\n<status>completed</status>\n</task-notification>`, 'task-notification');
+    const work = [from('member'), ...start('1'), REPLIED, from('op'), ...start('2'), REPLIED];
+    expect(decide('vpn up', [...work, done('2')], { config: VPN })).toBeNull();
+    for (const back of [['1', '2'], ['2', '1']]) expect(decide('vpn up', [...work, ...back.map(done)], { config: VPN })).toBeTruthy();
+  });
+
+  test('one person alone, whatever else is written before their message', () => {
+    for (const before of [[from('op')], local(), local('plugin'), [user('[Request interrupted by user]')], [REPLIED, ...local('plugin'), NO_REPLY]]) {
+      expect(setIn([...before, from('op')])).toBeNull();
+    }
+    expect(setIn([WAKE, from('op')])).toContain(RESEND);
+  });
+
+  test('a message nobody answered before an error or a restart still counts', () => {
+    expect(setIn([from('member'), NO_REPLY, from('op')])).toContain(RESEND);
+    expect(setIn([from('member'), NO_REPLY, user('Continue from where you left off.', undefined, { isMeta: true }), NO_REPLY, from('op')])).toContain(RESEND);
+    // It was picked up between two tool calls, and the agent stopped before it wrote anything.
+    const result = user('', 'x');
+    (result.message as any).content = [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }];
+    expect(setIn([from('op'), REPLIED, result, joining('member'), from('op')])).toContain(RESEND);
+  });
+
+  test('wakes that arrive together stay as they are, and a message before one unproves it', () => {
+    const bound = user('<task-notification>\n<event>ROUTINE_DUE [hermit-routine:own]</event>\n</task-notification>', 'task-notification');
+    const config = { routines: [{ id: 'own', schedule: '0 9 * * *', skill: 'x', enabled: true, chat: 'discord:100', creator: 'discord:member' }] };
+    const pause = edit('set routines.0.enabled false');
+    expect(decide(pause, [bound], { config })).toBeNull();
+    expect(decide(pause, [WAKE, bound], { config })).toBeNull();
+    expect(decide(pause, [from('member', '7'), bound], { config })).toBeTruthy();
+  });
+
+  test('a group longer than one read is read further back, and past the limit nobody is taken for the only one', () => {
+    for (const bytes of [600 * 1024, 9 * 1024 * 1024]) {
+      expect(setIn([from('member'), ...filler(bytes), from('op')])).toContain(RESEND);
+    }
+    expect(setIn([REPLIED, ...filler(600 * 1024), from('op')])).toBeNull();
+    // A turn of its own that is longer than the first read keeps its sender.
+    expect(setIn([from('member'), REPLIED, from('op'), ...filler(600 * 1024)])).toBeNull();
+  });
+});
+
 test('enabling Chrome password saving requires credential access', () => {
   expect(decide(edit('set browser.chrome_save_passwords true'), [from('op')])).toContain('security:credentials');
 });

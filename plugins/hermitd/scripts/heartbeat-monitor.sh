@@ -74,6 +74,9 @@ while true; do
   while [[ "$remaining" != '0' ]]; do
     read -r slice remaining < <(awk -v n="$remaining" -v m="${HEARTBEAT_MONITOR_SLICE_SECONDS:-30}" 'BEGIN { m += 0; if (m <= 0) m = 30; s = n > m ? m : n; print s, n - s }')
     sleep "$slice"
+    if [[ -n "${MONITOR_CLAUDE_PID:-}" ]] && ! kill -0 "$MONITOR_CLAUDE_PID" 2>/dev/null; then
+      exit 0
+    fi
     next_control="$(control_state)"
     [[ "$next_control" == 'stopped' ]] && exit 0
     [[ "$next_control" != "$control" ]] && break

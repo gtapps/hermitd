@@ -159,6 +159,17 @@ export function requestChat(dir: string, task: Task, entry?: BudgetEntry): strin
   return heldOn(config, policy, place, rights ?? [answerRight(task)], reaches) ? chat : null;
 }
 
+/**
+ * The chat someone asked for a job in, where a yes to it counts too when the lab sends these questions to another chat:
+ * whoever holds the right there could ask for the same job and get it. Never for a question the lab keeps on the host.
+ */
+export function jobRequestChat(dir: string, task: Task, decision: Decision): string | null {
+  if (decision.rights?.length !== 1 || decision.rights[0] !== 'job:manage' || !/^\/hermitd:job(?:\s|$)/.test(decision.resume ?? '')) return null;
+  const config = readSettledConfig(dir);
+  const policy = accessPolicy(config);
+  return Object.hasOwn(policy.send, 'operator_question') && questionChats(config, policy).length ? requestedIn(task) : null;
+}
+
 /** Whether its two sends are spent on chats where nobody may answer it any more. */
 const spentInVain = (dir: string, task: Task, decision: Decision, delivered: number, asked: string[]): boolean =>
   delivered >= 2 && !asked.some(chat => answerableIn(dir, chat, task, decision));

@@ -1888,6 +1888,15 @@ describe('task sender binding', () => {
     expectDeny(await gate(close('member'), [opener(channel('admin'))]));
   });
 
+  test('messages that opened the turn together each bind their own sender', async () => {
+    const both = [opener(channel('member')), opener(channel('admin'))];
+    for (const entries of [both, both.toReversed()]) for (const user of ['admin', 'member']) expectSilent(await gate(answer(user), entries));
+    expectDeny(await gate(answer('other'), both));
+    // Another session can post text that looks like a channel message.
+    expectDeny(await gate(answer('member'), [opener(channel('member'), { kind: 'peer' }), opener(channel('admin'))]));
+    expectDeny(await gate(answer('member'), [opener(channel('member')), { type: 'assistant', message: { content: [{ type: 'text', text: 'done' }] } }, opener(channel('admin'))]));
+  });
+
   test('a message queued mid-turn binds its sender even when the turn opened over 512 KB earlier', async () => {
     const padding = Array.from({ length: 40 }, () => ({ type: 'assistant', message: { content: [{ type: 'text', text: 'x'.repeat(20 * 1024) }] } }));
     const entries = [opener(channel('member', '200')), ...padding, queued(channel('admin'))];
@@ -2148,6 +2157,8 @@ describe('a wake carries the authority of the chat that owns its work', () => {
     return { decision: out.permissionDecision, reason: out.permissionDecisionReason };
   }
   const settingsEdit = (rest: string) => `.hermit/bin/hermitd-run settings-edit .hermit/config.json ${rest}`;
+  /** Whatever the agent wrote ends the turn before it, so the next message opens one of its own. */
+  const REPLIED = { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] } };
   const edit = async (entries: unknown[], rest: string) => (await verdict(entries, 'Bash', () => ({ command: settingsEdit(rest) }))).decision;
   const asks = async (entries: unknown[], rest: string) => (await edit(entries, rest)) === 'deny';
   const expectAsks = async (label: string, entries: unknown[], cases: Record<string, boolean>) => {
@@ -2222,12 +2233,20 @@ describe('a wake carries the authority of the chat that owns its work', () => {
       for (const opener of [mixed['two chats'], mixed['routines of two chats']]) expect(await edit(handBack(opener), 'set routines.0.enabled false')).toBe('deny');
     });
 
+    test('in work that messages from two people handed off, nobody\'s rights count', async () => {
+      for (const [first, second] of [[chat('200', 'member'), chat('100', 'primary')], [chat('100', 'primary'), chat('200', 'member')]]) {
+        for (const change of changes) expect(`${change}: ${await edit([first, ...handBack(second)], change)}`).toBe(`${change}: deny`);
+        expect(await edit([...handBack(second), first, second], changes[0])).toBe('deny');
+      }
+    });
+
     test('the next message makes the change', async () => {
+      // The agent answered the wake, so the message opens a turn of its own.
       const opener = mixed['without and with a chat'];
-      expect(await edit([opener, chat('200', 'member')], 'set monitors.0.enabled false')).toBe('silent');
-      expect(await edit([opener, chat('200', 'member')], 'set routines.0.enabled false')).toBe('silent');
-      expect(await edit([opener, chat('100', 'primary')], 'set monitors.2.enabled false')).toBe('silent');
-      expect(await edit([opener, user('stop it', { kind: 'human' })], 'set monitors.2.enabled false')).toBe('silent');
+      expect(await edit([opener, REPLIED, chat('200', 'member')], 'set monitors.0.enabled false')).toBe('silent');
+      expect(await edit([opener, REPLIED, chat('200', 'member')], 'set routines.0.enabled false')).toBe('silent');
+      expect(await edit([opener, REPLIED, chat('100', 'primary')], 'set monitors.2.enabled false')).toBe('silent');
+      expect(await edit([opener, REPLIED, user('stop it', { kind: 'human' })], 'set monitors.2.enabled false')).toBe('silent');
     });
 
     test('leaves the stop question, notices and everyday settings alone', async () => {
@@ -2450,7 +2469,7 @@ describe('a wake carries the authority of the chat that owns its work', () => {
       });
 
       test('until the next message, which has its sender\'s own rights', async () => {
-        const seen = [...armedBy(chat('200', 'member')), event('bagent1', LINE)];
+        const seen = [...armedBy(chat('200', 'member')), event('bagent1', LINE), REPLIED];
         await expectDecisions('home', [...seen, chat('100', 'primary')], { 'set routines.1.enabled false': 'silent' });
         await expectDecisions('member', [...seen, chat('200', 'member')], { 'set routines.1.enabled false': 'deny' });
       });

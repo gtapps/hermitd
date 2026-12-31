@@ -48,7 +48,7 @@ A job is something the agent looks after for someone, such as "handle our suppli
 
 ### Who can give one
 
-Giving, changing and ending a job takes the [`job:manage`](config-reference.md#access-and-delivery) right, which operators hold by default. When a member asks, the agent agrees the job with them, then asks someone who holds the right, in the same chat when one of them may answer there. With nobody named and no other chat set for questions, it waits on the computer the agent runs on, and stays there even if you name someone later, unless the member asks again. Anyone in the job's chat can pause it. Whoever paused it, or someone with the right, starts it again. When the agent paused it, anyone in the chat can.
+Giving, changing and ending a job takes the [`job:manage`](config-reference.md#access-and-delivery) right, which operators hold by default. When a member asks, the agent agrees the job with them, then asks someone who holds the right. The question goes to the chat the lab [chose for questions](access-model.md#where-a-yes-counts). It stays in the job's chat when none is chosen and one of them may answer there, or when `chat_grants` names who decides jobs in that chat. Their yes in the job's chat counts either way, unless the lab keeps questions on the host. With nobody named and no chat set for questions, it waits on the computer the agent runs on, and stays there even if you name someone later, unless the member asks again. Anyone in the job's chat can pause it. Whoever paused it, or someone with the right, starts it again. When the agent paused it, anyone in the chat can.
 
 To let a department lead decide jobs in their own chat, ask the agent or set this. A chat's list replaces the one for the whole agent, so it repeats `operators`:
 

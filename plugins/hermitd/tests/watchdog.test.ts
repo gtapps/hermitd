@@ -5526,7 +5526,7 @@ function setupCascade(): Cascade {
     notify: { operator: () => true, maintainer: () => {} },
     actions: { restart: async () => {}, nudge: async () => {}, reauth: () => 'idle' },
     restart: noRestartEffects,
-    proc: { heartbeatMonitorDead: () => true, agentAlive: () => false },
+    proc: { heartbeatMonitorDead: () => true, agentAlive: () => false, runtimeMode: () => 'tmux' },
     clock: { nowMs: () => nowMs },
     tmux: {
       alive: () => alive,
@@ -5980,11 +5980,21 @@ describe('await-upgrade', () => {
     expect(await awaitQuietRestart(root, {}, '4242')).toEqual({ status: 'ready' });
     expect(await awaitQuietRestart(root, {}, null)).toEqual({ status: 'ready' });
     expect(await awaitQuietRestart(root, {}, '1')).toEqual({ status: 'replaced' });
-    let clock = 0;
-    expect(await awaitQuietRestart(root, {}, '4242', {
-      now: () => clock, sleep: async (ms) => { clock += ms; }, quietCapMs: 30, pollMs: 15,
-      boundary: () => ({ ok: false, reason: 'worker-running' }),
-    })).toEqual({ status: 'timeout', reason: 'worker_running' });
+    const timedOut = (boot: string) => {
+      let clock = 0;
+      return awaitQuietRestart(root, {}, boot, {
+        now: () => clock, sleep: async (ms) => { clock += ms; }, quietCapMs: 30, pollMs: 15,
+        boundary: () => ({ ok: false, reason: 'worker-running' }),
+      });
+    };
+    expect(await timedOut('4242')).toEqual({ status: 'timeout', reason: 'worker_running' });
+    // Another waiter already restarted the agent, so nobody is told that it was not restarted.
+    expect(await timedOut('1')).toEqual({ status: 'replaced' });
+    // Nothing readable proves a restart, so the operator still hears about the dropped one.
+    patchRuntime(h, { session_pid: null });
+    expect(await timedOut('1')).toEqual({ status: 'timeout', reason: 'worker_running' });
+    fs.writeFileSync(path.join(root, 'state/runtime.json'), '{');
+    expect(await timedOut('1')).toEqual({ status: 'timeout', reason: 'worker_running' });
   }));
   test('an upgrade that ran without stamping drops the restart without asking the operator to restart', withHermit(async (h) => {
     const root = path.join(h.dir, '.hermit');

@@ -132,7 +132,12 @@ export type World = {
     /** Spawn hermitd-start; false when the start binary is missing. */
     start(args: string[]): boolean;
   };
-  proc: { heartbeatMonitorDead(): boolean; agentAlive(pid: unknown): boolean };
+  proc: {
+    heartbeatMonitorDead(): boolean;
+    agentAlive(pid: unknown): boolean;
+    /** The `runtime_mode` of an agent whose pids this watchdog can see. */
+    runtimeMode(): 'docker' | 'tmux';
+  };
   clock: { nowMs(): number };
   tmux: { alive(s: string): boolean; capture(s: string): string | null };
   /** The core mod's command queue: the only way this watchdog runs a command in the session. */
@@ -158,7 +163,7 @@ const REAL_WORLD: World = {
     writeRuntime: writeRuntimeJson,
     start: spawnStart,
   },
-  proc: { heartbeatMonitorDead, agentAlive: (pid) => claudeAlive(pid) },
+  proc: { heartbeatMonitorDead, agentAlive: (pid) => claudeAlive(pid), runtimeMode: () => isContainer() ? 'docker' : 'tmux' },
   clock: { nowMs: () => Date.now() },
   tmux: {
     alive: (s) => tmuxSessionAlive(s),
@@ -2277,13 +2282,18 @@ const MAINTENANCE: Decision<TickContext>[] = [
 
 async function deadSession({ world, timezone, snap }: RecoveryContext): Promise<DecisionResult> {
   const ws = readWatchdogState(world);
+  // Monitors a killed claude left behind keep the liveness files fresh for a while, so the
+  // resident's own process decides. Its pid means something only where it was recorded: from a
+  // host, a container's pid reads as gone while its agent lives.
+  const orphan = snap.liveness.state === 'orphan'
+    && (snap.runtime.runtime_mode !== world.proc.runtimeMode() || world.proc.agentAlive(snap.runtime.session_pid));
   // Any non-orphan verdict ends the orphan episode, so the next one notifies again.
-  if (snap.liveness.state !== 'orphan' && ws.orphan_notified) {
+  if (!orphan && ws.orphan_notified) {
     ws.orphan_notified = false;
     writeWatchdogState(ws, world);
   }
   if (snap.liveness.state === 'alive') return 'continue';
-  if (snap.liveness.state === 'orphan') {
+  if (orphan) {
     if (!ws.orphan_notified) {
       world.notify.operator(composeOrphanMessage(timezone));
       appendEvent('restart-aborted', 'liveness-fresh-no-tmux', world);
@@ -2755,9 +2765,7 @@ async function main(): Promise<void> {
 
 /**
  * Called by the Docker entrypoint once tmux has stayed gone past its grace, so no restart
- * is in progress. Fresh liveness then counts as dead, not orphaned, once the resident's own
- * claude process (`session_pid`) is gone, and the session takes the detected restart a
- * tick would. Helper sessions in the same folder do not count.
+ * is in progress. The session takes the detected restart a tick would.
  */
 export async function crashRestart(world: World): Promise<void> {
   if (!fs.existsSync(path.join(world.paths.hermitRoot, 'config.json'))) return;
@@ -2767,10 +2775,7 @@ export async function crashRestart(world: World): Promise<void> {
   const ctx: TickContext = { world, config, timezone };
   const snap = buildSnapshot(ctx);
   if (!snap) return;
-  const liveness = snap.liveness.state === 'orphan' && !world.proc.agentAlive(snap.runtime.session_pid)
-    ? { ...snap.liveness, state: 'dead' as const }
-    : snap.liveness;
-  await deadSession({ ...ctx, snap: { ...snap, liveness } });
+  await deadSession({ ...ctx, snap });
 }
 
 /**
@@ -2805,9 +2810,9 @@ export type QuietRestart = UpgradeReadiness | { status: 'replaced' };
 export async function awaitQuietRestart(hermitRoot: string, expected: Record<string, string>, boot: string | null,
   options: Parameters<typeof awaitUpgrade>[2] = {}): Promise<QuietRestart> {
   const ready = await awaitUpgrade(hermitRoot, expected, options);
-  if (ready.status === 'timeout') return ready;
-  const runtime = readRuntimeJson(path.join(hermitRoot, 'state'));
-  return boot !== null && String(runtime?.session_pid ?? '') !== boot ? { status: 'replaced' } : ready;
+  const pid = String(readRuntimeJson(path.join(hermitRoot, 'state'))?.session_pid ?? '');
+  // After a timeout only another recorded pid proves it: an unreadable record must not hide the dropped restart.
+  return boot !== null && pid !== boot && (pid || ready.status === 'ready') ? { status: 'replaced' } : ready;
 }
 
 /** Whether a dropped quiet restart asks the operator to restart. Not for a replaced session, and

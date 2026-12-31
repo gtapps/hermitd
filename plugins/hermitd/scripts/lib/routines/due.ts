@@ -38,6 +38,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { markDispatched } from './unfinished';
 import { maxLatenessMinutes } from './lateness';
+import { pidAlive } from '../lockfile';
 import { isPaused } from '../pause';
 import { applyGateOutcome, isHold, markHoldNotice, pauseFor, readPauses } from './failure-pause';
 import { validateCronSchedule, ROUTINE_ID_RE } from '../../validate-config';
@@ -98,6 +99,15 @@ function stamp(id: string, event: string, detail?: string): void {
   try {
     logRoutineEvent(id, event, hermitDir, 'monitor', detail);
   } catch { /* fail-open — a stamp failure must not block the routine */ }
+}
+
+/**
+ * When the claude this poll reports to died during slow work, nobody would hear the line: stop before
+ * anything is saved, so the next session's monitor finds the routine, or its hold, as it was.
+ */
+function exitIfOrphaned(): void {
+  const claudePid = Number(process.env.MONITOR_CLAUDE_PID);
+  if (claudePid && !pidAlive(claudePid)) process.exit(0);
 }
 
 // Exit early on any hard failure — always write liveness first so the doctor still
@@ -248,6 +258,7 @@ for (const routine of ordered) {
   // would re-run every poll for the whole open turn (a mail poll a minute).
   if (routine.precheck !== undefined && routine.precheck !== null) {
     const gate = runGate(routine, hermitDir, latestMatch.toISOString());
+    exitIfOrphaned();
     // A gate may legitimately take up to five minutes. Liveness is otherwise only
     // written by finish(), so without this a slow gate reads as a dead monitor and
     // earns a watchdog re-arm — a paid turn to recover from working as designed.
@@ -278,6 +289,16 @@ for (const id of Object.keys(schedule)) {
   }
 }
 
+// A send script changed: review it, and say so through the approved one. Before the schedule is
+// saved, because a review can take minutes.
+try {
+  const { reviewSendScripts } = await import('../send-script-review');
+  await reviewSendScripts(hermitDir, config, writeLiveness);
+  writeLiveness();
+} catch { /* fail-soft: sends keep the approved text */ }
+
+exitIfOrphaned();
+
 if (scheduleChanged) {
   const persisted = writeJSONAtomic(schedulePath, schedule);
   if (!persisted) {
@@ -294,13 +315,6 @@ for (const [id, event, detail] of pendingStamps) stamp(id, event, detail);
 for (const [, event, script] of pendingStamps) {
   if (event === 'gate-reviewed' && script) await announceGateApproval(hermitDir, script, config?.language);
 }
-
-// A send script changed: review it, and say so through the approved one.
-try {
-  const { reviewSendScripts } = await import('../send-script-review');
-  await reviewSendScripts(hermitDir, config, writeLiveness);
-  writeLiveness();
-} catch { /* fail-soft: sends keep the approved text */ }
 
 // A hold's notice: sent here when a script can reach the routine's chat, marked
 // sent only once its client leg lands, so a failed send retries on the next HOLD.

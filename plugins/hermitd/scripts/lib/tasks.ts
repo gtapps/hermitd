@@ -22,7 +22,7 @@ import { currentRight } from './renamed-rights';
 import { cachedParentChat, cachedThreadParent } from './channel-chats';
 import { appendEvent, respondedEvent } from './proposals/event';
 import { REVIEW_CALLS } from './learned-skills';
-import { askedIn, chosenChats, keepQuestionPrivate, lastGeneration, readDeliveryBudget, recordDecisionAttempts, requestChat, taskView } from './decisions';
+import { askedIn, chosenChats, jobRequestChat, keepQuestionPrivate, lastGeneration, readDeliveryBudget, recordDecisionAttempts, requestChat, taskView } from './decisions';
 import { readHelperJob } from './helper-job';
 import { accountFor, isAccountName } from './accounts';
 import { REPORT_ID, reportAttachments, reportSummary, type ReportDelivery } from './helper-reports';
@@ -579,12 +579,17 @@ function answerTask(dir: string, records: Task[], id: string | undefined, flags:
   if (!local) { required(flags, 'user'); checkKey(chat!); }
   const json = flag(flags, 'content');
   const reply = json === undefined ? required(flags, 'reply').toLowerCase() : '';
-  // An admin decision is answered only in a chat it was asked in, by its id or not, and on the host.
+  // An admin decision is answered only in a chat it was asked in, by its id or not, and on the host. One on a job also where someone asked for that job.
   const parent = !local && senderParent !== null ? `${parseKey(chat!).source}:${senderParent}` : null;
   const here = local ? [] : [chat!, ...(parent ? [parent] : [])];
   const asked = local ? () => [] : askedIn(dir);
-  const adminRouted = (record: Task, decision = pendingDecision(record)) => decision?.authority === 'admin'
-    && asked(record, decision).some(to => here.some(key => coversChat(to, key)));
+  const isHere = (to: string) => here.some(key => coversChat(to, key));
+  const adminRouted = (record: Task, decision = pendingDecision(record)) => {
+    if (decision?.authority !== 'admin') return false;
+    if (asked(record, decision).some(isHere)) return true;
+    const requested = jobRequestChat(dir, record, decision);
+    return requested !== null && isHere(requested);
+  };
   // A refusal names the groups that may answer, so the reply can say who to ask. A requester's question names nobody.
   const openTo = (record: Task) => decider(dir, record, flags, pendingDecision(record)!, senderParent).who;
   const refused = (record: Task) => {

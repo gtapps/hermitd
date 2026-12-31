@@ -76,6 +76,16 @@ test('chat retention upgrades preserve choices across the dense template migrati
   }
 }));
 
+test('the old default environment values go without a question, and a changed one stays', withDir(async cwd => {
+  const { dir, id, step } = fixture(cwd);
+  const run = 'settings-edit .hermit/config.json migrate drop-default-env';
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ env: { MAX_THINKING_TOKENS: '10000', CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '80', OTHER: '1' } }));
+  expect(await runScriptStep(dir, id, { ...step, id: 'hermitd@1.4.56#2', run, verify: run })).toEqual({ status: 'done' });
+  expect(JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')).env).toEqual({ CLAUDE_AUTOCOMPACT_PCT_OVERRIDE: '80', OTHER: '1' });
+  expect(pendingNotes(dir, id)).toHaveLength(1);
+  expect(scriptDisposition(cwd, { ...step, run: `${run} extra`, verify: run })).toBe('prose');
+}));
+
 test('rejects a verb outside the allowlist before executing the step', withDir(async cwd => {
   const { dir, id, pluginRoot, step } = fixture(cwd);
   await expect(runScriptStep(dir, id, { ...step, verify: 'bash arbitrary' }, pluginRoot)).rejects.toThrow('script_verb_not_allowed');

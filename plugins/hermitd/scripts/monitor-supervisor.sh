@@ -12,14 +12,16 @@ case "$LEG" in
   watches) POLLER=(bun "$SCRIPT_DIR/watch-monitor.ts" "$HERMIT_DIR") ;;
   *) exit 0 ;;
 esac
-bun "$SCRIPT_DIR/lib/proc-ancestry.ts" "$HERMIT_DIR" >/dev/null 2>&1 || exit 0
+# A killed claude leaves this process and its poller running. Both end once this pid is gone.
+MONITOR_CLAUDE_PID="$(bun "$SCRIPT_DIR/lib/proc-ancestry.ts" "$HERMIT_DIR" 2>/dev/null)" || exit 0
+export MONITOR_CLAUDE_PID
 export MONITOR_SUPERVISOR_PID=$$
 
 leg_stopped() {
   bun "$SCRIPT_DIR/lib/monitor-leg-stopped.ts" "$HERMIT_DIR" "$LEG" >/dev/null 2>&1
 }
 
-while true; do
+while kill -0 "$MONITOR_CLAUDE_PID" 2>/dev/null; do
   if leg_stopped; then
     [[ "${MONITOR_SUPERVISOR_ONCE:-}" == '1' ]] && exit 0
     # Shorter than the 10s liveness wait in start-commit / arm commit.

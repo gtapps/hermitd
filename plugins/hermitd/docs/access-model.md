@@ -91,7 +91,7 @@ If someone cannot decide, check what holds in that chat with `.hermit/bin/hermit
 
 ### Where a yes counts
 
-An approval question, such as "publish this text?", can be answered by whoever holds `answer:questions` (operators by default), and only where it was asked or on the host.
+An approval question, such as "publish this text?", can be answered by whoever holds `answer:questions` (operators by default), and only where it was asked or on the host. A question about a [job](build-your-agent.md#who-can-give-one) can also be answered in the chat where someone asked for the job, unless the lab keeps these questions on the host.
 
 The **place** is where the lab told the agent to send these questions, in `send.operator_question`: one or more chats, or the host. It is not the home chat unless the lab chose that. With several chats, each question appears in all of them where someone may answer it. The host means the terminal, or the agent's own session in the Claude app.
 

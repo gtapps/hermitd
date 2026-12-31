@@ -29,7 +29,7 @@ function fixture() {
     notify: { operator: () => true, maintainer: () => {} },
     actions: { restart: async () => {}, nudge: async () => {}, reauth: () => 'idle' },
     restart: noRestartEffects,
-    proc: { heartbeatMonitorDead: () => true, agentAlive: () => false },
+    proc: { heartbeatMonitorDead: () => true, agentAlive: () => false, runtimeMode: () => 'tmux' },
     clock: { nowMs: () => now },
     tmux: { alive: () => true, capture: () => 'pane' },
     harness: {

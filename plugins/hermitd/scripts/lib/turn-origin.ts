@@ -9,7 +9,7 @@ import { cachedParentChat } from './channel-chats';
 import { parseChannelEnvelope, type ChannelEnvelope } from './channel-envelope';
 import { readConfigOrNull } from './config-read';
 import { conversationKey, isKey } from './conversation-key';
-import { isPeerFrame, notificationKind, wakeOwners } from './trigger-source';
+import { isFramed, notificationKind, wakeOwners } from './trigger-source';
 
 type Json = any;
 
@@ -113,21 +113,27 @@ function handedBack(origin: RoutineOrigin, joined: boolean): RoutineOrigin {
  */
 function typedUnstamped(text: string, entry: Json): boolean {
   return !unattendedSession() && entry.origin === undefined && entry.sessionKind !== 'bg'
-    && !wakeOwners(text, entry) && !/^\s*<(?:task-notification|channel)[\s>]/.test(text) && !isPeerFrame(text.trim());
+    && !isFramed(text, entry);
 }
 
-/** Did anyone or anything but the one who opened the turn write into it? The same person in the same chat writing again did not. */
+/** Did anyone or anything but the one who opened the turn write into it, or open it with them? The same person in the same chat writing again did not. */
 function joinedByOthers(lines: string[], prompt: TurnPrompt, env: ChannelEnvelope | null, config: Json): Joined {
   if (!prompt.joined) return false;
-  let joined: Joined = false;
+  // Whoever wrote before the part that could be read may be the one who asked.
+  if (prompt.cut) return 'message';
+  const others = [...prompt.earlier];
   for (const line of lines.slice(prompt.index + 1)) {
     let entry: Json;
     try { entry = JSON.parse(line); } catch { continue; }
     if (entry.type === 'user' && isTurnBoundary(entry)) break;
     const late = entry.attachment;
     if (late?.type !== 'queued_command' || late.origin?.kind === 'human') continue;
-    const text = typeof late.prompt === 'string' ? late.prompt : '';
-    if (typedUnstamped(text, { ...late, sessionKind: entry.sessionKind })) continue;
+    others.push({ text: typeof late.prompt === 'string' ? late.prompt : '', origin: late.origin, sessionKind: entry.sessionKind });
+  }
+  let joined: Joined = false;
+  for (const late of others) {
+    const { text } = late;
+    if (typedUnstamped(text, late)) continue;
     const from = late.origin?.kind === 'channel' ? parseChannelEnvelope(text, config) : null;
     const same = env && from && (['sourceKey', 'chatId', 'thread', from.verifiedUserId === null ? 'userId' : 'verifiedUserId'] as const).every(key => from[key] === env[key]);
     if (late.origin?.kind === 'channel' && !same) return 'message';
@@ -160,11 +166,12 @@ function isStartTurn(tPath: string, prompt: TurnPrompt, opener: Json, dir = herm
  * monitor it came from; an event or the end of a monitor the agent armed is the turn that
  * armed it; a completion notification is the turn that dispatched the agent,
  * followed back up to `hops` times, so work a chat started keeps that chat's authority. Anything else is an unlinked wake: terminal, unproven.
- * Null when a dispatch is not in `lines`, so the caller can look again in a wider read. On the
+ * Null when a dispatch, or part of what opened the turn, is not in `lines`, so the caller can look again in a wider read. On the
  * `last` look an event with no arming call found is one of the plugin's own: a fire, or an unlinked wake like a heartbeat.
  */
 function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: number, last = false): RoutineOrigin | null {
   if (!prompt.boundaryFound) return LOST;
+  if (prompt.cut && !last) return null;
   let opener: Json;
   try { opener = JSON.parse(lines[prompt.index]); } catch {}
   const env = parseChannelEnvelope(prompt.text, config);
@@ -188,7 +195,7 @@ function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: numbe
     const request = turnPromptText(lines, tool.index);
     // Work handed back from a call that is gone reads as unlinked.
     const armed = request.boundaryFound ? originAt(lines, request, config, hops, last) ?? (last ? UNLINKED : null) : last ? LOST : null;
-    return armed && handedBack(armed.kind === 'channel' ? { ...armed, watched: true } : armed, prompt.joined);
+    return armed && handedBack(armed.kind === 'channel' ? { ...armed, watched: true } : armed, prompt.joined || prompt.earlier.length > 0);
   }
   const owners = wakeOwners(prompt.text, opener);
   // An event is from one of the plugin's own monitors only when the wider read finds no call that armed it either.
@@ -202,7 +209,7 @@ function originAt(lines: string[], prompt: TurnPrompt, config: Json, hops: numbe
   const earlier = turnPromptText(lines, at);
   if (!earlier.boundaryFound) return last ? LOST : null;
   const origin = originAt(lines, earlier, config, hops - 1, last);
-  return origin && handedBack(origin, prompt.joined);
+  return origin && handedBack(origin, prompt.joined || prompt.earlier.length > 0);
 }
 
 /** Tools whose call waits for the subagent it starts. */
@@ -258,7 +265,7 @@ export function turnConversation(payload: Json): RoutineOrigin {
     if (agent == null && !prompt.boundaryFound) return LOST;
     if (agent != null) {
       let own = launchTurn(lines, agent);
-      if (!own?.boundaryFound) {
+      if (!own?.boundaryFound || own.cut) {
         ({ lines, prompt } = readWideTurn(tPath));
         own = launchTurn(lines, agent) ?? (waitsForAgent(lines, prompt) ? prompt : null);
       }
@@ -355,6 +362,7 @@ export function turnChannelSenders(payload: Json): TurnSender[] | null {
       const env = parseChannelEnvelope(text, config);
       if (env?.userId) senders.push({ key: conversationKey(env.sourceKey, env.chatId, env.thread), user: env.userId, sender: { ...senderOf(env), alone: true } });
     };
+    for (const { text, origin } of prompt.earlier) if (origin?.kind === 'channel') add(text);
     add(prompt.text);
     for (const line of lines.slice(prompt.index + 1)) {
       let entry: Json;

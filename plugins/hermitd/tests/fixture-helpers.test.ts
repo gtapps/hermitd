@@ -71,6 +71,8 @@ describe('transcript fixtures round-trip through cc-compat', () => {
       index: 0,
       typed: false,
       joined: false,
+      earlier: [],
+      cut: false,
     });
   });
 });
