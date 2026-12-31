@@ -171,14 +171,25 @@ test('Stop cancels the open message and every one it replaced', async () => {
   expect(c.shown()).toEqual(['> A\n\nbefore Stop']);
 });
 
-test('Stop right after a follow-up cancels both', async () => {
-  const c = await chat();
-  await c.ask('A');
+test('Stop before follow-up pickup drops B and cancels A', async () => {
+  const c = await chat({ relay: false });
+  c.send('A');
+  await c.call('session/list', {});
+  expect(await c.poll(both)).toEqual(['A']);
   c.cancel();
   c.send('B');
   await c.call('session/close', { sessionId: c.sessionId });
+  expect(await c.poll(both)).toEqual(['cancelled']);
+});
+
+test('Stop after follow-up pickup blocks answers to A and B', async () => {
+  const c = await chat();
+  await c.ask('A');
+  c.cancel();
+  await c.ask('B');
+  await c.call('session/close', { sessionId: c.sessionId });
   await c.refused('A');
-  expect(c.agentGot()).not.toContain('B');
+  await c.refused('B');
   expect(c.shown()).toEqual([]);
 });
 
