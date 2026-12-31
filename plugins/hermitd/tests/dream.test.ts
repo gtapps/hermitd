@@ -162,7 +162,7 @@ describe('dream export', () => {
     expect(first.run_dir).toBeDefined();
   });
   test('unresolved memory and heartbeat-only windows', () => {
-    const f = fixture(); fs.writeFileSync(path.join(f.config, 'settings.json'), '{"autoMemoryDirectory":"custom"}');
+    const f = fixture(); fs.writeFileSync(path.join(f.config, 'settings.json'), '{"autoMemoryDirectory":"/srv/custom"}');
     expect(f.run()).toEqual({ status: 'skipped', reason: 'memory_dir_unresolved' });
     fs.writeFileSync(path.join(f.config, 'settings.json'), '{}');
     f.lines('one.jsonl', [user('HEARTBEAT_EVALUATE'), agent('heartbeat result')]);

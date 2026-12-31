@@ -119,6 +119,104 @@ describe('backup run', () => {
     }
   });
 
+  test('a missing or empty memory folder never removes the saved memory', async () => {
+    const f = fixture({ include: ['transcripts'] });
+    const source = path.join(f.configDir, 'projects', f.key);
+    fs.writeFileSync(path.join(source, 'a.jsonl'), '{}\n');
+    await run(f);
+    const saved = path.join(f.hermit, 'memory-mirror');
+    fs.rmSync(source, { recursive: true });
+    expect((await run(f)).exitCode).toBe(0);
+    expect(fs.readFileSync(path.join(saved, 'memory/MEMORY.md'), 'utf8')).toBe('- a remembered fact\n');
+    expect(trackedFiles(f.root)).toEqual(expect.arrayContaining(['.hermit/memory-mirror/memory/MEMORY.md', '.hermit/memory-mirror/a.jsonl']));
+
+    // Claude Code makes the folder, and can make the index, before it remembers something.
+    write(path.join(source, 'memory'), 'MEMORY.md', '');
+    write(path.join(source, 'memory'), '.DS_Store', 'x');
+    fs.symlinkSync(path.join(f.root, '.hermit/config.json'), path.join(source, 'memory/link.md'));
+    const elsewhere = freshDir();
+    write(elsewhere, 'other.md', 'not here\n');
+    fs.symlinkSync(elsewhere, path.join(source, 'memory/linked'));
+    expect((await run(f)).exitCode).toBe(0);
+    expect(fs.readFileSync(path.join(saved, 'memory/MEMORY.md'), 'utf8')).toBe('- a remembered fact\n');
+    fs.rmSync(path.join(source, 'memory'), { recursive: true });
+
+    // It holds something again: what went from it goes from the copy, and transcripts turned off go too.
+    write(path.join(source, 'memory'), 'new.md', 'new\n');
+    const config = path.join(f.hermit, 'config.json');
+    const value = JSON.parse(fs.readFileSync(config, 'utf8'));
+    fs.writeFileSync(config, JSON.stringify({ ...value, backup: { ...value.backup, include: [] } }));
+    await run(f);
+    expect(fs.readdirSync(saved)).toEqual(['memory']);
+    expect(fs.readdirSync(path.join(saved, 'memory'))).toEqual(['new.md']);
+  });
+
+  test('a memory folder that is itself a link is saved with its notes', async () => {
+    const f = fixture();
+    const memory = path.join(f.configDir, 'projects', f.key, 'memory');
+    const elsewhere = path.join(freshDir(), 'notes');
+    fs.renameSync(memory, elsewhere);
+    write(elsewhere, 'topics/a.md', 'a topic\n');
+    fs.symlinkSync(elsewhere, memory);
+    for (const text of ['first\n', 'second\n']) {
+      write(elsewhere, 'MEMORY.md', text);
+      expect((await run(f)).exitCode).toBe(0);
+      const saved = path.join(f.hermit, 'memory-mirror/memory');
+      expect(fs.lstatSync(saved).isDirectory()).toBe(true);
+      expect(fs.readFileSync(path.join(saved, 'MEMORY.md'), 'utf8')).toBe(text);
+      expect(trackedFiles(f.root)).toContain('.hermit/memory-mirror/memory/topics/a.md');
+    }
+    expect(fs.readFileSync(path.join(elsewhere, 'MEMORY.md'), 'utf8')).toBe('second\n');
+  });
+
+  test('a linked memory-mirror loses only the link', async () => {
+    const f = fixture();
+    const archive = freshDir();
+    write(archive, 'memory/notes.md', 'mine\n');
+    fs.symlinkSync(archive, path.join(f.hermit, 'memory-mirror'));
+    expect((await run(f)).exitCode).toBe(0);
+    expect(fs.readdirSync(path.join(archive, 'memory'))).toEqual(['notes.md']);
+    expect(trackedFiles(f.root)).toContain('.hermit/memory-mirror/memory/MEMORY.md');
+  });
+
+  test('memory a lab keeps in memory-mirror itself is never removed', async () => {
+    for (const chosen of ['', 'custom', 'memory', 'link']) {
+      const f = fixture({ include: ['transcripts'] });
+      const mirror = path.join(f.hermit, 'memory-mirror');
+      write(mirror, 'MEMORY.md', 'live\n');
+      write(mirror, 'custom/MEMORY.md', 'live\n');
+      write(mirror, 'memory/MEMORY.md', 'live\n');
+      fs.symlinkSync(path.join(mirror, 'custom'), path.join(f.root, 'linked'));
+      write(f.root, '.claude/settings.json', JSON.stringify({ autoMemoryDirectory: chosen === 'link' ? path.join(f.root, 'linked') : path.join(mirror, chosen) }));
+      expect((await run(f)).exitCode).toBe(0);
+      for (const kept of ['', 'custom', 'memory']) expect(fs.readFileSync(path.join(mirror, kept, 'MEMORY.md'), 'utf8')).toBe('live\n');
+    }
+  });
+
+  test('a chosen memory folder is never copied: Git carries one inside, and one outside is named as not saved', async () => {
+    const f = fixture();
+    await run(f);
+    const saved = path.join(f.hermit, 'memory-mirror/memory');
+    const copied = () => {
+      const newest = fs.readdirSync(copies(f)).filter(name => /^\d/.test(name)).sort().at(-1)!;
+      return fs.existsSync(path.join(copies(f), newest, 'claude-memory'));
+    };
+    expect(copied()).toBe(true);
+    const outside = freshDir();
+    write(outside, 'MEMORY.md', 'other projects\n');
+    const inside = path.join(f.root, '.hermit/memory');
+    write(inside, 'MEMORY.md', 'inside\n');
+    for (const [dir, named] of [[outside, true], [inside, false]] as const) {
+      write(f.root, '.claude/settings.json', JSON.stringify({ autoMemoryDirectory: dir }));
+      fs.rmSync(copies(f), { recursive: true });
+      expect((await run(f)).exitCode).toBe(0);
+      expect(fs.readFileSync(path.join(saved, 'MEMORY.md'), 'utf8')).toBe('- a remembered fact\n');
+      expect(copied()).toBe(false);
+      expect((JSON.parse((await run(f, 'status')).stdout).memory_not_saved ?? '').includes(outside)).toBe(named);
+    }
+    expect(trackedFiles(f.root)).toContain('.hermit/memory/MEMORY.md');
+  });
+
   test('commits agent files plus the memory mirror and pushes to the remote', async () => {
     const f = fixture();
     const res = await run(f);

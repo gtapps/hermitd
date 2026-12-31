@@ -115,6 +115,16 @@ describe('doctor memory-size check', () => {
     expect(result.detail).toContain('MEMORY.md');
   });
 
+  test('memory in a chosen folder is measured there', () => {
+    const projectRoot = freshDir();
+    fs.mkdirSync(path.join(projectRoot, '.hermit'));
+    fs.mkdirSync(path.join(projectRoot, '.claude'));
+    fs.mkdirSync(path.join(projectRoot, 'notes'));
+    fs.writeFileSync(path.join(projectRoot, '.claude/settings.local.json'), JSON.stringify({ autoMemoryDirectory: path.join(projectRoot, 'notes') }));
+    fs.writeFileSync(path.join(projectRoot, 'notes/MEMORY.md'), 'x\n'.repeat(170));
+    expect(checkMemorySize(resolvePaths(path.join(projectRoot, '.hermit'), PLUGIN_ROOT)).detail).toContain('MEMORY.md: 170 lines');
+  });
+
   test('an absent MEMORY.md with clean CLAUDE files is healthy', () => {
     const result = scenario({ claude: lines(20), local: lines(20) });
 

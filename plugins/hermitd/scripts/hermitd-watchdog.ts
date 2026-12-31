@@ -54,7 +54,7 @@ import { LOCKED, EN_MESSAGES, loadMessages, type Messages } from './lib/messages
 import { claudeStateFile, credentialsFilePath, defaultConfigDir, envAuthPresent, loginStatus, msUntilExpiry, resolveAuthMode } from './lib/setup-token';
 import { isContainer } from './lib/container';
 import { parseExpectPairs } from './lib/request-restart';
-import { launchPing } from './lib/watchdog-ping';
+import { holdPing, launchPing } from './lib/watchdog-ping';
 import { writeFileAtomic } from './lib/md-write';
 import { promptTokensOf as promptTokens, compactibleTokens, MAX_PLAUSIBLE_PROMPT_TOKENS, isOwnTurn } from './lib/context-signal';
 import { readContextSurface } from './lib/context-surface';
@@ -2759,7 +2759,11 @@ export async function tick(world: World): Promise<void> {
   if (!runtime || runtime.shutdown_requested_at || runtime.shutdown_completed_at || runtime.transition
     || !runtime.session_pid || runtime.session_pid !== snap.runtime.session_pid
     || !world.proc.agentAlive(runtime.session_pid) || !world.tmux.alive(snap.sessionName)) return;
-  launchPing(world.paths.hermitRoot, name);
+  // Chat waits behind anything but a permission prompt, as in stallQuestion. Not `pendingQuestion`: it
+  // ends after a day, and the calls would start again with the dialog still open.
+  const resident = world.registry.resident(runtime);
+  if (resident?.status === 'waiting' && resident.waitingFor !== 'permission prompt') holdPing(world.paths.hermitRoot, name);
+  else launchPing(world.paths.hermitRoot, name);
 }
 
 async function main(): Promise<void> {

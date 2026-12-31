@@ -43,6 +43,7 @@ import { overlayHooks } from './lib/settings/overlay-hooks';
 import { registerProject } from './lib/host-registry';
 import { writeFileAtomic } from './lib/md-write';
 import { repoState } from './lib/backup';
+import { memoryLocation, memoryNotSaved } from './lib/cc-compat';
 import { serverVariables } from './lib/project-servers';
 import { renderHelperPrompt, renderReportProtocol, withReportProtocol } from './lib/helper-prompt';
 import { buildResidentPrompt, resolveResumeTarget } from './lib/resident-prompt';
@@ -654,6 +655,8 @@ function writeHelperSettings(config: Json): void {
     .filter(name => plainName(name) && process.env[name]).map(name => [name, process.env[name]]));
   const helper = {
     enabledPlugins,
+    // As in the launch overlay: hermitd's own checks stay on.
+    disableAllHooks: false,
     ...(Object.keys(env).length ? { env } : {}),
     ...(waits ? {} : { permissions: { denyInsteadOfPrompting: true } }),
     ...(Object.keys(autoMode).length ? { autoMode } : {}),
@@ -1191,7 +1194,8 @@ function renderLaunchOverlay(config: Json): string | null {
   // An operator's own value in user settings wins: writing the key here would
   // silently override the hold or refuse they set for every session on the machine.
   // A project- or local-scope refuse still opts out, since that direction tightens.
-  const overlay: Json = { autoMode, env: resolveHermitEnv(config), hooks: overlayHooks(PLUGIN_ROOT) };
+  // `disableAllHooks` is set here so hermitd's own checks stay on, whatever another settings file says.
+  const overlay: Json = { autoMode, disableAllHooks: false, env: resolveHermitEnv(config), hooks: overlayHooks(PLUGIN_ROOT) };
   const style = outputStyleFor(config.voice);
   if (style !== null) overlay.outputStyle = style;
   if (!userScopeSetsInbound()) overlay.crossSessionInbound = 'accept';
@@ -1588,6 +1592,8 @@ async function main(): Promise<void> {
   // branch chosen further down.
   const bootMode = noTmuxFlag || !pyTruthy(tools.tmux) ? 'interactive' : 'tmux';
   refuseIfAnotherInstanceAlive(bootMode);
+  const memoryNote = memoryNotSaved(memoryLocation(path.resolve(path.dirname(CONFIG_PATH))));
+  if (memoryNote && config.backup?.enabled === true) console.log(`[hermit] Memory: ${memoryNote} (https://github.com/gtapps/hermitd/blob/main/plugins/hermitd/docs/backup.md#memory-in-another-folder)`);
 
   let resumeId: string | undefined;
   let promptChanged = false;

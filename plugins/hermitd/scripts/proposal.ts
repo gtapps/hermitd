@@ -6,7 +6,7 @@ import { conversationKey, isKey } from './lib/conversation-key';
 import { ownedTarget } from './lib/home-chat';
 import path from 'node:path';
 import { emit, emitJson, exitError, readStdin } from './lib/cli';
-import { pinStateDirOrExit, memoryDirFor } from './lib/cc-compat';
+import { pinStateDirOrExit, readableMemoryDir } from './lib/cc-compat';
 import { appendJsonlLine } from './lib/append-jsonl';
 import { auditConfigChange } from './lib/config-audit';
 import { writeFileAtomic } from './lib/md-write';
@@ -136,7 +136,7 @@ export function proposalDigest(root: string): Verdict {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     writeFileAtomic(file, JSON.stringify(digest) + '\n');
   } catch { return { error: 'digest_write_failed' }; }
-  return { root, memory_dir: memoryDirFor(path.dirname(root)) };
+  return { root, memory_dir: readableMemoryDir(root) };
 }
 
 const ROUTINE_REQUIRED_FIELDS = ['id', 'schedule', 'skill', 'enabled'];
