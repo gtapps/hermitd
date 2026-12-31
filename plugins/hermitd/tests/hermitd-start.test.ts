@@ -1818,6 +1818,16 @@ describe('renderLaunchOverlay', () => {
       expect(readOverlay().switchModelsOnFlag).toBe(false);
     });
 
+    test("the lab's settings are read from the config folder that config.env names", () => withPendingServer(() => {
+      const dir = path.join(tmpdir, 'lab-config');
+      settings(path.join(dir, 'settings.json'), { switchModelsOnFlag: false, enabledMcpjsonServers: ['crm'] });
+      const before = process.env.CLAUDE_CONFIG_DIR;
+      delete process.env.CLAUDE_CONFIG_DIR;
+      try { renderLaunchOverlay({ env: { CLAUDE_CONFIG_DIR: dir } }, UNATTENDED); } finally { process.env.CLAUDE_CONFIG_DIR = before; }
+      expect(readOverlay()).not.toContainKey('switchModelsOnFlag');
+      expect(readOverlay()).not.toContainKey('disabledMcpjsonServers');
+    }));
+
     test("an unapproved server is off for the launch, named with how to approve it, next to the lab's own list", () => withPendingServer(() => {
       settings('.hermit/claude-settings.json', { disabledMcpjsonServers: ['old'] });
       const { out } = captureLog(() => renderLaunchOverlay({}, UNATTENDED));

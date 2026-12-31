@@ -529,10 +529,13 @@ const LIMIT_MENU = 'rate-limit-options';
 // Mods loaded after this one whose source names the menu, so they may answer it.
 const limitMenuMods = new Set<string>();
 
-/** Whether a mod answers the usage-limit menu itself. Hooks run in load order, so this one has to step aside for it. */
+/**
+ * Whether a mod answers the usage-limit menu itself. Hooks run in load order, so this one has to step aside for it.
+ * Claude Code says which events a mod hooks but not for which commands, so its code has to name the menu.
+ */
 export async function answersLimitMenu($: EngineInterface, e: { root: string; uses: { events: readonly string[] } }): Promise<boolean> {
   if (!e.uses.events.some(event => event === 'command.run' || /[*!]/.test(event))) return false;
-  const found = await $.process.run(['grep', '-rqF', '--exclude-dir=node_modules', '--exclude-dir=types', LIMIT_MENU, e.root]).catch(() => undefined);
+  const found = await $.process.run(['grep', '-rqF', '--include=*.[jt]s', '--include=*.[jt]sx', '--include=*.[cm][jt]s', '--exclude-dir=node_modules', '--exclude-dir=types', LIMIT_MENU, e.root]).catch(() => undefined);
   return found?.exitCode === 0;
 }
 

@@ -1202,10 +1202,15 @@ function renderLaunchOverlay(config: Json, unattended?: { bypass: boolean }): st
   if (!userScopeSetsInbound()) overlay.crossSessionInbound = 'accept';
   // Leaving out --remote-control is not enough: the user's settings or Claude Code's default can still connect.
   if (remoteOff(config)) overlay.disableRemoteControl = true;
+  // `config.env` reaches this process only later in the boot, but the agent already runs with it.
+  const agentEnv = { ...process.env, ...resolveHermitEnv(config) };
+  const configDir = agentEnv.CLAUDE_CONFIG_DIR || defaultConfigDir();
   // Unset, Claude Code may ask before the switch it otherwise makes by itself.
-  if (unattended && !labSets(process.cwd(), defaultConfigDir(), 'switchModelsOnFlag')) overlay.switchModelsOnFlag = true;
+  if (unattended && !labSets(process.cwd(), configDir, 'switchModelsOnFlag')) overlay.switchModelsOnFlag = true;
   // Bypass mode starts these servers without asking, so there is no question to avoid.
-  const serversOff = unattended && !unattended.bypass ? unapprovedServers(process.cwd(), defaultConfigDir()) : [];
+  const { off: serversOff, unchecked } = unattended && !unattended.bypass
+    ? unapprovedServers(process.cwd(), configDir, agentEnv) : { off: [], unchecked: [] };
+  if (unchecked.length) console.log(`[hermit] WARNING: could not check whether these MCP servers are approved: ${unchecked.join(', ')}. If one is not, Claude Code asks about it in the terminal.`);
   if (serversOff.length) {
     overlay.disabledMcpjsonServers = serversOff;
     console.log(`[hermit] MCP servers off, because nobody approved them: ${serversOff.join(', ')}. To use one, add its name to enabledMcpjsonServers in .claude/settings.local.json, or run \`claude\` in this folder and approve it. Then restart the agent.`);
@@ -1932,6 +1937,8 @@ async function main(): Promise<void> {
       }
       releaseLock(LIFECYCLE_LOCK);
     });
+    // A person is here now, so Claude Code's own questions come back.
+    renderLaunchOverlay(config);
     execvp(cmd);
   }
 
