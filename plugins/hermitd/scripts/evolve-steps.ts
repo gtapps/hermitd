@@ -67,7 +67,7 @@ function mustAsk(argv: string[], project: string): boolean {
   if (verb === 'script-save' || verb === 'mod-install') return file !== 'pin-existing';
   if (verb !== 'settings-edit') return false;
   // They carry over what the operator had saved and never allow more than before. `ask-rules` takes back only hermitd's own rules.
-  if (['page-delivery', 'lab-access', 'browser-access', 'host-commands', 'ask-rules', 'one-behavior', 'drop-defaults', 'chat-retention', 'upkeep-notices'].some(name => argv.join(' ') === `settings-edit .hermit/config.json migrate ${name}`)) return false;
+  if (['page-delivery', 'lab-access', 'browser-access', 'host-commands', 'ask-rules', 'one-behavior', 'drop-defaults', 'drop-default-env', 'chat-retention', 'upkeep-notices'].some(name => argv.join(' ') === `settings-edit .hermit/config.json migrate ${name}`)) return false;
   if (!file || path.resolve(project, file) !== path.join(project, '.hermit', 'config.json')) throw new Error('foreign_config_file');
   const command = ['.hermit/bin/hermitd-run', ...argv].map(quotedArg).join(' ');
   return !!protectedMutation(command, project, () => ({ kind: 'unknown' }));

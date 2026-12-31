@@ -41,7 +41,7 @@ Docker updates normally check for pending Docker input changes before updating t
 
 Every agent does this on its own: when one starts with a version gap, it finishes its startup turn and runs `hermit-evolve unattended` from its own command queue. An agent started by `hermitd start` (tmux or Docker) then restarts once when quiet, so the next start runs on the migrated state. A session you launched yourself keeps running. If the agent's command queue is not loaded, the upgrade waits and `hermitd doctor` reports the gap.
 
-Update a running agent with `hermitd update`, which runs the upgrade's script steps before the restart, and restart any session that was open during the upgrade.
+Update a running agent with `hermitd update`. Before the restart it runs the upgrade's script steps up to the first one that needs the agent. The agent does the rest after the restart and asks the same questions as an upgrade at start. Restart any session that was open during the upgrade.
 
 ### Typed management commands
 

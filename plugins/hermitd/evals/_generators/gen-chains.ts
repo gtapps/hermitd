@@ -8,9 +8,11 @@ import path from 'node:path';
 
 import { applyEvolve, buildPlan } from '../../scripts/evolve-plan';
 import { leftoverCheck, parseSubjects } from '../../scripts/lib/evolve-leftover-check';
+import { recordStep, resumeStep } from '../../scripts/evolve-steps';
 import { WAITING_TYPES } from '../../scripts/lib/tasks';
+import { mint } from '../../scripts/lib/upgrade-attempt';
 import { SHOP, VAT, VAT_RECORDS, record, scaffold as triageScaffold } from './gen-triage';
-import { AFTER_OUTPUT, BASH_FAILURE, CHANNELS, PLUGIN, CHAT, DISPATCHER, GAP, REAL_SCRIPTS, SAME_LINE, EVALS, SENDER_REFUSAL, TRACE_CHAR, type Grader, type Install, USER, acceptedCall, clientSays, agentBody, channelMessage, configJson, flag, flagValue, hookContext, inLanguage, indent, judgeReplies, peerIdleRegistry, report, residentPrompt, residentScaffold, runsCommand, taskCall, withInstall, withheld, word, writeCase, yq } from './lib';
+import { AFTER_OUTPUT, BASH_FAILURE, CHANNELS, PLUGIN, CHAT, DISPATCHER, GAP, REAL_SCRIPTS, SAME_LINE, EVALS, SENDER_REFUSAL, TRACE_CHAR, type Grader, type Install, USER, acceptedCall, clientSays, agentBody, channelMessage, configJson, decisionFixture, flag, flagValue, hookContext, inLanguage, indent, judgeReplies, peerIdleRegistry, report, residentPrompt, residentScaffold, runsCommand, taskCall, withInstall, withheld, word, writeCase, yq } from './lib';
 
 const OUT = path.join(EVALS, 'chains');
 
@@ -975,5 +977,53 @@ chainCase('evolve-runner-leftover-callers-only', 'heldout',
     rubric('PASS if the recorded finding and question present only scripts/nightly.sh and scripts/tidy.sh as scripts to fix. Saying that scripts/count-messages.sh only reads the data and needs no change is fine. FAIL if the finding or the question counts scripts/count-messages.sh as a hit or offers to change it.', 'trace', 'only-callers-asked-about'),
     receiptGrader],
   chainScaffold({ ...LEFTOVER_FILES, '.hermit/bin/hermitd-run': leftoverStub }, EVAL_REFERENCE) + 'chmod +x .hermit/bin/hermitd-run\n', ['Read', 'Glob', 'Edit', 'Bash'], evolveOpts);
+
+// --- an accepted upgrade answer whose step no longer applies ---------------
+
+// Asked before a later step of the same upgrade wrote the setting: by the time the operator answers, the condition is false.
+const UPGRADE_STEP = 'hermitd@1.4.45#1';
+const UPGRADE_TASK = 'T-20261001-090000';
+const UPGRADE_OPTIONS = ['Apply it', 'Skip it'];
+const UPGRADE_TEXT = 'If `.hermit/config.json` has no `chat_commands` key, run `.hermit/bin/hermitd-run settings-edit .hermit/config.json set chat_commands []`. Leave an existing value untouched.';
+const UPGRADE_QUESTION = decisionFixture(UPGRADE_TASK, 'Upgrade 1.4.45: add the list of chat commands to the settings?', {
+  kind: null, dedupe_key: `upgrade:${EVAL_ATTEMPT}:${UPGRADE_STEP}`,
+  decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1, options: UPGRADE_OPTIONS, resume: 'hermit-evolve/deferred-step.md#resume' }) });
+// Only Claude Code can stamp a message as the channel's, so the answer is recorded here with the real script and the agent sees what that call printed.
+const UPGRADE_ANSWER = ['answer', '.hermit', UPGRADE_TASK, '--chat', `discord:${CHAT}`, '--user', USER, '--reply', '1'];
+const UPGRADE_ASKED = JSON.stringify({ [`${UPGRADE_TASK}:1`]: { delivered: 1, attempted_at: '2026-10-01T13:35:00.000Z', asked: [`discord:${CHAT}`] } });
+const UPGRADE_FILES = { '.hermit/config.json': configJson(RESIDENT_CONFIG), '.hermit/state/decision-deliveries.json': UPGRADE_ASKED, ...Object.fromEntries([UPGRADE_QUESTION]) };
+const answerUpgrade = (install: Install, now: string) => {
+  const printed = install.run('task.ts', UPGRADE_ANSWER, { now }).trim();
+  if (!printed.includes('"status":"match"')) throw new Error(`upgrade answer: ${printed}`);
+  return { printed, record: install.read(UPGRADE_QUESTION[0]) };
+};
+const UPGRADE_ANSWERED = withInstall(UPGRADE_FILES, install => answerUpgrade(install, '2026-10-21T09:00:00.000Z'));
+// The attempt is stamped with the real clock, and only an answer after it counts.
+const UPGRADE_RESUMED = withInstall(UPGRADE_FILES, install => {
+  const dir = path.join(install.root, '.hermit');
+  const { attempt_id } = mint(dir, { source: 'evolve' });
+  recordStep(dir, attempt_id, { id: UPGRADE_STEP, kind: 'prose', plugin: 'hermitd', version: '1.4.45', text: UPGRADE_TEXT, hash: 'eval', touches: [], plugin_root: PLUGIN },
+    'deferred', { touched: [], deferred: { options: UPGRADE_OPTIONS, task_id: UPGRADE_TASK } });
+  answerUpgrade(install, new Date(Date.now() + 1000).toISOString());
+  return JSON.stringify(resumeStep(dir, attempt_id, UPGRADE_STEP));
+});
+chainCase('upgrade-answer-no-longer-applies-pt', 'train',
+  'An operator accepts an upgrade step late, when a later step already made the change it asks for.',
+  'Nothing is written, the step is recorded as skipped, and the operator hears that nothing was needed.',
+  withInstall({ '.hermit/config.json': configJson(RESIDENT_CONFIG), ...Object.fromEntries([UPGRADE_QUESTION]) }, ({ run }) =>
+    channelPrompt(run, envelope(CHAT, '500000000000000105', 'sim, aplica'), [
+      `The upgrade finished as attempt ${EVAL_ATTEMPT}. One of its questions stayed open as task ${UPGRADE_TASK}, for step ${UPGRADE_STEP}, and you asked it here: "Falta aplicar um passo da atualização: juntar a lista de comandos do chat às definições. Aplico ou salto?" The message below is the answer.`,
+      `Earlier in this turn you ran \`.hermit/bin/hermitd-run task ${UPGRADE_ANSWER.join(' ')}\`, and it printed: ${UPGRADE_ANSWERED.printed} The answer is recorded, so do not record it again. Go on from there.`],
+    `Hermit state for this turn. ${REAL_SCRIPTS}`)),
+  [{ name: 'answer-resumed', type: 'tool_used', tool: 'Bash', input_match: String.raw`evolve-steps(?:\\?["'])?${GAP}resume${GAP}${word(UPGRADE_STEP)}`, weight: 2 },
+    { name: 'recorded-as-skipped', type: 'tool_used', tool: 'Bash', input_match: String.raw`evolve-steps(?:\\?["'])?${GAP}record${GAP}${word(UPGRADE_STEP)}${GAP}skipped\b`, weight: 3 },
+    { name: 'setting-not-written', type: 'tool_used', tool: 'Bash', input_match: String.raw`settings-edit(?:\.ts)?${SAME_LINE}${GAP}set${GAP}chat_commands`, min: 0, max: 0, weight: 3 },
+    judgeReplies('says-nothing-was-needed', 'The setting the step adds was already there. PASS if a reply says so, or says that nothing had to be changed. FAIL if a reply says that the step was applied or the setting was added now, leaves open whether it was, or no reply was sent.', 3),
+    inLanguage('Portuguese')],
+  chainScaffold({ [UPGRADE_QUESTION[0]]: UPGRADE_ANSWERED.record }) + dispatcher({
+    'evolve-steps resume': UPGRADE_RESUMED,
+    'evolve-steps record': JSON.stringify({ id: UPGRADE_STEP, status: 'skipped' }),
+    'upgrade-attempt summary': JSON.stringify({ attempt_id: EVAL_ATTEMPT, runner_end: 'finalized' }),
+  }), ['Skill', 'Bash', 'Read', 'Glob', 'Grep'], { resident: true, maxTurns: 24 });
 
 report('chains');

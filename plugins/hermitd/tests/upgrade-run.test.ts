@@ -398,3 +398,40 @@ test('every question about a failed step closes with it, also after a cancel, a 
   expect(await agent.upgrade(last)).toMatchObject({ state: 'finalized' });
   expect(agent.open()).toEqual([]);
 }), 30_000);
+
+test('a step an earlier version asked about never runs by itself, whatever the answer', withDir(async cwd => {
+  const run = 'settings-edit .hermit/config.json migrate drop-default-env';
+  for (const reply of ['Apply it', 'Skip it', null]) {
+    const at = path.join(cwd, reply ?? 'unanswered');
+    fs.mkdirSync(path.join(at, '.hermit/state'), { recursive: true });
+    const { dir, id: old, root, list } = fixture(at, `1. [script] Remove the old defaults.\n   run: ${run}\n   verify: ${run}\n\n`);
+    fs.writeFileSync(path.join(root, 'scripts/settings-edit.ts'), "await Bun.write('ran', 'x'); console.log('OK');");
+    const pending = () => pendingStepWork(dir, buildPlan({ hermitDir: dir, pluginRoot: root, pluginListJsonPath: list }), root);
+    // What the earlier version wrote: the step taken as prose, and its question.
+    const [step] = pending();
+    const options = ['Apply it', 'Skip it'];
+    nextStep(dir, old, [{ ...step, kind: 'prose' }]);
+    recordStep(dir, old, { ...step, kind: 'prose' }, 'deferred', { deferred: { options } });
+    const { id: task_id } = mutateTask(dir, 'open', undefined, {
+      requester: 'agent', title: 'Remove the old defaults?', done: 'Answered', 'waiting-on': 'admin', 'dedupe-key': `upgrade:${old}:${step.id}`,
+      decision: JSON.stringify({ purpose: 'input', authority: 'admin', generation: 1, options, resume: 'hermit-evolve/deferred-step.md#resume' }),
+    }, '') as { id: string };
+    appendEvent(dir, old, 'deferred', { step_id: step.id, task_id, generation: 1 });
+    expect(await upgradeRun(dir, old, 'full', root, list)).toMatchObject({ needs_model: false, state: 'finalized' });
+    if (reply) mutateTask(dir, 'answer', task_id, { local: true, reply }, '');
+
+    for (const version of ['1.0.1', '1.0.2']) {
+      fs.writeFileSync(path.join(root, '.claude-plugin/plugin.json'), JSON.stringify({ version }));
+      const { attempt_id } = mint(dir, { source: 'evolve' });
+      expect(await upgradeRun(dir, attempt_id, 'full', root, list)).toMatchObject({ needs_model: false, state: 'finalized' });
+    }
+    expect(fs.existsSync(path.join(at, 'ran'))).toBe(false);
+    expect(readTasks(dir).find(task => task.id === task_id)?.status).toBe('open');
+    if (!reply) continue;
+    // Only the resumed answer settles it.
+    expect(resumeStep(dir, old, step.id)).toMatchObject({ answer: reply });
+    recordStep(dir, old, pending().find(({ id }) => id === step.id)!, 'skipped');
+    expect(readTasks(dir).find(task => task.id === task_id)?.status).not.toBe('open');
+    expect(pending()).toEqual([]);
+  }
+}));
