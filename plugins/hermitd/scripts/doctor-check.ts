@@ -1640,6 +1640,9 @@ function checkToolGrants(p: DoctorPaths = PATHS, missing?: string[]): Json[] {
   ];
 }
 
+/** `resolveGate` reasons: the script could not be run at all, so they say nothing about one that now can. */
+const UNUSABLE_SCRIPT = new Set(['bad-config', 'outside-project', 'not-a-file', 'missing', 'not-executable']);
+
 function checkRoutinePrecheck(p: DoctorPaths = PATHS) {
   const { hermitDir, stateDir } = p;
   try {
@@ -1668,6 +1671,8 @@ function checkRoutinePrecheck(p: DoctorPaths = PATHS) {
       }
       const entry = byId.get(routine.id);
       if (!entry || entry.precheck_errors === 0) continue;
+      // Fixed since its last error: the next due time is the first evidence about this script.
+      if (UNUSABLE_SCRIPT.has(entry.last_precheck_error?.detail ?? '')) continue;
       // Deliberately NOT "did it fire": the gate fails open, so every error IS
       // followed by a wake and a `fired` — a fire count would suppress this check
       // in exactly the case it exists to catch. What counts is evidence the gate
@@ -1683,7 +1688,7 @@ function checkRoutinePrecheck(p: DoctorPaths = PATHS) {
     const fallback = monRt && monRt.mode === 'croncreate-fallback';
 
     const parts: string[] = [];
-    if (unusable.length) parts.push(`check script cannot run for ${unusable.join(', ')}, so the routine wakes the agent at every due time. Point the routine at the right script, make the script executable, or bring back an approved one with \`hermitd-run script-save restore <path>\`.`);
+    if (unusable.length) parts.push(`check script cannot run for ${unusable.join(', ')}, so the routine runs without its check and no due time is skipped. Point the routine at the right script or make the script executable. Bring back a missing approved script with \`hermitd-run script-save restore <path>\`.`);
     if (broken.length) parts.push(`gate never succeeded for ${broken.join(', ')} — every fire woke the session. Check the script from ${hermitDir}'s project root.`);
     if (parts.length) return { id: 'routine-precheck', status: 'warn', detail: `routine-precheck: ${parts.join(' ')}` };
     if (fallback) {

@@ -1726,6 +1726,15 @@ describe('doctor-check', () => {
     expect(checkById(await doctorReport(dir), 'routine-precheck').status).toBe('ok');
   }));
 
+  test('doctor-check routine-precheck: a script that never answered clears once its file is there', withDir(async (dir) => {
+    seedDoctor(dir, WITH_GATED);
+    write(hermit(dir, 'state', 'routine-metrics.jsonl'),
+      [ledgerRow('precheck-error', { detail: 'missing' }), ledgerRow('dispatched'), ledgerRow('started'), ledgerRow('fired')].join('\n') + '\n');
+    expect(checkById(await doctorReport(dir), 'routine-precheck').status).toBe('warn');
+    seedGated(dir);
+    expect(checkById(await doctorReport(dir), 'routine-precheck').status).toBe('ok');
+  }));
+
   test('doctor-check routine-precheck: a script that is not executable → warn with that reason', withDir(async (dir) => {
     seedGated(dir);
     fs.chmodSync(path.join(dir, 'tools', 'gate.sh'), 0o644);
@@ -1776,10 +1785,10 @@ describe('doctor-check', () => {
     // followed by a wake and a `fired`. Counting fires would hide a gate that has
     // never once worked behind the very wakes it failed to prevent.
     write(hermit(dir, 'state', 'routine-metrics.jsonl'),
-      [ledgerRow('precheck-error', { detail: 'not-executable' }), ledgerRow('started'), ledgerRow('fired')].join('\n') + '\n');
+      [ledgerRow('precheck-error', { detail: 'exit:1' }), ledgerRow('started'), ledgerRow('fired')].join('\n') + '\n');
     const c = checkById(await doctorReport(dir), 'routine-precheck');
     expect(c.status).toBe('warn');
-    expect(c.detail).toContain('not-executable');
+    expect(c.detail).toContain('exit:1');
   }));
 
   test('doctor-check routine-precheck: extra dispatches (wrapper skipped) count as the gate working', withDir(async (dir) => {
