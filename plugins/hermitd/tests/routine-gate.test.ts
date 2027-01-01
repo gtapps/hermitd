@@ -149,6 +149,15 @@ describe('routine gate — verdicts', () => {
     expect(readRows(dir)[0].detail).toBe('not-executable');
   }));
 
+  test('a gate whose script is gone wakes anyway, recorded as missing', withDir(async (dir) => {
+    writeConfig(dir, [ROUTINE({ precheck: 'tools/gone.sh' })]);
+    writeSchedule(dir, PRIMED);
+
+    const r = await runDue(dir);
+    expect(r.stdout.trim()).toBe('ROUTINE_DUE [hermit-routine:gated]');
+    expect(readRows(dir)[0].detail).toBe('missing');
+  }));
+
   test('a path outside the project is refused, not run', withDir(async (dir) => {
     const outside = path.join(dir, '..', 'evil.sh');
     fs.writeFileSync(outside, '#!/usr/bin/env bash\necho SKIP\n', { mode: 0o755 });
