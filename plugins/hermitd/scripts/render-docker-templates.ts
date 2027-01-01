@@ -125,6 +125,7 @@ function channelAllowlistBlock(plugins: NonNullable<Inputs['channelPlugins']>): 
 function managedCeilingBlock(ceiling: Inputs['managedCeiling']): string {
   if (ceiling === false) return '';
   const policy = JSON.stringify({
+    channelsEnabled: true, // Without it, any managed file blocks every channel on an API key login.
     permissions: {
       deny: readSeedPatterns(PLUGIN_ROOT).deny,
       ...((ceiling?.bypassLock ?? true) ? { disableBypassPermissionsMode: 'disable' } : {}),

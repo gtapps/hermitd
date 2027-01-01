@@ -68,6 +68,17 @@ test.serial('notes sent inside a question stay unreported, and then go to the te
   expect(sent).toEqual([]);
 });
 
+test.serial('notes that name protected commands are saved and sent in full', async () => {
+  const text = 'The lab no longer allows `git commit --no-verify`.\nRun `hermitd run settings-edit .hermit/config.json set channels.discord.operators \'["1"]\'`.';
+  upgrade(['lab']);
+  const saved = await runScript('upgrade-attempt.ts', { cwd: wd.dir, env, args: ['note', id, '--stdin'], stdin: JSON.stringify({ source: 'hermitd', text, maintainer_only: true }) });
+  expect(JSON.parse(saved.stdout)).not.toHaveProperty('error');
+  const pending = await runScript('upgrade-attempt.ts', { cwd: wd.dir, env, args: ['summary', id, '--pending-notes', '0'] });
+  expect(JSON.parse(pending.stdout).notes.map((note: { text: string }) => note.text)).toEqual(['NOTES', text]);
+  expect(await reported(text)).toMatchObject({ status: 'delivered', reported: true, pending: false });
+  expect(sent).toEqual([['C9', text]]);
+});
+
 test.serial('notes a chat could not take are sent again at the next start', async () => {
   upgrade(['lab'], { text: 'NOTES', host_command: true });
   down.add('C9');

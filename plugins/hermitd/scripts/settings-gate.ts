@@ -745,13 +745,17 @@ function questionKey(reason: string, config: Json): string {
   return `settings:${sha256(stable).slice(0, 12)}`;
 }
 
+/** `Bash(*...)` rules also match words a command only passes on as text. A heredoc's text is never read as a command, so a note that names one still gets through. */
+const asText = (rights: string[]): string => rights.every(right => right.startsWith('Bash(*'))
+  ? 'The one exception: if the command only passes these words as text to one of the agent\'s own scripts, such as a note or a notice, run that script again with the text on stdin in one quoted heredoc. ' : '';
+
 /**
  * Why a change is refused in a turn nobody started, and how to ask for it. The question is one decision on a task
  * record that names the rights it takes, so `task answer` checks who replies and a later wake finds it already asked.
  */
 function unattendedRefusal(payload: Json, what: string, changes: Change[], turn: RoutineOrigin): string {
   const rights = [...new Set(changes.flatMap(change => change.rights.map(right => eitherOf(right)[0])))];
-  const refused = `Refused, nothing in this command ran: ${what} (needs ${rights.join(' and ')}). No person started this turn, so nobody can approve it here, not even someone who writes while it runs. Do not retry or reword it. `;
+  const refused = `Refused, nothing in this command ran: ${what} (needs ${rights.join(' and ')}). No person started this turn, so nobody can approve it here, not even someone who writes while it runs. Do not retry or reword it. ${asText(rights)}`;
   if (agentId(payload) != null) {
     return refused + 'You are a subagent: do not ask anyone. Record the step as deferred when your instructions have a way to, otherwise report the exact change and why it is needed.';
   }
@@ -796,7 +800,7 @@ function unattendedRefusal(payload: Json, what: string, changes: Change[], turn:
 
 /** A refused host command or connected tool, in words: its own reason, or the one question that asks for it. */
 export const refusalText = (payload: Json, { rules, what, reason, standing }: HostRefusal, turn: RoutineOrigin): string =>
-  reason ?? unattendedRefusal(payload, what, [{ what, rights: rules }], turn) + (agentId(payload) == null ? standing ?? '' : '');
+  reason !== undefined ? `${reason} ${asText(rules)}`.trim() : unattendedRefusal(payload, what, [{ what, rights: rules }], turn) + (agentId(payload) == null ? standing ?? '' : '');
 
 /** Agent management scripts, and the typed commands (plus required flag, if any) that may run each. */
 const MANAGEMENT_COMMANDS: Record<string, Array<{ command: string; flag?: string }>> = {

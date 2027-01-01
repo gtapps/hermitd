@@ -159,8 +159,8 @@ export function resolveProjectScript(
     if (!fs.statSync(real).isFile()) return { kind: 'invalid', detail: 'not-a-file' };
     fs.accessSync(real, fs.constants.X_OK);
     return { kind: 'script', abs: real };
-  } catch {
-    return { kind: 'invalid', detail: 'not-executable' };
+  } catch (e: any) {
+    return { kind: 'invalid', detail: e?.code === 'ENOENT' ? 'missing' : 'not-executable' };
   }
 }
 

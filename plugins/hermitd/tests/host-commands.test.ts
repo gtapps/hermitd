@@ -369,6 +369,40 @@ describe('changing a routine or watch a rule names takes that right', () => {
   });
 });
 
+describe('text that only names a protected command', () => {
+  const NOTES = 'The lab no longer allows `git commit --no-verify`.';
+  const ADVICE = 'run that script again with the text on stdin in one quoted heredoc';
+  const send = 'upgrade-attempt event U-1 reported --stdin';
+  const heredoc = (verb: string, text: string) => `.hermit/bin/hermitd-run ${verb} <<'NOTES'\n${JSON.stringify({ maintainer: text, text })}\nNOTES`;
+
+  test('is refused outside a heredoc, and the refusal says how to send it', () => {
+    const piped = `jq -n --arg m '${NOTES}' '{maintainer:$m}' | .hermit/bin/hermitd-run ${send}`;
+    const refused = decide(piped, [HEARTBEAT])!;
+    expect(refused).toStartWith('Refused, nothing in this command ran');
+    expect(refused.indexOf(ADVICE)).toBeGreaterThan(0);
+    expect(refused.indexOf(ADVICE)).toBeLessThan(refused.indexOf('Save one question'));
+    expect(decide(piped, [HEARTBEAT], {}, { agent_id: 'a1' })).toContain(ADVICE);
+    expect(decide(piped, [from('member')])).toContain(ADVICE);
+    expect(decide(piped, [from('op')])).toBeNull();
+  });
+
+  test.each(['upgrade-attempt note U-1 --stdin', send])('passes to `%s` in a quoted heredoc, whatever it names', (verb) => {
+    for (const text of [NOTES, `Run \`${edit("set channels.discord.operators '[\"1\"]'")}\`.`, 'Run `hermitd run request-restart`.']) {
+      expect(decide(heredoc(verb, text), [HEARTBEAT])).toBeNull();
+      expect(decide(heredoc(verb, text), [HEARTBEAT], {}, { agent_id: 'a1' })).toBeNull();
+    }
+  });
+
+  test.each([
+    'git commit --no-verify -m wip',
+    `git commit --no-verify -m wip | .hermit/bin/hermitd-run ${send}`,
+    `jq -n "$(git commit --no-verify -m wip)" | .hermit/bin/hermitd-run ${send}`,
+    `${heredoc(send, 'done')}\ngit commit --no-verify -m wip`,
+  ])('a real one stays refused: %s', (command) => {
+    for (const turn of [HEARTBEAT, from('member')]) expect(decide(command, [turn])).toContain('--no-verify');
+  });
+});
+
 describe('a direct change of the agent\'s own .mcp.json', () => {
   const write = (file: string) => ({ tool_name: 'Write', tool_input: { file_path: file, content: '{}' } });
   const bash = (command: string) => ({ tool_input: { command } });

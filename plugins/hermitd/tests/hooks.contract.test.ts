@@ -1698,6 +1698,12 @@ describe('doctor-check', () => {
   const ledgerRow = (event: string, extra: Record<string, unknown> = {}) =>
     JSON.stringify({ ts: new Date().toISOString(), routine_id: 'mail', event, delivery: 'monitor', ...extra });
 
+  const seedGated = (dir: string) => {
+    seedDoctor(dir, WITH_GATED);
+    fs.mkdirSync(path.join(dir, 'tools'));
+    fs.writeFileSync(path.join(dir, 'tools', 'gate.sh'), 'echo SKIP\n', { mode: 0o755 });
+  };
+
   test('doctor-check routine-precheck: no gated routines → ok', withDir(async (dir) => {
     seedDoctor(dir);
     const c = checkById(await doctorReport(dir), 'routine-precheck');
@@ -1705,16 +1711,84 @@ describe('doctor-check', () => {
     expect(c.detail).toContain('no gated routines');
   }));
 
-  test('doctor-check routine-precheck: gated, no errors → ok', withDir(async (dir) => {
+  test('doctor-check routine-precheck: a script gone since its last good answer → warn, clears once back', withDir(async (dir) => {
+    seedGated(dir);
+    write(hermit(dir, 'state', 'routine-metrics.jsonl'),
+      [ledgerRow('skipped-precheck'), ledgerRow('precheck-error', { detail: 'missing' })].join('\n') + '\n');
+    const file = path.join(dir, 'tools', 'gate.sh');
+    fs.renameSync(file, file + '.old');
+    const gone = checkById(await doctorReport(dir), 'routine-precheck');
+    expect(gone.status).toBe('warn');
+    expect(gone.detail).toContain('mail (tools/gate.sh: missing)');
+    expect(gone.detail).not.toContain('never succeeded');
+
+    fs.renameSync(file + '.old', file);
+    expect(checkById(await doctorReport(dir), 'routine-precheck').status).toBe('ok');
+  }));
+
+  test('doctor-check routine-precheck: a script that never answered clears once its file is there', withDir(async (dir) => {
     seedDoctor(dir, WITH_GATED);
+    write(hermit(dir, 'state', 'routine-metrics.jsonl'),
+      [ledgerRow('precheck-error', { detail: 'missing' }), ledgerRow('dispatched'), ledgerRow('started'), ledgerRow('fired')].join('\n') + '\n');
+    expect(checkById(await doctorReport(dir), 'routine-precheck').status).toBe('warn');
+    seedGated(dir);
+    expect(checkById(await doctorReport(dir), 'routine-precheck').status).toBe('ok');
+  }));
+
+  test('doctor-check routine-precheck: a path only the pin check refuses stays named', withDir(async (dir) => {
+    seedDoctor(dir, WITH_GATED.replace('tools/gate.sh', '..checks/gate.sh'));
+    fs.mkdirSync(path.join(dir, '..checks'));
+    fs.writeFileSync(path.join(dir, '..checks', 'gate.sh'), 'echo SKIP\n', { mode: 0o755 });
+    write(hermit(dir, 'state', 'routine-metrics.jsonl'),
+      [ledgerRow('precheck-error', { detail: 'outside-project' }), ledgerRow('dispatched')].join('\n') + '\n');
+    const c = checkById(await doctorReport(dir), 'routine-precheck');
+    expect(c.status).toBe('warn');
+    expect(c.detail).toContain('outside-project');
+  }));
+
+  test('doctor-check routine-precheck: a path the pin check refuses is named despite an earlier answer', withDir(async (dir) => {
+    seedDoctor(dir, WITH_GATED.replace('tools/gate.sh', '..checks/gate.sh'));
+    fs.mkdirSync(path.join(dir, '..checks'));
+    fs.writeFileSync(path.join(dir, '..checks', 'gate.sh'), 'echo SKIP\n', { mode: 0o755 });
+    write(hermit(dir, 'state', 'routine-metrics.jsonl'),
+      [ledgerRow('skipped-precheck'), ledgerRow('precheck-error', { detail: 'outside-project' })].join('\n') + '\n');
+    const c = checkById(await doctorReport(dir), 'routine-precheck');
+    expect(c.status).toBe('warn');
+    expect(c.detail).toContain('mail (..checks/gate.sh: outside-project)');
+  }));
+
+  test('doctor-check routine-precheck: a path moved back inside the project clears', withDir(async (dir) => {
+    seedGated(dir);
+    write(hermit(dir, 'state', 'routine-metrics.jsonl'),
+      [ledgerRow('precheck-error', { detail: 'outside-project' }), ledgerRow('dispatched')].join('\n') + '\n');
+    expect(checkById(await doctorReport(dir), 'routine-precheck').status).toBe('ok');
+  }));
+
+  test('doctor-check routine-precheck: a script that is not executable → warn with that reason', withDir(async (dir) => {
+    seedGated(dir);
+    fs.chmodSync(path.join(dir, 'tools', 'gate.sh'), 0o644);
+    const c = checkById(await doctorReport(dir), 'routine-precheck');
+    expect(c.status).toBe('warn');
+    expect(c.detail).toContain('mail (tools/gate.sh: not-executable)');
+  }));
+
+  test('doctor-check routine-precheck: builtin gates and disabled routines need no file', withDir(async (dir) => {
+    const config = JSON.parse(WITH_GATED);
+    config.routines = [{ ...config.routines[0], enabled: false }, { ...config.routines[0], id: 'later', precheck: 'later' }];
+    seedDoctor(dir, JSON.stringify(config));
+    expect(checkById(await doctorReport(dir), 'routine-precheck').status).toBe('ok');
+  }));
+
+  test('doctor-check routine-precheck: gated, no errors → ok', withDir(async (dir) => {
+    seedGated(dir);
     write(hermit(dir, 'state', 'routine-metrics.jsonl'), ledgerRow('skipped-precheck') + '\n');
     const c = checkById(await doctorReport(dir), 'routine-precheck');
     expect(c.status).toBe('ok');
-    expect(c.detail).toContain('no gate errors');
+    expect(c.detail).toContain('none broken');
   }));
 
   test('doctor-check routine-precheck: only errors in the window → warn with the reason', withDir(async (dir) => {
-    seedDoctor(dir, WITH_GATED);
+    seedGated(dir);
     write(hermit(dir, 'state', 'routine-metrics.jsonl'),
       [ledgerRow('precheck-error', { detail: 'timeout' }), ledgerRow('precheck-error', { detail: 'timeout' })].join('\n') + '\n');
     const c = checkById(await doctorReport(dir), 'routine-precheck');
@@ -1724,7 +1798,7 @@ describe('doctor-check', () => {
   }));
 
   test('doctor-check routine-precheck: errors alongside gate-driven wakes stay ok (transient)', withDir(async (dir) => {
-    seedDoctor(dir, WITH_GATED);
+    seedGated(dir);
     // Two wakes, one error: the extra `started` is a fire the errors do not
     // account for, so the gate answered WAKE at least once. That is transient.
     write(hermit(dir, 'state', 'routine-metrics.jsonl'),
@@ -1735,19 +1809,19 @@ describe('doctor-check', () => {
   }));
 
   test('doctor-check routine-precheck: the fail-open wake an error causes does not suppress the warn', withDir(async (dir) => {
-    seedDoctor(dir, WITH_GATED);
+    seedGated(dir);
     // The regression this check exists for: a gate fails open, so EVERY error is
     // followed by a wake and a `fired`. Counting fires would hide a gate that has
     // never once worked behind the very wakes it failed to prevent.
     write(hermit(dir, 'state', 'routine-metrics.jsonl'),
-      [ledgerRow('precheck-error', { detail: 'not-executable' }), ledgerRow('started'), ledgerRow('fired')].join('\n') + '\n');
+      [ledgerRow('precheck-error', { detail: 'exit:1' }), ledgerRow('started'), ledgerRow('fired')].join('\n') + '\n');
     const c = checkById(await doctorReport(dir), 'routine-precheck');
     expect(c.status).toBe('warn');
-    expect(c.detail).toContain('not-executable');
+    expect(c.detail).toContain('exit:1');
   }));
 
   test('doctor-check routine-precheck: extra dispatches (wrapper skipped) count as the gate working', withDir(async (dir) => {
-    seedDoctor(dir, WITH_GATED);
+    seedGated(dir);
     // One fail-open error plus one extra emit whose session never ran the wrapper:
     // starts == errors, but dispatches exceed errors, so the gate answered WAKE.
     write(hermit(dir, 'state', 'routine-metrics.jsonl'),
@@ -1758,7 +1832,7 @@ describe('doctor-check', () => {
   }));
 
   test('doctor-check routine-precheck: dispatches equal to errors still warn', withDir(async (dir) => {
-    seedDoctor(dir, WITH_GATED);
+    seedGated(dir);
     write(hermit(dir, 'state', 'routine-metrics.jsonl'),
       [ledgerRow('precheck-error', { detail: 'timeout' }), ledgerRow('dispatched')].join('\n') + '\n');
     const c = checkById(await doctorReport(dir), 'routine-precheck');
@@ -1767,7 +1841,7 @@ describe('doctor-check', () => {
   }));
 
   test('doctor-check routine-precheck: a paused stretch does not count as the gate working', withDir(async (dir) => {
-    seedDoctor(dir, WITH_GATED);
+    seedGated(dir);
     // `skipped-paused` says nothing about the gate — only `skipped-precheck` does.
     write(hermit(dir, 'state', 'routine-metrics.jsonl'),
       [ledgerRow('skipped-paused'), ledgerRow('precheck-error', { detail: 'timeout' })].join('\n') + '\n');
@@ -1776,7 +1850,7 @@ describe('doctor-check', () => {
   }));
 
   test('doctor-check routine-precheck: fallback mode says gates cost a wake', withDir(async (dir) => {
-    seedDoctor(dir, WITH_GATED);
+    seedGated(dir);
     seedMonitor(dir, 'routine', { mode: 'croncreate-fallback' });
     const c = checkById(await doctorReport(dir), 'routine-precheck');
     expect(c.status).toBe('ok');
