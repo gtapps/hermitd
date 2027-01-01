@@ -1735,6 +1735,17 @@ describe('doctor-check', () => {
     expect(checkById(await doctorReport(dir), 'routine-precheck').status).toBe('ok');
   }));
 
+  test('doctor-check routine-precheck: a path only the pin check refuses stays named', withDir(async (dir) => {
+    seedDoctor(dir, WITH_GATED.replace('tools/gate.sh', '..checks/gate.sh'));
+    fs.mkdirSync(path.join(dir, '..checks'));
+    fs.writeFileSync(path.join(dir, '..checks', 'gate.sh'), 'echo SKIP\n', { mode: 0o755 });
+    write(hermit(dir, 'state', 'routine-metrics.jsonl'),
+      [ledgerRow('precheck-error', { detail: 'outside-project' }), ledgerRow('dispatched')].join('\n') + '\n');
+    const c = checkById(await doctorReport(dir), 'routine-precheck');
+    expect(c.status).toBe('warn');
+    expect(c.detail).toContain('outside-project');
+  }));
+
   test('doctor-check routine-precheck: a script that is not executable → warn with that reason', withDir(async (dir) => {
     seedGated(dir);
     fs.chmodSync(path.join(dir, 'tools', 'gate.sh'), 0o644);
@@ -1755,7 +1766,7 @@ describe('doctor-check', () => {
     write(hermit(dir, 'state', 'routine-metrics.jsonl'), ledgerRow('skipped-precheck') + '\n');
     const c = checkById(await doctorReport(dir), 'routine-precheck');
     expect(c.status).toBe('ok');
-    expect(c.detail).toContain('no gate errors');
+    expect(c.detail).toContain('none broken');
   }));
 
   test('doctor-check routine-precheck: only errors in the window → warn with the reason', withDir(async (dir) => {
