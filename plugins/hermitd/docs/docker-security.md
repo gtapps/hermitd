@@ -74,7 +74,7 @@ For Docker channel activation, run the start or restart in your own terminal as 
 
 ## Documented limitations
 
-Images carry a managed deny floor at `/etc/claude-code/managed-settings.d/hermitd-security.json`, with never-allowed seed rules and a bypass lock unless config opts into bypass. The agent can write image build inputs, and a staged change to tracked inputs requires a person's approval on the host. Protected `docker.security.managed_ceiling: false` plus a rebuild omits the drop-in. Switching to `bypassPermissions` needs `hermitd restart --build`. Organization server-managed settings can supersede the drop-in. `/status` and `claude doctor` show the active source. See the [managed deny floor](security.md#managed-deny-floor-in-docker).
+Images carry a managed deny floor at `/etc/claude-code/managed-settings.d/hermitd-security.json`, with never-allowed seed rules and a bypass lock unless config opts into bypass. It also turns on the channels the agent starts with, for API key, Team and Enterprise logins. The agent can write image build inputs, and a staged change to tracked inputs requires a person's approval on the host. Protected `docker.security.managed_ceiling: false` plus a rebuild omits the drop-in. Switching to `bypassPermissions` needs `hermitd restart --build`. Organization server-managed settings can supersede the drop-in. `/status` and `claude doctor` show the active source. See the [managed deny floor](security.md#managed-deny-floor-in-docker).
 
 The wizard makes the container *meaningfully harder to abuse*. It does not make it bulletproof. Operators should know the gaps:
 
