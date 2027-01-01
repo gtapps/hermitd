@@ -1746,6 +1746,24 @@ describe('doctor-check', () => {
     expect(c.detail).toContain('outside-project');
   }));
 
+  test('doctor-check routine-precheck: a path the pin check refuses is named despite an earlier answer', withDir(async (dir) => {
+    seedDoctor(dir, WITH_GATED.replace('tools/gate.sh', '..checks/gate.sh'));
+    fs.mkdirSync(path.join(dir, '..checks'));
+    fs.writeFileSync(path.join(dir, '..checks', 'gate.sh'), 'echo SKIP\n', { mode: 0o755 });
+    write(hermit(dir, 'state', 'routine-metrics.jsonl'),
+      [ledgerRow('skipped-precheck'), ledgerRow('precheck-error', { detail: 'outside-project' })].join('\n') + '\n');
+    const c = checkById(await doctorReport(dir), 'routine-precheck');
+    expect(c.status).toBe('warn');
+    expect(c.detail).toContain('mail (..checks/gate.sh: outside-project)');
+  }));
+
+  test('doctor-check routine-precheck: a path moved back inside the project clears', withDir(async (dir) => {
+    seedGated(dir);
+    write(hermit(dir, 'state', 'routine-metrics.jsonl'),
+      [ledgerRow('precheck-error', { detail: 'outside-project' }), ledgerRow('dispatched')].join('\n') + '\n');
+    expect(checkById(await doctorReport(dir), 'routine-precheck').status).toBe('ok');
+  }));
+
   test('doctor-check routine-precheck: a script that is not executable → warn with that reason', withDir(async (dir) => {
     seedGated(dir);
     fs.chmodSync(path.join(dir, 'tools', 'gate.sh'), 0o644);

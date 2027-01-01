@@ -43,7 +43,7 @@ import { CUSTOM_CHECK_PREFIX, runCustomChecks } from './lib/doctor-custom-checks
 import { doctorAlertsPath, readAlertState, mutateOwnedAlerts, DOCTOR_PREFIX } from './lib/alert-state';
 import { readDenials } from './lib/denial-log';
 import { readRoutineHistory } from './lib/routines/history';
-import { configuredScripts, pinState, readPins, watchEntries } from './lib/script-pins';
+import { configuredScripts, pinKey, pinState, readPins, watchEntries } from './lib/script-pins';
 import { watchHold } from './lib/script-review';
 import { watchKey } from './lib/watch-text';
 import { readMarketplace } from './lib/mod-bundle';
@@ -1640,9 +1640,8 @@ function checkToolGrants(p: DoctorPaths = PATHS, missing?: string[]): Json[] {
   ];
 }
 
-/** Errors about the file itself: they say nothing about a script that now can run. `outside-project` is left
- *  out, because the pin check (gate.ts runGate) can still give it for a path `resolveGate` accepts. */
-const UNUSABLE_SCRIPT = new Set(['bad-config', 'not-a-file', 'missing', 'not-executable']);
+/** Errors about the file itself: they say nothing about a script that now can run. */
+const UNUSABLE_SCRIPT = new Set(['bad-config', 'outside-project', 'not-a-file', 'missing', 'not-executable']);
 
 function checkRoutinePrecheck(p: DoctorPaths = PATHS) {
   const { hermitDir, stateDir } = p;
@@ -1666,8 +1665,10 @@ function checkRoutinePrecheck(p: DoctorPaths = PATHS) {
       // The file itself first: a script that answered last week and is gone today
       // still has good rows in the window.
       const gate = resolveGate(routine.precheck, projectRoot);
-      if (gate.kind === 'invalid') {
-        unusable.push(`${routine.id} (${String(routine.precheck).trim()}: ${gate.detail})`);
+      const problem = gate.kind === 'invalid' ? gate.detail
+        : gate.kind === 'script' && !pinKey(hermitDir, String(routine.precheck)) ? 'outside-project' : null;
+      if (problem) {
+        unusable.push(`${routine.id} (${String(routine.precheck).trim()}: ${problem})`);
         continue;
       }
       const entry = byId.get(routine.id);
