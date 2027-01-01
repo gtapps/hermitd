@@ -69,7 +69,7 @@ import { handbackWatched, linkHost, linkReach, linkRoute } from './lib/browser-l
 import { heartbeatHealth } from './lib/heartbeat/monitor-cmd';
 import { effectiveHeartbeatMode } from './lib/heartbeat/control';
 import { readBootId } from './lib/routines/registry';
-import { resolveGate } from './lib/routines/gate';
+import { projectRootOf, resolveGate } from './lib/routines/gate';
 import { probeDeclaredCredentials, strayTokenNote, chromeAuthNote } from './lib/credential-probe';
 import { CONTAINER_SOCKET, isEnabled as connectorEnabled, socketPath as connectorSocketPath, socketStatus, storeDir as connectorStore } from './lib/connector';
 
@@ -1655,8 +1655,17 @@ function checkRoutinePrecheck(p: DoctorPaths = PATHS) {
 
     const history = readRoutineHistory(path.join(stateDir, 'routine-metrics.jsonl'), 14);
     const byId = new Map(history.routines.map((r) => [r.id, r]));
+    const projectRoot = projectRootOf(hermitDir);
+    const unusable: string[] = [];
     const broken: string[] = [];
     for (const routine of gated) {
+      // The file itself first: a script that answered last week and is gone today
+      // still has good rows in the window.
+      const gate = resolveGate(routine.precheck, projectRoot);
+      if (gate.kind === 'invalid') {
+        unusable.push(`${routine.id} (${String(routine.precheck).trim()}: ${gate.detail})`);
+        continue;
+      }
       const entry = byId.get(routine.id);
       if (!entry || entry.precheck_errors === 0) continue;
       // Deliberately NOT "did it fire": the gate fails open, so every error IS
@@ -1673,13 +1682,10 @@ function checkRoutinePrecheck(p: DoctorPaths = PATHS) {
     try { monRt = JSON.parse(fs.readFileSync(path.join(stateDir, 'routine-monitor.runtime.json'), 'utf-8')); } catch { /* absent */ }
     const fallback = monRt && monRt.mode === 'croncreate-fallback';
 
-    if (broken.length) {
-      return {
-        id: 'routine-precheck',
-        status: 'warn',
-        detail: `routine-precheck: gate never succeeded for ${broken.join(', ')} — every fire woke the session. Check the script from ${hermitDir}'s project root.`,
-      };
-    }
+    const parts: string[] = [];
+    if (unusable.length) parts.push(`check script cannot run for ${unusable.join(', ')}, so the routine wakes the agent at every due time. Point the routine at the right script, make the script executable, or bring back an approved one with \`hermitd-run script-save restore <path>\`.`);
+    if (broken.length) parts.push(`gate never succeeded for ${broken.join(', ')} — every fire woke the session. Check the script from ${hermitDir}'s project root.`);
+    if (parts.length) return { id: 'routine-precheck', status: 'warn', detail: `routine-precheck: ${parts.join(' ')}` };
     if (fallback) {
       return {
         id: 'routine-precheck',

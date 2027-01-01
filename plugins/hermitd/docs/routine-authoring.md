@@ -97,7 +97,7 @@ produce a report.
    skip still counts as a run in `routines.ts health`. `WAKE`, a non-zero exit, unparseable output,
    or the timeout (`precheck_timeout_s`, default 30s, max 300) all fire the routine exactly as an
    ungated one would; a failure stamps `precheck-error` with the reason, and the `routine-precheck`
-   doctor check surfaces a gate that has never succeeded. Four builtins ship: `"precheck": "reflect"` (cadence), `"precheck": "doctor"` (findings owed to the operator), `"precheck": "later"` (due claims or open records with results and checks), and `"precheck": "dream"` (eligible transcripts after two idle hours).
+   doctor check names a gate whose script is missing or cannot run, and one that has never succeeded. Four builtins ship: `"precheck": "reflect"` (cadence), `"precheck": "doctor"` (findings owed to the operator), `"precheck": "later"` (due claims or open records with results and checks), and `"precheck": "dream"` (eligible transcripts after two idle hours).
 
    Rules for the script: **verdict only** — nothing it prints reaches the session, so a gate that
    found work hands nothing over; the skill re-queries its own source using the `ROUTINE_LAST_FIRED`
@@ -343,7 +343,7 @@ new=$(find "$f" -newer "$ref"); rm -f "$ref"
 
 The gate gets no timezone, so set `tz` to the agent's `config.timezone`, the zone `{date}` resolves in. It compares times with `touch` and `find` rather than GNU-only `date -d` and `stat -c`, so it runs on Linux and macOS; a gate that cannot read the time wakes, like any broken gate.
 
-Install the chain in this order: A's `expect_artifact`, B's `precheck`, the gate script with `script-save gate`, then B's window. A `precheck` whose script is missing counts as a broken gate and wakes B at every due time, so when the gate cannot be saved, unset the `precheck` and any `expect_artifact` just added (one A already declared stays) and leave B's schedule as it was. An A whose skill may write its file and still fail is not ready to chain: change its skill first. A B that already has its own `precheck` has one gate only: combine both checks in one script by hand rather than replacing it.
+Install the chain in this order: A's `expect_artifact`, B's `precheck`, the gate script with `script-save gate`, then B's window. A `precheck` whose script is missing counts as a broken gate and wakes B at every due time until someone fixes it (the doctor names it), so when the gate cannot be saved, unset the `precheck` and any `expect_artifact` just added (one A already declared stays) and leave B's schedule as it was. An A whose skill may write its file and still fail is not ready to chain: change its skill first. A B that already has its own `precheck` has one gate only: combine both checks in one script by hand rather than replacing it.
 
 - **Never only A's minute.** All routines due in the same poll run their prechecks before any of them starts, so a B due with A always sees the old file. A `SKIP` consumes that occurrence; B does not retry until its next scheduled time.
 - **Upstream trouble needs no extra wiring.** When A fails before writing, is paused, is held or is skipped as late, its file does not change and B keeps skipping. If the operator should hear that B is waiting, B's gate can print `HOLD <code>` with a [`hold_notes`](#the-conversion-checklist) entry instead, for example once the window's last check still finds no file.
