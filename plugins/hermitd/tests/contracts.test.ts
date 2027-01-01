@@ -1686,6 +1686,8 @@ describe('hermit-evolve delegation contract', () => {
     expect(skill).toContain('After `status: "relay"`, once all those replies went out, run the command again without `maintainer`.');
     expect(skill).toContain('the notes are sent again at the next start');
     expect(skill).toContain('For `partial`, send no receipt notes and record no `reported`');
+    for (const verb of ['note', 'defer', 'finding']) expect(agent).toContain(`upgrade-attempt ${verb} <id> --stdin`);
+    expect(skill).toContain('in one quoted heredoc');
     expect(agent).toContain('maintainer_only: true');
     expect(skill).not.toContain('lost-report.md');
   });

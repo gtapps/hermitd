@@ -28,7 +28,7 @@ Read the plan's `changelog_slice`. It already contains only the entries in `(fro
 
 ### 2b. Execute version migrations
 
-Use `evolve-steps next` to claim the next prose instruction. Execute only the claimed instruction and write only the listed touches. Use settings-edit for config changes. Record the outcome with `evolve-steps record`. For a choice without a safe default, record it as deferred with the original instruction and options. The coordinator handles script instructions and operator-only notes.
+Use `evolve-steps next` to claim the next prose instruction. Execute only the claimed instruction and write only the listed touches. Use settings-edit for config changes. Record the outcome with `evolve-steps record`. For a choice without a safe default, record it as deferred with what is still to be done and under which condition, in words, and the options. The coordinator handles script instructions and operator-only notes.
 
 
 ### 3–4. Config defaults
