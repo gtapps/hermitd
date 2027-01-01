@@ -138,6 +138,32 @@ describe('HOLD: gate verdict', () => {
   }));
 });
 
+describe('HOLD: the weekly report example in docs/routine-authoring.md', () => {
+  test('missing notes send one notice, late notes wake the run, a draft skips', withDir(async dir => {
+    const doc = fs.readFileSync(path.join(import.meta.dir, '../docs/routine-authoring.md'), 'utf-8').split('## Weekly report precheck')[1].split('\n## ')[0];
+    const routine = { ...JSON.parse(doc.match(/```json\n(.+)\n```/)![1]), enabled: true };
+    const script = doc.match(/<<'SH'\n([\s\S]+?\n)SH\n/)![1];
+    setup(dir, { routine });
+    fs.writeFileSync(hermit(dir, 'state', 'routine-schedule.json'), JSON.stringify({ [routine.id]: { last_consumed_mark: '2026-07-17T08:00:00.000Z' } }));
+    fs.writeFileSync(path.join(dir, routine.precheck), script, { mode: 0o755 });
+    pinFixtureScript(dir, routine.precheck);
+    fs.mkdirSync(path.join(dir, 'reports'));
+    const friday = async (time: string) => (await due(dir, { HERMIT_NOW: `2026-07-17T${time}:30Z` })).stdout;
+
+    expect(await friday('09:00')).toBe('');
+    expect(await friday('09:30')).toBe('');
+    fs.writeFileSync(path.join(dir, 'reports/ready.md'), 'Import complete.');
+    expect(await friday('16:30')).toContain(`[hermit-routine:${routine.id}]`);
+    fs.writeFileSync(path.join(dir, 'reports/draft.md'), 'Draft.');
+    // 17:00 is past the last check, so the draft is tried on the next Friday.
+    expect(await friday('17:00')).toBe('');
+    expect((await due(dir, { HERMIT_NOW: '2026-07-24T09:00:30Z' })).stdout).toBe('');
+
+    expect(rows(dir).map(r => r.event).filter(e => e !== 'skipped-late')).toEqual(['held', 'skipped-held', 'released', 'dispatched', 'skipped-precheck']);
+    expect(sent(dir).split(routine.hold_notes.notes_missing).length).toBe(2);
+  }));
+});
+
 describe('HOLD: lifting and errors', () => {
   test('SKIP lifts the hold and consumes; WAKE lifts and wakes', withDir(async dir => {
     setup(dir);
