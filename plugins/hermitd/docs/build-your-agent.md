@@ -36,7 +36,7 @@ Put the agreed language in the skill if it differs from the agent's usual langua
 2. [Add and test the precheck](routine-authoring.md#weekly-report-precheck). Keep the routine disabled until the operator accepts the trial. A manual skill run tests drafting only.
 3. Hand over the skill and file paths, schedule and zone, who can see routine notices, what you verified and whether a scheduled run has actually succeeded. To stop future runs, disable `client-report` in `/hermitd:hermit-settings routines`.
 
-For each new week, the operator archives the old notes first, then the reviewed draft, and places the finished notes at `reports/ready.md` before Friday's check. Leaving the draft in place blocks another draft. Late notes wait for the next check unless the operator runs `/client-report` directly.
+For each new week, the operator archives the old notes first, then the reviewed draft, and places the finished notes at `reports/ready.md` before Friday's first check. Leaving the draft in place blocks another draft. If the notes are missing at a Friday check, the agent says once that the report is waiting for them. Notes that arrive by the last check (16:30 in the example) start the run at the next check. Later ones wait until the next Friday unless the operator runs `/client-report` directly. Archive only after Friday's last check: with both files gone, an earlier check reads the notes as missing.
 
 ---
 

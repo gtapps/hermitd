@@ -6,10 +6,10 @@ For a new routine, start with an installed skill and a [schedule](config-referen
 
 ## Weekly report precheck
 
-For the [weekly client report](build-your-agent.md#weekly-client-report), use `/hermitd:hermit-settings routines` to add this single entry after installing the skill. Friday at 09:00 uses the agent's configured time zone. From chat, use the intended review chat because it will own the routine and receive its notices.
+For the [weekly client report](build-your-agent.md#weekly-client-report), use `/hermitd:hermit-settings routines` to add this single entry after installing the skill. It checks every 30 minutes on Friday from 09:00 to 16:30, in the agent's configured time zone. From chat, use the intended review chat because it will own the routine and receive its notices.
 
 ```json
-{"id":"client-report","schedule":"0 9 * * 5","skill":"client-report","enabled":false,"precheck":"tools/client-report.sh"}
+{"id":"client-report","schedule":"*/30 9-16 * * 5","skill":"client-report","enabled":false,"precheck":"tools/client-report.sh","hold_notes":{"notes_missing":"The report is waiting for the finished notes."}}
 ```
 
 Check that the script path is unused. Once the entry names it, save the gate from the project root.
@@ -17,15 +17,17 @@ Check that the script path is unused. Once the entry names it, save the gate fro
 ```sh
 .hermit/bin/hermitd-run script-save gate client-report --script-stdin <<'SH'
 #!/bin/sh
-if [ -s reports/ready.md ] && [ ! -e reports/draft.md ]; then
+if [ -e reports/draft.md ]; then
+  echo SKIP
+elif [ -s reports/ready.md ]; then
   echo WAKE
 else
-  echo SKIP
+  echo "HOLD notes_missing"
 fi
 SH
 ```
 
-Run `tools/client-report.sh` from the test project root with no notes (`SKIP`), finished notes alone (`WAKE`) and a draft alongside them (`SKIP`). The gate only decides whether to wake. The skill checks again because files can change and a [gate error can still wake the agent](#the-conversion-checklist).
+Run `tools/client-report.sh` from the test project root with no notes (`HOLD notes_missing`), finished notes alone (`WAKE`) and a draft alongside them (`SKIP`). If the notes are missing on Friday, the review chat gets [one notice](#the-conversion-checklist), and the report runs at the next check after they arrive. The gate only decides whether to wake. The skill checks again because files can change and a [gate error can still wake the agent](#the-conversion-checklist).
 
 After the trial, enable the approved routine through settings. Check `/hermitd:hermit-routines list` for the entry and `/hermitd:hermit-routines status` for the monitor or fallback registrations. Verify the draft after the first eligible Friday and [hand over the weekly process](build-your-agent.md#verify-and-hand-over).
 
@@ -116,13 +118,14 @@ produce a report.
    wake: same behavior, no token saving.
 
    **`HOLD <code>` holds a routine that is blocked on something only a person can fix.** SKIP
-   means "nothing to do this time"; HOLD means "this will keep failing until someone fixes it",
-   for example a CLI whose token check fails. The first HOLD consumes the fire without a wake,
+   means there was nothing to do; HOLD means a person must act, for example when a CLI's token
+   check fails or input that should be there is missing. The first HOLD consumes the fire without a wake,
    sends one notice to the routine's chat (its `chat`, else the home chat), and stamps `held`.
    Later fires still run the precheck: HOLD again is consumed silently as `skipped-held`, and
    the first SKIP or WAKE lifts the hold (`released`) and carries on as usual. While held, a
    precheck that errors keeps the hold instead of waking. A precheck that can no longer be found
    or run lifts it and wakes. A hold never counts toward `max_consecutive_failures`.
+   A hold sends one notice until it lifts, so one that lasts into the next week is not announced again.
 
    The notice never carries the script's output. `<code>` is a snake_case token that counts only
    when it is a key of the routine's `hold_notes`; the notice then says the routine is on hold,
