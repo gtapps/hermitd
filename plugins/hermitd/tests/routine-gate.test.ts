@@ -642,17 +642,26 @@ describe('dream builtin', () => {
     expect(readRows(root).map(r => r.event)).toEqual(['dispatched']);
   }));
 
-  for (const schedule of ['0 1 * * *', '0 1 * * 3']) {
+  for (const schedule of ['0 1 * * *', '0 1 * * 3', '0 1,7,13,19 * * *']) {
     test(`an agent that is never quiet runs it after 23 hours (${schedule})`, withDir(async (root) => {
       const f = dreamRoutine(root, undefined, schedule);
       f.active(0);
       expect(await f.due('2026-07-15T01:00')).toBe('');
-      f.waitedUntil('2026-07-15T23:57');
-      expect(await f.due('2026-07-15T23:58')).toBe('');
-      expect(await f.due('2026-07-15T23:59')).toBe(WOKEN);
+      f.waitedUntil('2026-07-15T23:58');
+      expect(await f.due('2026-07-15T23:59')).toBe('');
+      expect(await f.due('2026-07-16T00:00')).toBe(WOKEN);
       expect(readRows(root).map(r => r.event)).toEqual(['dispatched']);
     }));
   }
+
+  test('a cursor left behind by downtime does not use up the wait', withDir(async (root) => {
+    const f = dreamRoutine(root);
+    writeSchedule(root, { gated: { last_consumed_mark: '2026-07-14T01:10:00.000Z' } });
+    f.active(0);
+    expect(await f.due('2026-07-15T01:05')).toBe('');
+    expect(await f.due('2026-07-15T01:06')).toBe('');
+    expect(readRows(root)).toEqual([]);
+  }));
 
   test('downtime past the lateness limit while waiting ends the night as skipped-late', withDir(async (root) => {
     const f = dreamRoutine(root);

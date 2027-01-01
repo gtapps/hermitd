@@ -265,9 +265,11 @@ for (const routine of ordered) {
     // written by finish(), so without this a slow gate reads as a dead monitor and
     // earns a watchdog re-arm — a paid turn to recover from working as designed.
     writeLiveness();
-    // The cursor stays put while waiting. Past the limit a wait proceeds like a WAKE.
-    if (gate.verdict === 'wait' && nowMinute.getTime() - cursor.getTime() < MAX_WAIT_MS) {
-      schedule[id] = { ...entry, held_at: nowMinute.toISOString() };
+    // A wait counts from the minute before its occurrence, kept as the cursor: one left behind by
+    // downtime would end the wait at once. Past the limit a wait proceeds like a WAKE.
+    const waitFrom = isNaN(heldAt) ? latestMatch.getTime() - MINUTE_MS : cursor.getTime();
+    if (gate.verdict === 'wait' && nowMinute.getTime() - waitFrom <= MAX_WAIT_MS) {
+      schedule[id] = { last_consumed_mark: new Date(waitFrom).toISOString(), held_at: nowMinute.toISOString() };
       scheduleChanged = true;
       continue;
     }
