@@ -554,13 +554,13 @@ export function exportDream(dir: string, now = Date.now()): Json {
     estimated_cost_usd: round4(fixed + est_tokens * rate), max_budget_usd, pending };
 }
 
-export function dreamGate(dir: string, now = Date.now()): 'SKIP' | 'WAKE' {
+export function dreamGate(dir: string, now = Date.now()): 'SKIP' | 'WAKE' | 'WAIT' {
   const value = state(dir, now);
   if (active(value, now) || !resolvedMemoryDir(dir)) return 'SKIP';
   let action: Json;
   try { action = readJson(path.join(dir, 'state/last-operator-action.json')); }
   catch (error: any) { if (error.code !== 'ENOENT') throw error; }
-  if (action?.at && now - Date.parse(action.at) < 2 * HOUR) return 'SKIP';
+  if (action?.at && now - Date.parse(action.at) < 2 * HOUR) return 'WAIT';
   return eligibleEntries(dir, value.window_start, new Date(now).toISOString()).entries.length ? 'WAKE' : 'SKIP';
 }
 

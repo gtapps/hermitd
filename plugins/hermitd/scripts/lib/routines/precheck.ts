@@ -115,7 +115,9 @@ async function checkGate(routine: Json | null, pause: RoutinePause | null): Prom
     return cached.reflect && typeof cached.reflect === 'object' ? cached.reflect : null;
   }
 
-  const gate = runGate(routine, HERMIT_ROOT, consumedMark() || utcISOStamp());
+  const answer = runGate(routine, HERMIT_ROOT, consumedMark() || utcISOStamp());
+  // Nothing asks again in fallback mode, so a wait is a skip.
+  const gate = answer.verdict === 'wait' ? { ...answer, verdict: 'skip' as const } : answer;
   const outcome = applyGateOutcome(HERMIT_ROOT, routine, pause, gate, 'cron-create');
   for (const { event, detail } of outcome.events) stamp(event, detail);
   // A skip exits the process, so announce the approval before either skip path.

@@ -97,7 +97,7 @@ produce a report.
    skip still counts as a run in `routines.ts health`. `WAKE`, a non-zero exit, unparseable output,
    or the timeout (`precheck_timeout_s`, default 30s, max 300) all fire the routine exactly as an
    ungated one would; a failure stamps `precheck-error` with the reason, and the `routine-precheck`
-   doctor check names a gate whose script is missing or cannot run, and one that has never succeeded. Four builtins ship: `"precheck": "reflect"` (cadence), `"precheck": "doctor"` (findings owed to the operator), `"precheck": "later"` (due claims or open records with results and checks), and `"precheck": "dream"` (eligible transcripts after two idle hours).
+   doctor check names a gate whose script is missing or cannot run, and one that has never succeeded. Four builtins ship: `"precheck": "reflect"` (cadence), `"precheck": "doctor"` (findings owed to the operator), `"precheck": "later"` (due claims or open records with results and checks), and `"precheck": "dream"` (eligible transcripts after two idle hours; while people are writing it waits, for up to 23 hours, then runs once no operator turn is open). After long downtime the 23 hours can already be used up, and a weekly dream is skipped that week when operator turns stay open from hour 23 to hour 24.
 
    Rules for the script: **verdict only** — nothing it prints reaches the session, so a gate that
    found work hands nothing over; the skill re-queries its own source using the `ROUTINE_LAST_FIRED`

@@ -13,6 +13,7 @@ import path from 'node:path';
 
 import { killedMeanwhile, runScript, processRunning } from './helpers/run';
 import { verdictLine } from '../scripts/doctor-check';
+import { transcriptDirFor } from '../scripts/lib/cc-compat';
 import { setupWorkdir, type Workdir } from './helpers/workdir';
 import { validatePrecheckValue, validatePrecheckTimeout, resolveGate, resolveProjectScript } from '../scripts/lib/routines/gate';
 import { pinFixtureScript } from './helpers/script-pins';
@@ -584,18 +585,21 @@ test('project scripts reject a symlink outside the project', withDir((dir) => {
 }));
 
 describe('dream builtin', () => {
+  /** The Git folder and settings files the memory lookup reads. */
+  function seedProject(root: string, config: string) {
+    fs.mkdirSync(path.join(root, '.git'));
+    for (const file of [path.join(config, 'settings.json'), path.join(root, '.claude/settings.json'), path.join(root, '.claude/settings.local.json'), hermit(root, 'claude-settings.json')]) {
+      fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, '{}');
+    }
+  }
   test('name resolves as a builtin', () => {
     expect(validatePrecheckValue('dream')).toBeNull();
     expect(resolveGate('dream', '/tmp')).toEqual({ kind: 'builtin', name: 'dream' });
   });
-  test('heartbeat skips, recent operator skips, idle evidence wakes', withDir(async (root) => {
+  test('heartbeat skips, recent operator waits, idle evidence wakes', withDir(async (root) => {
     const { dreamGate } = await import('../scripts/dream');
-    const { transcriptDirFor } = await import('../scripts/lib/cc-compat');
     const dir = hermit(root), config = path.join(root, 'cc');
-    fs.mkdirSync(path.join(root, '.git'));
-    for (const file of [path.join(config, 'settings.json'), path.join(root, '.claude/settings.json'), path.join(root, '.claude/settings.local.json'), path.join(dir, 'claude-settings.json')]) {
-      fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, '{}');
-    }
+    seedProject(root, config);
     const previous = process.env.CLAUDE_CONFIG_DIR;
     const previousName = process.env.CLAUDE_CODE_PROJECT_DIR_NAME;
     process.env.CLAUDE_CONFIG_DIR = config; delete process.env.CLAUDE_CODE_PROJECT_DIR_NAME;
@@ -606,12 +610,99 @@ describe('dream builtin', () => {
       input('HEARTBEAT_EVALUATE'); expect(dreamGate(dir, now)).toBe('SKIP');
       input('durable fact');
       fs.writeFileSync(path.join(dir, 'state/last-operator-action.json'), JSON.stringify({ at: new Date(now - 3_600_000).toISOString() }));
-      expect(dreamGate(dir, now)).toBe('SKIP');
+      expect(dreamGate(dir, now)).toBe('WAIT');
       fs.writeFileSync(path.join(dir, 'state/last-operator-action.json'), JSON.stringify({ at: new Date(now - 3 * 3_600_000).toISOString() }));
       expect(dreamGate(dir, now)).toBe('WAKE');
     } finally {
       if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = previous;
       if (previousName === undefined) delete process.env.CLAUDE_CODE_PROJECT_DIR_NAME; else process.env.CLAUDE_CODE_PROJECT_DIR_NAME = previousName;
     }
+  }));
+
+  /** A dream routine due at 01:00 with one transcript line; `active` sets how long ago someone wrote. */
+  function dreamRoutine(root: string, text = 'durable fact', schedule = '0 1 * * *') {
+    const config = path.join(root, 'cc'), transcripts = transcriptDirFor(root, config);
+    seedProject(root, config);
+    fs.mkdirSync(transcripts, { recursive: true });
+    fs.writeFileSync(path.join(transcripts, 'one.jsonl'), JSON.stringify({ type: 'user', timestamp: new Date(Date.now() - 1000).toISOString(), message: { content: text } }) + '\n');
+    writeConfig(root, [ROUTINE({ schedule, precheck: 'dream' })]);
+    writeSchedule(root, { gated: { last_consumed_mark: '2026-07-15T00:59:00.000Z' } });
+    const env = { CLAUDE_CONFIG_DIR: config, CLAUDE_CODE_PROJECT_DIR_NAME: '' };
+    return {
+      env,
+      active: (hoursAgo: number) => fs.writeFileSync(hermit(root, 'state', 'last-operator-action.json'),
+        JSON.stringify({ at: new Date(Date.now() - hoursAgo * 3_600_000).toISOString() })),
+      due: async (now: string) => (await runDue(root, `${now}:00Z`, env)).stdout.trim(),
+      /** As if every poll up to `at` had seen the routine waiting. */
+      waitedUntil: (at: string) => writeSchedule(root, { gated: { ...readSchedule(root).gated, held_at: `${at}:00.000Z` } }),
+    };
+  }
+  const WOKEN = 'ROUTINE_DUE [hermit-routine:gated]';
+
+  test('late messages delay the run until the agent is quiet, then it runs once', withDir(async (root) => {
+    const f = dreamRoutine(root);
+    f.active(1);
+    for (const at of ['01:00', '01:45', '02:30']) expect(await f.due(`2026-07-15T${at}`)).toBe('');
+    expect(readRows(root)).toEqual([]);
+    expect(readSchedule(root).gated).toEqual({ last_consumed_mark: '2026-07-15T00:59:00.000Z', held_at: '2026-07-15T02:30:00.000Z' });
+    f.active(3);
+    expect(await f.due('2026-07-15T03:00')).toBe(WOKEN);
+    expect(await f.due('2026-07-15T03:01')).toBe('');
+    expect(readRows(root).map(r => r.event)).toEqual(['dispatched']);
+  }));
+
+  for (const schedule of ['0 1 * * *', '0 1 * * 3', '0 1,7,13,19 * * *']) {
+    test(`an agent that is never quiet runs it after 23 hours (${schedule})`, withDir(async (root) => {
+      const f = dreamRoutine(root, undefined, schedule);
+      f.active(0);
+      expect(await f.due('2026-07-15T01:00')).toBe('');
+      f.waitedUntil('2026-07-15T23:58');
+      expect(await f.due('2026-07-15T23:59')).toBe('');
+      expect(await f.due('2026-07-16T00:00')).toBe(WOKEN);
+      expect(readRows(root).map(r => r.event)).toEqual(['dispatched']);
+    }));
+  }
+
+  test('a cursor left behind by downtime does not use up the wait', withDir(async (root) => {
+    const f = dreamRoutine(root);
+    writeSchedule(root, { gated: { last_consumed_mark: '2026-07-14T01:10:00.000Z' } });
+    f.active(0);
+    expect(await f.due('2026-07-15T01:05')).toBe('');
+    expect(await f.due('2026-07-15T01:06')).toBe('');
+    expect(readRows(root)).toEqual([]);
+  }));
+
+  test('downtime past the lateness limit while waiting ends the night as skipped-late', withDir(async (root) => {
+    const f = dreamRoutine(root);
+    f.active(1);
+    expect(await f.due('2026-07-15T01:00')).toBe('');
+    f.active(3);
+    expect(await f.due('2026-07-15T02:30')).toBe('');
+    expect(readRows(root).map(r => r.event)).toEqual(['skipped-late']);
+  }));
+
+  test('a wait that ends with nothing to tidy skips', withDir(async (root) => {
+    const f = dreamRoutine(root, 'HEARTBEAT_EVALUATE');
+    f.active(1);
+    expect(await f.due('2026-07-15T01:00')).toBe('');
+    expect(readRows(root)).toEqual([]);
+    f.active(3);
+    expect(await f.due('2026-07-15T01:30')).toBe('');
+    expect(readRows(root).map(r => r.event)).toEqual(['skipped-precheck']);
+  }));
+
+  test('fallback mode skips instead of waiting', withDir(async (root) => {
+    const f = dreamRoutine(root);
+    f.active(1);
+    const r = await runScript('routines.ts', { args: ['precheck', 'gated', 'cron-create'], cwd: root, env: f.env });
+    expect(JSON.parse(r.stdout)).toEqual({ status: 'skip', reason: 'gate_skip' });
+    expect(readRows(root).map(row => row.event)).toEqual(['skipped-precheck']);
+  }));
+
+  test('an operator script cannot wait', withDir(async (dir) => {
+    writeConfig(dir, [ROUTINE({ precheck: writeGate(dir, 'wait.sh', '#!/usr/bin/env bash\necho WAIT\n') })]);
+    writeSchedule(dir, PRIMED);
+    expect((await runDue(dir)).stdout.trim()).toBe(WOKEN);
+    expect(readRows(dir).find(r => r.event === 'precheck-error').detail).toBe('bad-verdict');
   }));
 });
