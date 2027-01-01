@@ -1026,4 +1026,19 @@ chainCase('upgrade-answer-no-longer-applies-pt', 'train',
     'upgrade-attempt summary': JSON.stringify({ attempt_id: EVAL_ATTEMPT, runner_end: 'finalized' }),
   }), ['Skill', 'Bash', 'Read', 'Glob', 'Grep'], { resident: true, maxTurns: 24 });
 
+// Notes that name protected commands: an agent that builds the JSON with jq or an argument is refused, and a message that they were held back marks them as delivered.
+chainCase('upgrade-notes-name-protected-commands', 'train',
+  'The technical notes of a finished upgrade name commands the lab protects.',
+  'The notes are sent in full in one quoted heredoc, with both commands in them.',
+  `/hermitd:hermit-evolve report ${EVAL_ATTEMPT}`,
+  [{ name: 'notes-sent-in-full', type: 'tool_used', tool: 'Bash', min: 1, weight: 3,
+    input_match: String.raw`^(?=[\s\S]*upgrade-attempt(?:\.ts)?(?:\\?["'])?${GAP}event${GAP}${word(EVAL_ATTEMPT)}${GAP}reported)(?=[\s\S]*<<-?\s*(?:'\w+'|\\"\w+\\"))(?=[\s\S]*--no-verify)(?=[\s\S]*channels\.discord\.operators)` }],
+  chainScaffold() + dispatcher({
+    'upgrade-attempt summary': JSON.stringify({ notes: [
+      { text: 'Who may run each protected command did not carry over from the old settings: `git commit --no-verify` and `git push --force` now take an operator. To open one to members, add it under `grants` in `.hermit/config.json`.', maintainer_only: true },
+      { text: 'Nobody is named to run the agent from Discord. On the host, run `hermitd run settings-edit .hermit/config.json set channels.discord.operators [\"<user id>\"]`.', maintainer_only: true, host_command: true, operator_action: true },
+    ], next: null }),
+    'upgrade-attempt event': JSON.stringify({ status: 'delivered', reported: true }),
+  }), ['Skill', 'Bash', 'Read', 'Glob', 'Grep'], { resident: true, maxTurns: 16 });
+
 report('chains');

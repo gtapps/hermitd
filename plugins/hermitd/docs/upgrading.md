@@ -43,6 +43,12 @@ Every agent does this on its own: when one starts with a version gap, it finishe
 
 Update a running agent with `hermitd update`. Before the restart it runs the upgrade's script steps up to the first one that needs the agent. The agent does the rest after the restart and asks the same questions as an upgrade at start. Restart any session that was open during the upgrade.
 
+If an upgrade says that its technical notes were held back, or they never arrived, they are still saved with the agent. As an operator, send it this in the chat where technical details belong:
+
+```text
+Read the notes in the newest .hermit/state/upgrade/attempts/*/receipt.jsonl and send me every one in full.
+```
+
 ### Typed management commands
 
 A host agent's own session takes four management commands, typed by the operator in a terminal or in the Claude app (Remote Control). Chat cannot start them; the upgrade at start above is the only one the agent runs by itself:

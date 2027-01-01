@@ -1370,9 +1370,8 @@ No `config.json` changes required.
 
 ### Upgrade Instructions
 
-1. If `.hermit/config.json` has no `chat_commands` key, run `.hermit/bin/hermitd-run settings-edit .hermit/config.json set chat_commands '[]'`. Leave an existing value untouched.
-2. Run `.hermit/bin/hermitd-run settings-edit .hermit/config.json get channels.connector.allowed_users`. If it returns a list, tell the operator that only the IDs in it can reach the agent through the connector, that every other paired person is dropped, and that removing the list lets everyone paired with `hermitd connector pair` in again. Only on their yes, run `.hermit/bin/hermitd-run settings-edit .hermit/config.json unset channels.connector.allowed_users`. Otherwise write no config.
-3. **Refresh the Docker entrypoint** (Docker hermits only). Run hermit-evolve step 5c to refresh `docker-entrypoint.hermit.sh`, preserving customizations through its backup and sidecar procedure, so the container's boot-conflict check ignores liveness files left before the last reboot or launch. The update that launched evolve builds and restarts with the refreshed file; for a standalone evolve, apply it with `hermitd-docker update`.
+1. Run `.hermit/bin/hermitd-run settings-edit .hermit/config.json get channels.connector.allowed_users`. If it returns a list, tell the operator that only the IDs in it can reach the agent through the connector, that every other paired person is dropped, and that removing the list lets everyone paired with `hermitd connector pair` in again. Only on their yes, run `.hermit/bin/hermitd-run settings-edit .hermit/config.json unset channels.connector.allowed_users`. Otherwise write no config.
+2. **Refresh the Docker entrypoint** (Docker hermits only). Run hermit-evolve step 5c to refresh `docker-entrypoint.hermit.sh`, preserving customizations through its backup and sidecar procedure, so the container's boot-conflict check ignores liveness files left before the last reboot or launch. The update that launched evolve builds and restarts with the refreshed file; for a standalone evolve, apply it with `hermitd-docker update`.
 
 ### Fixed
 
