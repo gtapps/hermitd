@@ -13,13 +13,13 @@
 //
 // State model (state/routine-schedule.json): { "<id>": { "last_consumed_mark": "<ISO minute>", "held_at"?: "<ISO minute>" } }
 // `held_at` is the last poll at which an occurrence was deferred, for an open operator
-// turn or because the line was full; lateness is measured from it instead of the occurrence, so time spent deferred
+// turn, a precheck that waits or because the line was full; lateness is measured from it instead of the occurrence, so time spent deferred
 // does not count while a gap the monitor did not observe (downtime) still does. It is
 // re-stamped on every held poll and dropped by any consume, which rewrites the entry.
 // A routine is due when a cron-matching minute mark exists in (last_consumed_mark, now],
 // lower-bounded at now-24h. Gate order per due routine: paused → auto-paused
 // (failure-pause.ts; consume, no emit) → lateness (consume, no emit when expired) → operator-turn-open or full line (defer, no consume) →
-// precheck (consume, no emit on SKIP or HOLD) → emit
+// precheck (consume, no emit on SKIP or HOLD; defer on a wait, for at most MAX_WAIT_MS) → emit
 // (consume). A held routine (failure-pause.ts `kind: "held"`) still reaches the
 // precheck: HOLD again keeps it held, SKIP or WAKE lifts it, a runtime error keeps
 // it without a wake, and a resolve error (script gone) lifts it and wakes. A hold's
@@ -54,6 +54,8 @@ type Json = any;
 
 const WINDOW_MS = 24 * 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
+// Under WINDOW_MS, so a weekly occurrence runs before it leaves the lookback window.
+const MAX_WAIT_MS = 23 * 60 * MINUTE_MS;
 
 const hermitDir = process.argv[2];
 if (!hermitDir) process.exit(0);
@@ -263,6 +265,12 @@ for (const routine of ordered) {
     // written by finish(), so without this a slow gate reads as a dead monitor and
     // earns a watchdog re-arm — a paid turn to recover from working as designed.
     writeLiveness();
+    // The cursor stays put while waiting. Past the limit a wait proceeds like a WAKE.
+    if (gate.verdict === 'wait' && nowMinute.getTime() - cursor.getTime() < MAX_WAIT_MS) {
+      schedule[id] = { ...entry, held_at: nowMinute.toISOString() };
+      scheduleChanged = true;
+      continue;
+    }
     const outcome = applyGateOutcome(hermitDir, routine, pause, gate, 'monitor');
     for (const { event, detail, noticeCode } of outcome.events) {
       if (noticeCode) pendingNotices.push({ routine, code: noticeCode, stamp: [id, event, detail] });

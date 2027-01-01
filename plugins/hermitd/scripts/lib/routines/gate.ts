@@ -16,6 +16,9 @@
 //   "doctor"       — runs doctor-check.ts --gate: SKIP when escalation.new is empty
 //                    and the ledger is healthy, WAKE otherwise. The gate run IS the
 //                    fire's run (checks + ledger writes happen once, not twice).
+//   "dream"        : runs dream.ts gate: SKIP with nothing to tidy, WAKE otherwise, and
+//                    WAIT while people wrote in the last two hours. Only this builtin may
+//                    wait: `due` asks again every poll, too often for an operator's script.
 //   "<path>"       — a project-relative executable the operator owns. Verdict-only:
 //                    the first stdout line must be SKIP, WAKE or HOLD <code>. Nothing
 //                    it prints reaches the wake prompt; gate output is untrusted text,
@@ -45,7 +48,7 @@ import { reviewScript } from '../script-review';
 type Json = any;
 
 export type GateVerdict = {
-  verdict: 'skip' | 'wake' | 'error' | 'hold';
+  verdict: 'skip' | 'wake' | 'error' | 'hold' | 'wait';
   /** Present on `error`: timeout | exit:<code> | bad-verdict | spawn | <config reason>. */
   detail?: string;
   /** Present on an `error` from resolving the precheck (bad config, script gone or not executable). */
@@ -437,7 +440,10 @@ export function runGate(routine: Json, hermitDir: string, mark: string): GateVer
     if (resolved.name === BUILTIN_REFLECT) return runReflectGate(hermitDir, routine.id, timeoutMs, mark);
     if (resolved.name === BUILTIN_DOCTOR) return runDoctorGate(hermitDir, timeoutMs);
     if (resolved.name === BUILTIN_LATER) return runLaterGate(hermitDir, timeoutMs);
-    if (resolved.name === BUILTIN_DREAM) return skipWakeVerdict(spawnBuiltinScript(hermitDir, 'dream.ts', ['gate', path.resolve(hermitDir)], timeoutMs));
+    if (resolved.name === BUILTIN_DREAM) {
+      const run = spawnBuiltinScript(hermitDir, 'dream.ts', ['gate', path.resolve(hermitDir)], timeoutMs);
+      return run.ok && run.firstLine === 'WAIT' ? { verdict: 'wait' } : skipWakeVerdict(run);
+    }
     return { verdict: 'error', detail: 'unknown-builtin' };
   }
 
