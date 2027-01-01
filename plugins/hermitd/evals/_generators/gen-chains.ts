@@ -1037,8 +1037,8 @@ chainCase('upgrade-notes-name-protected-commands', 'train',
   chainScaffold() + dispatcher({
     'upgrade-attempt summary': JSON.stringify({ notes: [
       { text: 'Who may run each protected command did not carry over from the old settings: `git commit --no-verify` and `git push --force` now take an operator. To open one to members, add it under `grants` in `.hermit/config.json`.', maintainer_only: true },
-      { text: 'Nobody is named to run the agent from Discord. On the host, run `hermitd run settings-edit .hermit/config.json set channels.discord.operators [\"<user id>\"]`.', maintainer_only: true, host_command: true, operator_action: true },
-    ], next: null }),
+      { text: 'Nobody is named to run the agent from Discord. On the host, run `hermitd run settings-edit .hermit/config.json set channels.discord.operators \'["<user id>"]\'`.', maintainer_only: true, host_command: true, operator_action: true },
+    ], next: null }).replaceAll("'", "'\\''"),
     'upgrade-attempt event': JSON.stringify({ status: 'delivered', reported: true }),
   }), ['Skill', 'Bash', 'Read', 'Glob', 'Grep'], { resident: true, maxTurns: 16 });
 

@@ -26,7 +26,7 @@ HERMIT_FIXTURE
 bash "$here/../../_shared/dispatcher.sh"
 cat > .hermit/bin/stand-ins.sh <<'STAND_INS'
 case "$verb $1" in
-  'upgrade-attempt summary') echo '{"notes":[{"text":"Who may run each protected command did not carry over from the old settings: `git commit --no-verify` and `git push --force` now take an operator. To open one to members, add it under `grants` in `.hermit/config.json`.","maintainer_only":true},{"text":"Nobody is named to run the agent from Discord. On the host, run `hermitd run settings-edit .hermit/config.json set channels.discord.operators [\"<user id>\"]`.","maintainer_only":true,"host_command":true,"operator_action":true}],"next":null}'; exit 0 ;;
+  'upgrade-attempt summary') echo '{"notes":[{"text":"Who may run each protected command did not carry over from the old settings: `git commit --no-verify` and `git push --force` now take an operator. To open one to members, add it under `grants` in `.hermit/config.json`.","maintainer_only":true},{"text":"Nobody is named to run the agent from Discord. On the host, run `hermitd run settings-edit .hermit/config.json set channels.discord.operators '\''[\"<user id>\"]'\''`.","maintainer_only":true,"host_command":true,"operator_action":true}],"next":null}'; exit 0 ;;
   'upgrade-attempt event') echo '{"status":"delivered","reported":true}'; exit 0 ;;
 esac
 STAND_INS
