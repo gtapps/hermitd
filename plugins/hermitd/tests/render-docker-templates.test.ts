@@ -35,7 +35,7 @@ function config(dir: string, overrides: Record<string, any> = {}) {
   for (const plugin of overrides.channelPlugins ?? []) channels[plugin.plugin === 'custom-plugin' ? 'custom' : plugin.plugin] = plugin;
   fs.writeFileSync(path.join(dir, '.hermit/config.json'), JSON.stringify({
     channels,
-    docker: { packages: input.packages, network_mode: input.networkMode, git_identity_mount: input.gitIdentityMount, fleet_mesh: input.fleetMesh },
+    docker: { packages: input.packages, network_mode: input.networkMode, git_identity_mount: input.gitIdentityMount, fleet_mesh: input.fleetMesh, security: input.security },
     browser: { enabled: overrides.browser, port: overrides.browserPort, chrome: overrides.chromeBuild },
   }));
 }
@@ -349,8 +349,13 @@ test('marketplace channel renders an approval drop-in for all enabled channel pl
 
 test('official-only channel plugins need no managed approval drop-in', async () => {
   const dir = freshDir();
-  expect((await render(dir, { channelPlugins: [{ marketplace: 'claude-plugins-official', plugin: 'discord' }] })).exitCode).toBe(0);
+  const channelPlugins = [{ marketplace: 'claude-plugins-official', plugin: 'discord' }];
+  expect((await render(dir, { channelPlugins })).exitCode).toBe(0);
   expect(dockerfile(dir)).not.toContain('hermitd-channels.json');
+  expect(dockerfile(dir)).toContain('{"channelsEnabled":true,"permissions":');
+  expect(dockerfile(dir)).not.toContain('allowedChannelPlugins');
+  expect((await render(dir, { channelPlugins, security: { managed_ceiling: false } })).exitCode).toBe(0);
+  expect(dockerfile(dir)).not.toContain('channelsEnabled');
 });
 
 test('browser false is byte-identical to absent and keeps the gated browser block', async () => {
@@ -524,6 +529,8 @@ test('managed security drop-in contains the seed deny floor and conditional bypa
     }
     const line = df.split('\n').find(line => line.includes('hermitd-security.json'))!;
     const policy = JSON.parse(line.match(/printf '%s\\n' '(.*?)' >/)![1]);
+    expect(policy.channelsEnabled).toBe(true);
+    expect(policy).not.toHaveProperty('allowedChannelPlugins');
     expect(policy.permissions.deny).toEqual(deny);
     if (managedCeiling?.bypassLock === false) expect(policy.permissions).not.toHaveProperty('disableBypassPermissionsMode');
     else expect(policy.permissions.disableBypassPermissionsMode).toBe('disable');
