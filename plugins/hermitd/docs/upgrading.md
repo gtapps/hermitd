@@ -49,6 +49,8 @@ If an upgrade says that its technical notes were held back, or they never arrive
 Read the notes in the newest .hermit/state/upgrade/attempts/*/receipt.jsonl and send me every one in full.
 ```
 
+If another upgrade ran since, say which one you mean, by version or date, instead of "the newest".
+
 ### Typed management commands
 
 A host agent's own session takes four management commands, typed by the operator in a terminal or in the Claude app (Remote Control). Chat cannot start them; the upgrade at start above is the only one the agent runs by itself:
